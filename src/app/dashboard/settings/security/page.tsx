@@ -9,6 +9,7 @@ import { listPasskeys, MAX_PASSKEYS } from "@/lib/passkeys";
 import { GoogleSignIn } from "../GoogleSignIn";
 import { isPreview } from "@/lib/env";
 import { googleConfig } from "@/lib/google-auth";
+import { inApp } from "@/lib/in-app";
 import { PageTitle, Section } from "../Section";
 
 export const metadata = { title: "Security — FloorTest" };
@@ -16,6 +17,8 @@ export const metadata = { title: "Security — FloorTest" };
 export default async function Security({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
   const user = await requireRole("owner");
   const sp = await searchParams;
+  // Google sign-in stays on the website until the app offers Sign in with Apple too (App Review 4.8; owner, 21 Nov).
+  const google = !!googleConfig() && !isPreview && !(await inApp());
   // Every device signed in to this account, for the list under Password and devices.
   const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: user.tz || "UTC" });
   const devices = (await listSessions(user.id, await currentSessionHash())).map((s) => ({
@@ -50,7 +53,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
       <Section id="twofactor-h" icon="shield" title="Two-step sign-in">
         <TwoFactor enabled={!!user.totp_enabled_at} alerts={!!user.signin_alerts} />
       </Section>
-      {googleConfig() && !isPreview && (
+      {google && (
         <Section id="google-h" icon="link" title="Google sign-in">
           <GoogleSignIn
             connectedAt={user.google_linked_at ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: user.tz || "UTC" }).format(Number(user.google_linked_at)) : null}
