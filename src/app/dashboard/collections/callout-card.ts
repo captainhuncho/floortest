@@ -12,6 +12,14 @@ export function shareCardTarget(o: { isOwner: boolean; viewingAs: boolean; activ
   return { collectionId: o.active.id, collectionName: o.active.name };
 }
 
+/**
+ * How Save image saves the card. Inside the app a download link does nothing (the app's web view has no downloads), so
+ * there it opens the share sheet, whose "Save Image" puts the card in Photos. Browsers keep the plain download.
+ */
+export function saveCardVia(o: { inApp: boolean; canShare: boolean }): "share" | "download" {
+  return o.inApp && o.canShare ? "share" : "download";
+}
+
 /** The longest note a person can add to the card. The card route holds the same number (NOTE_MAX in render.ts). */
 export const NOTE_MAX = 80;
 

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { cardCaption, cardProblem, shareCardTarget } from "../src/app/dashboard/collections/callout-card";
+import { cardCaption, cardProblem, saveCardVia, shareCardTarget } from "../src/app/dashboard/collections/callout-card";
 
 test("the caption carries the callout name and the exact link printed on the card", () => {
   const caption = cardCaption("Villagers", "https://floortest.app/nadia");
@@ -49,4 +49,12 @@ test("the link's Share offers a card only for the owner's open receiving callout
   assert.equal(shareCardTarget({ ...base, active: null }), undefined);
   assert.equal(shareCardTarget({ ...base, active: undefined }), undefined);
   assert.equal(shareCardTarget({ ...base, blocked: true }), undefined);
+});
+
+test("Save image uses the share sheet inside the app (no downloads there) and the plain download in a browser", () => {
+  assert.equal(saveCardVia({ inApp: true, canShare: true }), "share");
+  assert.equal(saveCardVia({ inApp: false, canShare: true }), "download");
+  assert.equal(saveCardVia({ inApp: false, canShare: false }), "download");
+  // No file sharing in that web view: the download link is still the best there is.
+  assert.equal(saveCardVia({ inApp: true, canShare: false }), "download");
 });

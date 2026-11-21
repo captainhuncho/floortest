@@ -6,7 +6,8 @@ import { useModalDialog } from "@/components/Dialog";
 import { Icon } from "@/components/Kit";
 import { useToast } from "@/components/Toast";
 import { GHOST_TALL, LIME } from "../kitButtons";
-import { cardCaption, cardProblem, clipNote, NOTE_MAX, noteLength, type CardFormat } from "./callout-card";
+import { isAppUserAgent } from "@/lib/app-ua";
+import { cardCaption, cardProblem, clipNote, NOTE_MAX, noteLength, saveCardVia, type CardFormat } from "./callout-card";
 
 const CARD_TIMEOUT_MS = 20_000;
 const FORMATS: { id: CardFormat; label: string; aspect: string }[] = [
@@ -16,7 +17,7 @@ const FORMATS: { id: CardFormat; label: string; aspect: string }[] = [
 
 type Card =
   | { status: "loading" }
-  | { status: "ready"; file: File; url: string; canShare: boolean }
+  | { status: "ready"; file: File; url: string; canShare: boolean; saveVia: "share" | "download" }
   | { status: "problem"; message: string; canRetry: boolean };
 
 /**
@@ -91,7 +92,8 @@ export function CalloutShare({
       if (started !== opening.current) return;
       const url = URL.createObjectURL(file);
       imageUrls.current.add(url);
-      put({ status: "ready", file, url, canShare: !!navigator.canShare?.({ files: [file] }) });
+      const canShare = !!navigator.canShare?.({ files: [file] });
+      put({ status: "ready", file, url, canShare, saveVia: saveCardVia({ inApp: isAppUserAgent(navigator.userAgent), canShare }) });
     } catch {
       put({ status: "problem", ...cardProblem(0, null, null) });
     }
@@ -233,9 +235,15 @@ export function CalloutShare({
                       Share image
                     </button>
                   )}
-                  <a href={card.url} download={card.file.name} className={card.canShare ? `${GHOST_TALL} w-full` : `${LIME} inline-flex w-full items-center justify-center`}>
-                    Save image
-                  </a>
+                  {card.saveVia === "share" ? (
+                    <button type="button" onClick={() => void share(card.file)} className={`${GHOST_TALL} w-full`}>
+                      Save image
+                    </button>
+                  ) : (
+                    <a href={card.url} download={card.file.name} className={card.canShare ? `${GHOST_TALL} w-full` : `${LIME} inline-flex w-full items-center justify-center`}>
+                      Save image
+                    </a>
+                  )}
                 </>
               )}
               {/* The plain link works whatever happens to the card. */}
