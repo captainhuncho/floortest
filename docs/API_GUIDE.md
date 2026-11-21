@@ -138,6 +138,10 @@ Before implementation, state:
 
 Changes to authentication, sharing, CORS, signed URLs, receipt visibility, downloads, uploads, admin routes or webhooks require security review under `SECURITY.md`.
 
+## Internal mobile API
+
+The first-party phone API is versioned under `/api/v1`; it is not the future third-party integration API described below. Native playback reports only `play` and periodic `beat` events to `POST /api/v1/tracks/:id/listened`. The route requires a current access-token session and current Terms acceptance, checks the track belongs to that person, rate-limits check-ins and calls the shared server-side listen recorder. The server clock and session-bound progress determine the one-time Listened signal; client duration is never accepted.
+
 ## Future public API
 
 Do not expose the current internal routes as the public API. A future integration product should begin at `/api/v1` and include:
