@@ -1,7 +1,6 @@
 import { readAccessToken, appUserAgreed } from "@/lib/app-auth";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { audit, trackLabel } from "@/lib/audit";
-import { asPerson } from "@/lib/db";
 import { ownedTrack } from "@/lib/desk";
 import { allow } from "@/lib/ratelimit";
 import { recordListen } from "@/lib/review";
@@ -24,7 +23,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/
   const t = await ownedTrack(u, Number((await ctx.params).id));
   if (!t) return fail("Not found", 404);
   if (!(await allow("app_listen", `${u.actor_id}:${t.id}`, 20, 60_000))) return json({ first: false }, 429);
-  const first = await asPerson(u.actor_id, () => recordListen(u, t, event, token.session));
+  // ownedTrack has already checked this exact track and desk under person-scoped RLS. Leave that restricted scope
+  // before creating the one-time receipt because signal generation reads shared copy and writes system outbox rows.
+  const first = await recordListen(u, t, event, token.session);
   if (first) await audit(u.id, "listened", trackLabel(t), t.id);
   return json({ first });
 }
