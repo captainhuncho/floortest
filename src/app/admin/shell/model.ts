@@ -62,7 +62,7 @@ export const AREAS: readonly AreaDef[] = [
     key: "l",
     sections: [
       { title: "Health", pages: [{ href: "/admin/incidents", label: "Incidents", icon: "alert" }, { href: "/admin/jobs", label: "Jobs", icon: "list" }, { href: "/admin/speed", label: "Speed", icon: "chart" }] },
-      { title: "Resources", pages: [{ href: "/admin/storage", label: "Storage", icon: "grid" }] },
+      { title: "Resources", pages: [{ href: "/admin/database", label: "Database", icon: "pulse" }, { href: "/admin/storage", label: "Storage", icon: "grid" }] },
     ],
   },
   {
