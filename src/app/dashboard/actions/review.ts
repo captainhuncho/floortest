@@ -15,6 +15,7 @@ import { requestStems } from "@/lib/stems";
 import { parseCues } from "@/lib/cues";
 import { done, ownCollection } from "./common";
 import { canMarkPlayedOut, closePlayedOutPrompt, markableOnPrepare, playedOutPicks, playedOutPrompt } from "@/lib/played-out-prompt";
+import { getPostHogServer } from "@/lib/posthog-server";
 
 export type UndoToken = { trackId: number; prev: { decision: Decision | null; decided_at: number | null }; eventId: number };
 
@@ -30,6 +31,15 @@ export async function decideTrack(trackId: number, decision: Decision): Promise<
   const r = await asPerson(u.actor_id, () => decide(u, t, decision));
   if (!r) return done(), null; // an owner's or admin's call landed since the page loaded
   await audit(u.id, decision, trackLabel(t), t.id);
+  const posthog = getPostHogServer();
+  if (posthog) {
+    posthog.capture({
+      distinctId: String(u.actor_id),
+      event: "track_decided",
+      properties: { decision },
+    });
+    await posthog.flush().catch(() => {});
+  }
   done();
   return { trackId, ...r };
 }

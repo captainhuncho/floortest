@@ -1,6 +1,20 @@
 import * as Sentry from "@sentry/nextjs";
+import posthog from "posthog-js";
 import { sentryOptions } from "./lib/sentry-options";
 import { onConsentChange, onOpsSite, readConsent } from "./lib/consent";
+
+const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
+const posthogHost = process.env.NEXT_PUBLIC_POSTHOG_HOST;
+
+if (!posthogToken) {
+  if (process.env.NODE_ENV !== "production") {
+    throw new Error("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN is configured");
+  }
+} else if (!posthogHost) {
+  if (process.env.NODE_ENV !== "production") {
+    throw new Error("NEXT_PUBLIC_POSTHOG_HOST variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once NEXT_PUBLIC_POSTHOG_HOST is configured");
+  }
+}
 
 // Browser crashes (a page breaking on someone's phone) reach Sentry; the server can't see those.
 // Reports go through our own address (/api/monitoring) so privacy blockers, such as Safari's advanced
@@ -12,6 +26,20 @@ import { onConsentChange, onOpsSite, readConsent } from "./lib/consent";
 // Never on the ops host, which has no banner (owner, 4 Nov 2026), even if an earlier visit there said yes.
 const notAudio = "(?!api/tracks/\\d+/audio)";
 let started = false;
+let posthogStarted = false;
+
+function startPostHog() {
+  if (!posthogToken || !posthogHost || posthogStarted) return;
+  posthogStarted = true;
+  posthog.init(posthogToken, {
+    api_host: posthogHost,
+    defaults: "2025-05-24",
+    capture_exceptions: true,
+    tracing_headers: [window.location.hostname],
+    debug: process.env.NODE_ENV === "development",
+  });
+}
+
 function startSentry() {
   if (started) return;
   started = true;
@@ -22,8 +50,17 @@ function startSentry() {
   });
 }
 if (!onOpsSite()) {
-  if (readConsent() === "accepted") startSentry();
-  else onConsentChange((consent) => consent === "accepted" && startSentry());
+  if (readConsent() === "accepted") {
+    startPostHog();
+    startSentry();
+  } else {
+    onConsentChange((consent) => {
+      if (consent === "accepted") {
+        startPostHog();
+        startSentry();
+      }
+    });
+  }
 }
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

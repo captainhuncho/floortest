@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
+import posthog from "posthog-js";
 import { pulseLoop } from "@/lib/pulse-loop";
+import { onConsentChange, readConsent } from "@/lib/consent";
 import { REFRESH_EVENT } from "./PullToRefresh";
 
 /** What counts as someone using the page (src/lib/pulse-loop.ts stops checking after 5 minutes without any). */
@@ -15,10 +17,29 @@ const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "scroll", "touchstart"]
  * (src/lib/pulse-loop.ts), so a tab left open doesn't keep the database awake. Playback and anything typed are kept;
  * while someone is typing, the refresh waits until they leave the field.
  */
-export function LivePulse({ url, every = 10_000 }: { url: string; every?: number }) {
+type Identity = { id: number; email: string; name: string; plan: string; role: string };
+
+export function LivePulse({ url, every = 10_000, identity }: { url: string; every?: number; identity?: Identity }) {
   const router = useRouter();
   const last = useRef<string | null>(null);
   const due = useRef(false);
+
+  // The dashboard is the browser boundary where a session is known. Re-identifying after a refresh restores the
+  // persisted identity without adding calls to individual events or error reports.
+  useEffect(() => {
+    if (!identity) return;
+    const identify = () =>
+      posthog.identify(String(identity.id), {
+        email: identity.email,
+        name: identity.name,
+        plan: identity.plan,
+        role: identity.role,
+      });
+    if (readConsent() === "accepted") identify();
+    return onConsentChange((consent) => {
+      if (consent === "accepted") identify();
+    });
+  }, [identity]);
 
   useEffect(() => {
     let stopped = false;

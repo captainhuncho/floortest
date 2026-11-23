@@ -1,6 +1,7 @@
 "use server";
 
 /** Collections: create, choose which one receives, edit and delete. */
+import { SeverityNumber } from "@opentelemetry/api-logs";
 import { redirect } from "next/navigation";
 import { addCollection, canCapCallouts, routeToCollection } from "@/lib/desk";
 import { revalidatePath } from "next/cache";
@@ -12,6 +13,8 @@ import { audit } from "@/lib/audit";
 import { removeCollection } from "@/lib/deletion";
 import { sendReopenAlerts } from "@/lib/reopen";
 import { done, ownCollection } from "./common";
+import { posthogLog } from "@/instrumentation";
+import { getPostHogServer } from "@/lib/posthog-server";
 
 /** Makes a callout; returns its id so + Add can file it into the folder it was made in. */
 export async function createCollection(form: FormData): Promise<number | undefined> {
@@ -20,13 +23,39 @@ export async function createCollection(form: FormData): Promise<number | undefin
   if (!name) return;
   // No cap on callouts (owner, 16 Nov). The desk comes from the session, never from the request.
   const id = await addCollection(u.id, name);
+  posthogLog?.emit({
+    body: "Collection created",
+    severityNumber: SeverityNumber.INFO,
+    attributes: { operation: "collection_created" },
+  });
   await audit(u.id, "collection_created", name);
+  const posthog = getPostHogServer();
+  if (posthog) {
+    posthog.capture({
+      distinctId: String(u.actor_id),
+      event: "collection_created",
+    });
+  }
   // "Make this the receiving one" is routing, an owner or admin power: for a member it's ignored and the collection is just added.
-  if (form.get("activate") && (await routeToCollection(u, id))) {
+  const activated = !!form.get("activate") && (await routeToCollection(u, id));
+  if (activated) {
+    posthogLog?.emit({
+      body: "Collection activated during creation",
+      severityNumber: SeverityNumber.INFO,
+      attributes: { operation: "collection_activated", source: "collection_create" },
+    });
     await audit(u.id, "collection_activated", name);
+    if (posthog) {
+      posthog.capture({
+        distinctId: String(u.actor_id),
+        event: "collection_activated",
+        properties: { source: "collection_create" },
+      });
+    }
     await sendReopenAlerts(u.id, { inRequest: true });
     revalidatePath(`/${u.handle}`);
   }
+  if (posthog) await posthog.flush().catch(() => {});
   done();
   return id;
 }
@@ -38,6 +67,20 @@ export async function setActiveCollection(id: number) {
   if (!c) return;
   if (!(await routeToCollection(u, id))) return;
   await audit(u.id, "collection_activated", c.name);
+  posthogLog?.emit({
+    body: "Collection activated from selection",
+    severityNumber: SeverityNumber.INFO,
+    attributes: { operation: "collection_activated", source: "collection_selection" },
+  });
+  const posthog = getPostHogServer();
+  if (posthog) {
+    posthog.capture({
+      distinctId: String(u.actor_id),
+      event: "collection_activated",
+      properties: { source: "collection_selection" },
+    });
+    await posthog.flush().catch(() => {});
+  }
   await sendReopenAlerts(u.id, { inRequest: true });
   done();
   revalidatePath(`/${u.handle}`);

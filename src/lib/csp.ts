@@ -20,13 +20,26 @@ function storageSources(endpoint = process.env.S3_ENDPOINT) {
   }
 }
 
+/** Browser PostHog loads its optional recorder and surveys from its regional asset hosts. */
+function posthogSources(host = process.env.NEXT_PUBLIC_POSTHOG_HOST) {
+  if (!host) return "";
+  try {
+    const hostname = new URL(host).hostname;
+    if (!hostname.endsWith(".posthog.com")) return "";
+    return `https://*.${hostname.split(".").slice(-2).join(".")}`;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * `nonce`: the request's nonce (pages). Without one (static files, which the proxy skips), scripts may come only from
  * our own origin and Turnstile, still never inline. `dev`: React needs eval in development for its error overlays.
  */
 export function contentSecurityPolicy({ nonce, dev = false, endpoint }: { nonce?: string; dev?: boolean; endpoint?: string } = {}) {
   const store = storageSources(endpoint);
-  const script = nonce ? `'self' 'nonce-${nonce}' 'strict-dynamic' ${TURNSTILE}` : `'self' ${TURNSTILE}`;
+  const posthog = posthogSources();
+  const script = nonce ? `'self' 'nonce-${nonce}' 'strict-dynamic' ${TURNSTILE} ${posthog}` : `'self' ${TURNSTILE} ${posthog}`;
   return [
     "default-src 'self'",
     `script-src ${script}${dev ? " 'unsafe-eval'" : ""}`,
@@ -34,7 +47,8 @@ export function contentSecurityPolicy({ nonce, dev = false, endpoint }: { nonce?
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${store}`,
     `media-src 'self' blob: ${store}`,
-    `connect-src 'self' ${store} ${TURNSTILE}`,
+    `connect-src 'self' ${store} ${TURNSTILE} ${posthog}`,
+    "worker-src 'self' blob:",
     "font-src 'self' data:",
     "object-src 'none'",
     "base-uri 'self'",
