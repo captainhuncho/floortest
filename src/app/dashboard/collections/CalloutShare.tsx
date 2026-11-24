@@ -127,13 +127,13 @@ export function CalloutShare({
       toast.show({ message: "Couldn't copy. Try again.", tone: "error" });
     }
   }
-  async function share(file: File) {
+  async function share(file: File, inApp = false) {
     try {
       // Files only: some apps drop the image when text comes with it. The caption has its own button.
       await navigator.share({ files: [file] });
       linkShared();
     } catch (e) {
-      if ((e as Error).name !== "AbortError") toast.show({ message: "Couldn't share. Save the image instead.", tone: "error" });
+      if ((e as Error).name !== "AbortError") toast.show({ message: inApp ? "Couldn't open the share sheet. Try again." : "Couldn't share. Save the image instead.", tone: "error" });
     }
   }
 
@@ -230,19 +230,22 @@ export function CalloutShare({
             <div className="flex flex-col gap-2">
               {card.status === "ready" && (
                 <>
-                  {card.canShare && (
-                    <button type="button" onClick={() => void share(card.file)} className={`${LIME} w-full`}>
-                      Share image
-                    </button>
-                  )}
                   {card.saveVia === "share" ? (
-                    <button type="button" onClick={() => void share(card.file)} className={`${GHOST_TALL} w-full`}>
-                      Save image
+                    // Inside the app one sheet does both (its Save Image puts the card in Photos): one button, not two.
+                    <button type="button" onClick={() => void share(card.file, true)} className={`${LIME} w-full`}>
+                      Save or share
                     </button>
                   ) : (
-                    <a href={card.url} download={card.file.name} className={card.canShare ? `${GHOST_TALL} w-full` : `${LIME} inline-flex w-full items-center justify-center`}>
-                      Save image
-                    </a>
+                    <>
+                      {card.canShare && (
+                        <button type="button" onClick={() => void share(card.file)} className={`${LIME} w-full`}>
+                          Share image
+                        </button>
+                      )}
+                      <a href={card.url} download={card.file.name} className={card.canShare ? `${GHOST_TALL} w-full` : `${LIME} inline-flex w-full items-center justify-center`}>
+                        Save image
+                      </a>
+                    </>
                   )}
                 </>
               )}
