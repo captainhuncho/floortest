@@ -156,7 +156,8 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   const card = page.locator("#review-card");
   const hero = card.locator("[data-hero-card]");
   const play = card.locator("[data-card-play]");
-  const heading = card.getByRole("heading", { level: 2 });
+  // The track's own title: the More sheet has a heading of its own while it is open or closing.
+  const heading = card.locator('h2[id^="track-h-"]');
   await expect(card.getByText(/^1 of \d+$/).locator("visible=true")).toBeVisible();
   await expect(card.getByRole("slider")).toHaveCount(0);
   await expect(card.locator("[data-hero-tag]")).toContainText("to play");
