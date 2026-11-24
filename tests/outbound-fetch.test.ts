@@ -48,6 +48,7 @@ const KNOWN: Record<string, string[]> = {
   "src/lib/scan.ts": ["`${url}/scan`", "`${url}/wake`", "`${url}/status`", "`${url}/status`", "`${url}/health`"],
   "src/lib/google-auth.ts": ["TOKEN_URL"], // Google's fixed token address
   "src/lib/mail.ts": ["MAIL_SINK"], // MAIL_SINK_URL, the environment; test copies only, loopback addresses only
+  "src/lib/neon-ops.ts": ["`${API}${path}`"], // fixed Neon API base; path comes only from the configured project id
 };
 
 function files(dir: string): string[] {
