@@ -207,11 +207,12 @@ test("a page that shadows a handle is never credited to whoever holds that handl
   await send({ kind: "visit", path: "/cookies" });
   assert.deepEqual((await rows()).map((r) => [r.page, r.link_owner]), [["/cookies", null]]);
   const fs = await import("node:fs");
-  // Every top-level folder, looking inside route groups like (auth) at any depth of grouping.
+  // Every top-level folder, looking inside route groups like (auth) at any depth of grouping. Dot folders (.well-known)
+  // are left out: a link name starts with a letter or number, so it can never be one.
   const walk = (dir: string): string[] =>
     fs
       .readdirSync(dir, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && !/^[[_]/.test(d.name))
+      .filter((d) => d.isDirectory() && !/^[[_.]/.test(d.name))
       .flatMap((d) => (d.name.startsWith("(") ? walk(`${dir}/${d.name}`) : [d.name]));
   const top = walk("src/app");
   for (const name of top) assert.ok(RESERVED_HANDLES.has(name) || name === "fonts", `/${name} is a page, so its handle must be reserved`);
