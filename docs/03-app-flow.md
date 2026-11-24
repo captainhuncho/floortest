@@ -73,10 +73,10 @@ The ticket between the password (or email code, reset link, Google) and /login/v
 Any dashboard page while a notice is live (show from ≤ now < hide after, not ended; the soonest if several; never in admin View as):
    thin strip under the top bar, role="status": "<title> Sun 15 Nov, 02:00–02:20. <detail> More" in the person's own time zone
    ─► × (44 px) closes it at once ─► saved for the person (notice_dismissals, their own row) ─► never rendered for them again, any device
-Floor (Waiting crate ─► Review; Kept crate ─► Play all or Open the kept list; Your week ─► Analytics) ─► Queue (phones: the open track as a card above the list, ‹ › or a sideways swipe to the next one) ─► play ─► Keep (K) ──► Prepare ─► Download crate ─► sheet: name folder, pick Tracks + playlist / Rekordbox XML / Files only ─► Download N tracks ─► ZIP
+Floor (Waiting crate ─► Review; Kept crate ─► Play all or Open the kept list; Your week ─► Analytics) ─► Queue (the open track as one hero card: tap or click it to play or pause, drag it right to Keep or left for Not for me; ··· or the arrow keys for the next one) ─► play ─► Keep (K) ──► Prepare ─► Download crate ─► sheet: name folder, pick Tracks + playlist / Rekordbox XML / Files only ─► Download N tracks ─► ZIP
                               ├─ Not for me (X)    └─ Files only · Start a new batch (confirm) · Played it out (any day)
                               └─ Reply (R) ──► sender email
-Review panel: title · one meta line · tags (sets / release / AI / duplicate / deleting soon) ─► waveform (1–4 jump) ─► Keep · Not for me · Reply ─► next track plays
+Review panel: hero card (title · artist and collection · BPM, key, length; plays in the mini and full players, 1–4 jump) ─► hint or Undo message ─► Not for me · Keep ─► next track ─► info line · tags (sets / release / AI / duplicate / deleting soon) · note ─► Reply in ···
    While a track is open, the next and previous tracks load in full in the background (DecisionRail), so moving to them shows their details at once; a decision refreshes them. Keep / Not for me move to the next track's page first and save after, so the save's answer carries that page (one trip to the server, not two); the decided track stays out of the list until the save answers
    Details (closed, remembered) ─► format & size · dates · Download · Move · Delete (confirm) · sender email, links, stats, note, last 3 events · Full history →
 Queue (List) ─► Select ─► tick tracks / Select all ─► bar: Keep · Not for me · Needs review · Move to… · Download · Delete ─► confirm ─► done (toast)

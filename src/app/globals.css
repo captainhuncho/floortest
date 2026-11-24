@@ -554,10 +554,42 @@ html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
 [data-tz="lg"] { zoom: 1.2; }
 [data-tz="xl"] { zoom: 1.4; }
 
-/* Review on touch screens: the open-track card ([data-swipe-zone]) follows a sideways swipe to the next or previous
-   track (owner, 28 Oct); DecisionRail.tsx writes its transform. */
-[data-swipe-zone] { touch-action: pan-y; }
-@media (prefers-reduced-motion: reduce) { [data-swipe-zone] { transition-property: opacity !important; } }
+/* Queue hero (direction D, owner 20 Nov; review/HeroCard.tsx). The card fills what the first screen has left once
+   the line above it, the hint line, the two buttons and the bars at the top and bottom are counted, so all of them
+   show without scrolling; on a short screen it stops at its smallest size and the page scrolls. 100dvh, safe areas in. */
+.queue-hero-card {
+  height: clamp(11rem, calc(100dvh - 374px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
+  /* A sideways drag decides (useCardSwipe writes the transform); up and down stay the page's scroll and pull to refresh. */
+  touch-action: pan-y;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+html:has([data-mini-player]) .queue-hero-card {
+  height: clamp(11rem, calc(100dvh - 446px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
+}
+@media (min-width: 48rem) {
+  .queue-hero-card, html:has([data-mini-player]) .queue-hero-card { height: clamp(15rem, calc(100dvh - 400px), 27.5rem); }
+}
+/* The stamps follow the drag: --swipe runs 0 to 1 as the card nears the line. The tag gives way to Not for me. */
+.queue-hero-card [data-stamp] { opacity: 0; }
+.queue-hero-card[data-swipe="kept"] [data-stamp="kept"],
+.queue-hero-card[data-swipe="passed"] [data-stamp="passed"] { opacity: var(--swipe, 0); }
+.queue-hero-card[data-swipe="passed"] [data-hero-tag] { visibility: hidden; }
+/* While the card is off to one side it must not make the page wider than the screen (a phone would zoom out). */
+html:has(.queue-hero-card[data-swipe]), html:has(.queue-hero-card[data-swipe]) body { overflow-x: clip; }
+/* Playing: four small bars in the tag. Still under Reduce Motion. */
+.hero-bars i { display: block; width: 2px; height: 100%; border-radius: 1px; background: currentColor; transform-origin: bottom; animation: hero-bars 0.9s ease-in-out infinite alternate; }
+.hero-bars i:nth-child(2) { animation-delay: -0.35s; }
+.hero-bars i:nth-child(3) { animation-delay: -0.6s; }
+.hero-bars i:nth-child(4) { animation-delay: -0.15s; }
+@keyframes hero-bars { from { transform: scaleY(0.3); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .hero-bars i { animation: none; }
+  .hero-bars i:nth-child(odd) { transform: scaleY(0.55); }
+  .queue-hero-card { transform: none !important; transition: none !important; }
+}
+/* The Queue's messages are drawn in the line above Keep and Not for me (pick 1a), in place of the hint. */
+[data-queue-toasts] [data-toast-region] { position: static; padding: 0; }
+[data-queue-toasts]:has([data-toast]) [data-queue-hint] { visibility: hidden; }
 
 /* Inside the FloorTest phone app only: no long-press callouts or accidental text selection, except where you type. */
 .native-app { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
