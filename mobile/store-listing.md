@@ -36,19 +36,20 @@ The first FloorTest app: review your queue, keep or pass with a swipe, listen wi
 - Sign-in is required: FloorTest is an inbox for music sent to the user's own link. A demo account will be supplied for review **(create one on floortest.app before submitting; never reuse a real account)**.
 - Background audio is used to keep playing tracks under review with the screen locked.
 - The share extension accepts WAV and MP3 files and opens the app's Send page; nothing is uploaded until the user presses Send.
-- Sign in with Apple is offered next to Google sign-in (to be built before submission).
+- Sign-in in the app is by email. Google sign-in is hidden in the app (the website still offers it), so Sign in with Apple is not required (guideline 4.8).
 
 ## App privacy (App Store "nutrition label") / Play Data safety
-Nothing is used for tracking, nothing is sold, and there are no ads or third-party analytics SDKs in the app.
+Nothing is used for tracking, nothing is sold, and there are no ads. These rows match the app's privacy manifest (`mobile/ios/App/App/PrivacyInfo.xcprivacy`); change both together. Analytics and crash reports run only after the person chooses Accept on the cookie banner (Vercel Web Analytics and Sentry, the same as the website) and are not linked to the account.
 
 | Data | Collected | Linked to the user | Purpose |
 |---|---|---|---|
 | Name, email | Yes | Yes | Account, app functionality |
 | User content: audio files, artwork, messages | Yes | Yes | App functionality (sending and receiving music) |
 | User ID | Yes | Yes | App functionality |
-| Product interaction (which features are used) | Yes | Yes | Analytics (our own, first-party), product improvement |
+| Product interaction (which features are used) | Yes, after Accept | No | Analytics |
 | Purchases | Yes, once in-app purchases ship | Yes | App functionality |
-| Crash data | No (none in the app today) **(confirm if a crash reporter is added)** | n/a | n/a |
+| Crash data | Yes, after Accept | No | App functionality |
+| Performance data (slow pages) | Yes, after Accept | No | App functionality |
 | Location, contacts, photos, health, browsing history | No | n/a | n/a |
 
 Play Data safety also asks:
