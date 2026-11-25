@@ -73,6 +73,13 @@ export function wav(seconds = 6) {
 }
 
 /** Password of the seeded test accounts (scripts/seed.ts): the demo receiver and the test listeners. */
+/**
+ * The Queue is parked on desktop (owner, 25 Nov): from 1024px the Review Queue shows the List only. Tests of the Queue
+ * itself run at this width, a tablet's, where it still shows; DESKTOP_SIZE puts the window back (Desktop Chrome's own).
+ */
+export const QUEUE_SIZE = { width: 1000, height: 800 };
+export const DESKTOP_SIZE = { width: 1280, height: 720 };
+
 export const TEST_PASSWORD = "floortest-demo";
 
 /** Logs a seeded test account in and waits for the dashboard. */

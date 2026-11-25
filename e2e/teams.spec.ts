@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { currentStep, totpCode } from "../src/lib/totp";
-import { expect, hydrated, logIn, preparePage, submitLogin, TEST_PASSWORD, test } from "./fixtures";
+import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD } from "./fixtures";
 
 /**
  * Account teams, end to end (switched on only in the test copy: SEED_TEAMS). Its own owner, Tia (teams@), has 3 seats
@@ -111,10 +111,12 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await expect(page.getByRole("link", { name: /^Send music$/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Hide this" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Getting started" })).toHaveCount(0);
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review");
   // Members can't delete tracks. (Deleting their own Review Together comment, left by an earlier go, is theirs to do.)
   const trackDelete = page.getByRole("button", { name: "Delete", exact: true }).and(page.locator(':not([aria-label="Review together"] *)'));
   await expect(trackDelete).toHaveCount(0);
+  await page.setViewportSize(DESKTOP_SIZE);
 
   // Callouts are for members the owner or an A&R / Admin has ticked: an unticked member gets no + Add on Collections.
   await page.goto("/dashboard/collections");
@@ -138,6 +140,7 @@ test("a member switches to the team's desk, can't open owner settings, and their
   expect((await page.request.delete("/api/cover")).status()).toBe(403);
 
   // Review Together is part of the team desk: comment on a track for the team.
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review");
   // Review together sits in the folded Details under the compact card (owner, 19 Nov).
   await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
@@ -145,6 +148,7 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await together.getByRole("textbox", { name: "Comment for the team" }).fill("Strong groove, check the mixdown");
   await together.getByRole("button", { name: "Comment" }).click();
   await expect(together.getByText("Strong groove, check the mixdown").first()).toBeVisible();
+  await page.setViewportSize(DESKTOP_SIZE);
 
   // The team's contacts are here; a reply from a member is held. Each go sends its own words: the same reply to the same
   // person within 10 minutes is refused as already sent.
@@ -179,10 +183,12 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await page.getByRole("button", { name: "Approve and send" }).click();
   await expect(page.getByRole("heading", { name: "Waiting for approval (0)" })).toBeVisible();
   // The member's comment is on the owner's desk, signed by them.
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review");
   // Review together sits in the folded Details under the compact card (owner, 19 Nov).
   await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   await expect(page.getByRole("region", { name: "Review together" }).first().getByText("Lena Listener").first()).toBeVisible();
+  await page.setViewportSize(DESKTOP_SIZE);
   // The account log names who did each thing: the held reply was the member's.
   await page.goto("/dashboard/activity");
   await expect(page.getByText("by Lena Listener").first()).toBeVisible();
