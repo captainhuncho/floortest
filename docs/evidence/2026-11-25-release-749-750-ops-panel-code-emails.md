@@ -27,7 +27,7 @@ Two code releases on the owner's words in the Desk, written up together to save 
 | Unit, typecheck, lint, check:perms, audit:prod | both heads | passed (1112/1112 for #749; #750 1112/1113, a two-factor sessions test flaked under load and passed alone 2/2) |
 | e2e #749 | `782073f2` (same app code) then `13e56de2` | full run 131 passed, 4 failed, 1 skipped; after a test-only fix, the 4 specs reran on `13e56de2`: 6/6 passed (Safety ruling: the targeted rerun is the gate) |
 | e2e #750 | `f66cf31b` | full run 134 passed, 1 failed (getting-started tour race), 1 skipped; whole getting-started.spec.ts rerun: 2/2 passed (Safety ruling) |
-| Safety review | `13e56de2`, `f66cf31b` | cleared; #749 merge verified by Safety (tree equals merge-tree) |
+| Safety review | `13e56de2`, `f66cf31b` | #749: cleared on `13e56de2`. #750: Safety's conditional ruling on `f66cf31b` (whole getting-started.spec.ts rerun on the exact head and CI/CodeQL green), conditions met. Merges #749 `9917f7e4`, #750 `7d22871a` and #752 `fa9f2873` verified by Safety (parents, tree equals merge-tree, ls-remote) |
 | Health `/api/health`, `/`, `/login`, `/signup` | production, after each merge | 200, 200, 200, 200 |
 
 ## After the merges
