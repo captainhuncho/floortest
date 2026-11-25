@@ -11,7 +11,7 @@ export const LEGAL = {
   operator: "FloorTest Labs LTD, a company registered in Ghana (No. CS231621126), Number 26 New Road, near Durban Street 604, Madina, Accra, Ghana",
   /** Operator contact: the Terms, legal notices, authorities (DSA point of contact) and law enforcement. */
   email: "legal@floortest.app",
-  /** Data protection: Privacy, Cookies, privacy choices, subprocessors. */
+  /** Data protection: Privacy, Cookies, privacy choices. */
   privacy: "privacy@floortest.app",
   /** Copyright and takedown notices. */
   copyright: "copyright@floortest.app",
