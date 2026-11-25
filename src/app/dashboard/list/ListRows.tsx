@@ -569,8 +569,8 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
           {r.mixLabel && ` · ${r.mixLabel}`} · {decisionLabel(decision)} ·{" "}
           {r.played ? "Listened" : "Not listened"} · {r.downloaded ? "Downloaded" : "Not downloaded"}
         </p>
-        {/* The Queue is parked from 1024px: there this row is the full review. */}
-        <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className="inline-block underline underline-offset-4 hover:text-lime lg:hidden">
+        {/* The one way into the Queue from 1024px, where it is otherwise parked: full=1 keeps the page there. */}
+        <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}&full=1`} className="inline-block underline underline-offset-4 hover:text-lime">
           Open full review →
         </Link>
       </div>

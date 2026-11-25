@@ -31,8 +31,14 @@ test("desktop: a Queue address shows the List with no switch, and a track link o
   await expect(row.getByRole("textbox")).toBeVisible();
   await expect(row.getByRole("textbox")).not.toBeFocused();
   await expect(row).toBeInViewport();
-  // The opened row has no way back into the parked Queue.
-  await expect(row.getByRole("link", { name: /Open full review/ })).toBeHidden();
+  // The opened row's link is the one way into the Queue on desktop, and that page leads back to the List.
+  await row.getByRole("link", { name: /Open full review/ }).click();
+  await expect(page).toHaveURL(new RegExp(`view=queue&s=all&t=${id}&full=1$`));
+  await expect(hero.first()).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(page).toHaveURL(/full=1$/);
+  await page.getByRole("link", { name: /Back to the List/ }).click();
+  await expect(page).toHaveURL(new RegExp(`view=list&t=${id}$`));
 });
 
 test("desktop: the callout head shows the track a row plays, and More shows what the sender added", async ({ page }) => {

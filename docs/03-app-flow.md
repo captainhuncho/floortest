@@ -80,6 +80,7 @@ Review panel: hero card (title · artist and collection · BPM, key, length; pla
    While a track is open, the next and previous tracks load in full in the background (DecisionRail), so moving to them shows their details at once; a decision refreshes them. Keep / Not for me move to the next track's page first and save after, so the save's answer carries that page (one trip to the server, not two); the decided track stays out of the list until the save answers
    Details (closed, remembered) ─► format & size · dates · Download · Move · Delete (confirm) · sender email, links, stats, note, last 3 events · Full history →
 Review List (from 768px): click a row ─► it plays and takes the head (cover, Keep, Not for me, Reply, Download, More); Keep / Not for me ─► saved, next track takes the head; More ─► pop-up with everything the sender added.
+Desktop, opened List row ─► "Open full review" ─► that track in the Queue (`full=1`) ─► "Back to the List" ─► its row in the List.
 Desktop (from 1024px): any Queue address ─► the List (the Queue is parked there, owner 25 Nov); a link to one track ─► its row, open and scrolled to. Phones and tablets: Queue and List, with the switch.
 Queue (List) ─► Select ─► tick tracks / Select all ─► bar: Keep · Not for me · Needs review · Move to… · Download · Delete ─► confirm ─► done (toast)
    Esc or Done leaves select mode; in select mode a tap on a row ticks it (never plays or opens it)
