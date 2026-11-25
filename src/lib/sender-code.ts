@@ -67,11 +67,11 @@ export async function sendCode(email: string, ip: string, how: "human" | "resend
     expires: true,
     ...(how === "receipt"
       ? {
-          subject: "Your FloorTest code to see your receipt",
+          subject: `${code} is your FloorTest code to see your receipt`,
           body: `Your code to see the details on your FloorTest receipt:\n\n${code}\n\nIt works for 10 minutes. If you didn't ask for it, ignore this email: nobody sees the details without the code.\n\n— FloorTest`,
         }
       : {
-          subject: "Your FloorTest code to send music",
+          subject: `${code} is your FloorTest code to send music`,
           body: `Your code to confirm your email and send your music:\n\n${code}\n\nIt works for 10 minutes. If you didn't try to send music on FloorTest, ignore this email.\n\n— FloorTest`,
         }),
   };
