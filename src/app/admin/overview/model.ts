@@ -22,12 +22,16 @@ export type AreaFilter = "all" | Area;
 /** Each kind's icon and the one thing its row offers (a link to the page that handles it, unless the row does it in place). */
 export const KIND_ROW: Record<WaitingKind, { icon: IconName; label: string; action: string }> = {
   inbox: { icon: "inbox", label: "Inbox", action: "Mark handled" },
+  feedback: { icon: "flag", label: "Feedback", action: "Open Feedback" },
   privacy: { icon: "users", label: "Privacy request", action: "Open request" },
   verification: { icon: "shield", label: "Verification", action: "Review" },
   verification_proposal: { icon: "shield", label: "Verification proposal", action: "Review" },
   takedown: { icon: "alert", label: "Takedown", action: "Decide" },
+  moderation: { icon: "flag", label: "Moderation", action: "Review" },
   plan_request: { icon: "rocket", label: "Plan request", action: "Review" },
+  waitlist: { icon: "list", label: "Waitlist", action: "Open Waitlist" },
   incident: { icon: "pulse", label: "Incident", action: "Look into it" },
+  upload_rejected: { icon: "alert", label: "Refused upload", action: "Open Incidents" },
   job_failed: { icon: "list", label: "Job", action: "Open Jobs" },
 };
 
