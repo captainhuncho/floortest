@@ -25,13 +25,12 @@ import { History } from "./History";
 import { PanelDetails } from "./PanelDetails";
 import { commentsFor, shortlistOf, teamSize } from "@/lib/team";
 import { ReviewTogether } from "./ReviewTogether";
-import { TrackStepper } from "./review/TrackStepper";
 import type { Step } from "./review/QueueState";
-import { CardControls, PanelCalls, StoryBars } from "./review/NowReviewing";
+import { PanelCalls } from "./review/NowReviewing";
 import { ReviewInfo } from "./review/ReviewInfo";
 import { MoveToProjects } from "./projects/MoveToProjects";
 import { listFolders } from "@/lib/library";
-import { CARD, Icon, initials } from "@/components/Kit";
+import { CARD, Icon } from "@/components/Kit";
 
 export async function ReviewPanel({
   track: t,
@@ -146,12 +145,12 @@ export async function ReviewPanel({
 
   // What the decision needs, in one line: tempo, key, length, genre, mix.
   const length = t.duration ? `${Math.floor(t.duration / 60)}:${String(Math.round(t.duration % 60)).padStart(2, "0")}` : null;
-  // One line: genre, tempo, the key only when the sender typed one, length, mix and how long it has waited.
+  // On the hero card: who made it and the collection it came in on, then tempo, key (only when the sender typed one), length.
+  const heroSub = [t.artist, collectionName && `for ${collectionName}`].filter(Boolean).join(" · ") || null;
+  const heroMeta = [t.bpm && `${Math.round(t.bpm)} BPM`, t.musical_key, length].filter(Boolean).join(" · ") || null;
+  // Under the card, one line: genre, mix and how long it has waited.
   const info = [
     t.genre,
-    t.bpm && `${Math.round(t.bpm)} BPM`,
-    t.musical_key,
-    length,
     t.mix_status && MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS],
     t.decision ? `arrived ${ago(t.created_at)}` : `waiting ${ago(t.created_at).replace(/ ago$/, "")}`,
   ]
@@ -160,7 +159,6 @@ export async function ReviewPanel({
   // What this desk's own records say about the sender: how many came before this one, and how many of those were kept.
   const before = stats.sent - 1;
   const keptBefore = stats.kept - (t.decision === "kept" ? 1 : 0);
-  const [at, total] = position ? position.split(" of ").map(Number) : [0, 0];
   // The auto-delete date matters at decision time only when it's close.
   const soon = removal && removal - now() < 7 * 86_400_000 ? Math.max(0, Math.ceil((removal - now()) / 86_400_000)) : null;
   // Account teams: who made the call, when it wasn't the account itself (and that a member can't change it).
@@ -301,38 +299,45 @@ export async function ReviewPanel({
   );
 
   return (
-    // Review card option 1 (owner, 20 Nov: "go with option 1 for the review card"): one card holds what the decision
-    // needs, the sender's note included, and never grows. Keep, Not for me, Info and More sit on it. Info opens the
-    // track's facts and the sender's record (a sheet under 1024px, a drawer beside the card from there); Move, Report
-    // and Delete are only in More. A team desk's Review together stays folded under the card.
+    // Hero card (direction D, owner 20 Nov) on review card option 1 (owner, 20 Nov): the first screen is the track's
+    // place in the view, Info and More, the card, the hint and the two buttons, in a centred column. What else the
+    // decision may need (the facts line, the signals and the sender in words, the sender's note, its folder) sits in one
+    // quiet card under it. Info opens the track's facts and the sender's record (a sheet under 1024px, a drawer beside
+    // the card from there); Move, Report and Delete are only in More. A team desk's Review together stays folded below.
     <ReviewInfo track={trackInfo} sender={senderInfo}>
       <div className="flex flex-col gap-3">
-        <section aria-labelledby={`track-h-${t.id}`} className={`${card} flex flex-col gap-3`}>
-          {at && total > 1 && <StoryBars at={at} total={total} />}
-          <div className="flex items-center gap-3 lg:items-start lg:gap-4">
-            {art ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={art} alt={`Artwork for ${t.title}`} width={96} height={96} className="size-16 shrink-0 rounded-[11px] border border-line object-cover lg:size-24 lg:rounded-[13px]" />
-            ) : (
-              <div aria-hidden className="grid size-16 shrink-0 place-items-center rounded-[11px] border border-line bg-well text-[20px] font-semibold tracking-[-0.02em] text-mute lg:size-24 lg:rounded-[13px] lg:text-[28px]">
-                {initials(t.title)}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <h2 id={`track-h-${t.id}`} className="line-clamp-2 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-bone lg:text-[22px]">
-                {t.title}
-              </h2>
-              <p className="mt-0.5 truncate text-[13px] text-mute">{t.artist}</p>
-              <p className="mt-1.5 hidden text-[12px] text-mute tnum lg:block">{info}</p>
-            </div>
-            <div className="hidden shrink-0 items-center gap-2 self-start md:flex">
-              {position && <p className="text-[11.5px] text-mute tnum">{position}</p>}
-              <TrackStepper fromId={t.id} prev={prev} next={next} position={null} />
-            </div>
-          </div>
-          <p className="-mt-1 text-[12px] text-mute tnum lg:hidden">{info}</p>
+        <section aria-labelledby={`track-h-${t.id}`} className="mx-auto w-full md:max-w-[520px]">
+          <DecisionRail
+            track={{ ...player, decision: t.decision }}
+            senderName={sender.name}
+            selfHref={selfHref}
+            next={next}
+            prev={prev}
+            position={position}
+            sub={heroSub}
+            meta={heroMeta}
+            art={art}
+            headingId={`track-h-${t.id}`}
+          >
+            <PanelCalls
+              trackId={t.id}
+              href={selfHref}
+              senderName={sender.name}
+              onReply={replyToSender.bind(null, sender.id, t.id)}
+              prev={prev}
+              next={next}
+              move={moveForm}
+              project={ownUpload ? <MoveToProjects trackId={t.id} title={t.title} folders={projects.map((f) => ({ id: f.id, name: f.name }))} after={next?.href ?? "/dashboard/projects"} /> : undefined}
+              report={{ action: reportTrack.bind(null, t.id), senderName: sender.name, canBlock: !!desk && atLeast(desk.role, "admin") && !sender.blocked_at }}
+              onDelete={desk?.role !== "member" ? deleteTrack.bind(null, t.id, next?.href ?? "/dashboard/review") : undefined}
+            />
+          </DecisionRail>
+        </section>
+
+        <section aria-label="About this track" className={`${card} flex flex-col gap-3`}>
+          <p className="text-[11.5px] text-mute tnum">{info}</p>
           {/* One line of words: the signals, then the sender. They share a line when they fit. */}
-          <p className="-mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-mute lg:mt-0">
+          <p className="-mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-mute">
             {signals}
             <span className="max-lg:w-full">{senderLine}</span>
           </p>
@@ -342,19 +347,6 @@ export async function ReviewPanel({
             </blockquote>
           )}
           {releaseBlock}
-          <CardControls track={player} prev={prev} next={next} />
-          <DecisionRail track={{ ...player, decision: t.decision }} senderName={sender.name} selfHref={selfHref} next={next} prev={prev}>
-            <PanelCalls
-              trackId={t.id}
-              href={selfHref}
-              senderName={sender.name}
-              onReply={replyToSender.bind(null, sender.id, t.id)}
-              move={moveForm}
-              project={ownUpload ? <MoveToProjects trackId={t.id} title={t.title} folders={projects.map((f) => ({ id: f.id, name: f.name }))} after={next?.href ?? "/dashboard/projects"} /> : undefined}
-              report={{ action: reportTrack.bind(null, t.id), senderName: sender.name, canBlock: !!desk && atLeast(desk.role, "admin") && !sender.blocked_at }}
-              onDelete={desk?.role !== "member" ? deleteTrack.bind(null, t.id, next?.href ?? "/dashboard/review") : undefined}
-            />
-          </DecisionRail>
         </section>
 
         {t.decision === "kept" && (
