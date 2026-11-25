@@ -11,7 +11,8 @@ test("laptop: the bar's title and chevron open the expanded player; Up next play
   await page.goto("/dashboard/review");
   // Nothing playing: no bar, so no way in.
   await expect(page.locator("[data-player-bar]")).toHaveCount(0);
-  const play = page.locator('a[aria-label^="Play "], button[aria-label^="Play "]').locator("visible=true").first();
+  // A row of the list, so the tracks after it are queued (the hero card plays its one track).
+  const play = page.getByRole("table").locator('a[aria-label^="Play "], button[aria-label^="Play "]').locator("visible=true").first();
   await hydrated(play);
   await play.click();
   const bar = page.locator("[data-player-bar]");

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { Icon, type IconName } from "@/components/Kit";
 import { useToast } from "@/components/Toast";
+import { useStep, type Step } from "./QueueState";
 
 /** Brings a part of the page lower down into view without a slide when motion is reduced. */
 function reveal(el: Element) {
@@ -32,7 +33,6 @@ function goTo(card: ParentNode, selector: string) {
 /** `to`: the control on the open track's card this item goes to. `run`: what it does itself (Reply, Download, Copy link). */
 type Item = { label: string; icon: IconName; to?: string; run?: () => void; danger?: boolean };
 
-const CALL = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[13px] border border-line bg-well px-3.5 text-[13px] font-semibold text-bone transition-colors hover:border-line-2";
 const ITEM = "flex min-h-12 w-full items-center gap-3 rounded-[10px] px-3 text-left text-[14px] font-medium text-bone hover:bg-well focus-visible:bg-well md:min-h-11 md:text-[13px]";
 
 function Items({ items, role, onPick }: { items: Item[]; role?: "menuitem"; onPick: (item: Item) => void }) {
@@ -45,14 +45,16 @@ function Items({ items, role, onPick }: { items: Item[]; role?: "menuitem"; onPi
 }
 
 /**
- * More, beside the decision (Design option 42): a sheet on phones, a pop-over beside the button on laptops. Every item
- * goes to something the open track's card already shows (the private note, Played out, Move, Details, Report), and an
- * item whose control isn't on the card (a track that isn't kept has no Played out) is left out. Copy link copies this
- * track's own Queue address. Escape or a click outside closes it, and focus goes back to the button. The pop-over is a
+ * More, above the hero card (direction D, 20 Nov): a sheet on phones, a pop-over beside the button on laptops. It
+ * opens with the moves through the Queue (Previous track, Next track, Undo last decision), which have no button of
+ * their own on a phone. Every other item goes to something the open track's card already shows (the private note,
+ * Played out, Move, Details, Report), and an item whose control isn't on the card (a track that isn't kept has no
+ * Played out) is left out. Copy link copies this track's own Queue address. Escape or a click outside closes it, and focus goes back to the button. The pop-over is a
  * menu for the keyboard too: it opens on its first item, the arrow keys, Home and End move through the items, and Tab
  * closes it.
  */
-export function MoreMenu({ trackId, href, onReply, download }: { trackId: number; href: string; onReply?: () => void; download?: string }) {
+export function MoreMenu({ trackId, href, onReply, download, prev = null, next = null }: { trackId: number; href: string; onReply?: () => void; download?: string; prev?: Step; next?: Step }) {
+  const step = useStep(trackId);
   // "sheet" on phones, "pop" from 768px; decided when it opens.
   const [open, setOpen] = useState<"sheet" | "pop" | null>(null);
   // The items whose control is on the card, read when the menu opens.
@@ -113,6 +115,10 @@ export function MoreMenu({ trackId, href, onReply, download }: { trackId: number
 
   // Compact card (owner, 19 Nov): only Keep and Not for me sit on the card; every other call is in here.
   const all: Item[] = [
+    ...(prev ? [{ label: "Previous track", icon: "up" as const, run: () => step(prev) }] : []),
+    ...(next ? [{ label: "Next track", icon: "down" as const, run: () => step(next) }] : []),
+    // The same undo as U and the message's own button; it says so when there is nothing left to undo.
+    { label: "Undo last decision", icon: "undo", run: () => void (toast.undoLatest() || toast.show({ message: "Nothing to undo." })) },
     ...(onReply ? [{ label: "Reply", icon: "reply" as const, run: onReply }] : []),
     ...(download ? [{ label: "Download", icon: "dl" as const, run: () => window.location.assign(download) }] : []),
     { label: "Add a note", icon: "tag", to: "[data-more=note], #note-body" },
@@ -164,9 +170,9 @@ export function MoreMenu({ trackId, href, onReply, download }: { trackId: number
         aria-expanded={open === "pop"}
         aria-haspopup={open === "sheet" ? "dialog" : "menu"}
         aria-label="More"
-        className={`${CALL} min-h-13 w-13 rounded-[15px] px-0! md:min-h-11 md:w-11 md:rounded-[13px]`}
+        className="grid size-11 place-items-center rounded-lg text-bone transition-colors hover:bg-well"
       >
-        <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>
+        <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
           <circle cx="5" cy="12" r="1.9" />
           <circle cx="12" cy="12" r="1.9" />
           <circle cx="19" cy="12" r="1.9" />

@@ -1,8 +1,9 @@
 import { expect, hydrated, logIn, test } from "./fixtures";
 
-// The final Queue (Design option 42): the open track decides, the playlist plays, the floating player shows progress.
+// The Queue, direction D (owner, 20 Nov): one hero card per track. The card plays and pauses, a swipe or drag decides,
+// the playlist plays, the mini and full players show progress.
 
-test("laptop: Now reviewing has no wave or play button, the playlist plays and sorts, typing never decides", async ({ page }) => {
+test("laptop: the hero card has no wave, the playlist plays and sorts, typing never decides", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   await logIn(page, "demo@floortest.test");
@@ -11,12 +12,14 @@ test("laptop: Now reviewing has no wave or play button, the playlist plays and s
   const list = page.getByRole("table", { name: "Up next" });
   await expect(card.getByText(/^1 of \d+$/).locator("visible=true")).toBeVisible();
   await expect(card.getByRole("slider")).toHaveCount(0);
-  await expect(card.locator("[data-card-play]")).toBeHidden();
+  // The card itself is the play button; idle, it says how to start and nothing plays by itself.
+  await expect(card.locator("[data-card-play]")).toHaveAccessibleName(/^Play /);
+  await expect(card.locator("[data-hero-tag]")).toContainText("to play");
 
-  // Compact card (owner, 19 Nov): Keep is first and the only filled button; only More sits beside the decision.
+  // Not for me on the left, Keep on the right (the way the card swipes); only More sits above the card.
   const decision = card.getByRole("group", { name: "Decision" }).getByRole("button");
-  await expect(decision.first()).toHaveText(/Keep/);
-  await expect(decision.nth(1)).toHaveText(/Not for me/);
+  await expect(decision.first()).toHaveText(/Not for me/);
+  await expect(decision.nth(1)).toHaveText(/Keep/);
   await expect(card.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
   await expect(card.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
 
@@ -70,7 +73,7 @@ test("laptop: Now reviewing has no wave or play button, the playlist plays and s
   await more.click();
   const menu = page.getByRole("menu", { name: "More" });
   const items = menu.getByRole("menuitem");
-  await expect(items).toHaveText(["Reply", "Download", "Add a note", "Move", "Copy link", "Details", "Report", "Delete"]);
+  await expect(items).toHaveText(["Next track", "Undo last decision", "Reply", "Download", "Add a note", "Move", "Copy link", "Details", "Report", "Delete"]);
   // It opens on its first item; the arrows wrap, Home and End jump to the ends.
   await expect(items.first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -145,39 +148,46 @@ test("laptop: Now reviewing has no wave or play button, the playlist plays and s
   await expect(page.locator("[data-player-bar]").getByRole("button", { name: /^Pause / })).toBeVisible();
 });
 
-test("phone: story bars, cover taps step between tracks clear of the decision, and the card starts playback", async ({ page }) => {
+test("phone: the hero card plays, More steps between tracks, a drag decides and a scroll does not", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=queue");
   const card = page.locator("#review-card");
+  const hero = card.locator("[data-hero-card]");
+  const play = card.locator("[data-card-play]");
+  // The track's own title: the More sheet has a heading of its own while it is open or closing.
+  const heading = card.locator('h2[id^="track-h-"]');
   await expect(card.getByText(/^1 of \d+$/).locator("visible=true")).toBeVisible();
   await expect(card.getByRole("slider")).toHaveCount(0);
+  await expect(card.locator("[data-hero-tag]")).toContainText("to play");
 
-  // Every control on the card is at least 44px.
-  for (const b of await card.getByRole("group", { name: "Playback" }).getByRole("button").all()) {
+  // More and the two decision buttons are at least 44px; the card (the play button) sits clear above the decision.
+  const more = card.getByRole("button", { name: "More", exact: true });
+  const keepButton = card.getByRole("button", { name: /Keep/ });
+  for (const b of [more, keepButton, card.getByRole("button", { name: /Not for me/ })]) {
     const box = (await b.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
+  const face = (await hero.boundingBox())!;
+  const keep = (await keepButton.boundingBox())!;
+  expect(face.y + face.height).toBeLessThanOrEqual(keep.y);
+  // The first screen holds all of it: the decision is above the tab bar without scrolling.
+  expect(keep.y + keep.height).toBeLessThanOrEqual((await page.locator("[data-tabbar]").boundingBox())!.y);
 
-  // The tap zones sit on the cover only: neither reaches Keep or Not for me.
-  const nextZone = (await card.locator('[data-cover-step="next"]').boundingBox())!;
-  const keep = (await card.getByRole("button", { name: /Keep/ }).boundingBox())!;
-  expect(nextZone.y + nextZone.height).toBeLessThanOrEqual(keep.y);
-
-  const first = await card.getByRole("heading", { level: 2 }).innerText();
-  await card.locator('[data-cover-step="next"]').click();
-  await expect(card.getByRole("heading", { level: 2 })).not.toHaveText(first);
-  await expect(card.getByText(/^2 of \d+$/).locator("visible=true")).toBeVisible();
-  await card.locator('[data-cover-step="prev"]').click();
-  await expect(card.getByRole("heading", { level: 2 })).toHaveText(first);
-
-  // On a phone More and Reply are sheets, every row 44px or more, and closing one puts focus back on its button.
-  const more = card.getByRole("button", { name: "More", exact: true });
-  await more.click();
+  // On a phone More is a sheet, every row 44px or more. It steps between tracks; closing it puts focus back on More.
   const sheet = page.getByRole("dialog", { name: "More" });
+  const first = await heading.innerText();
+  await more.click();
   await expect(sheet.getByRole("button", { name: "Copy link" })).toBeVisible();
   for (const b of await sheet.getByRole("button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await sheet.getByRole("button", { name: "Next track" }).click();
+  await expect(heading).not.toHaveText(first);
+  await expect(card.getByText(/^2 of \d+$/).locator("visible=true")).toBeVisible();
+  await more.click();
+  await sheet.getByRole("button", { name: "Previous track" }).click();
+  await expect(heading).toHaveText(first);
+  await more.click();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(more).toBeFocused();
@@ -193,7 +203,41 @@ test("phone: story bars, cover taps step between tracks clear of the decision, a
   await expect(reply.getByRole("button", { name: "Send reply" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(reply).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, 0));
 
-  await card.locator("[data-card-play]").click();
-  await expect(card.locator("[data-card-play]")).toHaveAccessibleName(/^Pause /);
+  // A press that moves up or down is the page's scroll: it neither decides nor plays.
+  const drag = async (dx: number, dy: number) => {
+    const box = (await hero.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag(6, 120);
+  await expect(heading).toHaveText(first);
+  await expect(play).toHaveAccessibleName(/^Play /);
+  // A short sideways drag springs back and decides nothing.
+  await drag(25, 0);
+  await expect(heading).toHaveText(first);
+  await expect(keepButton).toHaveAttribute("aria-pressed", "false");
+
+  // Past the line to the right keeps the track, the same decision as the Keep button: the next track comes up and
+  // the message, with its Undo, is drawn above the two buttons. Undo puts the track back, undecided.
+  await drag(160, 4);
+  await expect(heading).not.toHaveText(first);
+  const message = card.locator("[data-queue-toasts] [data-toast]");
+  await expect(message).toContainText("added to Prepare for set");
+  await message.getByRole("button", { name: /^Undo/ }).click();
+  await expect(heading).toHaveText(first);
+  await expect(keepButton).toHaveAttribute("aria-pressed", "false");
+
+  // A tap on the card plays the track in the mini player; the card says so. A second tap pauses.
+  await play.click();
+  await expect(play).toHaveAccessibleName(/^Pause /);
+  await expect(card.locator("[data-hero-tag]")).toHaveText("Playing");
+  await expect(page.locator("[data-mini-player]")).toBeVisible();
+  await play.click();
+  await expect(play).toHaveAccessibleName(/^Play /);
 });

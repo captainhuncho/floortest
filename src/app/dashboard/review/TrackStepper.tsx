@@ -3,9 +3,9 @@
 import { useStep, type Step } from "./QueueState";
 
 /**
- * Back and forward through the tracks in this view (owner, 28 Oct), beside "2 of 5". At every width now (redesign,
- * 30 Oct), as the mock has it; wide screens also have the list beside the track and the arrow keys. The card also
- * turns on a sideways swipe (DecisionRail).
+ * Back and forward through the tracks in this view (owner, 28 Oct), in the line above the hero card from 768px up.
+ * Phones step from More (Previous track, Next track) and the list; a sideways swipe on the card decides the track
+ * (direction D, 20 Nov), so it no longer turns the page. The arrow keys and J move too (DecisionRail).
  */
 export function TrackStepper({ fromId, prev, next, position }: { fromId: number; prev: Step; next: Step; position: string | null }) {
   const step = useStep(fromId);

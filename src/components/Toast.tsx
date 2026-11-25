@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -20,15 +20,27 @@ type ShowArgs = { message: string; tone?: Tone; action?: Action };
 type Ctx = { show: (t: ShowArgs) => void; undoLatest: () => boolean };
 
 const ToastContext = createContext<Ctx | null>(null);
-const ToastHostContext = createContext<(el: HTMLElement | null) => void>(() => {});
+type Host = { id: string; el: HTMLElement; rank: number };
+const ToastHostContext = createContext<(id: string, el: HTMLElement | null, rank: number) => void>(() => {});
+
+/** A host inside a modal: it wins over a host in the page behind it, which the modal covers and makes inert. */
+const MODAL_HOST = 1;
+/** A host in the page itself (the Queue draws its messages above Keep and Not for me). */
+export const PAGE_HOST = 0;
 
 /**
  * For a modal that stays open while its own actions show messages (the full player): put `<div ref={useToastHost()} />`
  * inside its `<dialog>`. A modal makes the page behind it inert and covers it, so messages drawn in the page could be
  * neither seen nor pressed; while the host is mounted they are drawn inside the modal, in the same place on screen.
+ *
+ * A page can host its messages too (`useToastHost(PAGE_HOST)`, the Review Queue): they are drawn where its element
+ * sits. With several hosts mounted the highest rank wins, then the one mounted last; when a host goes, the messages
+ * fall back to the next one, or to the bottom of the screen.
  */
-export function useToastHost() {
-  return useContext(ToastHostContext);
+export function useToastHost(rank: number = MODAL_HOST) {
+  const set = useContext(ToastHostContext);
+  const id = useId();
+  return useCallback((el: HTMLElement | null) => set(id, el, rank), [set, id, rank]);
 }
 export const useToast = () => {
   const c = useContext(ToastContext);
@@ -48,7 +60,16 @@ type Clock = { timer: ReturnType<typeof setTimeout> | null; remaining: number; d
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [hosts, setHosts] = useState<Host[]>([]);
+  const setHost = useCallback((id: string, el: HTMLElement | null, rank: number) => {
+    setHosts((all) => {
+      if (all.some((h) => h.id === id && h.el === el)) return all;
+      const rest = all.filter((h) => h.id !== id);
+      return el ? [...rest, { id, el, rank }] : rest;
+    });
+  }, []);
+  // Highest rank, then the one mounted last.
+  const host = hosts.reduce<Host | null>((best, h) => (!best || h.rank >= best.rank ? h : best), null)?.el ?? null;
   // The list lives in a ref too, so show() and the timers work from the current list without side effects in an updater.
   const list = useRef<Toast[]>([]);
   const commit = useCallback((next: Toast[]) => {
