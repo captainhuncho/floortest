@@ -39,17 +39,17 @@ The first FloorTest app: review your queue, keep or pass with a swipe, listen wi
 - Sign-in in the app is by email. Google sign-in is hidden in the app (the website still offers it), so Sign in with Apple is not required (guideline 4.8).
 
 ## App privacy (App Store "nutrition label") / Play Data safety
-Nothing is used for tracking, nothing is sold, and there are no ads. These rows match the app's privacy manifest (`mobile/ios/App/App/PrivacyInfo.xcprivacy`); change both together. Analytics and crash reports run only after the person chooses Accept on the cookie banner (Vercel Web Analytics and Sentry, the same as the website) and are not linked to the account.
+Nothing is used for tracking, nothing is sold, and there are no ads. Keep these rows and the app's privacy manifest (`mobile/ios/App/App/PrivacyInfo.xcprivacy`) the same; change both together. Gap: the manifest still marks product interaction as not linked. FloorTest counts which features each account uses, per day, on its own server (kept about 13 months; linked to the account). Page speed is measured first-party with no account attached (kept 30 days). Anonymous page-visit counts (Vercel Web Analytics) and crash reports (Sentry) run only after the person chooses Accept on the cookie banner and are not linked to the account.
 
 | Data | Collected | Linked to the user | Purpose |
 |---|---|---|---|
 | Name, email | Yes | Yes | Account, app functionality |
 | User content: audio files, artwork, messages | Yes | Yes | App functionality (sending and receiving music) |
 | User ID | Yes | Yes | App functionality |
-| Product interaction (which features are used) | Yes, after Accept | No | Analytics |
+| Product interaction (which features are used) | Yes: first-party feature-use counts per account, kept about 13 months; anonymous page-visit counts after Accept | Yes | Analytics |
 | Purchases | Yes, once in-app purchases ship | Yes | App functionality |
 | Crash data | Yes, after Accept | No | App functionality |
-| Performance data (slow pages) | Yes, after Accept | No | App functionality |
+| Performance data (page speed, slow pages) | Yes: first-party speed records without an account (30 days); slow-page reports after Accept | No | App functionality |
 | Location, contacts, photos, health, browsing history | No | n/a | n/a |
 
 Play Data safety also asks:
