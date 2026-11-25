@@ -20,6 +20,16 @@ Platform operators see live PostgreSQL size, connections, version and applied mi
 
 Where: ops → Platform → Database
 
+## Ops → Speed (Developer; Web Vitals added 25 Nov 2026)
+How fast FloorTest is for real visitors over the last 7 days, as 75th percentiles, filtered by phone, tablet or desktop.
+`src/components/TapSpeed.tsx` measures on the live site only and posts to `/api/tap-speed`; rows sit in `tap_timings`
+(no accounts or IP addresses, kept 30 days, capped per connection and per day). Two kinds are FloorTest's own and work in
+every browser, iPhone Safari included: taps (tap or key press to the screen reacting) and page changes inside the app.
+The rest are Google's Web Vitals, measured with the `web-vitals` library (the same one Vercel Speed Insights uses), sent
+to our own endpoint and never to a third party: server response (TTFB), first content (FCP, kind `load`), main content
+(LCP), layout shift (CLS, stored x1000) and response to taps (INP). Thresholds are Google's. Each measure is sent when it
+is final, so a slow page someone leaves early still counts. A page restored from the back/forward cache is left out.
+
 ## Site lock (switch `site_lock`, on by default; 13 Nov)
 
 The coming-soon gate's on/off, in Admin → Feature switches (super admin with two-step sign-in; every flip in the admin log). On: floortest.app shows only Coming soon until a visitor enters the site password, signs in or follows a live invite; receiving links, receipts, legal pages and Contact stay open. Off: the site is open to everyone, no password asked. Turning it on again re-locks every signed-out browser (old passes stop working); people signed in keep working (owner, 14 Nov). The password itself stays in `SITE_PASSWORD`; without it the site is open whatever the switch says. If the switch can't be read the site stays locked. Previews never lock. Turning it off on production is the owner's own step. **How the gate looks (owner, 17 Nov, option 55):** option 54's club photo and glass (`src/app/coming-soon/`, the scene and tokens shared from `src/app/(auth)/`). Desktop: the photo fills the page; FloorTest and Beta at the top left, "Already have an account? Log in" (to `/login`) at the top right; at the left the eyebrow "Invite-only beta", "Coming soon" as the one big line, the line about the password, the field "Have the password?", Enter (lime) and Join the waitlist (glass); dark glass at night, the words straight on the day photo by day. Phones: the photo in the top part and one frosted sheet at the bottom holding the same, which paints before the photo. A wrong password shows "That password isn't right." under the field (read out) and keeps what was typed. Join the waitlist swaps the form for the waitlist in the same panel (desktop) or as a plain full screen (phones; the photo comes back on "You're on the list"); same questions, bot check and answer. Reduce Motion stills the photo and the dot. **Launch order (owner, 14 Nov):** lock off first with **Open sign-up** still off, so the home page offers the waitlist and only personal invites open accounts; Open sign-up is turned on later, after the waitlist.

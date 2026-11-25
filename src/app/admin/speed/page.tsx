@@ -5,15 +5,23 @@ const DAY = 86_400_000;
 
 export const metadata = { title: "Speed — FloorTest admin" };
 
-/** Thresholds per measure: taps should feel instant; page changes and first loads follow the web's 1 s / 2.5 s norms. */
+/**
+ * Thresholds per measure: taps should feel instant; page changes follow the web's 1 s / 2.5 s norm; the rest are
+ * Google's own Web Vitals thresholds (measured with the web-vitals library). CLS is stored x1000 and has no unit.
+ */
 const KINDS = {
-  tap: { title: "Taps", what: "From a tap or key press to the screen reacting.", good: 200, poor: 500, by: "Page" },
+  tap: { title: "Taps", what: "From a tap or key press to the screen reacting. Measured on every browser, iPhone Safari included.", good: 200, poor: 500, by: "Page" },
+  inp: { title: "Response to taps (INP)", what: "Google's measure of the slowest tap or key response on a page. Not reported by every browser.", good: 200, poor: 500, by: "Page" },
   nav: { title: "Page changes", what: "From tapping a link to the next page showing, inside the app.", good: 1000, poor: 2500, by: "Destination page" },
-  load: { title: "First load", what: "From opening a page fresh (a link, a bookmark, a reload) to its first content on screen.", good: 1800, poor: 3000, by: "Page" },
+  ttfb: { title: "Server response (TTFB)", what: "From opening a page fresh to the first byte back from the server.", good: 800, poor: 1800, by: "Page" },
+  load: { title: "First content (FCP)", what: "From opening a page fresh (a link, a bookmark, a reload) to its first content on screen.", good: 1800, poor: 3000, by: "Page" },
+  lcp: { title: "Main content (LCP)", what: "From opening a page fresh to its largest piece of content on screen.", good: 2500, poor: 4000, by: "Page" },
+  cls: { title: "Layout shift (CLS)", what: "How much the page jumps around while it loads. Lower is steadier.", good: 100, poor: 250, by: "Page" },
 } as const;
 type Kind = keyof typeof KINDS;
 
-const fmt = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`);
+const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`);
+const fmt = (k: Kind, v: number) => (k === "cls" ? (v / 1000).toFixed(2) : fmtMs(v));
 
 /** How fast FloorTest feels for real visitors, from the TapSpeed reporter. Works in Safari too. */
 export default async function Speed({ searchParams }: { searchParams: Promise<{ device?: string }> }) {
@@ -78,9 +86,9 @@ export default async function Speed({ searchParams }: { searchParams: Promise<{ 
           return (
             <a key={k} href={`#${k}`} className="rounded-md border border-line p-4 hover:border-mute">
               <p className="label">{K.title}</p>
-              <p className={`mt-1 text-2xl font-bold tnum ${total?.n ? tone(p75, K) : ""}`}>{total?.n ? fmt(p75) : "—"}</p>
+              <p className={`mt-1 text-2xl font-bold tnum ${total?.n ? tone(p75, K) : ""}`}>{total?.n ? fmt(k, p75) : "—"}</p>
               <p className="mt-1 text-xs text-mute">
-                {total?.n ? `${verdict(p75, K)} · ${total.n} measured · ${Math.round(((total.slow ?? 0) / total.n) * 100)}% over ${fmt(K.good)}` : "Nothing measured yet"}
+                {total?.n ? `${verdict(p75, K)} · ${total.n} measured · ${Math.round(((total.slow ?? 0) / total.n) * 100)}% over ${fmt(k, K.good)}` : "Nothing measured yet"}
               </p>
             </a>
           );
@@ -94,7 +102,7 @@ export default async function Speed({ searchParams }: { searchParams: Promise<{ 
               {K.title}, slowest first
             </h2>
             <p className="text-sm text-mute">
-              {K.what} Good under {fmt(K.good)}; poor over {fmt(K.poor)}.
+              {K.what} Good under {fmt(k, K.good)}; poor over {fmt(k, K.poor)}.
             </p>
           </div>
           <div className="overflow-x-auto rounded-md border border-line">
@@ -112,8 +120,8 @@ export default async function Speed({ searchParams }: { searchParams: Promise<{ 
                   <tr key={p.path}>
                     <td className="px-3 py-2 font-mono text-xs">{p.path}</td>
                     <td className="px-3 py-2 text-right tnum">{p.n}</td>
-                    <td className={`px-3 py-2 text-right tnum ${tone(Number(p.p75), K)}`}>{fmt(Number(p.p75))}</td>
-                    <td className="px-3 py-2 text-right tnum text-mute">{fmt(Number(p.worst))}</td>
+                    <td className={`px-3 py-2 text-right tnum ${tone(Number(p.p75), K)}`}>{fmt(k, Number(p.p75))}</td>
+                    <td className="px-3 py-2 text-right tnum text-mute">{fmt(k, Number(p.worst))}</td>
                   </tr>
                 ))}
                 {!pages.length && (
@@ -134,7 +142,7 @@ export default async function Speed({ searchParams }: { searchParams: Promise<{ 
                     <span className="font-medium">{t.target || "page"}</span> <span className="font-mono text-xs text-mute">{t.path}</span>
                   </span>
                   <span className={`tnum ${tone(Number(t.p75), K)}`}>
-                    {fmt(Number(t.p75))} <span className="text-mute">· {t.n} taps</span>
+                    {fmt(k, Number(t.p75))} <span className="text-mute">· {t.n} taps</span>
                   </span>
                 </li>
               ))}
