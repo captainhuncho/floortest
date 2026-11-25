@@ -16,16 +16,50 @@ test("laptop: the hero card has no wave, the playlist plays and sorts, typing ne
   await expect(card.locator("[data-card-play]")).toHaveAccessibleName(/^Play /);
   await expect(card.locator("[data-hero-tag]")).toContainText("to play");
 
-  // Not for me on the left, Keep on the right (the way the card swipes); only More sits above the card.
+  // Hero card on review card option 1 (owner, 20 Nov): Not for me on the left, Keep on the right (the way the card
+  // swipes); Info and More sit above the card. There is no fold, and nothing on the card itself moves, reports or deletes.
   const decision = card.getByRole("group", { name: "Decision" }).getByRole("button");
   await expect(decision.first()).toHaveText(/Not for me/);
   await expect(decision.nth(1)).toHaveText(/Keep/);
   await expect(card.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
   await expect(card.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
+  await expect(card.locator("details[data-panel-details]")).toHaveCount(0);
+  for (const name of ["Move", "Report", "Delete"]) await expect(card.getByRole("button", { name, exact: true })).toHaveCount(0);
+  // The sender is one grey line of words; the signals carry no pill boxes.
+  await expect(card.locator("[data-sender-line]")).toHaveText(/^From .+, (verified|Unverified email)/);
+
+  // Info opens a drawer beside the card, not a modal: no dialog is open, and R still opens Reply from the page.
+  const info = card.getByRole("button", { name: "Track and sender info" });
+  const drawer = card.getByRole("complementary", { name: "Track and sender info" });
+  await hydrated(info);
+  await expect(info).toHaveAttribute("aria-expanded", "false");
+  await info.click();
+  await expect(info).toHaveAttribute("aria-expanded", "true");
+  await expect(drawer.getByRole("tab", { name: "Track" })).toHaveAttribute("aria-selected", "true");
+  for (const row of ["Format", "Received", "Listened", "Downloaded", "Kept until"]) await expect(drawer.getByText(row, { exact: true })).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  // The arrow keys move between the tabs; the Sender tab holds the sender's record.
+  await drawer.getByRole("tab", { name: "Track" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(drawer.getByRole("tab", { name: "Sender" })).toBeFocused();
+  await expect(drawer.getByRole("tab", { name: "Sender" })).toHaveAttribute("aria-selected", "true");
+  await expect(drawer.getByText("Full history →")).toBeVisible();
+  await expect(drawer.getByText("Sent before", { exact: true })).toBeVisible();
+  await page.keyboard.press("r");
+  await expect(page.getByRole("dialog", { name: /^Reply to / })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: /^Reply to / })).toBeHidden();
+  // The drawer remembers open or closed and its last tab on this device.
+  await page.reload();
+  await expect(drawer.getByRole("tab", { name: "Sender" })).toHaveAttribute("aria-selected", "true");
+  await hydrated(info);
+  await info.click();
+  await expect(drawer).toBeHidden();
+  await expect(info).toHaveAttribute("aria-expanded", "false");
 
   // Reply is a layer, opened from More: the panel opens with the cursor in the box. Letter keys typed there are text,
   // never a decision; Escape closes it, keeps the text and puts focus back on More.
-  const title = await card.getByRole("heading", { level: 2 }).innerText();
+  const title = await card.locator('h2[id^="track-h-"]').innerText();
   const replyButton = card.getByRole("button", { name: "More", exact: true });
   const openReply = async () => {
     await replyButton.click();
@@ -40,7 +74,7 @@ test("laptop: the hero card has no wave, the playlist plays and sorts, typing ne
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(replyButton).toBeFocused();
-  await expect(card.getByRole("heading", { level: 2 })).toHaveText(title);
+  await expect(card.locator('h2[id^="track-h-"]')).toHaveText(title);
   await expect(card.getByRole("button", { name: /Keep/ })).toHaveAttribute("aria-pressed", "false");
   // With focus on a button in the panel (not in the box), K and X still belong to the panel: nothing is decided.
   await openReply();
@@ -73,7 +107,10 @@ test("laptop: the hero card has no wave, the playlist plays and sorts, typing ne
   await more.click();
   const menu = page.getByRole("menu", { name: "More" });
   const items = menu.getByRole("menuitem");
-  await expect(items).toHaveText(["Next track", "Undo last decision", "Reply", "Download", "Add a note", "Move", "Copy link", "Details", "Report", "Delete"]);
+  await expect(items).toHaveText(["Next track", "Undo last decision", "Reply", "Download", "Add a note", "Move to callout…", "Copy link", "Report", "Delete"]);
+  // Report and Delete sit last, under the one divider.
+  await expect(menu.getByRole("separator")).toHaveCount(1);
+  expect(await menu.locator('[role="separator"] + [role="menuitem"]').innerText()).toBe("Report");
   // It opens on its first item; the arrows wrap, Home and End jump to the ends.
   await expect(items.first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -93,21 +130,35 @@ test("laptop: the hero card has no wave, the playlist plays and sorts, typing ne
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
-  // Its items go to what the page already has: the private note opens in the Sender card (owner, 18 Nov) with the
-  // cursor in it, and Report opens Details.
+  // Add a note opens Info on the Sender tab with the cursor in the private note.
   await more.click();
   await menu.getByRole("menuitem", { name: "Add a note" }).click();
+  await expect(drawer.getByRole("tab", { name: "Sender" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Private note, never sent to the sender")).toBeFocused();
+  await info.click();
+  await expect(drawer).toBeHidden();
+  // Report, Move to callout and Delete each open their own layer; closing one puts focus back on More.
   await more.click();
   await menu.getByRole("menuitem", { name: "Report" }).click();
-  await expect(page.getByRole("group", { name: "Report this track" })).toBeVisible();
-  // Details and Move go to the card's own controls. Tab closes the menu.
+  const report = page.getByRole("dialog", { name: "Report" });
+  await expect(report.getByRole("group", { name: "Report this track" })).toBeVisible();
+  await report.getByRole("button", { name: "Cancel" }).click();
+  await expect(report).toBeHidden();
+  await expect(more).toBeFocused();
   await more.click();
-  await menu.getByRole("menuitem", { name: "Details" }).click();
-  await expect(card.locator("details[data-panel-details] summary")).toBeFocused();
+  await menu.getByRole("menuitem", { name: "Move to callout…" }).click();
+  const move = page.getByRole("dialog", { name: "Move to callout" });
+  await expect(move.getByRole("combobox", { name: "Callout" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(move).toBeHidden();
+  await expect(more).toBeFocused();
   await more.click();
-  await menu.getByRole("menuitem", { name: "Move" }).click();
-  await expect(card.locator('[id^="move-"]')).toBeFocused();
+  await menu.getByRole("menuitem", { name: "Delete" }).click();
+  const del = page.getByRole("dialog", { name: "Delete this file now?" });
+  await expect(del.getByRole("button", { name: "Delete file" })).toBeVisible();
+  await del.getByRole("button", { name: "Cancel" }).click();
+  await expect(del).toBeHidden();
+  // Tab closes the menu.
   await more.click();
   await expect(items.first()).toBeFocused();
   await page.keyboard.press("Tab");
@@ -125,7 +176,7 @@ test("laptop: the hero card has no wave, the playlist plays and sorts, typing ne
 
   // None of the keys pressed with a layer open saved a decision: the same track is still first and undecided.
   await page.reload();
-  await expect(card.getByRole("heading", { level: 2 })).toHaveText(title);
+  await expect(card.locator('h2[id^="track-h-"]')).toHaveText(title);
   await expect(card.getByRole("button", { name: /Keep/ })).toHaveAttribute("aria-pressed", "false");
 
   // The BPM head sorts the rows on the page, up then down.
@@ -148,7 +199,7 @@ test("laptop: the hero card has no wave, the playlist plays and sorts, typing ne
   await expect(page.locator("[data-player-bar]").getByRole("button", { name: /^Pause / })).toBeVisible();
 });
 
-test("phone: the hero card plays, More steps between tracks, a drag decides and a scroll does not", async ({ page }) => {
+test("phone: the hero card plays, Info and More are sheets, More steps between tracks, a drag decides and a scroll does not", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, "demo@floortest.test");
@@ -175,6 +226,24 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   // The first screen holds all of it: the decision is above the tab bar without scrolling.
   expect(keep.y + keep.height).toBeLessThanOrEqual((await page.locator("[data-tabbar]").boundingBox())!.y);
 
+  // Info sits beside More above the card, 44px or more too.
+  const info = card.getByRole("button", { name: "Track and sender info" });
+  const infoBox = (await info.boundingBox())!;
+  expect(Math.min(infoBox.width, infoBox.height)).toBeGreaterThanOrEqual(44);
+
+  // Info is a bottom sheet here: it opens on Track, Sender is its second tab, Escape closes it and focus goes back.
+  await hydrated(info);
+  await info.click();
+  const infoSheet = page.getByRole("dialog", { name: "Track and sender info" });
+  await expect(infoSheet.getByRole("tab", { name: "Track" })).toHaveAttribute("aria-selected", "true");
+  await expect(infoSheet.getByText("Format", { exact: true })).toBeVisible();
+  for (const t of await infoSheet.getByRole("tab").all()) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await infoSheet.getByRole("tab", { name: "Sender" }).click();
+  await expect(infoSheet.getByText("Full history →")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(infoSheet).toBeHidden();
+  await expect(info).toBeFocused();
+
   // On a phone More is a sheet, every row 44px or more. It steps between tracks; closing it puts focus back on More.
   const sheet = page.getByRole("dialog", { name: "More" });
   const first = await heading.innerText();
@@ -191,11 +260,15 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(more).toBeFocused();
-  // An item picked from the sheet keeps focus where it sent it: the sheet closing doesn't pull it back to More.
+  // An item picked from the sheet keeps focus where it sent it: Add a note opens Info on Sender with the cursor in the
+  // note, and the More sheet closing doesn't pull it back.
   await more.click();
   await sheet.getByRole("button", { name: "Add a note" }).click();
   await expect(sheet).toBeHidden();
+  await expect(infoSheet.getByRole("tab", { name: "Sender" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Private note, never sent to the sender")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(infoSheet).toBeHidden();
   await more.click();
   await sheet.getByRole("button", { name: "Reply" }).click();
   const reply = page.getByRole("dialog", { name: /^Reply to / });
