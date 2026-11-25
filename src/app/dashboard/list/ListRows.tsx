@@ -68,8 +68,11 @@ export function ListRows({
   numbered = false,
   collections = [],
   title,
+  open: linked = null,
 }: {
   rows: ListRow[];
+  /** A track the address names: selected, opened and scrolled to when the list arrives. */
+  open?: number | null;
   statusTag?: boolean;
   numbered?: boolean;
   collections?: { id: number; name: string }[];
@@ -79,8 +82,20 @@ export function ListRows({
   const player = usePlayer();
   useRenderProbe("ListRows");
   const toast = useToast();
-  const [selected, setSelected] = useState<number | null>(null);
-  const [expanded, setExpanded] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(linked);
+  const [expanded, setExpanded] = useState<number | null>(linked);
+  // A track opened by its link keeps the cursor out of the reply box, so Space, K and X still work on arrival.
+  const [quiet, setQuiet] = useState<number | null>(linked);
+  const [linkedSeen, setLinkedSeen] = useState(linked);
+  if (linkedSeen !== linked) {
+    setLinkedSeen(linked);
+    if (linked) {
+      setSelected(linked);
+      setExpanded(linked);
+      setQuiet(linked);
+    }
+  }
+  if (quiet !== null && expanded !== quiet) setQuiet(null);
   const [decisions, setDecisions] = useState<Record<number, Decision | null>>({});
   const [, start] = useTransition();
   const queue = rows.map(toPlayer);
@@ -104,6 +119,10 @@ export function ListRows({
     setRowsSeen(rows);
     setDecisions({});
   }
+
+  useEffect(() => {
+    if (linked) listRef.current?.querySelector<HTMLElement>(`[data-row="${linked}"]`)?.scrollIntoView({ block: "center" });
+  }, [linked]);
 
   const decisionOf = (r: ListRow) => (r.id in decisions ? decisions[r.id] : r.decision);
 
@@ -414,7 +433,7 @@ export function ListRows({
 
               {open && !picking && (
                 <div className="hidden md:block">
-                  <Expanded row={r} decision={decision} onClose={() => setExpanded(null)} />
+                  <Expanded row={r} decision={decision} focus={quiet !== r.id} onClose={() => setExpanded(null)} />
                 </div>
               )}
             </li>
@@ -452,12 +471,16 @@ export function ListRows({
 
 const fmtCount = (n: number) => `${n} track${n === 1 ? "" : "s"}`;
 
-function Expanded({ row: r, decision, onClose }: { row: ListRow; decision: Decision | null; onClose: () => void }) {
+function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision: Decision | null; focus: boolean; onClose: () => void }) {
   const toast = useToast();
   const [pending, start] = useTransition();
   const form = useRef<HTMLFormElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => area.current?.focus(), []);
+  // Read once, when the row opens.
+  const [focusOnOpen] = useState(focus);
+  useEffect(() => {
+    if (focusOnOpen) area.current?.focus();
+  }, [focusOnOpen]);
 
   return (
     <div className="mx-2 mb-2 grid gap-5 rounded-[12px] border border-line bg-well p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -484,7 +507,8 @@ function Expanded({ row: r, decision, onClose }: { row: ListRow; decision: Decis
           {r.mixLabel && ` · ${r.mixLabel}`} · {decisionLabel(decision)} ·{" "}
           {r.played ? "Listened" : "Not listened"} · {r.downloaded ? "Downloaded" : "Not downloaded"}
         </p>
-        <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className="inline-block underline underline-offset-4 hover:text-lime">
+        {/* The Queue is parked from 1024px: there this row is the full review. */}
+        <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className="inline-block underline underline-offset-4 hover:text-lime lg:hidden">
           Open full review →
         </Link>
       </div>

@@ -13,6 +13,8 @@ import { toPlayer } from "@/lib/player-track";
 import { SubmissionsList } from "../list/SubmissionsList";
 import type { Row } from "../TrackList";
 import { UpNext } from "./UpNext";
+import { DesktopList } from "./DesktopList";
+import Loading from "./loading";
 import { ViewToggle } from "../ViewToggle";
 import { FilterMenu } from "../list/FilterMenu";
 import { StatusTabs } from "./StatusTabs";
@@ -135,6 +137,12 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
   const prevRow = idx > 0 ? rows[idx - 1] : undefined;
   const totalActive = collections.reduce((n, c) => n + c.count, 0);
 
+  // Desktop shows the List only (see DesktopList): the same collection, status, search and open track, in the List.
+  // An empty desk stays here at every width: there is no queue to park, and this page has the first steps.
+  const listParams = new URLSearchParams({ view: "list" });
+  for (const [k, v] of Object.entries({ c: sp.c, s: sp.s && sp.s !== "all" ? status : undefined, q: search || undefined, t: sp.t })) if (v) listParams.set(k, v);
+  const desktopList = totalActive > 0 || !!search;
+
   const tabLabel = STATUSES.find(([k]) => k === status)![1];
   // Says how the list is sorted, matching the query's ORDER BY above.
   const orderWords = status === "review" ? "Oldest first" : status === "all" ? "Newest first" : "Latest decisions first";
@@ -210,7 +218,16 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     // hint, Keep and Not for me), then the head, tabs and filters, then the playlist (Up next). One order at every
     // width. QueueState shows a tapped or next track at once, before the server's page arrives.
     <QueueState servedId={selected?.id ?? null} status={status}>
-      <div className="page-gutter py-4 sm:py-6">
+      {desktopList && (
+        <>
+          <DesktopList href={`/dashboard/review?${listParams}`} />
+          {/* A wide window sees the loading shape for the moment before the List arrives, never the Queue. */}
+          <div className="hidden lg:block">
+            <Loading />
+          </div>
+        </>
+      )}
+      <div className={`page-gutter py-4 sm:py-6 ${desktopList ? "lg:hidden" : ""}`}>
         <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3.5 xl:max-w-[1360px]">
           {(hero || clear) && <h1 className="sr-only">Review Queue</h1>}
           {!hero && !clear && head}
