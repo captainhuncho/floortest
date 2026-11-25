@@ -212,8 +212,8 @@ export function emailHtml(subject: string, body: string, kind: Kind, details?: [
     parts.splice(button >= 0 ? button : list >= 0 ? list + 1 : parts.length, 0, renderDetails(details));
   }
   const preheader = blocks.find((b) => b.kind === "p" && !/^(Hi|Hello)\b[^.]*,$/.test(b.lines[0]))?.lines.join(" ").slice(0, 140) ?? "";
-  // A code shown in its own block isn't repeated in the headline. Code subjects no longer carry the code (owner, 29 Oct:
-  // no repetition, and no code on lock screens), but an email already queued with "123456 is your…" still reads right.
+  // A code shown in its own block isn't repeated in the headline. Code subjects lead with the code ("123456 is your…")
+  // so iPhone Mail's AutoFill offers the code, not a word (owner, 25 Nov; on 29 Oct they had been left out of subjects).
   const code = blocks.find((b) => b.kind === "code")?.lines[0];
   let headline = subject.replace(/\s+[—–-]\s+FloorTest$/, "");
   if (code && headline.includes(code)) headline = headline.replace(`${code} is your `, "Your ").replace(code, "").replace(/\s{2,}/g, " ").trim();
