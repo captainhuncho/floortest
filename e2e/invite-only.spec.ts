@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 /**
  * Sign-up invite-only, as the live beta is (run: npm run e2e:invite-only). Every "Claim your link" a new visitor meets
@@ -27,9 +27,10 @@ test("phone claim bar: Request an invite takes the typed link to the waitlist", 
     const hero = document.querySelector('[data-claim="hero"]')!.getBoundingClientRect();
     window.scrollTo(0, window.scrollY + hero.bottom + 200);
   });
-  const bar = page.getByRole("button", { name: "Request an invite" });
+  // The claim bar's button (the waitlist form's own submit has the same words).
+  const bar = page.locator(".h1e-bar").getByRole("button", { name: "Request an invite" });
+  // The hero and end claim boxes keep "Claim your link": in invite mode their button already goes to the waitlist.
   await expect(bar).toBeVisible();
-  await expect(page.getByRole("button", { name: "Claim your link", exact: true }).filter({ visible: true })).toHaveCount(0);
   await bar.click();
   const name = page.locator('#waitlist input[name="name"]');
   await expect(name).toBeFocused();
@@ -44,6 +45,8 @@ test("log in: new visitors go to the waitlist, an invite still reaches sign-up",
   await page.waitForURL(/\/#waitlist$/);
   await expect(page.locator("#waitlist form")).toBeInViewport();
 
+  // The form's own footer shows on phones (the desktop frame shows the top row instead).
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");
   await expect(page.getByText("Have an invite?")).toBeVisible();
   await page.getByRole("link", { name: "Sign up", exact: true }).click();

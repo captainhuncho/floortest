@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 /**
  * With sign-up open (the main run), "Claim your link" stays as it was: the wide header goes to the hero's claim box and
