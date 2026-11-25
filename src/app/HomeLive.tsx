@@ -13,6 +13,33 @@ import { coverSrc, REVIEW_TRACKS, TRACKS } from "./homeSample";
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/**
+ * Invite-only: takes a visitor to the waitlist form and starts them on its first field, carrying the link name they typed
+ * (as the claim box does). Without JavaScript the link's own #waitlist does the scrolling.
+ */
+function toWaitlist(name: string) {
+  window.dispatchEvent(new CustomEvent("floortest:claim", { detail: name }));
+  document.getElementById("waitlist")?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
+  setTimeout(() => document.querySelector<HTMLInputElement>('#waitlist input[name="name"]')?.focus({ preventScroll: true }), 500);
+}
+
+/** The wide header's main button while sign-up is invite-only: "Request an invite", to the waitlist. */
+export function InviteLink({ className }: { className: string }) {
+  const { name } = useClaim();
+  return (
+    <a
+      href="#waitlist"
+      className={className}
+      onClick={(e) => {
+        e.preventDefault();
+        toWaitlist(name);
+      }}
+    >
+      Request an invite
+    </a>
+  );
+}
+
 /** Loop timing (spec): one card every 0.7 s, all hold 10 s, fade out over 0.7 s, 1 s of quiet, again. */
 const STEP_MS = 700;
 const HOLD_MS = 10_000;
@@ -250,9 +277,9 @@ export function LitOnView({ className, children }: { className?: string; childre
 /**
  * Phones only: the claim bar in the thumb zone. It shows once the hero's claim box has scrolled off the top and hides
  * while the end claim box or the waitlist form is in view (it must never sit on a form). Its button takes you back to
- * the hero's field.
+ * the hero's field, or, while sign-up is invite-only, to the waitlist form ("Request an invite").
  */
-export function ClaimBar({ host }: { host: string }) {
+export function ClaimBar({ host, inviteOnly }: { host: string; inviteOnly: boolean }) {
   const { name } = useClaim();
   const [heroGone, setHeroGone] = useState(false);
   const [formSeen, setFormSeen] = useState(false);
@@ -294,8 +321,8 @@ export function ClaimBar({ host }: { host: string }) {
         <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-mute">
           {host}/<span className="text-bone">{name || "yourname"}</span>
         </span>
-        <button type="button" tabIndex={show ? 0 : -1} onClick={toHero} className="h1e-fill min-h-[46px] rounded-full px-[18px] text-[15px] font-semibold">
-          Claim your link
+        <button type="button" tabIndex={show ? 0 : -1} onClick={inviteOnly ? () => toWaitlist(name) : toHero} className="h1e-fill min-h-[46px] rounded-full px-[18px] text-[15px] font-semibold">
+          {inviteOnly ? "Request an invite" : "Claim your link"}
         </button>
       </div>
     </div>
