@@ -19,7 +19,7 @@ export function pageOf(path: string) {
 /** The first part of every page FloorTest serves (src/app, with the (auth) group's pages); anything else is /other. */
 const ROUTES = new Set([
   "c", "coming-soon", "confirm-email", "contact", "content-rules", "cookies", "dashboard", "invite", "join", "law-enforcement",
-  "licenses", "newsletter", "pricing", "privacy", "privacy-choices", "receipt", "security", "sent", "subprocessors", "takedown",
+  "licenses", "newsletter", "pricing", "privacy", "privacy-choices", "receipt", "security", "sent", "takedown",
   "terms", "trust", "unsubscribe", "verify-email", "waitlist", "forgot", "login", "reset", "restore", "signed-out", "signup",
 ]);
 

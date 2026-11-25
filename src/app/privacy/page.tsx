@@ -109,8 +109,8 @@ export default async function Privacy() {
         [
           "Who processes data for us",
           [
-            "FloorTest runs on providers acting on our instructions: Vercel (hosting, run from London), Neon (database, London), Cloudflare R2 (audio files and cover photos, private storage) and Resend (email delivery). Files are only ever served through short-lived, signed links. The full list, including Sentry, is on our Sub-processors page at /subprocessors.",
-            "Vercel, Neon, Cloudflare, Resend and Sentry are US companies, so some data may be handled in the United States. Data about UK and EU users can also be handled outside those regions. Where it goes to the US we rely on the UK–US data bridge or the standard contractual safeguards those providers offer.",
+            "FloorTest runs on service providers acting on our instructions: hosting, database, private file storage, email delivery, error reporting, bot checks on public forms and anonymous page-visit counts. Files are only ever served through short-lived, signed links.",
+            "Your data may be handled outside the country where you live. Where that happens, we rely on recognised legal safeguards offered by those providers, such as standard contractual clauses.",
           ],
         ],
         [
