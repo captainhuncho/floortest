@@ -29,7 +29,7 @@ npm run dev
 
 Open http://localhost:3000. Demo login: `demo@floortest.test` / `floortest-demo` (local only); the demo link is `/maxwell`.
 
-No services to install: locally the app runs on embedded Postgres (PGlite) and a folder for files, both under `./data`, and emails are logged instead of sent. Stop the dev server before `npm run seed` or any script that opens `./data` (the embedded database is single-process); for experiments use a scratch `DATA_DIR`. Node 22.5+.
+No services to install: locally the app runs on embedded Postgres (PGlite) and a folder for files, both under `./data`, and emails are logged instead of sent. Stop the dev server before `npm run seed` or any script that opens `./data` (the embedded database is single-process); for experiments use a scratch `DATA_DIR`. Node 24 (pinned in package.json `engines`; CI and Vercel use the same).
 
 ## Commands
 

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
+import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
+import { vitalRow } from "@/lib/vitals";
 
 const MAX_PER_PAGE = 30;
 /** A page change that takes longer than this is treated as abandoned, not slow. */
 const NAV_GIVE_UP_MS = 15_000;
-type Kind = "tap" | "nav" | "load";
 
 /** What was tapped, without personal content: a button's short label, or just the kind of control. */
 function label(el: Element | null) {
@@ -26,12 +27,13 @@ function label(el: Element | null) {
  * Speed for real visitors, including iPhone Safari (which has no INP API):
  * - tap: from a tap or key press to the next frame the browser paints;
  * - nav: from tapping a link to the next page showing (in-app page changes);
- * - load: from opening a page fresh to its first content on screen.
+ * - load, lcp, cls, inp, ttfb: Google's page measures, from web-vitals (reported as soon as each is final, so a slow
+ *   page someone gives up on still counts).
  * Batched and sent when the page is hidden.
  */
 export function TapSpeed() {
   useEffect(() => {
-    const batch: { kind: Kind; path: string; target: string; ms: number }[] = [];
+    const batch: { kind: string; path: string; target: string; ms: number }[] = [];
     let sent = 0;
     const device = matchMedia("(pointer: coarse)").matches ? (Math.min(screen.width, screen.height) >= 700 ? "tablet" : "phone") : "desktop";
     const ua = navigator.userAgent;
@@ -94,15 +96,20 @@ export function TapSpeed() {
       requestAnimationFrame(watch);
     };
 
-    // First load of this page: when its first content appeared (paint timing works in Safari too).
-    const recordLoad = () => {
-      const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime;
-      const nav0 = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-      const ms = Math.round(fcp ?? nav0?.domContentLoadedEventEnd ?? 0);
-      if (ms > 0 && ms < 60_000 && nav0?.type !== "back_forward") batch.push({ kind: "load", path: location.pathname, target: "page", ms });
+    // Google's measures. LCP, CLS and INP are final only when the page is hidden; they arrive together then, so one
+    // send after the current task carries all three.
+    const onVital = (m: Metric) => {
+      const row = vitalRow(m, location.pathname);
+      if (!row) return;
+      batch.push(row);
+      if (document.visibilityState === "hidden") queueMicrotask(flush);
+      else if (batch.length >= 10) flush();
     };
-    if (document.readyState === "complete") recordLoad();
-    else addEventListener("load", recordLoad, { once: true });
+    onFCP(onVital);
+    onLCP(onVital);
+    onCLS(onVital);
+    onINP(onVital);
+    onTTFB(onVital);
     const onHide = () => document.visibilityState === "hidden" && flush();
     addEventListener("pointerup", onInput, true);
     addEventListener("click", onClick, true);
@@ -112,7 +119,6 @@ export function TapSpeed() {
     return () => {
       removeEventListener("pointerup", onInput, true);
       removeEventListener("click", onClick, true);
-      removeEventListener("load", recordLoad);
       removeEventListener("keydown", onInput, true);
       document.removeEventListener("visibilitychange", onHide);
       removeEventListener("pagehide", flush);

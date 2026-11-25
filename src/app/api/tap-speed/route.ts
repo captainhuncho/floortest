@@ -7,6 +7,9 @@ export const runtime = "nodejs";
 
 const clean = (s: unknown, n: number) => String(s ?? "").replace(/[^\w\s\-.:/'’&]/g, "").slice(0, n);
 
+/** Each kind of timing and its ceiling. CLS is stored x1000 (no unit); the rest are milliseconds. */
+export const KIND_MAX: Record<string, number> = { tap: 10_000, inp: 10_000, nav: 60_000, load: 60_000, lcp: 60_000, ttfb: 60_000, cls: 10_000 };
+
 /**
  * Anyone can send timings, so the table is bounded: 10 beacons a minute per connection, BEACONS_PER_IP_A_DAY a day per
  * connection, and site-wide at most BEACONS_A_DAY (each up to 30 rows, kept 30 days), far above real use. Over any of
@@ -33,9 +36,9 @@ export async function POST(req: Request) {
   // Up to 30 timings per beacon, saved in one insert rather than one per row.
   const rows: unknown[][] = [];
   for (const it of items as { kind?: unknown; path?: unknown; target?: unknown; ms?: unknown }[]) {
-    const kind = it?.kind === "nav" || it?.kind === "load" ? it.kind : "tap";
+    const kind = typeof it?.kind === "string" && Object.hasOwn(KIND_MAX, it.kind) ? it.kind : "tap";
     const ms = Math.round(Number(it?.ms));
-    if (!Number.isFinite(ms) || ms < 0 || ms > (kind === "tap" ? 10_000 : 60_000) || typeof it?.path !== "string") continue;
+    if (!Number.isFinite(ms) || ms < 0 || ms > KIND_MAX[kind] || typeof it?.path !== "string") continue;
     rows.push([t, kind, pageOf(it.path).slice(0, 120), clean(it.target, 30), ms, device, browser]);
   }
   if (rows.length)
