@@ -47,18 +47,32 @@ export const LOCK_LAST_GOOD_MS = 30_000;
 /** A generation no pass is ever made for: used when the switch can't be read, so the site stays locked for everyone. */
 const UNREADABLE = "unreadable";
 
-let cached: { read: LockRead; at: number; ok: boolean } | null = null;
-let lastGood: { read: LockRead; at: number } | null = null;
-/** One read at a time, shared by every request that arrives while it runs. */
-let inflight: { epoch: number; read: Promise<LockRead> } | null = null;
-/** Bumped by forgetGateLock(): a read that started before a flip never caches the old state. */
-let epoch = 0;
-/** How many times the switch was read from the database (tests check reads are shared and failures cached). */
-let reads = 0;
-export const lockReads = () => reads;
+type LockMemory = {
+  cached: { read: LockRead; at: number; ok: boolean } | null;
+  lastGood: { read: LockRead; at: number } | null;
+  /** One read at a time, shared by every request that arrives while it runs. */
+  inflight: { epoch: number; read: Promise<LockRead> } | null;
+  /** Bumped by forgetGateLock(): a read that started before a flip never caches the old state. */
+  epoch: number;
+  /** How many times the switch was read from the database (tests check reads are shared and failures cached). */
+  reads: number;
+};
+/**
+ * Kept on globalThis, not in this module: the proxy loads its own copy of this file, and a flip in the admin action's
+ * copy must clear the proxy's memory too, or a failed read there falls back to the lock before the flip (found while
+ * checking e2e:site-lock on #754, 25 Nov). Same pattern as the database connection in db/client.ts.
+ */
+const mem: LockMemory = ((globalThis as typeof globalThis & { __floortestGateLock?: LockMemory }).__floortestGateLock ??= {
+  cached: null,
+  lastGood: null,
+  inflight: null,
+  epoch: 0,
+  reads: 0,
+});
+export const lockReads = () => mem.reads;
 
 async function readSwitch(): Promise<LockRead> {
-  reads++;
+  mem.reads++;
   const row = await q.get<{ on: number; updated_at: number | string }>("SELECT on_ AS on, updated_at FROM switches WHERE key = ?", "site_lock");
   // No row: never flipped, so it is at its initial state (on) with the first generation.
   return row ? { on: !!Number(row.on), gen: String(row.updated_at) } : { on: true, gen: "" };
@@ -77,42 +91,44 @@ async function readWithTimeout(): Promise<LockRead> {
 }
 
 function lockState(): Promise<LockRead> {
-  if (cached && Date.now() - cached.at < (cached.ok ? LOCK_CACHE_MS : LOCK_FAIL_CACHE_MS)) return Promise.resolve(cached.read);
-  if (inflight && inflight.epoch === epoch) return inflight.read;
-  const mine = epoch;
+  if (mem.cached && Date.now() - mem.cached.at < (mem.cached.ok ? LOCK_CACHE_MS : LOCK_FAIL_CACHE_MS)) return Promise.resolve(mem.cached.read);
+  if (mem.inflight && mem.inflight.epoch === mem.epoch) return mem.inflight.read;
+  const mine = mem.epoch;
   const read: Promise<LockRead> = readWithTimeout().then(
     (r) => {
-      if (mine === epoch) {
-        cached = { read: r, at: Date.now(), ok: true };
-        lastGood = { read: r, at: Date.now() };
+      if (mine === mem.epoch) {
+        mem.cached = { read: r, at: Date.now(), ok: true };
+        mem.lastGood = { read: r, at: Date.now() };
       }
       return r;
     },
     (e) => {
-      const recent = lastGood && Date.now() - lastGood.at <= LOCK_LAST_GOOD_MS ? lastGood.read : null;
+      const recent = mem.lastGood && Date.now() - mem.lastGood.at <= LOCK_LAST_GOOD_MS ? mem.lastGood.read : null;
       console.error(`[site-gate] couldn't read site_lock, ${recent ? "using the last good read" : "keeping the site locked"}`, e);
       const r = recent ?? { on: true, gen: UNREADABLE };
-      if (mine === epoch) cached = { read: r, at: Date.now(), ok: false };
+      if (mine === mem.epoch) mem.cached = { read: r, at: Date.now(), ok: false };
       return r;
     },
   );
-  inflight = { epoch: mine, read };
+  mem.inflight = { epoch: mine, read };
   void read.finally(() => {
-    if (inflight?.read === read) inflight = null;
+    if (mem.inflight?.read === read) mem.inflight = null;
   });
   return read;
 }
 
 /**
- * Forgets everything read so far, so this process sees a flip on its next request (the admin action calls it; tests
- * too). Other instances, and the proxy's own copy of this module, see it when their cache runs out: within ~5 s
- * everywhere, up to ~6.5 s if a read was under way.
+ * Forgets everything read so far, so this process (the proxy's copy of this module included) sees a flip on its next
+ * request (the admin action calls it; tests too). Other server instances see it when their cache runs out: within ~5 s,
+ * up to ~6.5 s if a read was under way. If their reads fail just then, they keep their last good read for up to
+ * LOCK_LAST_GOOD_MS (30 s), so a slow database doesn't lock out pass holders; failing closed instead brought back the
+ * 20 Nov lock-outs.
  */
 export function forgetGateLock() {
-  epoch++;
-  cached = null;
-  lastGood = null;
-  inflight = null;
+  mem.epoch++;
+  mem.cached = null;
+  mem.lastGood = null;
+  mem.inflight = null;
 }
 
 /** The lock in force now, or null when the site is open. */
