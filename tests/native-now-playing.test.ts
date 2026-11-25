@@ -16,3 +16,17 @@ test("a cover that isn't an image, is missing or is too big is not sent", async 
   assert.equal(await coverData("/x", fakeFetch(new Uint8Array([1]), "image/png", 404)), null);
   assert.equal(await coverData("/x", fakeFetch(new Uint8Array(1024 * 1024 + 1), "image/jpeg")), null);
 });
+
+test("a cover that says it's over 1 MB is refused before it's downloaded", async () => {
+  let read = false;
+  const big = (async () => {
+    const res = new Response(new Uint8Array([1]) as unknown as BodyInit, {
+      headers: { "content-type": "image/jpeg", "content-length": String(1024 * 1024 + 1) },
+    });
+    const blob = res.blob.bind(res);
+    res.blob = async () => ((read = true), blob());
+    return res;
+  }) as unknown as typeof fetch;
+  assert.equal(await coverData("/x", big), null);
+  assert.equal(read, false);
+});

@@ -2,6 +2,7 @@ import Foundation
 import Capacitor
 import MediaPlayer
 import UIKit
+import ImageIO
 
 /// The lock screen and Control Centre player for the iPhone app: cover, title, artist, scrubber, play/pause, previous and
 /// next. The web view's own Media Session shows the title but not the buttons, so the web player (src/lib/native-now-playing.ts)
@@ -60,10 +61,24 @@ public class NowPlayingPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// The longest side a cover is kept at. The lock screen shows it far smaller; this keeps a huge image from being
+    /// decoded at full size in memory.
+    static let maxArtworkPixels = 1024
+
+    /// The cover from base64 image data, shrunk while decoding to at most maxArtworkPixels on its longest side.
     static func image(fromBase64 text: String) -> UIImage? {
         let raw = text.range(of: "base64,").map { String(text[$0.upperBound...]) } ?? text
-        guard raw.count <= maxArtworkBytes * 4 / 3 + 4, let data = Data(base64Encoded: raw) else { return nil }
-        return UIImage(data: data)
+        guard raw.count <= maxArtworkBytes * 4 / 3 + 4, let data = Data(base64Encoded: raw),
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxArtworkPixels,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
     }
 
     /// Wires the lock screen's buttons once; each press goes to the page as { action, position? }.

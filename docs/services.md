@@ -21,7 +21,7 @@ Last updated 13 Oct 2026.
 
 | Service | What it does | Details |
 | --- | --- | --- |
-| **Hosting.com** | Registrar and DNS (cPanel) for `floortest.app`, and DNS for the old `imullar.com`. | A records point `floortest.app` to Vercel (`216.198.79.1`, `64.29.17.1`); `www`, the old `floortest.imullar.com` and `floortest.vercel.app` redirect to it. The Resend and Google Workspace mail records live here too. |
+| **Hosting.com** | Registrar and DNS (cPanel) for `floortest.app`, and DNS for the old `imullar.com`. | A records point `floortest.app` to Vercel (`216.198.79.1`, `64.29.17.1`); `www` and `floortest.vercel.app` redirect to it. The old `floortest.imullar.com` was removed on 25 Nov 2026. The Resend and Google Workspace mail records live here too. |
 
 ## Monitoring
 
