@@ -35,6 +35,27 @@ test("desktop: a Queue address shows the List with no switch, and a track link o
   await expect(row.getByRole("link", { name: /Open full review/ })).toBeHidden();
 });
 
+test("desktop: the callout head shows the track a row plays, and More shows what the sender added", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=list&s=all");
+  const head = page.locator("[data-callout]");
+  await expect(head).toBeVisible();
+  // Rows have no Keep or reply buttons of their own; the row itself plays.
+  const row = page.locator("[data-row]").nth(1);
+  await expect(row.getByRole("button", { name: /^Keep/ })).toHaveCount(0);
+  const play = row.getByRole("button", { name: /^Play / }).locator("visible=true");
+  const title = ((await play.getAttribute("aria-label")) ?? "").replace(/^Play /, "").replace(/, .*$/, "");
+  await play.click();
+  await expect(head.getByRole("heading", { level: 2 })).toHaveText(title);
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(head.getByRole("button", { name: "Keep", exact: true })).toBeVisible();
+  await expect(head.getByRole("button", { name: "Not for me" })).toBeVisible();
+  await head.getByRole("button", { name: /^More about/ }).click();
+  const more = page.getByRole("dialog", { name: title });
+  await expect(more.getByText("Sent by")).toBeVisible();
+  await expect(more.getByRole("link", { name: /Full history/ })).toBeVisible();
+});
+
 test("below 1024px: the Queue, the List and the switch are as before", async ({ page }) => {
   await page.setViewportSize(QUEUE_SIZE);
   await logIn(page, "demo@floortest.test");

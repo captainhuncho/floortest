@@ -1,8 +1,10 @@
 import { TRACK_STATUSES } from "@/lib/statuses";
 import Link from "next/link";
 import { collectionsFor } from "@/lib/desk";
-import { asPerson, q, likeContains, type User } from "@/lib/db";
-import { MIX_STATUS, RELEASE_STATUS } from "@/lib/plans";
+import { asPerson, q, likeContains, type Track, type User } from "@/lib/db";
+import { AI_USE, MIX_STATUS, RELEASE_STATUS } from "@/lib/plans";
+import { fmtDay, fmtTime } from "@/lib/format";
+import { readLinks } from "@/lib/socials";
 import { ViewToggle } from "../ViewToggle";
 import { FilterMenu, type Option } from "./FilterMenu";
 import { CARD, Icon, PageHead } from "@/components/Kit";
@@ -28,6 +30,10 @@ const STATUS = (["all", "review", "kept", "passed"] as const).map((k) => TRACK_S
 
 const TYPE_SHORT: Record<string, string> = { unsigned: "Unreleased", signed: "Signed", released: "Released" };
 const MIX_SHORT: Record<string, string> = { raw: "Work in progress", mixed: "Unmastered", mastered: "Mastered" };
+
+/** What a track's "More" adds to the list's columns: the rest of what its sender filled in. */
+const INFO_COLUMNS = "t.ai_use, t.musical_key, t.isrc, t.original_name, s.links AS sender_links";
+type Info = Pick<Track, "ai_use" | "musical_key" | "isrc" | "original_name"> & { sender_links: string | null };
 
 /** Dense, scan-first Submissions: every track on one screen. Decisions inline on desktop; phones open the track in the Queue. */
 export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) {
@@ -71,7 +77,7 @@ export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) 
 
   // The list, sender and genre reads run under the per-person rules (B8) as well as the desk filter.
   const asMe = <T,>(fn: () => Promise<T>) => asPerson(user.actor_id, fn);
-  const tracks = (await asMe(() => q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; sender_email: string; sender_verified: number | null; collection_name: string | null }>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, s.email AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name
+  const tracks = (await asMe(() => q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; sender_email: string; sender_verified: number | null; collection_name: string | null } & Info>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, s.email AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, ${INFO_COLUMNS}
        FROM tracks t JOIN senders s ON s.id = t.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
        WHERE ${where.join(" AND ")} ORDER BY t.created_at DESC LIMIT 500`, ...args)));
 
@@ -79,7 +85,7 @@ export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) 
   // filters or the 500 limit leave it out, it is read by itself, for this desk only, and leads the list.
   const openId = sp.t && Number.isSafeInteger(Number(sp.t)) ? Number(sp.t) : null;
   if (openId && !tracks.some((t) => t.id === openId)) {
-    const one = await asMe(() => q.get<(typeof tracks)[number]>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, s.email AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name
+    const one = await asMe(() => q.get<(typeof tracks)[number]>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, s.email AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, ${INFO_COLUMNS}
        FROM tracks t JOIN senders s ON s.id = t.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
        WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`, openId, user.id));
     if (one) tracks.unshift(one);
@@ -123,6 +129,24 @@ export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) 
     replied: !!t.replied_at,
     cover: playerCover(t),
     createdAt: t.created_at,
+    facts: (
+      [
+        ["Artist", t.artist],
+        ["Sent by", t.sender_name],
+        ["Callout", t.collection_name],
+        ["Release", RELEASE_STATUS[t.release_status as keyof typeof RELEASE_STATUS]],
+        ["Mix", MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS]],
+        ["Genre", t.genre],
+        ["Key", t.musical_key],
+        ["BPM", t.bpm ? String(Math.round(t.bpm)) : null],
+        ["AI", t.ai_use ? AI_USE[t.ai_use] : null],
+        ["ISRC", t.isrc],
+        ["Length", t.duration ? fmtTime(t.duration) : null],
+        ["File", t.original_name],
+        ["Received", fmtDay(t.created_at)],
+      ] as [string, string | null | undefined][]
+    ).filter((f): f is [string, string] => !!f[1]),
+    senderLinks: readLinks(t.sender_links),
   }));
 
 
@@ -213,7 +237,7 @@ export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) 
           )}
         </p>
       ) : (
-        <ListRows rows={rows} open={openId} title={status[0] === "all" ? "All tracks" : status[1]} collections={collections.map((c) => ({ id: c.id, name: c.name }))} />
+        <ListRows rows={rows} callout open={openId} title={status[0] === "all" ? "All tracks" : status[1]} collections={collections.map((c) => ({ id: c.id, name: c.name }))} />
       )}
     </div>
   );

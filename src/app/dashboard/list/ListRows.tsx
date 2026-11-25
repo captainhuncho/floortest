@@ -16,6 +16,8 @@ import { BatchBar } from "./BatchBar";
 import { BATCH_MAX } from "@/lib/batch";
 import { isCharacterKey, shortcutsOn } from "@/components/useShortcuts";
 import { CARD, Chip, Icon as KitIcon } from "@/components/Kit";
+import type { ProfileLink } from "@/lib/socials";
+import { Callout, Dots, TrackInfo } from "./Callout";
 
 /** The quiet button in the list's head (Select / Done). */
 const GHOST = "inline-flex min-h-9 items-center rounded-[10px] border border-line bg-well px-3 text-[12px] font-semibold text-bone transition hover:border-line-2 pointer-coarse:min-h-11";
@@ -41,6 +43,9 @@ export type ListRow = {
   createdAt: number;
   /** The cover the players show for it (lib/covers.ts playerCover). */
   cover?: string | null;
+  /** What the sender filled in, as label and value, for the List's "More" (list/Callout.tsx TrackInfo). */
+  facts?: [string, string][];
+  senderLinks?: ProfileLink[];
 };
 
 const JUMPS: Record<string, number> = { "1": 0.25, "2": 0.5, "3": 0.75, "4": 0.9 };
@@ -61,11 +66,14 @@ function age(ts: number) {
 /**
  * One card of track rows: a compact line per track on phones (the row opens the track in the Queue), the full row with
  * Keep, Not for me, reply and download on desktop. `statusTag` shows where each track stands in plain words instead of the age, and `numbered` its place in the list (a folder's page).
+ * `callout` (the Review List, owner 25 Nov): the selected track's cover and the review options sit in a head above the
+ * rows (list/Callout.tsx), and the desktop rows are plain: number, names, length and More. A row plays its track.
  */
 export function ListRows({
   rows,
   statusTag = false,
   numbered = false,
+  callout = false,
   collections = [],
   title,
   open: linked = null,
@@ -75,6 +83,7 @@ export function ListRows({
   open?: number | null;
   statusTag?: boolean;
   numbered?: boolean;
+  callout?: boolean;
   collections?: { id: number; name: string }[];
   /** The list's heading inside its card (the List view's status, "All tracks"); without it the card shows the count. */
   title?: string;
@@ -97,6 +106,8 @@ export function ListRows({
   }
   if (quiet !== null && expanded !== quiet) setQuiet(null);
   const [decisions, setDecisions] = useState<Record<number, Decision | null>>({});
+  // The track whose "More" is open: everything its sender added.
+  const [info, setInfo] = useState<number | null>(null);
   const [, start] = useTransition();
   const queue = rows.map(toPlayer);
   const listRef = useRef<HTMLUListElement>(null);
@@ -234,8 +245,30 @@ export function ListRows({
       </span>
     );
 
+  // The track in the head: the selected one, or the first before anything is selected.
+  const shown = callout ? (rows.find((r) => r.id === selected) ?? rows[0]) : undefined;
+  const shownCurrent = !!shown && player.current?.id === shown.id;
+
   return (
     <section data-player-keys aria-label={title ? undefined : "Tracks"} aria-labelledby={title ? "list-h" : undefined} className={`${CARD} flex flex-col p-1.5 md:p-2`}>
+      {shown && (
+        <Callout
+          row={shown}
+          decision={decisionOf(shown)}
+          current={shownCurrent}
+          playing={shownCurrent && player.playing}
+          replying={expanded === shown.id}
+          onToggle={() => {
+            setSelected(shown.id);
+            if (shownCurrent) player.toggle();
+            else player.play(toPlayer(shown), queue);
+          }}
+          // A new decision moves on to the next track, as K and X do; taking one back stays on the track.
+          onDecide={(d) => (setSelected(shown.id), decide(shown, d, decisionOf(shown) !== d))}
+          onReply={() => (setSelected(shown.id), setExpanded((x) => (x === shown.id ? null : shown.id)))}
+          onInfo={() => setInfo(shown.id)}
+        />
+      )}
       <div className="flex min-h-11 items-center justify-between gap-2 px-2">
         {picking ? (
           <label className="flex min-h-11 items-center gap-2.5 text-[12px] text-mute">
@@ -362,6 +395,32 @@ export function ListRows({
                     aria-label={`Select ${r.artist} - ${r.title}`}
                   />
                 )}
+                {callout ? (
+                  <>
+                    {/* Plain rows under the callout head: the row plays its track, the number turns into play or pause. */}
+                    <span aria-hidden className="grid w-6 shrink-0 place-items-center text-[12.5px] text-mute tnum">
+                      {isCurrent ? <PlayIcon playing={playing} className="size-3.5 text-lime" /> : i + 1}
+                    </span>
+                    <button type="button" onClick={tapPlay} aria-label={playLabel} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 text-left">
+                      {name}
+                    </button>
+                    <div className="flex shrink-0 items-center gap-3" onClick={(e) => e.stopPropagation()}>
+                      {tag(r, decision)}
+                      <span className="w-10 text-right text-[12.5px] text-mute tnum">{fmtTime(r.duration)}</span>
+                      <button
+                        type="button"
+                        onClick={() => (setSelected(r.id), setInfo(r.id))}
+                        aria-haspopup="dialog"
+                        aria-label={`More about ${r.title}`}
+                        title="Everything the sender added"
+                        className="grid size-9 place-items-center rounded-[10px] text-mute transition hover:bg-ink-4 hover:text-bone pointer-coarse:size-11"
+                      >
+                        <Dots />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
                 {no}
                 {play}
                 {numbered ? (
@@ -429,6 +488,8 @@ export function ListRows({
                     </span>
                   )}
                 </div>
+                  </>
+                )}
               </div>
 
               {open && !picking && (
@@ -440,6 +501,7 @@ export function ListRows({
           );
         })}
       </ul>
+      {callout && <TrackInfo row={rows.find((r) => r.id === info) ?? null} onClose={() => setInfo(null)} />}
       {picking && picked.size > 0 && (
         <BatchBar
           ids={[...picked]}
