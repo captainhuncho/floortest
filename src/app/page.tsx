@@ -12,7 +12,7 @@ import { editable } from "@/components/Editable";
 import { mono, serif } from "./fonts";
 import { HomePreview } from "./HomePreview";
 import { Booth, COL, Fair, Thanks, Week } from "./HomeWeek";
-import { ClaimBar, WarehouseLoop } from "./HomeLive";
+import { ClaimBar, InviteLink, WarehouseLoop } from "./HomeLive";
 import { ClaimBox } from "./ClaimBox";
 import { WaitlistForm } from "./WaitlistForm";
 import { NewsletterForm } from "./NewsletterForm";
@@ -261,10 +261,15 @@ export default async function Home({
                 <Link href="/login" className="inline-flex min-h-11 items-center px-1 text-[15px] text-mute hover:text-bone min-[900px]:px-3">
                   Log in
                 </Link>
-                {/* Phones have the claim box on screen and then the claim bar; the header's button is for the wide page. */}
-                <a href="#hero" className="h1e-fill ml-2 hidden min-h-11 items-center rounded-full px-[18px] text-[15px] font-semibold min-[900px]:inline-flex">
-                  Claim your link
-                </a>
+                {/* Phones have the claim box on screen and then the claim bar; the header's button is for the wide page.
+                    Invite-only, it goes to the waitlist (the hero is already on screen, so "#hero" seemed to do nothing). */}
+                {inviteOnly ? (
+                  <InviteLink className="h1e-fill ml-2 hidden min-h-11 items-center rounded-full px-[18px] text-[15px] font-semibold min-[900px]:inline-flex" />
+                ) : (
+                  <a href="#hero" className="h1e-fill ml-2 hidden min-h-11 items-center rounded-full px-[18px] text-[15px] font-semibold min-[900px]:inline-flex">
+                    Claim your link
+                  </a>
+                )}
               </>
             )}
           </nav>
@@ -408,7 +413,7 @@ export default async function Home({
         </nav>
         <p className="mt-10 border-t border-line pt-6 text-xs text-dim">© {new Date().getFullYear()} FloorTest Labs. <E k="footer_note" /></p>
       </footer>
-      {!user && <ClaimBar host={HOST} />}
+      {!user && <ClaimBar host={HOST} inviteOnly={inviteOnly} />}
     </div>
   );
 
