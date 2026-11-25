@@ -9,3 +9,20 @@ test("the app's web view is told apart from a browser by its user-agent marker",
   assert.equal(isAppUserAgent("NotFloorTestAppX"), false);
   assert.equal(isAppUserAgent(""), false);
 });
+
+// App Review 4.8 (owner, 15 and 21 Nov): Google sign-in stays on the website until the app offers Sign in with Apple.
+test("every page that can offer Google sign-in checks it's not inside the app", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const pages: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name === "page.tsx" && fs.readFileSync(p, "utf8").includes("googleConfig()")) pages.push(p);
+    }
+  };
+  walk(path.join(import.meta.dirname, "../src/app"));
+  assert.ok(pages.length >= 3, `found ${pages.length}`);
+  for (const p of pages) assert.match(fs.readFileSync(p, "utf8"), /inApp\(\)/, p);
+});

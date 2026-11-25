@@ -41,6 +41,11 @@ let coverFor: string | null = null;
 export async function coverData(src: string, fetcher: typeof fetch = fetch): Promise<string | null> {
   const res = await fetcher(src, { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
   if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/")) return null;
+  // Too big by its own say-so: don't download it at all. The size check below still covers a missing header.
+  if (Number(res.headers.get("content-length") ?? 0) > MAX_COVER_BYTES) {
+    void res.body?.cancel().catch(() => {});
+    return null;
+  }
   const blob = await res.blob();
   if (blob.size > MAX_COVER_BYTES) return null;
   const bytes = new Uint8Array(await blob.arrayBuffer());
