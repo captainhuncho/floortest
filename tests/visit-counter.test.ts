@@ -374,3 +374,28 @@ test("only a live receiver's page marks its handle for the counter", async () =>
   assert.ok(page.indexOf("notFound();") > 0 && page.indexOf("notFound();") < mark, "after the not-found and suspended check");
   assert.equal(fs.readFileSync("src/components/Visits.tsx", "utf8").includes('querySelector("[data-visit-handle]")'), true);
 });
+
+test("one visit takes at most four queries, whatever the page (Sentry N+1, 25 Nov)", async () => {
+  const { mock } = await import("node:test");
+  const { q } = await import("../src/lib/db");
+  await reset();
+  await q.run("TRUNCATE rate_events");
+  const counted = () => {
+    const calls = (["all", "get", "run"] as const).map((m) => mock.method(q, m));
+    return () => {
+      const n = calls.reduce((sum, c) => sum + c.mock.callCount(), 0);
+      calls.forEach((c) => c.mock.restore());
+      return n;
+    };
+  };
+  for (const v of [
+    { kind: "visit", path: "/pricing", ref: "google.com", device: "phone" },
+    { kind: "view", path: "/nobody-here" },
+  ]) {
+    const done = counted();
+    await send(v);
+    assert.ok(done() <= 4, `${v.path}: at most 4 queries`);
+  }
+  assert.equal((await rows()).length, 2, "both still counted");
+  await q.run("TRUNCATE rate_events");
+});
