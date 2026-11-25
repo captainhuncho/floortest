@@ -47,9 +47,9 @@ export default async function Cookies() {
         [
           "Other services",
           [
-            "Vercel Web Analytics counts page visits without cookies and without identifying you. It runs only if you choose Accept.",
-            "Sentry receives a technical report when a page crashes or runs slowly. Reports from your browser are sent only if you choose Accept. Sentry sets no cookies and we don't send your IP address or what you typed.",
-            "Cloudflare Turnstile checks that forms are sent by a person, not a bot, on sign-up, the waitlist, contact and anonymous uploads. Cloudflare processes technical signals from your browser for this check only. See Cloudflare's privacy policy for details.",
+            "Our website analytics provider counts page visits without cookies and without identifying you. It runs only if you choose Accept.",
+            "Our error reporting provider receives a technical report when a page crashes or runs slowly. Reports from your browser are sent only if you choose Accept. It sets no cookies and we don't send your IP address or what you typed.",
+            "Our bot-check provider checks that forms are sent by a person, not a bot, on sign-up, the waitlist, contact and anonymous uploads. It processes technical signals from your browser for this check only.",
           ],
         ],
         [
