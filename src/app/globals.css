@@ -708,7 +708,6 @@ html:has(.theme-day) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --pt
 @media (min-width: 900px) {
   .h1e-col { max-width: 1160px; padding-left: max(40px, env(safe-area-inset-left)); padding-right: max(40px, env(safe-area-inset-right)); }
 }
-.h1e-cover { background: linear-gradient(135deg, #3b3e33, #1b1c18); }
 
 /* The warehouse loop: night or day photo with the theme, a slow push-in and a drifting beam (never fast), and the
    messages on top. Only transform and opacity move. Reduced motion: the still photo with every message shown. */

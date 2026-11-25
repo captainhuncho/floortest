@@ -7,7 +7,7 @@
 import type { editable } from "@/components/Editable";
 import { cells, pairs, type Copy } from "@/lib/content-fields";
 import { LinkCard, LitOnView, ReviewCard, TickList } from "./HomeLive";
-import { coverSrc, TRACKS } from "./homeSample";
+import { TRACKS } from "./homeSample";
 
 /** The home page's wording (Site content) and its on-page editing helpers, from page.tsx. */
 export type HomeEd = { c: Copy<"home"> } & ReturnType<typeof editable<Copy<"home">>>;
@@ -33,13 +33,7 @@ function Day({ flip = false, words, children }: { flip?: boolean; words: React.R
   );
 }
 
-/** A sample track's cover. The title sits beside it, so the picture says nothing to a screen reader. Below the fold: lazy. */
-const Cover = ({ slug }: { slug: string }) => (
-  // eslint-disable-next-line @next/next/no-img-element -- already a 152 px WebP; the optimizer has nothing to add
-  <img src={coverSrc(slug)} alt="" width={38} height={38} loading="lazy" decoding="async" draggable={false} className="h1e-cover size-[38px] shrink-0 rounded-[9px] object-cover" />
-);
-
-/** A list card's heading row, and one track row: cover, title, artist, BPM and length. `fresh` marks a new arrival. */
+/** A list card's heading row, and one track row: title, artist, BPM and length. `fresh` marks a new arrival. */
 const ListHead = ({ title, note }: { title: React.ReactNode; note: React.ReactNode }) => (
   <div className="flex items-baseline justify-between gap-3 pb-1.5 pt-2.5">
     <b className="text-[15px]">{title}</b>
@@ -47,10 +41,9 @@ const ListHead = ({ title, note }: { title: React.ReactNode; note: React.ReactNo
   </div>
 );
 function TrackRow({ track, fresh = false }: { track: (typeof TRACKS)[number]; fresh?: boolean }) {
-  const [title, artist, bpm, length, cover] = track;
+  const [title, artist, bpm, length] = track;
   return (
     <div className="flex min-h-14 items-center gap-3 border-t border-line">
-      <Cover slug={cover} />
       <span className="flex min-w-0 flex-1 flex-col">
         <b className="flex items-center gap-2 text-base">
           <span className="truncate">{title}</span>

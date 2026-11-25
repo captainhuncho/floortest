@@ -252,6 +252,34 @@ test("a read that started before a flip never caches the old state", async () =>
   g.forgetGateLock();
 });
 
+// Found while checking e2e:site-lock on #754 (Safety, 25 Nov): the proxy runs its own copy of this module, and a flip
+// in the admin action's copy didn't clear it, so a failed read there would fall back to the pre-flip lock.
+test("a flip in one copy of the gate reaches another copy, even when that copy's next read fails", async (t) => {
+  const admin = await import("../src/lib/site-gate");
+  // A query string loads a second, separate copy of the module, as the proxy has.
+  const copy = "../src/lib/site-gate.ts?copy=proxy";
+  const proxy = (await import(copy)) as typeof admin;
+  assert.notEqual(admin, proxy, "two copies, as in the running app");
+  await flip(true);
+  admin.forgetGateLock();
+  proxy.forgetGateLock();
+  const old = (await proxy.gatePass())!;
+  assert.equal(await proxy.hasGatePass(old), true);
+  await flip(false);
+  await flip(true); // re-locked: a new generation, the old pass is no good
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const undo = await breakLockRead();
+  try {
+    t.mock.timers.tick(proxy.LOCK_CACHE_MS + 1);
+    assert.equal(await proxy.hasGatePass(old), false, "the proxy's copy must not fall back to the lock before the flip");
+  } finally {
+    undo();
+    t.mock.timers.reset();
+    admin.forgetGateLock();
+    proxy.forgetGateLock();
+  }
+});
+
 // Signed-in people keep working when the site re-locks (owner, 14 Nov): a live session gets through the proxy; a
 // signed-out visitor, an old pass, and any session that isn't live get Coming soon.
 async function session(userId: number, o: { expiresIn?: number; seenAgo?: number; kind?: string } = {}) {
