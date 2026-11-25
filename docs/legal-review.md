@@ -235,6 +235,10 @@ FloorTest will be registered in and operated from **Ghana**, serving users world
 41. **Devices list:** the Privacy Policy mentions the sign-in log and sign-in alerts. Does it also need to say we keep a device label and last-used time for each signed-in session, and for how long?
 42. **Passkeys (29 Oct):** an account can add a passkey. We keep its public key, a device label (for example "Safari on macOS"), when it was added and last used, until the person removes it or deletes the account. The private key stays on their device or in their password manager and never reaches us. Does the Privacy Policy's sign-in wording cover this, or does it need a line?
 
+### Sub-processor names (added 25 Nov 2026)
+
+43. **Categories instead of company names (owner decision, 25 Nov):** the owner wants the public Sub-processors page and the Privacy Policy to stop naming the companies we use (today: Vercel, Neon, Cloudflare, Resend, Sentry) and describe them by kind and location instead, for example "cloud hosting (USA)", "database hosting (EU)", "file storage (Western Europe)", "email delivery", "error reporting". The owner approves this change if you confirm it is allowed. Please confirm (a) the Privacy Policy may list categories of recipients only (GDPR Art. 13(1)(e) and the Ghana Data Protection Act), (b) whether customers on team plans can still be told the names on request (for example by email to privacy@) rather than on the public page, and (c) the exact wording to use. Until you answer, the page stays as it is.
+
 ## 7. Before invites go out
 
 1. ~~Set `SUPPORT_EMAIL` (and ideally a published privacy@ address).~~ Done 13 Oct: `SUPPORT_EMAIL` is support@floortest.app; privacy@floortest.app is on the Privacy, Cookies, privacy choices and Sub-processors pages.
