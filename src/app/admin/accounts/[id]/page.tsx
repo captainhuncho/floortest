@@ -297,7 +297,7 @@ export default async function Account({ params }: { params: Promise<{ id: string
             </form>
             <form action={async (fd: FormData) => { "use server"; await setPlanFor(id, String(fd.get("plan"))); }} className="flex gap-2">
               <select name="plan" defaultValue={u.plan} className="input min-w-0 flex-1" aria-label="Plan">
-                <option value="free">Free</option>
+                <option value="free">Fresher</option>
                 <option value="pro">Pro</option>
                 <option value="team">Team</option>
               </select>
