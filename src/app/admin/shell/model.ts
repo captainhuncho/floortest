@@ -80,12 +80,16 @@ export const ALL_PAGES = AREAS.flatMap((a) => a.sections.flatMap((s) => s.pages.
 /** The page each waiting kind is handled on, so its count shows there (ops-waiting's own links, by kind). */
 export const KIND_PAGE: Record<WaitingKind, string> = {
   inbox: "/admin/inbox",
+  feedback: "/admin/feedback",
   privacy: "/admin/privacy",
   verification: "/admin/verification",
   verification_proposal: "/admin/verification",
   takedown: "/admin/takedowns",
+  moderation: "/admin/moderation",
   plan_request: "/admin/plan-requests",
+  waitlist: "/admin/waitlist",
   incident: "/admin/incidents",
+  upload_rejected: "/admin/incidents",
   job_failed: "/admin/jobs",
 };
 
