@@ -134,6 +134,8 @@ So a storage outage can delay a deletion but can never lose track of a file. Wit
 - **Vercel Firewall (edge, before the app runs):** set up 2026-10-03 in Vercel → floortest → Firewall → Rules.
   - **Block common attack paths:** WordPress, `.env`, `.git`, phpMyAdmin, xmlrpc, cgi-bin and `.php` requests get a 403.
   - **Rate limits:** since the Pro plan (14 Oct), the rules "API ceiling" and "Sign-in pages" (under Abuse below) replace the Hobby rule that allowed 20 sign-in POSTs a minute per IP.
+  - **Block scanner fingerprints** (owner, 25 Nov): requests from two known scanner TLS fingerprints (JA4 `t13d1115h2_c5d436628c5c_934397ce148c`, `t13d1114h2_c5d436628c5c_d2ecb6802617`) are in **Log** mode. The owner switches it to Deny after a day of clean logs.
+  - **Challenge ops host** (owner, 25 Nov): every request to `ops.floortest.app` gets the Vercel challenge, so scripts get 429 (`x-vercel-mitigated: challenge`) and people get through after a browser check. `floortest.app` and `/api/health` are not affected.
   - **Bot Protection:** in **Log** mode. Check Firewall → Traffic for a few days, and switch to Challenge only if no real senders appear in it.
   - **Not available on Hobby:** an upload rate-limit rule (needs Pro; the app's own upload limits still apply) and the OWASP ruleset (Enterprise).
 
