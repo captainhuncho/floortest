@@ -252,9 +252,8 @@ test("a read that started before a flip never caches the old state", async () =>
   g.forgetGateLock();
 });
 
-// e2e:site-lock on #754 (Safety, 25 Nov): a re-lock admitted an old pass for ~20 s. The proxy runs its own copy of this
-// module; forgetting the lock in the admin action's copy must reach it, or a failed read there falls back to the old
-// lock's last good read.
+// Found while checking e2e:site-lock on #754 (Safety, 25 Nov): the proxy runs its own copy of this module, and a flip
+// in the admin action's copy didn't clear it, so a failed read there would fall back to the pre-flip lock.
 test("a flip in one copy of the gate reaches another copy, even when that copy's next read fails", async (t) => {
   const admin = await import("../src/lib/site-gate");
   // A query string loads a second, separate copy of the module, as the proxy has.

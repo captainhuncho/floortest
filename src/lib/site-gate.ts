@@ -59,8 +59,8 @@ type LockMemory = {
 };
 /**
  * Kept on globalThis, not in this module: the proxy loads its own copy of this file, and a flip in the admin action's
- * copy must clear the proxy's memory too, or a failed read there falls back to the lock before the flip (an old pass
- * kept working for ~20 s in e2e:site-lock on #754, 25 Nov). Same pattern as the database connection in db/client.ts.
+ * copy must clear the proxy's memory too, or a failed read there falls back to the lock before the flip (found while
+ * checking e2e:site-lock on #754, 25 Nov). Same pattern as the database connection in db/client.ts.
  */
 const mem: LockMemory = ((globalThis as typeof globalThis & { __floortestGateLock?: LockMemory }).__floortestGateLock ??= {
   cached: null,
