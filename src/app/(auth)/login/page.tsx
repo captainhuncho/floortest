@@ -26,11 +26,13 @@ const GOOGLE_ERRORS: Record<string, string> = {
 export const metadata = { title: "Log in — FloorTest" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
-  const [c, sp, editor, sendOn] = await Promise.all([siteCopy("auth"), searchParams, siteEditor(), switchOn("send_music", null)]);
+  const [c, sp, editor, sendOn, signupOpen] = await Promise.all([siteCopy("auth"), searchParams, siteEditor(), switchOn("send_music", null), switchOn("open_signup")]);
   const { E } = editable(c, !!editor);
   // Google sign-in is offered on the website only, not inside the app (App Review 4.8, owner 15 Nov).
   const app = await inApp();
   const google = !!googleConfig() && !isPreview && !app;
+  // Invite-only: new visitors go to the waitlist; someone holding an invite still reaches sign-up.
+  const newcomer = signupOpen ? { href: "/signup", label: "Claim your link" } : { href: "/#waitlist", label: "Request an invite" };
   const googleError = GOOGLE_ERRORS[String(sp.google ?? "")];
   return (
     <EditablePage editing={!!editor} page="auth" label="Sign-up and log-in" values={c}>
@@ -39,8 +41,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         top={
           <>
             <span className="aw-q">New to FloorTest?</span>
-            <Link href="/signup" className="aw-login">
-              Claim your link
+            <Link href={newcomer.href} className="aw-login">
+              {newcomer.label}
             </Link>
           </>
         }
@@ -98,7 +100,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 )}
               </>
             }
-            footer={{ text: "New to FloorTest?", href: "/signup", link: "Claim your link" }}
+            footer={signupOpen ? { text: "New to FloorTest?", href: "/signup", link: "Claim your link" } : { text: "Have an invite?", href: "/signup", link: "Sign up" }}
           />
         </div>
       </AuthFrame>
