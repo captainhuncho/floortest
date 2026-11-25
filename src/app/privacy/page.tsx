@@ -109,8 +109,8 @@ export default async function Privacy() {
         [
           "Who processes data for us",
           [
-            "FloorTest runs on service providers acting on our instructions: hosting, database, private file storage, email delivery, error reporting, bot checks on public forms and anonymous page-visit counts. Files are only ever served through short-lived, signed links.",
-            "Your data may be handled outside the country where you live. Where that happens, we rely on recognised legal safeguards offered by those providers, such as standard contractual clauses.",
+            "FloorTest uses service providers that act on our instructions, such as hosting, database, file storage, email delivery, error reporting, bot checks on public forms and website analytics. Files are only ever served through short-lived, signed links.",
+            "Our service providers may operate in other countries, so your personal information may be handled outside the country where you live, where privacy laws may not protect it as fully. Where the law requires it, we may use appropriate safeguards for those transfers, such as standard contractual clauses.",
           ],
         ],
         [
