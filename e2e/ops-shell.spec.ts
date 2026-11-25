@@ -53,9 +53,11 @@ test("ops shell: off is today's navigation; on, the rail and panel reach every p
       await page.goto("/admin/inbox");
       const support = rail(page).getByRole("button", { name: /^Support/ });
       const inbox = page.getByRole("navigation", { name: "Support pages" }).getByRole("link", { name: /^Inbox/ });
-      const counted = Number((await inbox.textContent())?.match(/(\d+) waiting/)?.[1] ?? 0);
-      expect(counted, "the seeded inbox message waits").toBeGreaterThan(0);
-      await expect(support).toHaveAccessibleName(`Support, ${counted} waiting`);
+      const waitingOn = async (name: RegExp) => Number((await page.getByRole("navigation", { name: "Support pages" }).getByRole("link", { name }).textContent())?.match(/(\d+) waiting/)?.[1] ?? 0);
+      const inInbox = await waitingOn(/^Inbox/);
+      expect(inInbox, "the seeded inbox message waits").toBeGreaterThan(0);
+      // New feedback waits too since 25 Nov (owner), so Support is Inbox plus Feedback.
+      await expect(support).toHaveAccessibleName(`Support, ${inInbox + (await waitingOn(/^Feedback/))} waiting`);
       await expect(inbox).toHaveAttribute("aria-current", "page");
     });
 
