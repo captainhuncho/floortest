@@ -14,35 +14,8 @@ struct FloorTestNativeApp: App {
                 else { FloorView() }
             }
                 .environmentObject(session)
-                .preferredColorScheme(.dark)
                 .task { await session.restore() }
         }
-    }
-}
-
-extension Color {
-    static let floorBackground = Color(red: 0.035, green: 0.039, blue: 0.043)
-    static let floorPanel = Color(red: 0.075, green: 0.082, blue: 0.09)
-    static let floorMuted = Color(red: 0.62, green: 0.65, blue: 0.66)
-    static let floorLime = Color(red: 0.835, green: 1, blue: 0.282)
-}
-
-struct FloorButtonStyle: ButtonStyle {
-    let prominent: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(.body, design: .monospaced, weight: .semibold))
-            .frame(maxWidth: .infinity, minHeight: 48).padding(.horizontal, 10)
-            .foregroundStyle(prominent ? Color.black : Color.white)
-            .background(prominent ? Color.floorLime : Color.white.opacity(0.08))
-            .overlay {
-                if !prominent {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
 
@@ -131,20 +104,45 @@ private struct SignInView: View {
     @EnvironmentObject var session: SessionStore
     @State var email = ""; @State var password = ""; @State var code = ""
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Spacer()
-            Text("FLOORTEST").font(.system(size: 34, weight: .bold, design: .monospaced))
-            Text("The receiving desk for new music.").foregroundStyle(Color.floorMuted)
-            Group {
-                TextField("Email", text: $email).textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Password", text: $password).textContentType(.password)
-                TextField("Authenticator code, if enabled", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
-            }.textFieldStyle(.roundedBorder)
-            if let error = session.error { Text(error).font(.footnote).foregroundStyle(.red) }
-            Button(session.working ? "Signing in…" : "Sign in") { Task { await session.signIn(email: email, password: password, code: code.isEmpty ? nil : code) } }
-                .buttonStyle(FloorButtonStyle(prominent: true)).disabled(session.working || email.isEmpty || password.isEmpty)
-            Spacer()
-        }.padding(24).background(Color.floorBackground.ignoresSafeArea())
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(spacing: 8) {
+                    Image(systemName: "circle.circle")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.cueLimeText)
+                        .accessibilityHidden(true)
+                    Text("FloorTest").font(.headline.weight(.bold)).foregroundStyle(Color.bone)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 32)
+                Text("Back to the desk").font(.headline28).foregroundStyle(Color.bone)
+                FieldBox(label: "Email") {
+                    TextField("", text: $email)
+                        .textContentType(.username).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                FieldBox(label: "Password") {
+                    SecureField("", text: $password).textContentType(.password)
+                }
+                FieldBox(label: "Authenticator code, if enabled") {
+                    TextField("", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
+                }
+                if let error = session.error {
+                    Text(error).font(.footnote).foregroundStyle(Color.danger)
+                }
+                Button(session.working ? "Logging in…" : "Log in") {
+                    Task { await session.signIn(email: email, password: password, code: code.isEmpty ? nil : code) }
+                }
+                .buttonStyle(FloorButtonStyle(prominent: true))
+                .disabled(session.working || email.isEmpty || password.isEmpty)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 24)
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.boothBlack.ignoresSafeArea())
     }
 }
 
@@ -374,17 +372,18 @@ private struct FloorView: View {
         NavigationStack {
             ScrollView {
                 Group {
-                    if loading { ProgressView("Loading the Floor") }
+                    if loading { ProgressView("Loading the Floor").tint(Color.mute).foregroundStyle(Color.mute) }
                     else if let track = tracks.first { card(track) }
                     else {
                         VStack(spacing: 12) {
                             Image(systemName: error == nil ? "checkmark.circle" : "wifi.exclamationmark")
-                                .font(.system(size: 42))
-                                .foregroundStyle(error == nil ? Color.floorLime : Color.orange)
+                                .font(.largeTitle)
+                                .foregroundStyle(error == nil ? Color.cueLimeText : Color.danger)
+                                .accessibilityHidden(true)
                             Text(error == nil ? "Floor clear" : "Could not refresh")
-                                .font(.title2.bold())
+                                .font(.title2.bold()).foregroundStyle(Color.bone)
                             Text(error ?? "There are no tracks waiting for a decision.")
-                                .foregroundStyle(Color.floorMuted)
+                                .foregroundStyle(Color.mute)
                                 .multilineTextAlignment(.center)
                             if error != nil {
                                 Button("Try again") { Task { await load() } }
@@ -395,12 +394,14 @@ private struct FloorView: View {
                         }
                     }
                 }
-                .padding(20)
+                .padding(16)
+                .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity, minHeight: 520)
             }
                 .refreshable { beginPullRefresh() }
-                .background(Color.floorBackground)
+                .background(Color.boothBlack)
                 .navigationTitle("The Floor")
+                .toolbarBackground(Color.boothBlack, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -423,15 +424,23 @@ private struct FloorView: View {
         }
     }
     func card(_ track: FloorTrack) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(track.artist.uppercased()).font(.system(.caption, design: .monospaced, weight: .semibold)).foregroundStyle(Color.floorLime)
-            Text(track.title)
-                .font(.system(.title, design: .rounded, weight: .bold))
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Eyebrow(track.artist)
+                Text(track.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(Color.bone)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Text([track.genre, track.sender].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .foregroundStyle(Color.faint)
+                    if let bpm = track.bpm {
+                        Text("\(Int(bpm)) BPM").font(.readout()).foregroundStyle(Color.mute)
+                    }
+                }
+                .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
-            Text([track.genre, track.bpm.map { "\(Int($0)) BPM" }, track.sender].compactMap { $0 }.joined(separator: " · "))
-                .font(.subheadline)
-                .foregroundStyle(Color.floorMuted)
-                .fixedSize(horizontal: false, vertical: true)
+            }
             Button { Task { await play(track) } } label: {
                 Label(
                     player.trackID == track.id && player.playing ? "Pause" : "Play",
@@ -445,8 +454,12 @@ private struct FloorView: View {
                 decisionButtons(track, vertical: false)
                 decisionButtons(track, vertical: true)
             }
-            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-        }.padding(22).background(Color.floorPanel).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            if let error { Text(error).font(.footnote).foregroundStyle(Color.danger) }
+        }
+        .padding(16)
+        .background(Color.boothCard)
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
     @ViewBuilder
     func decisionButtons(_ track: FloorTrack, vertical: Bool) -> some View {
@@ -474,14 +487,14 @@ private struct FloorView: View {
         let duration = player.trackID == track.id ? (player.duration ?? track.duration) : track.duration
         VStack(spacing: 6) {
             ProgressView(value: duration.flatMap { $0 > 0 ? min(elapsed / $0, 1) : nil } ?? 0)
-                .tint(Color.floorLime)
+                .tint(Color.cueLimeText)
             HStack {
                 Text(playbackTime(elapsed))
                 Spacer()
                 Text(duration.map(playbackTime) ?? "—:—")
             }
-            .font(.system(.caption, design: .monospaced))
-            .foregroundStyle(Color.floorMuted)
+            .font(.readout(.caption))
+            .foregroundStyle(Color.faint)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Playback progress")
