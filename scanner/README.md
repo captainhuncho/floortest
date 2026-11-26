@@ -84,8 +84,10 @@ To turn scanning off quickly, remove `SCAN_URL` in Vercel and redeploy.
 
 **Deploys after the first one (board #131):** `.github/workflows/scanner-deploy.yml` runs `wrangler deploy` from this
 folder when a change under `scanner/` lands on the production branch, or on a manual run from it; never on pull requests
-or other branches. It needs two repository secrets, `CLOUDFLARE_API_TOKEN` (Workers Scripts edit and Containers edit)
-and `CLOUDFLARE_ACCOUNT_ID`; without them it stops before building anything. The Worker's own secrets stay as set above.
+or other branches. It runs in the `scanner-production` environment and needs two secrets there (deployment branches: the production
+branch only): `CLOUDFLARE_API_TOKEN`, a custom token with Account, Workers Scripts edit and Account, Containers edit on
+the FloorTest account only, with an expiry date; and `CLOUDFLARE_ACCOUNT_ID`. Without them it stops before building
+anything. While environments aren't available on this GitHub plan, see the gap in `SECURITY.md`. The Worker's own secrets stay as set above.
 
 ## Fallback: Fly.io (only if Cloudflare can't keep up)
 

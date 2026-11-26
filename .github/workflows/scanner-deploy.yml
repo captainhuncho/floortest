@@ -1,8 +1,10 @@
 # Deploys the virus scanner (scanner/cloudflare: the Worker and its ClamAV container) when scanner changes reach main
 # (board #131, owner's yes in the Desk). Never on pull requests or other branches. A manual run (workflow_dispatch) also
 # deploys only from main. Wrangler comes from scanner/cloudflare's lockfile (pinned there), and actions are pinned by
-# commit. Reads two repository secrets the owner creates: CLOUDFLARE_API_TOKEN (Workers Scripts edit and Containers
-# edit on the FloorTest account) and CLOUDFLARE_ACCOUNT_ID. Without them the run fails before anything is built.
+# commit. Reads two secrets the owner creates in the scanner-production environment (deployment branches: main only):
+# CLOUDFLARE_API_TOKEN (a custom token: Account, Workers Scripts edit and Containers edit, FloorTest account only, with
+# an expiry date) and CLOUDFLARE_ACCOUNT_ID. Without them the run fails before anything is built. SECURITY.md has the
+# gap while environments aren't available on this plan.
 name: Scanner deploy
 
 on:
@@ -20,6 +22,7 @@ concurrency:
 jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
+    environment: scanner-production
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -35,7 +38,7 @@ jobs:
         working-directory: .
         run: |
           if [ "$HAS_TOKEN" != "true" ] || [ "$HAS_ACCOUNT" != "true" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must both be set as repository secrets. Nothing was deployed."
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must both be set in the scanner-production environment. Nothing was deployed."
             exit 1
           fi
 
