@@ -6,7 +6,7 @@ struct FloorTestNativeApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if !session.isSignedIn { SignInView() }
+                if !session.isSignedIn { SignedOutView() }
                 else if session.termsNeeded { TermsView() }
                 else { FloorView() }
             }

@@ -12,6 +12,7 @@
 		A1000000000000000000000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* Assets.xcassets */; };
 		A1000000000000000000000C /* SentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* SentView.swift */; };
 		A1000000000000000000000D /* ReceiptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* ReceiptView.swift */; };
+		A1000000000000000000000B /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* WelcomeView.swift */; };
 		A10000000000000000000005 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* Theme.swift */; };
 		A10000000000000000000006 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* KeychainStore.swift */; };
 		A10000000000000000000007 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* SignInView.swift */; };
@@ -25,6 +26,7 @@
 		A2000000000000000000000A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000000000000000000000C /* SentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000D /* ReceiptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000B /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		A20000000000000000000006 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000007 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
@@ -56,6 +58,7 @@
 				A20000000000000000000005 /* Theme.swift */,
 				A2000000000000000000000C /* SentView.swift */,
 				A2000000000000000000000D /* ReceiptView.swift */,
+				A2000000000000000000000B /* WelcomeView.swift */,
 				A2000000000000000000000A /* Assets.xcassets */,
 				A20000000000000000000006 /* KeychainStore.swift */,
 				A20000000000000000000007 /* SignInView.swift */,
@@ -128,6 +131,7 @@
 				A10000000000000000000005 /* Theme.swift in Sources */,
 				A1000000000000000000000C /* SentView.swift in Sources */,
 				A1000000000000000000000D /* ReceiptView.swift in Sources */,
+				A1000000000000000000000B /* WelcomeView.swift in Sources */,
 				A10000000000000000000006 /* KeychainStore.swift in Sources */,
 				A10000000000000000000007 /* SignInView.swift in Sources */,
 				A10000000000000000000008 /* PlayerStore.swift in Sources */,
