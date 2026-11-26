@@ -37,6 +37,9 @@ test("desktop: a Queue address shows the List with no switch, and a track link o
   await expect(hero.first()).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(page).toHaveURL(/full=1$/);
+  // The Queue starts at its top, so the way back is on screen and not under the top bar.
+  await expect.poll(() => page.locator("#main").evaluate((m) => m.scrollTop)).toBe(0);
+  await expect(page.getByRole("link", { name: /Back to the List/ })).toBeInViewport({ ratio: 1 });
   await page.getByRole("link", { name: /Back to the List/ }).click();
   await expect(page).toHaveURL(new RegExp(`view=list&t=${id}$`));
 });
