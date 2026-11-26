@@ -231,7 +231,7 @@ private struct StoryScene: View {
                 Text("Kofi Mensah · no account").font(.caption).foregroundStyle(Color.faint)
                 FileRow(title: "Second Light.wav")
                 Wave()
-                Receipt(text: "Delivered · receipt on its way")
+                ReceiptLine(text: "Delivered · receipt on its way")
             }
             .accessibilityHidden(true)
         case 3:
@@ -269,7 +269,7 @@ private struct StoryScene: View {
                 Text("Download kept").font(.subheadline.weight(.semibold)).foregroundStyle(Color.onLime)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Color.cueLime, in: RoundedRectangle(cornerRadius: Radius.control))
-                Receipt(text: "Friday set folder · playlist · Rekordbox XML")
+                ReceiptLine(text: "Friday set folder · playlist · Rekordbox XML")
             }
             .accessibilityHidden(true)
         }
@@ -292,7 +292,7 @@ struct LinkCard: View {
             }
             .frame(width: big ? 48 : 36, height: big ? 48 : 36)
             VStack(alignment: .leading, spacing: 2) {
-                (Text("\(host)/").foregroundStyle(Color.mute) + Text(name).bold().foregroundStyle(Color.bone))
+                (Text("\(host)/").foregroundColor(Color.mute) + Text(name).bold().foregroundColor(Color.bone))
                     .font(big ? .body : .subheadline)
                 Text(role).font(.caption).foregroundStyle(Color.faint)
             }
@@ -355,7 +355,7 @@ private struct Wave: View {
     }
 }
 
-private struct Receipt: View {
+private struct ReceiptLine: View {
     let text: String
     var body: some View {
         HStack(spacing: 6) {
