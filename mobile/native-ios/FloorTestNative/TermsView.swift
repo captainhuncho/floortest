@@ -18,14 +18,15 @@ struct TermsView: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .blocked(let message):
                     Spacer()
-                    Text(message).foregroundStyle(Color.floorMuted)
+                    Text(message).foregroundStyle(Color.mute)
                     Button("Try again") { Task { await load() } }
                         .buttonStyle(FloorButtonStyle(prominent: true))
                     Spacer()
                 case .show(let hash, let url, let changed):
-                    if changed { Text("The Terms have changed").font(.headline) }
+                    if changed { Text("The Terms have changed").font(.headline).foregroundStyle(Color.bone) }
                     TermsPage(url: url)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                     Toggle(isOn: $ticked) { tickLabel(url) }
                         .toggleStyle(TickStyle())
                     Button(saving ? "Saving…" : "Accept") { Task { await accept(hash) } }
@@ -35,11 +36,14 @@ struct TermsView: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 Button("Sign out") { Task { await session.signOut() } }
-                    .font(.footnote).foregroundStyle(Color.floorMuted)
+                    .font(.footnote).foregroundStyle(Color.mute)
                     .frame(minHeight: 44)
             }
-            .padding(20)
-            .background(Color.floorBackground)
+            .padding(16)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(Color.boothBlack)
+            .toolbarBackground(Color.boothBlack, for: .navigationBar)
             .navigationTitle("Accept the Terms")
         }
         .task { await load() }
@@ -50,6 +54,8 @@ struct TermsView: View {
         let privacy = URL(string: "/privacy", relativeTo: terms)?.absoluteURL
         return Text(.init("I have read, understood and agree to the [Terms](\(terms.absoluteString)), including that music I send may be played by the receiver, and have read the [Privacy Policy](\(privacy?.absoluteString ?? terms.absoluteString))."))
             .font(.footnote)
+            .foregroundStyle(Color.bone)
+            .tint(Color.cueLimeText)
     }
 
     private func load() async {
@@ -74,7 +80,7 @@ private struct TickStyle: ToggleStyle {
             Button { configuration.isOn.toggle() } label: {
                 Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
                     .font(.title2)
-                    .foregroundStyle(configuration.isOn ? Color.floorLime : Color.floorMuted)
+                    .foregroundStyle(configuration.isOn ? Color.cueLimeText : Color.mute)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel(configuration.isOn ? "Ticked" : "Not ticked")
@@ -113,8 +119,12 @@ private struct TermsPage: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let target = action.request.url else { return decisionHandler(.cancel) }
-            if target.host == url.host, target.path == url.path { return decisionHandler(.allow) }
-            if target.scheme == "https" || target.scheme == "mailto" { UIApplication.shared.open(target) }
+            if target.scheme == "https", target.host == url.host, target.path == url.path { return decisionHandler(.allow) }
+            // Only a tapped link in the page itself goes to Safari; redirects, frames and scripts are just stopped.
+            if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame ?? true,
+               target.scheme == "https" || target.scheme == "mailto" {
+                UIApplication.shared.open(target)
+            }
             decisionHandler(.cancel)
         }
     }

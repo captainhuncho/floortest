@@ -114,6 +114,9 @@ actor APIClient {
         return result.first
     }
 
+    /// The server the app talks to; the Terms page must live on the same host.
+    nonisolated var host: String? { baseURL.host }
+
     func terms(token: String) async throws -> TermsStatus {
         try await send("/api/v1/terms", method: "GET", body: Optional<String>.none, token: token)
     }
@@ -281,7 +284,7 @@ enum TermsFlow {
     static func load(_ core: SessionCore, _ api: APIClient) async throws -> TermsScreen {
         do {
             let status = try await core.access { try await api.terms(token: $0) }
-            guard status.url.scheme == "https" else { return .blocked(unreadable) }
+            guard status.url.scheme == "https", status.url.host == api.host else { return .blocked(unreadable) }
             return status.needed ? .show(hash: status.hash, url: status.url, changed: status.changed) : .done
         } catch FloorTestError.signedOut {
             throw FloorTestError.signedOut

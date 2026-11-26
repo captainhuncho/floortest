@@ -106,6 +106,16 @@ final class TermsFlowTests: XCTestCase {
         XCTAssertEqual(screen, .blocked(TermsFlow.unreadable))
     }
 
+    func testATermsPageOnAnotherHostIsRefused() async throws {
+        MockURLProtocol.handler = { request in
+            Self.reply(request, 200, #"{"needed":true,"changed":false,"version":"v","hash":"h1","url":"https://elsewhere.test/terms"}"#)
+        }
+
+        let screen = try await TermsFlow.load(core, api)
+
+        XCTAssertEqual(screen, .blocked(TermsFlow.unreadable))
+    }
+
     private static func reply(_ request: URLRequest, _ status: Int, _ json: String) -> (HTTPURLResponse, Data) {
         (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
     }
