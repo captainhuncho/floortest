@@ -45,6 +45,19 @@ export class Scanner extends Container {
     await this.stop();
   }
 
+  /**
+   * The Worker's 15-minute cron asks this (board #132): a backup to the alarm behind `sleepAfter`, in case that alarm is
+   * ever lost. Same rule as the library's own check: nothing to do while asleep or while a request is in flight; idle
+   * for 10+ minutes gets the same polite-then-forced stop. Asking doesn't count as activity, so it never keeps it awake.
+   */
+  async idleCheck() {
+    if (!this.container.running) return "asleep";
+    if (!this.isActivityExpired()) return "busy";
+    await this.onActivityExpired();
+    this.renewActivityTimeout();
+    return "stopped";
+  }
+
   constructor(ctx, env) {
     super(ctx, env);
     const { SCAN_SECRET, S3_ENDPOINT, S3_BUCKET, SCAN_ACCESS_KEY_ID, SCAN_SECRET_ACCESS_KEY } = env;
@@ -60,6 +73,12 @@ const READY = { cancellationOptions: { portReadyTimeoutMS: 90_000 } };
 const starting = () => Response.json({ error: "Scanner starting" }, { status: 503, headers: { "Retry-After": "10" } });
 
 const worker = {
+  /** Every 15 minutes (wrangler.jsonc): stop the container if it has been idle 10+ minutes. Never starts it. */
+  async scheduled(_event, env) {
+    const result = await scanner(env).idleCheck().catch((e) => `failed: ${e?.message ?? e}`);
+    if (result !== "asleep") console.log(`idle check: ${result}`);
+  },
+
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     const route = `${request.method} ${pathname}`;
