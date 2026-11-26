@@ -1,6 +1,7 @@
 # FloorTest goal
 
-Approved by the owner ("goal ok", 11 Nov 2026); the iPhone app added on his "goal ok" of 20 Nov 2026, and narrowed to a native prototype first on his "goal ok" of 26 Nov 2026. Under it, small changes that serve this goal can go live without
+Approved by the owner ("goal ok", 11 Nov 2026); the iPhone app added on his "goal ok" of 20 Nov 2026, narrowed to a native prototype first on his "goal ok" of 26 Nov 2026, and native onboarding added on his "goal ok"
+the same day. Under it, small changes that serve this goal can go live without
 asking (`lane:auto`, see "Standing approval" in the owner's rules); anything outside it, or anything the owner would
 notice, still waits for "ship it". A new goal or a change of direction needs a fresh yes.
 
@@ -16,7 +17,8 @@ FloorTest opens to the public: the Coming soon password is gone, anyone can sign
 
 A working native iPhone app (SwiftUI, `mobile/native-ios/`) on the owner's phone, as an internal test build, not in
 the store. It covers the core journeys: sign-in, The Floor, playback with the lock screen, Keep and Not for me, receipts
-and the Terms screen. The App Store, in-app purchases, push and the store listing come after the owner says the
+and the Terms screen, and, after sign-in, a welcome story, the desk link ready to share and Getting started.
+Sign-up inside the app and Delete account come later, on their own yes after Safety's design review. The App Store, in-app purchases, push and the store listing come after the owner says the
 prototype works. The Capacitor wrapper (`mobile/`) stays as the backup.
 
 ## In scope
