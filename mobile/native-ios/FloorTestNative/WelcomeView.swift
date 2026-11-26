@@ -68,8 +68,8 @@ struct WelcomeView: View {
                 }
                 .padding(.top, 4)
             }
-            scene
-                .frame(maxWidth: .infinity, minHeight: 220)
+            FitToHeight(minHeight: 220) { scene }
+                .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
                 .gesture(sceneGesture, including: at == 3 ? .subviews : .all)
             VStack(alignment: .leading, spacing: 8) {
@@ -77,6 +77,9 @@ struct WelcomeView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(chapter.line).font(.body).foregroundStyle(Color.mute)
             }
+            // Words win the height: on a short phone at large text the scene shrinks, the title never truncates.
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
             .id(at)
             .transition(.opacity)
             .padding(.top, 20)
@@ -209,8 +212,14 @@ private struct StoryScene: View {
         switch chapter {
         case 0:
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    ForEach(["Second Light", "Harmattan", "Night Bus"], id: \.self) { Chip(text: $0) }
+                // Three chips when they fit, two at large text: never cut to "Second…".
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(["Second Light", "Harmattan", "Night Bus"], id: \.self) { Chip(text: $0) }
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(["Second Light", "Harmattan"], id: \.self) { Chip(text: $0) }
+                    }
                 }
                 LinkCard(host: host, name: "max", role: "DJ", initials: "MA")
             }
@@ -388,4 +397,33 @@ private struct Steps: View {
             }
         }
     }
+}
+
+/// Shows its content at full size when there is room (keeping at least `minHeight` so chapters don't jump),
+/// and scales it down from the top when the screen is too short, instead of letting it overlap the words below.
+private struct FitToHeight<Content: View>: View {
+    let minHeight: CGFloat
+    @ViewBuilder var content: Content
+    @State private var natural: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { g in
+            let scale = natural > 0 ? min(1, g.size.height / natural) : 1
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: g.size.width, alignment: .top)
+                .background(GeometryReader { c in
+                    Color.clear.preference(key: NaturalHeight.self, value: c.size.height)
+                })
+                .scaleEffect(scale, anchor: .top)
+                .frame(width: g.size.width, height: g.size.height, alignment: .top)
+        }
+        .frame(minHeight: 0, maxHeight: max(minHeight, natural))
+        .onPreferenceChange(NaturalHeight.self) { natural = $0 }
+    }
+}
+
+private struct NaturalHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
