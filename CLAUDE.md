@@ -81,6 +81,14 @@ The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-
 Single-context: one `GLOSSARY.md` at the root and `docs/adr/`, both created when a term or decision is first settled.
 See `docs/agents/domain.md`.
 
+### Limits on the matt skills (owner, 26 Nov; recorded in `~/.claude/skills/SOURCES.md`)
+- `implement-spec`: its merger agents never merge into `main`. Safety clears every head before ship, one e2e at a
+  time, and deleting worktrees or branches needs the owner's yes.
+- `wizard`: any script built from its template is run by the owner himself, never by an agent, and is never committed
+  with real values.
+- `to-tickets` and `triage`: anything they would post to GitHub issues follows the owner's posting rules (here they
+  write to `docs/specs/` instead).
+
 ## Never
 Secrets in the repo or chat; editing the legal pages (lawyer wording); installing third-party hooks or plugins;
 deleting buckets, databases or accounts (the owner does that); changing production settings without being asked.
