@@ -136,6 +136,8 @@ struct Logo: View {
         // Never squeezed or wrapped ("Floor-Test" at 375 pt): narrow headers fall back around it instead.
         .lineLimit(1)
         .fixedSize()
+        // The mark stops growing at xxLarge so it never pushes Log in or Back off a 375 pt screen.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("FloorTest, beta")
     }

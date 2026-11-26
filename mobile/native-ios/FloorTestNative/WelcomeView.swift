@@ -90,6 +90,9 @@ struct WelcomeView: View {
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity)
         .background(Color.boothBlack.ignoresSafeArea())
+        // The story is a fixed, tap-driven page (no scrolling, so tap and hold keep working);
+        // past xxxLarge its scenes overlapped on a 375 pt phone. Log in and Sign up scroll and keep every size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: at)
         .onReceive(tick) { _ in advanceClock() }
     }
