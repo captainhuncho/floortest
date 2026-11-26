@@ -1,6 +1,6 @@
 # FloorTest goal
 
-Approved by the owner ("goal ok", 11 Nov 2026); the iPhone app added on his "goal ok" of 20 Nov 2026. Under it, small changes that serve this goal can go live without
+Approved by the owner ("goal ok", 11 Nov 2026); the iPhone app added on his "goal ok" of 20 Nov 2026, and narrowed to a native prototype first on his "goal ok" of 26 Nov 2026. Under it, small changes that serve this goal can go live without
 asking (`lane:auto`, see "Standing approval" in the owner's rules); anything outside it, or anything the owner would
 notice, still waits for "ship it". A new goal or a change of direction needs a fresh yes.
 
@@ -14,11 +14,10 @@ FloorTest opens to the public: the Coming soon password is gone, anyone can sign
 - Every person sees only their own desk's data (per-person database rules, B8), backups restore in a recorded drill,
   and uploads never reach a desk unscanned.
 
-FloorTest's iPhone app passes App Review and is on the App Store, built on the existing Capacitor wrapper (`mobile/`),
-alongside the web launch. On the way: music keeps playing on the lock screen, push tells a receiver when a track
-arrives, the share sheet sends a file to FloorTest, plans are bought with Apple in-app purchase (through RevenueCat)
-with Restore Purchases, web checkout never shows in the app, and account deletion, the privacy manifest, the listing's
-privacy table and safe areas all match [app-store-review.md](app-store-review.md).
+A working native iPhone app (SwiftUI, `mobile/native-ios/`) on the owner's phone, as an internal test build, not in
+the store. It covers the core journeys: sign-in, The Floor, playback with the lock screen, Keep and Not for me, receipts
+and the Terms screen. The App Store, in-app purchases, push and the store listing come after the owner says the
+prototype works. The Capacitor wrapper (`mobile/`) stays as the backup.
 
 ## In scope
 Work on the [Road to public launch](06-plan.md) list, in its order:
@@ -30,13 +29,16 @@ Work on the [Road to public launch](06-plan.md) list, in its order:
   owners, admins and ops, security emails and alerts, Safety's follow-ups.
 - Proving it holds: restore drills, the load test, a second virus scanner, monitoring.
 - Paddle checkout once the owner has the account.
-- The iPhone app (`mobile/`) and the server pieces it needs: push, purchase checks (RevenueCat webhooks and its API),
-  entitlements, one plan per account whatever the source.
+- The native iPhone prototype (`mobile/native-ios/`) and the server pieces its core journeys need. Its own sign-in and
+  session handling widen access, so they stay the owner's call with a Safety review, never `lane:auto`.
 
 ## Out of scope for this goal
 - The Android app (until the iPhone app is live), stems as a paid feature, label add-ons, audio previews, collection sharing switch-on
   (after the lawyer), US marketing.
 - New features or screens nobody has asked for.
+- Until the owner says the native prototype works: App Store submission and the store listing, in-app purchases
+  (RevenueCat, StoreKit), push, and the App Store review items in [app-store-review.md](app-store-review.md). Work
+  already started on these is paused as-is.
 - The glass redesign and Floor options A/B (#407, #408, #419, #434): parked until the owner gives design direction.
 
 ## Always the owner's, whatever the goal
