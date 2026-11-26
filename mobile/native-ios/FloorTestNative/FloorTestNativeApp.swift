@@ -42,7 +42,7 @@ private struct FloorButtonStyle: ButtonStyle {
     }
 }
 
-private struct KeychainStore {
+private struct KeychainStore: TokenStore {
     let service = "app.floortest.native.session"
     func save(_ tokens: AppTokens) throws {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "tokens"]
@@ -67,41 +67,43 @@ private struct KeychainStore {
 
 @MainActor
 final class SessionStore: ObservableObject {
-    @Published private(set) var tokens: AppTokens?
+    @Published private(set) var isSignedIn = false
     @Published var error: String?
     @Published var working = false
-    private let keychain = KeychainStore()
-    var isSignedIn: Bool { tokens != nil }
+    private let core = SessionCore(api: .shared, store: KeychainStore())
 
     func restore() async {
-        guard tokens == nil else { return }
-        do {
-            guard let saved = try keychain.load() else { return }
-            let fresh = try await APIClient.shared.refresh(saved.refreshToken)
-            try keychain.save(fresh); tokens = fresh
-        } catch { keychain.clear() }
+        await core.restore()
+        await sync()
     }
 
     func signIn(email: String, password: String, code: String?) async {
         working = true; error = nil
         defer { working = false }
-        do {
-            let fresh = try await APIClient.shared.login(email: email, password: password, code: code)
-            try keychain.save(fresh); tokens = fresh
-        } catch { self.error = error.localizedDescription }
+        do { try await core.signIn(email: email, password: password, code: code) }
+        catch { self.error = error.localizedDescription }
+        await sync()
     }
 
-    func access<T>(_ operation: (String) async throws -> T) async throws -> T {
-        guard let tokens else { throw FloorTestError.signedOut }
-        do { return try await operation(tokens.accessToken) }
-        catch FloorTestError.signedOut {
-            let fresh = try await APIClient.shared.refresh(tokens.refreshToken)
-            try keychain.save(fresh); self.tokens = fresh
-            return try await operation(fresh.accessToken)
+    func access<T: Sendable>(_ operation: @Sendable (String) async throws -> T) async throws -> T {
+        do {
+            let result = try await core.access(operation)
+            await sync()
+            return result
+        } catch {
+            await sync()
+            throw error
         }
     }
 
-    func signOut() { keychain.clear(); tokens = nil }
+    func signOut() async {
+        isSignedIn = false
+        let ended = await core.signOut()
+        isSignedIn = false
+        error = ended ? nil : "Signed out on this iPhone. FloorTest couldn't be reached, so the old sign-in ends when it expires."
+    }
+
+    private func sync() async { isSignedIn = await core.isSignedIn }
 }
 
 private struct SignInView: View {
@@ -381,7 +383,7 @@ private struct FloorView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            player.stop(); session.signOut()
+                            player.stop(); Task { await session.signOut() }
                         } label: {
                             Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
                         }
