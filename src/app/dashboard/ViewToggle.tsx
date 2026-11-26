@@ -9,7 +9,10 @@ function rememberView(v: "queue" | "list") {
   document.cookie = `${VIEW_COOKIE}=${v}; path=/; max-age=31536000; samesite=lax`;
 }
 
-/** Switches the Review Queue between the focused Queue and the dense List; the choice is remembered. */
+/**
+ * Switches the Review Queue between the focused Queue and the dense List; the choice is remembered. Not shown from
+ * 1024px, where the Queue is parked and the List is the only layout (owner, 25 Nov; review/DesktopList.tsx).
+ */
 export function ViewToggle({ view }: { view: "queue" | "list" }) {
   const router = useRouter();
   const go = (v: "queue" | "list") => {
@@ -17,7 +20,7 @@ export function ViewToggle({ view }: { view: "queue" | "list" }) {
     router.push(`/dashboard/review?view=${v}`);
   };
   return (
-    <div className={SEG} role="group" aria-label="Layout">
+    <div className={`${SEG} lg:hidden`} role="group" aria-label="Layout">
       {(["queue", "list"] as const).map((v) => (
         <button
           key={v}

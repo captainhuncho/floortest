@@ -1,4 +1,4 @@
-import { expect, hydrated, logIn, test } from "./fixtures";
+import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
 /**
  * Report a track from the desk (App Store Review 1.2): Report is in the review card's More menu, opens a short form in
@@ -7,6 +7,7 @@ import { expect, hydrated, logIn, test } from "./fixtures";
  */
 test("a receiver reports a track from the desk", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review?view=queue&s=all");
   // Report lives in More (review card option 1; owner, 20 Nov): nothing on the card itself reports a track.
   const more = page.locator("#review-card").getByRole("button", { name: "More", exact: true });

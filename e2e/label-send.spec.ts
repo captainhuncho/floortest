@@ -1,4 +1,4 @@
-import { expect, logIn, test, wav } from "./fixtures";
+import { expect, logIn, QUEUE_SIZE, test, wav } from "./fixtures";
 
 /**
  * Send rules by receiver type (Research brief, owner 15 Nov): a sender to a label desk picks Evaluation only (the
@@ -44,6 +44,7 @@ test("the label's desk shows each choice, and the pick page holds back the evalu
   test.slow();
   await logIn(page, "label@floortest.test");
   for (const [title, chip] of [[EVAL(), "Evaluation only"], [OK(), "OK to play"]] as const) {
+    await page.setViewportSize(QUEUE_SIZE);
     // The queue view's review card shows the choice as plain words (review card option 1; owner, 20 Nov); searching by title opens that track's card.
     // Under a full run the list can trail the tab counts by a moment, so the search is loaded again until the card shows.
     await expect(async () => {

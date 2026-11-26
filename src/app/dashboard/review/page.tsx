@@ -13,6 +13,8 @@ import { toPlayer } from "@/lib/player-track";
 import { SubmissionsList } from "../list/SubmissionsList";
 import type { Row } from "../TrackList";
 import { UpNext } from "./UpNext";
+import { DesktopList } from "./DesktopList";
+import Loading from "./loading";
 import { ViewToggle } from "../ViewToggle";
 import { FilterMenu } from "../list/FilterMenu";
 import { StatusTabs } from "./StatusTabs";
@@ -29,7 +31,7 @@ const LIST_LIMIT = 500;
 const STATUSES = TRACK_STATUSES;
 type StatusKey = TrackStatus;
 
-type Search = { c?: string; s?: string; t?: string; q?: string; welcome?: string; view?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string };
+type Search = { c?: string; s?: string; t?: string; q?: string; welcome?: string; view?: string; /** "1": the full review of one track, kept in the Queue on desktop too (the List row's "Open full review"). */ full?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string };
 
 export default async function Submissions({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
@@ -117,8 +119,9 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     release: t.release_id ? { id: t.release_id, title: t.release_title ?? "Folder", count: tracks.filter((x) => x.release_id === t.release_id).length } : null,
   }));
 
+  const full = sp.full === "1";
   const href = (patch: Partial<Search>) => {
-    const merged: Search = { view: sp.view === "queue" ? "queue" : undefined, c: sp.c, s: status === "review" ? undefined : status, q: search || undefined, t: sp.t, ...patch };
+    const merged: Search = { view: sp.view === "queue" ? "queue" : undefined, c: sp.c, s: status === "review" ? undefined : status, q: search || undefined, t: sp.t, full: full ? "1" : undefined, ...patch };
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     const s = p.toString();
@@ -134,6 +137,13 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
   const nextRow = idx >= 0 ? rows[idx + 1] : rows.find((r) => r.id !== selected?.id);
   const prevRow = idx > 0 ? rows[idx - 1] : undefined;
   const totalActive = collections.reduce((n, c) => n + c.count, 0);
+
+  // Desktop shows the List only (see DesktopList): the same collection, status, search and open track, in the List.
+  // An empty desk stays here at every width: there is no queue to park, and this page has the first steps.
+  const listParams = new URLSearchParams({ view: "list" });
+  for (const [k, v] of Object.entries({ c: sp.c, s: sp.s && sp.s !== "all" ? status : undefined, q: search || undefined, t: sp.t })) if (v) listParams.set(k, v);
+  // The one way into the Queue on desktop (owner, 25 Nov, option 1): a List row's "Open full review" asks for it by name.
+  const desktopList = !full && (totalActive > 0 || !!search);
 
   const tabLabel = STATUSES.find(([k]) => k === status)![1];
   // Says how the list is sorted, matching the query's ORDER BY above.
@@ -210,8 +220,22 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     // hint, Keep and Not for me), then the head, tabs and filters, then the playlist (Up next). One order at every
     // width. QueueState shows a tapped or next track at once, before the server's page arrives.
     <QueueState servedId={selected?.id ?? null} status={status}>
-      <div className="page-gutter py-4 sm:py-6">
+      {desktopList && (
+        <>
+          <DesktopList href={`/dashboard/review?${listParams}`} />
+          {/* A wide window sees the loading shape for the moment before the List arrives, never the Queue. */}
+          <div className="hidden lg:block">
+            <Loading />
+          </div>
+        </>
+      )}
+      <div className={`page-gutter py-4 sm:py-6 ${desktopList ? "lg:hidden" : ""}`}>
         <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3.5 xl:max-w-[1360px]">
+          {full && (
+            <Link href={`/dashboard/review?${listParams}`} className="hidden min-h-11 items-center self-start text-[13px] text-mute underline underline-offset-4 hover:text-bone lg:inline-flex">
+              ← Back to the List
+            </Link>
+          )}
           {(hero || clear) && <h1 className="sr-only">Review Queue</h1>}
           {!hero && !clear && head}
           <div className="grid min-w-0 gap-4">
