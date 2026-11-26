@@ -39,6 +39,14 @@ struct FloorView: View {
                 .navigationTitle("The Floor")
                 .toolbarBackground(Color.boothBlack, for: .navigationBar)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NavigationLink {
+                            SentView()
+                        } label: {
+                            Label("Sent", systemImage: "paperplane")
+                        }
+                        .accessibilityHint("Your sends and their receipts")
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             player.stop(); Task { await session.signOut() }
