@@ -72,6 +72,34 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(tokens, AppTokens(accessToken: "access", refreshToken: "refresh", expiresIn: 900))
     }
 
+    /// Two-step on: log in answers 401 { needsCode: true } and the app shows the code field; no sign-out, no new path.
+    func testLoginAskingForTheCodeThrowsNeedsCode() async throws {
+        MockURLProtocol.handler = { request in
+            Self.response(
+                for: request, status: 401,
+                json: #"{"error":"Enter the code from your authenticator app.","needsCode":true}"#
+            )
+        }
+        do {
+            _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil)
+            XCTFail("expected needsCode")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .needsCode("Enter the code from your authenticator app."))
+        }
+    }
+
+    func testWrongPasswordStaysAPlainMessage() async throws {
+        MockURLProtocol.handler = { request in
+            Self.response(for: request, status: 401, json: #"{"error":"Wrong email or password."}"#)
+        }
+        do {
+            _ = try await client.login(email: "receiver@example.com", password: "nope", code: nil)
+            XCTFail("expected message")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .message("Wrong email or password."))
+        }
+    }
+
     func testQueueUsesBearerTokenAndDecodesTrack() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/queue")

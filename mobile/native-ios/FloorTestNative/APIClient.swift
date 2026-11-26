@@ -33,6 +33,8 @@ enum FloorTestError: LocalizedError, Equatable {
     case termsNeeded
     /// 409 on the tick: the Terms changed while they were open.
     case termsChanged(String)
+    /// Log in answered { needsCode: true }: two-step is on, so the authenticator code field shows.
+    case needsCode(String)
 
     var errorDescription: String? {
         switch self {
@@ -41,6 +43,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .unsupportedResponse: "FloorTest returned an unexpected response."
         case .termsNeeded: "Accept the Terms to keep using FloorTest."
         case .termsChanged(let message): message
+        case .needsCode(let message): message
         }
     }
 }
@@ -48,6 +51,7 @@ enum FloorTestError: LocalizedError, Equatable {
 private struct APIProblem: Decodable {
     let error: String?
     let termsNeeded: Bool?
+    let needsCode: Bool?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -125,11 +129,22 @@ actor APIClient {
     nonisolated var host: String? { baseURL.host }
     /// The website's sign-up, opened in Safari from the welcome story. Built from the server address only: nothing
     /// from the person or their sign-in goes in it.
-    nonisolated var signupURL: URL {
+    nonisolated var signupURL: URL { websiteURL(.signup) }
+
+    /// Website pages the app opens in Safari. A fixed list, so nothing from the person or their sign-in goes in a link.
+    enum WebsitePage: String, CaseIterable, Sendable {
+        case signup = "/signup"
+        case forgot = "/forgot"
+        case terms = "/terms"
+        case privacy = "/privacy"
+    }
+
+    /// https, the server's host, the page's path; no query, no fragment.
+    nonisolated func websiteURL(_ page: WebsitePage) -> URL {
         var c = URLComponents()
         c.scheme = "https"
         c.host = baseURL.host ?? "floortest.app"
-        c.path = "/signup"
+        c.path = page.rawValue
         return c.url!
     }
 
@@ -168,6 +183,7 @@ actor APIClient {
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
             let message = problem?.error ?? "FloorTest could not complete that request."
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
+            if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
