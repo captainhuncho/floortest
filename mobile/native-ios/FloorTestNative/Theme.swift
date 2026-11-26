@@ -133,6 +133,9 @@ struct Logo: View {
                 .padding(.vertical, 2)
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.cueLime.opacity(0.4), lineWidth: 1))
         }
+        // Never squeezed or wrapped ("Floor-Test" at 375 pt): narrow headers fall back around it instead.
+        .lineLimit(1)
+        .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("FloorTest, beta")
     }
