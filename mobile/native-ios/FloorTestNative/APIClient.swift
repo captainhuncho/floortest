@@ -25,21 +25,39 @@ struct FloorTrack: Decodable, Identifiable, Equatable {
     }
 }
 
-enum FloorTestError: LocalizedError {
+enum FloorTestError: LocalizedError, Equatable {
     case message(String)
     case signedOut
     case unsupportedResponse
+    /// 403 { termsNeeded: true }: the current Terms haven't been ticked yet.
+    case termsNeeded
+    /// 409 on the tick: the Terms changed while they were open.
+    case termsChanged(String)
 
     var errorDescription: String? {
         switch self {
         case .message(let message): message
         case .signedOut: "Your session ended. Sign in again."
         case .unsupportedResponse: "FloorTest returned an unexpected response."
+        case .termsNeeded: "Accept the Terms to keep using FloorTest."
+        case .termsChanged(let message): message
         }
     }
 }
 
-private struct APIProblem: Decodable { let error: String? }
+private struct APIProblem: Decodable {
+    let error: String?
+    let termsNeeded: Bool?
+}
+
+/// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
+struct TermsStatus: Decodable, Equatable {
+    let needed: Bool
+    let changed: Bool
+    let version: String
+    let hash: String
+    let url: URL
+}
 
 actor APIClient {
     static let shared = APIClient()
@@ -96,6 +114,16 @@ actor APIClient {
         return result.first
     }
 
+    func terms(token: String) async throws -> TermsStatus {
+        try await send("/api/v1/terms", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    func acceptTerms(hash: String, token: String) async throws {
+        struct Tick: Encodable { let tick = true; let hash: String }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/terms", method: "POST", body: Tick(hash: hash), token: token)
+    }
+
     private func send<Response: Decodable, Body: Encodable>(
         _ path: String,
         method: String,
@@ -117,7 +145,11 @@ actor APIClient {
         guard let http = response as? HTTPURLResponse else { throw FloorTestError.unsupportedResponse }
         if http.statusCode == 401, signedOutOn401 ?? (token != nil) { throw FloorTestError.signedOut }
         guard (200..<300).contains(http.statusCode) else {
-            throw FloorTestError.message((try? JSONDecoder().decode(APIProblem.self, from: data).error) ?? "FloorTest could not complete that request.")
+            let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
+            if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
+            let message = problem?.error ?? "FloorTest could not complete that request."
+            if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
+            throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
         catch { throw FloorTestError.unsupportedResponse }
@@ -229,5 +261,50 @@ actor SessionCore {
         refreshing = nil
         tokens = nil
         store.clear()
+    }
+}
+
+/// The Terms screen's steps, kept out of the view so they can be tested. The text itself is only ever the page the
+/// server names: the app holds no Terms wording of its own.
+enum TermsScreen: Equatable {
+    /// Show the page and an unticked box; the tick sends back this hash.
+    case show(hash: String, url: URL, changed: Bool)
+    /// Nothing to tick (already accepted): go on to the app.
+    case done
+    /// The Terms can't be loaded or saved: stay on this screen, never let the person in.
+    case blocked(String)
+}
+
+enum TermsFlow {
+    static let unreadable = "The Terms can't be loaded right now. Try again in a minute."
+
+    static func load(_ core: SessionCore, _ api: APIClient) async throws -> TermsScreen {
+        do {
+            let status = try await core.access { try await api.terms(token: $0) }
+            guard status.url.scheme == "https" else { return .blocked(unreadable) }
+            return status.needed ? .show(hash: status.hash, url: status.url, changed: status.changed) : .done
+        } catch FloorTestError.signedOut {
+            throw FloorTestError.signedOut
+        } catch FloorTestError.message(let message) {
+            return .blocked(message)
+        } catch {
+            return .blocked(unreadable)
+        }
+    }
+
+    /// The tick. A 409 (the Terms changed while open) loads the new Terms to read and tick again.
+    static func accept(hash: String, _ core: SessionCore, _ api: APIClient) async throws -> TermsScreen {
+        do {
+            try await core.access { try await api.acceptTerms(hash: hash, token: $0) }
+            return .done
+        } catch FloorTestError.signedOut {
+            throw FloorTestError.signedOut
+        } catch FloorTestError.termsChanged {
+            return try await load(core, api)
+        } catch FloorTestError.message(let message) {
+            return .blocked(message)
+        } catch {
+            return .blocked(unreadable)
+        }
     }
 }
