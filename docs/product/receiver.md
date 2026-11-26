@@ -22,6 +22,8 @@ Where: `/signup`, `/signup/google`, `/accept-terms`, `src/lib/terms-record.ts`, 
 
 Where: `/dashboard/floor`
 
+The SwiftUI app reads the same Getting started card from `GET /api/v1/getting-started` and ticks Share your link with `POST /api/v1/link-shared` (`docs/5. API.md`).
+
 ## Tour / How FloorTest works
 
 **Owner, 6 Nov.** A short tour opens by itself once, on a person's first visit to the Floor (`users.tour_seen_at`, their own row, so each teammate gets it; never in an admin's view): five step cards in the one pop-up shell (a bottom sheet on phones), each a screenshot of a made-up demo desk (`public/tour/*.webp`; any link reads floortest.app/username) and two lines (your link is your inbox; the Floor; Keep or Not for me; collections for callouts; Prepare), then Share your link with one tip for the account type. Skip, the X, Escape or finishing all count as seen. Accounts from before 6 Nov don't get the pop-up (migration 0135). The same steps, the type tip and five habits (share the link, decide within days, keyboard, pause, two-factor) are on **How FloorTest works**, with Take the tour; linked from the sidebar (How it works) and Account → About FloorTest. Text in `src/lib/tour.ts`. The tour explains FloorTest; Getting started on the Floor shows what's left to do, so neither repeats the other.
