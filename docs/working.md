@@ -106,8 +106,8 @@ Same format as the other panels: one or two lines per voice, one recommendation,
     - The hub assigns by fit first (Build: screens and the app; Backend: server, database and speed; Safety: security; Research: questions), then by capacity: an idle session beats a busy one.
     - Before a branch starts, the hub compares its planned paths with open PRs and branches.
     - On an overlap, the work goes to the session already in those files, or waits until the first branch merges.
-17. The codebase map stays current (owner, 26 Nov): Build refreshes `graphify-out/` after each release, as a map-only PR off `main`, never inside a feature PR. No other branch edits `graphify-out/`. Map PRs ship like any other PR, on the owner's word in the desk.
-18. Review and PR writing (owner, 26 Nov): every session uses `matt-code-review` before sending "ready", and `matt-pr` for PR bodies.
+17. The codebase map stays current (owner, 26 Nov, typed in BUILD: "always keep /graphify upto date"): Build refreshes `graphify-out/` after each release, as a map-only PR off `main`, never inside a feature PR. No other branch edits `graphify-out/`. Map PRs ship like any other PR: after Safety clears it (including the secret scan), on the owner's word in the desk.
+18. The matt skills (owner, 26 Nov, typed in BUILD: "Use /ask-matt /matt-code-review /matt-pr for all the skills it has for all the work"): every session uses `ask-matt`, `matt-code-review` and `matt-pr` across all its work, for example `matt-code-review` before sending "ready" and `matt-pr` for PR bodies. `matt-code-review` does not replace the Safety clear, the e2e gate or the owner's word. Recording these skills' source and commit in `~/.claude/skills/SOURCES.md` is still owed (hub board #88).
 
 ## Round one, 14 Oct: how should the work run up to the beta?
 
