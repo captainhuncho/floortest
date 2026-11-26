@@ -37,6 +37,9 @@ test("desktop: a Queue address shows the List with no switch, and a track link o
   await expect(hero.first()).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(page).toHaveURL(/full=1$/);
+  // The Queue starts at its top, so the way back is on screen and not under the top bar.
+  await expect.poll(() => page.locator("#main").evaluate((m) => m.scrollTop)).toBe(0);
+  await expect(page.getByRole("link", { name: /Back to the List/ })).toBeInViewport({ ratio: 1 });
   await page.getByRole("link", { name: /Back to the List/ }).click();
   await expect(page).toHaveURL(new RegExp(`view=list&t=${id}$`));
 });
@@ -57,6 +60,9 @@ test("desktop: the callout head shows the track a row plays, and More shows what
   // "Kept" when an earlier test already kept this track.
   await expect(head.getByRole("button", { name: /^(Keep|Kept)$/ })).toBeVisible();
   await expect(head.getByRole("button", { name: "Not for me" })).toBeVisible();
+  // The row's own More is a full 44px target with a mouse too.
+  const rowMore = await row.getByRole("button", { name: /^More about/ }).locator("visible=true").boundingBox();
+  expect(Math.min(rowMore?.width ?? 0, rowMore?.height ?? 0)).toBeGreaterThanOrEqual(44);
   await head.getByRole("button", { name: /^More about/ }).click();
   const more = page.getByRole("dialog", { name: title });
   await expect(more.getByText("Sent by")).toBeVisible();

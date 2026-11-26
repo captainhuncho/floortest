@@ -413,7 +413,7 @@ export function ListRows({
                         aria-haspopup="dialog"
                         aria-label={`More about ${r.title}`}
                         title="Everything the sender added"
-                        className="grid size-9 place-items-center rounded-[10px] text-mute transition hover:bg-ink-4 hover:text-bone pointer-coarse:size-11"
+                        className="grid size-11 place-items-center rounded-[10px] text-mute transition hover:bg-ink-4 hover:text-bone"
                       >
                         <Dots />
                       </button>
@@ -570,7 +570,13 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
           {r.played ? "Listened" : "Not listened"} · {r.downloaded ? "Downloaded" : "Not downloaded"}
         </p>
         {/* The one way into the Queue from 1024px, where it is otherwise parked: full=1 keeps the page there. */}
-        <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}&full=1`} className="inline-block underline underline-offset-4 hover:text-lime">
+        {/* From 768px the page scrolls inside #main, which keeps its place across the move: start the Queue at its top,
+            so "Back to the List" is not left under the top bar. */}
+        <Link
+          href={`/dashboard/review?view=queue&s=all&t=${r.id}&full=1`}
+          onClick={() => document.getElementById("main")?.scrollTo({ top: 0 })}
+          className="inline-block underline underline-offset-4 hover:text-lime"
+        >
           Open full review →
         </Link>
       </div>
