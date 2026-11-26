@@ -1,11 +1,12 @@
-import { expect, hydrated, logIn, test } from "./fixtures";
+import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
 // The Queue, direction D (owner, 20 Nov): one hero card per track. The card plays and pauses, a swipe or drag decides,
 // the playlist plays, the mini and full players show progress.
 
-test("laptop: the hero card has no wave, the playlist plays and sorts, typing never decides", async ({ page }) => {
+test("tablet width, mouse and keys: the hero card has no wave, the playlist plays and sorts, typing never decides", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // The widest the Queue shows: from 1024px the Review Queue is the List (owner, 25 Nov).
+  await page.setViewportSize(QUEUE_SIZE);
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=queue");
   const card = page.locator("#review-card");

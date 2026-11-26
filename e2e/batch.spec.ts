@@ -1,4 +1,4 @@
-import { expect, test, wav } from "./fixtures";
+import { expect, QUEUE_SIZE, test, wav } from "./fixtures";
 
 /** Batch actions in the List view, on the seeded receiver's own tracks: decide, move and delete several at once. */
 test("select tracks in the list and act on them together", async ({ page }) => {
@@ -56,6 +56,7 @@ test("the review panel keeps the decision in view and folds the rest into Detail
   await page.getByRole("textbox", { name: "Password" }).fill("floortest-demo");
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL(/\/dashboard\//);
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review?view=queue"); // Needs review: the panel offers Keep (a kept track shows "Kept")
 
   const panel = page.getByRole("complementary", { name: "Review" });

@@ -57,7 +57,7 @@ test("per-person rules: the desk lists read as the person show only desks they w
 test("the desk list pages read through the person scope", () => {
   // Pages need a signed-in request, so this checks the code path: no track query left outside asMe / actor.
   const read = (p: string) => fs.readFileSync(new URL(`../src/app/dashboard/${p}`, import.meta.url), "utf8");
-  for (const [file, n] of [["review/page.tsx", 3], ["list/SubmissionsList.tsx", 3], ["collections/[id]/page.tsx", 2]] as const) {
+  for (const [file, n] of [["review/page.tsx", 3], ["list/SubmissionsList.tsx", 4], ["collections/[id]/page.tsx", 2]] as const) {
     const src = read(file);
     assert.equal((src.match(/asMe\(\(\) =>/g) ?? []).length, n, file);
     assert.doesNotMatch(src, /await q\.(all|get|count)/, `${file}: a query outside the person scope`);
