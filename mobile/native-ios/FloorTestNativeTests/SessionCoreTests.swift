@@ -1,0 +1,176 @@
+import Foundation
+import XCTest
+@testable import FloorTestNativeCore
+
+/// The Keychain stand-in: tokens in memory.
+final class MemoryTokenStore: TokenStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var saved: AppTokens?
+    init(_ tokens: AppTokens? = nil) { saved = tokens }
+    func save(_ tokens: AppTokens) throws { lock.withLock { saved = tokens } }
+    func load() throws -> AppTokens? { lock.withLock { saved } }
+    func clear() { lock.withLock { saved = nil } }
+    var current: AppTokens? { lock.withLock { saved } }
+}
+
+/// Counts requests per path; the mock server runs on URL loading threads.
+final class RequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var paths: [String] = []
+    func add(_ path: String) { lock.withLock { paths.append(path) } }
+    func count(_ path: String) -> Int { lock.withLock { paths.filter { $0 == path }.count } }
+}
+
+final class SessionCoreTests: XCTestCase {
+    private let old = AppTokens(accessToken: "old", refreshToken: "r-old", expiresIn: 900)
+    private let fresh = #"{"accessToken":"new","refreshToken":"r-new","expiresIn":900}"#
+    private var api: APIClient!
+    private var log: RequestLog!
+
+    override func setUp() {
+        super.setUp()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        api = APIClient(session: URLSession(configuration: configuration), baseURL: URL(string: "https://example.test")!)
+        log = RequestLog()
+    }
+
+    override func tearDown() {
+        MockURLProtocol.handler = nil
+        super.tearDown()
+    }
+
+    private func signedIn(_ store: MemoryTokenStore) async -> SessionCore {
+        let core = SessionCore(api: api, store: store)
+        MockURLProtocol.handler = { [log, fresh] request in
+            log!.add(request.url!.path)
+            return Self.reply(request, 200, fresh)
+        }
+        await core.restore() // picks up the saved sign-in and refreshes it once
+        return core
+    }
+
+    func testTwoCallsHitting401TogetherShareOneRefresh() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        MockURLProtocol.handler = { [log, fresh] request in
+            log!.add(request.url!.path)
+            switch request.url!.path {
+            case "/api/v1/auth/refresh": return Self.reply(request, 200, fresh)
+            default:
+                let bearer = request.value(forHTTPHeaderField: "Authorization")
+                return bearer == "Bearer new" ? Self.reply(request, 200, #"{"tracks":[]}"#) : Self.reply(request, 401, #"{"error":"expired"}"#)
+            }
+        }
+        // Signed in with an expired access token, without the restore refresh.
+        try await setTokens(core, old)
+
+        async let first = core.access { [api] in try await api!.queue(token: $0) }
+        async let second = core.access { [api] in try await api!.queue(token: $0) }
+        let results = try await [first, second]
+
+        XCTAssertEqual(results.map(\.count), [0, 0])
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 1, "the refresh token is sent once")
+        XCTAssertEqual(store.current?.refreshToken, "r-new")
+    }
+
+    func testSignOutEndsTheServerSessionAndClearsThePhone() async throws {
+        let store = MemoryTokenStore(old)
+        let core = await signedIn(store)
+        MockURLProtocol.handler = { [log] request in
+            log!.add(request.url!.path)
+            XCTAssertEqual(request.url!.path, "/api/v1/auth/logout")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new")
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.body(request)) as? [String: String])
+            XCTAssertEqual(json, ["refreshToken": "r-new"])
+            return Self.reply(request, 200, #"{"ok":true}"#)
+        }
+
+        let ended = await core.signOut()
+
+        XCTAssertTrue(ended)
+        XCTAssertEqual(log.count("/api/v1/auth/logout"), 1)
+        XCTAssertNil(store.current)
+        let signedIn = await core.isSignedIn
+        XCTAssertFalse(signedIn)
+    }
+
+    func testSignOutOfflineStillClearsThePhoneAndSaysSo() async throws {
+        let store = MemoryTokenStore(old)
+        let core = await signedIn(store)
+        MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
+
+        let ended = await core.signOut()
+
+        XCTAssertFalse(ended)
+        XCTAssertNil(store.current)
+        let signedIn = await core.isSignedIn
+        XCTAssertFalse(signedIn)
+    }
+
+    func testOpeningTheAppOfflineKeepsTheSignIn() async {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
+
+        await core.restore()
+
+        let signedIn = await core.isSignedIn
+        XCTAssertTrue(signedIn)
+        XCTAssertEqual(store.current, old)
+    }
+
+    func testARefusedRefreshSignsOutAndClearsThePhone() async {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        MockURLProtocol.handler = { request in Self.reply(request, 401, #"{"error":"Sign in again."}"#) }
+
+        await core.restore()
+
+        let signedIn = await core.isSignedIn
+        XCTAssertFalse(signedIn)
+        XCTAssertNil(store.current)
+    }
+
+    func testRefreshRefusedDuringACallSignsOut() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        try await setTokens(core, old)
+        MockURLProtocol.handler = { request in Self.reply(request, 401, #"{"error":"expired"}"#) }
+
+        do {
+            _ = try await core.access { [api] in try await api!.queue(token: $0) }
+            XCTFail("Expected signedOut")
+        } catch FloorTestError.signedOut {}
+
+        let signedIn = await core.isSignedIn
+        XCTAssertFalse(signedIn)
+        XCTAssertNil(store.current)
+    }
+
+    /// Signs in through the real login call, so the core holds `tokens` without a refresh.
+    private func setTokens(_ core: SessionCore, _ tokens: AppTokens) async throws {
+        let handler = MockURLProtocol.handler
+        let json = String(data: try JSONEncoder().encode(tokens), encoding: .utf8)!
+        MockURLProtocol.handler = { request in Self.reply(request, 200, json) }
+        try await core.signIn(email: "a@b.com", password: "pw", code: nil)
+        MockURLProtocol.handler = handler
+    }
+
+    private static func reply(_ request: URLRequest, _ status: Int, _ json: String) -> (HTTPURLResponse, Data) {
+        (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
+    }
+
+    private static func body(_ request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open(); defer { stream.close() }
+        var data = Data(); var buffer = [UInt8](repeating: 0, count: 1_024)
+        while stream.hasBytesAvailable {
+            let n = stream.read(&buffer, maxLength: buffer.count)
+            if n <= 0 { break }
+            data.append(buffer, count: n)
+        }
+        return data
+    }
+}
