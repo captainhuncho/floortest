@@ -8,7 +8,11 @@ struct FloorTestNativeApp: App {
     @StateObject private var session = SessionStore()
     var body: some Scene {
         WindowGroup {
-            Group { session.isSignedIn ? AnyView(FloorView()) : AnyView(SignInView()) }
+            Group {
+                if !session.isSignedIn { SignInView() }
+                else if session.termsNeeded { TermsView() }
+                else { FloorView() }
+            }
                 .environmentObject(session)
                 .preferredColorScheme(.dark)
                 .task { await session.restore() }
@@ -16,14 +20,14 @@ struct FloorTestNativeApp: App {
     }
 }
 
-private extension Color {
+extension Color {
     static let floorBackground = Color(red: 0.035, green: 0.039, blue: 0.043)
     static let floorPanel = Color(red: 0.075, green: 0.082, blue: 0.09)
     static let floorMuted = Color(red: 0.62, green: 0.65, blue: 0.66)
     static let floorLime = Color(red: 0.835, green: 1, blue: 0.282)
 }
 
-private struct FloorButtonStyle: ButtonStyle {
+struct FloorButtonStyle: ButtonStyle {
     let prominent: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -68,6 +72,8 @@ private struct KeychainStore: TokenStore {
 @MainActor
 final class SessionStore: ObservableObject {
     @Published private(set) var isSignedIn = false
+    /// The server answered 403 termsNeeded: the Terms screen shows until they're ticked.
+    @Published var termsNeeded = false
     @Published var error: String?
     @Published var working = false
     private let core = SessionCore(api: .shared, store: KeychainStore())
@@ -90,14 +96,29 @@ final class SessionStore: ObservableObject {
             let result = try await core.access(operation)
             await sync()
             return result
+        } catch FloorTestError.termsNeeded {
+            termsNeeded = true
+            throw FloorTestError.termsNeeded
         } catch {
             await sync()
             throw error
         }
     }
 
+    func loadTerms() async -> TermsScreen { await terms { try await TermsFlow.load(self.core, .shared) } }
+
+    func acceptTerms(hash: String) async -> TermsScreen { await terms { try await TermsFlow.accept(hash: hash, self.core, .shared) } }
+
+    private func terms(_ step: () async throws -> TermsScreen) async -> TermsScreen {
+        let screen = (try? await step()) ?? .blocked(TermsFlow.unreadable)
+        await sync()
+        if screen == .done { termsNeeded = false }
+        return screen
+    }
+
     func signOut() async {
         isSignedIn = false
+        termsNeeded = false
         let ended = await core.signOut()
         isSignedIn = false
         error = ended ? nil : "Signed out on this iPhone. FloorTest couldn't be reached, so the old sign-in ends when it expires."

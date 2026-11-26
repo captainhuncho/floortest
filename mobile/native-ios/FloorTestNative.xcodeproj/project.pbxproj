@@ -8,11 +8,13 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* FloorTestNativeApp.swift */; };
 		A10000000000000000000002 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* APIClient.swift */; };
+		A10000000000000000000004 /* TermsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* TermsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A20000000000000000000001 /* FloorTestNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorTestNativeApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* TermsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TermsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* FloorTest Native.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "FloorTest Native.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -34,6 +36,7 @@
 			children = (
 				A20000000000000000000001 /* FloorTestNativeApp.swift */,
 				A20000000000000000000002 /* APIClient.swift */,
+				A20000000000000000000004 /* TermsView.swift */,
 			);
 			path = FloorTestNative;
 			sourceTree = "<group>";
@@ -97,6 +100,7 @@
 			files = (
 				A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */,
 				A10000000000000000000002 /* APIClient.swift in Sources */,
+				A10000000000000000000004 /* TermsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
