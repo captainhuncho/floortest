@@ -54,7 +54,8 @@ test("desktop: the callout head shows the track a row plays, and More shows what
   await play.click();
   await expect(head.getByRole("heading", { level: 2 })).toHaveText(title);
   await expect(row).toHaveAttribute("aria-current", "true");
-  await expect(head.getByRole("button", { name: "Keep", exact: true })).toBeVisible();
+  // "Kept" when an earlier test already kept this track.
+  await expect(head.getByRole("button", { name: /^(Keep|Kept)$/ })).toBeVisible();
   await expect(head.getByRole("button", { name: "Not for me" })).toBeVisible();
   await head.getByRole("button", { name: /^More about/ }).click();
   const more = page.getByRole("dialog", { name: title });
