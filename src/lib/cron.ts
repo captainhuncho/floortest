@@ -29,13 +29,23 @@ export type JobName = keyof typeof JOBS;
 export const LATE_AFTER_MS = 26 * 3_600_000;
 
 /** Remembers each job's run (when, how long, ok or not, what it did): the latest for Admin → Overview, all of them for Admin → Jobs. */
-export async function recordRun(job: JobName, startedAt: number, ok: boolean, result: unknown, { history = true } = {}) {
+/**
+ * Records a finished run. Returns false when either write failed (each failure is also logged); a job never fails
+ * because its record couldn't be written, but callers and tests can see it wasn't (board #102, 26 Nov: a history insert
+ * failing quietly hid a test's broken dates).
+ */
+export async function recordRun(job: JobName, startedAt: number, ok: boolean, result: unknown, { history = true } = {}): Promise<boolean> {
   const run: JobRun = { at: startedAt, ms: Date.now() - startedAt, ok, result };
+  let recorded = true;
+  const failed = (what: string) => (e: unknown) => {
+    recorded = false;
+    console.error(`[cron] could not record ${what} for ${job}`, e);
+  };
   // `history: false` for a frequent job's empty runs: the latest run is kept (so it isn't reported late), the log isn't filled.
   if (history)
     await q
       .run("INSERT INTO job_runs (job, started_at, ms, ok, result) VALUES (?,?,?,?,?)", job, startedAt, run.ms, ok ? 1 : 0, JSON.stringify(result ?? "").slice(0, 4000))
-      .catch((e) => console.error("[cron] could not record run history", e));
+      .catch(failed("run history"));
   await q
     .run(
       "INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -43,7 +53,8 @@ export async function recordRun(job: JobName, startedAt: number, ok: boolean, re
       JSON.stringify(run).slice(0, 4000),
       Date.now(),
     )
-    .catch((e) => console.error("[cron] could not record run", e));
+    .catch(failed("latest run"));
+  return recorded;
 }
 
 /** Longer than any run can last (the routes' maxDuration is 300 s), so a lease outlives its run but not a crash by much. */
