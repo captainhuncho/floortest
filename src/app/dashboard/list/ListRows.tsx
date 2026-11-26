@@ -570,7 +570,13 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
           {r.played ? "Listened" : "Not listened"} · {r.downloaded ? "Downloaded" : "Not downloaded"}
         </p>
         {/* The one way into the Queue from 1024px, where it is otherwise parked: full=1 keeps the page there. */}
-        <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}&full=1`} className="inline-block underline underline-offset-4 hover:text-lime">
+        {/* From 768px the page scrolls inside #main, which keeps its place across the move: start the Queue at its top,
+            so "Back to the List" is not left under the top bar. */}
+        <Link
+          href={`/dashboard/review?view=queue&s=all&t=${r.id}&full=1`}
+          onClick={() => document.getElementById("main")?.scrollTo({ top: 0 })}
+          className="inline-block underline underline-offset-4 hover:text-lime"
+        >
           Open full review →
         </Link>
       </div>
