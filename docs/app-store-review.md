@@ -23,8 +23,8 @@ checked from the repo).
 2. **"Website in a wrapper" risk** (4.2). Native parts are built (background audio, lock-screen controls, share
    extension, offline crate, haptics, offline screen), but there are no push notifications. Reviewers must see the
    native parts, and the review notes must name them.
-3. **Store listing out of date** (2.3, 5.1). `mobile/store-listing.md` still promises Sign in with Apple next to Google,
-   and its privacy table disagrees with the privacy manifest (crash data, analytics provider, linked or not).
+3. ~~**Store listing out of date** (2.3, 5.1).~~ Done 25 Nov: `mobile/store-listing.md` no longer promises Sign in with
+   Apple, and its privacy table and the privacy manifest agree (#764, #766).
 4. **Owner steps:** Apple Developer account, App Store Connect record, a production demo account for review, the age
    rating, the App Store privacy labels, subscription products, and the lawyer's sign-off on the privacy policy.
 
