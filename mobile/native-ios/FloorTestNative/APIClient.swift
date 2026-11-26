@@ -92,6 +92,13 @@ actor APIClient {
         return queue.tracks
     }
 
+    /// What you've sent and how far each one got (GET /api/v1/sends). Never carries the receiver's decision.
+    func sends(token: String) async throws -> [SentTrack] {
+        struct Sends: Decodable { let sends: [SentTrack] }
+        let sends: Sends = try await send("/api/v1/sends", method: "GET", body: Optional<String>.none, token: token)
+        return sends.sends
+    }
+
     func decide(trackID: Int, decision: String, token: String) async throws {
         struct OK: Decodable { let ok: Bool }
         let _: OK = try await send("/api/v1/tracks/\(trackID)/decision", method: "POST", body: ["decision": decision], token: token)
@@ -309,5 +316,63 @@ enum TermsFlow {
         } catch {
             return .blocked(unreadable)
         }
+    }
+}
+
+/// One track you sent, as GET /api/v1/sends gives it. Times are milliseconds; a step not reached yet is nil.
+struct SentTrack: Decodable, Identifiable, Equatable, Sendable {
+    let token: String
+    let title: String
+    let artist: String
+    let receiver: String
+    let handle: String
+    let sentAt: Double
+    let listenedAt: Double?
+    let downloadedAt: Double?
+    let repliedAt: Double?
+    let playedOutAt: Double?
+    let notListened: Bool
+    var id: String { token }
+}
+
+/// The receipt's steps and words, as the website's receipt page (src/app/receipt/[token]/page.tsx) and Sent history
+/// (src/lib/sent-groups.ts `sendStep`) print them. The meanings are src/lib/plans.ts SIGNALS, kept strict.
+enum Receipt {
+    static let unheardDays = 90
+
+    struct Step: Equatable {
+        let label: String
+        let at: Double?
+        let means: String
+    }
+
+    static func steps(_ s: SentTrack) -> [Step] {
+        [
+            Step(label: "Delivered", at: s.sentAt, means: "The original file reached the desk safely."),
+            Step(label: "Listened", at: s.listenedAt, means: "Played for at least 30 seconds, or a quarter of the track if it's shorter."),
+            Step(label: "Downloaded", at: s.downloadedAt, means: "The original file finished downloading."),
+            Step(label: "Replied", at: s.repliedAt, means: "The receiver sent you a message."),
+            Step(label: "Played out", at: s.playedOutAt, means: "The receiver played it out in a set."),
+        ]
+    }
+
+    static let keptMeans = "The receiver explicitly kept it. Private to the receiver."
+
+    /// The strongest thing that has happened, whether its dot is lit, and when. Only a track unheard for the whole
+    /// window stays dim.
+    static func latest(_ s: SentTrack) -> (label: String, lit: Bool, at: Double) {
+        if let t = s.playedOutAt { return ("Played out", true, t) }
+        if let t = s.repliedAt { return ("Replied", true, t) }
+        if let t = s.downloadedAt { return ("Downloaded", true, t) }
+        if let t = s.listenedAt { return ("Listened", true, t) }
+        if s.notListened { return ("Not listened to in \(unheardDays) days", false, s.sentAt) }
+        return ("Delivered", true, s.sentAt)
+    }
+
+    /// The counts line, as the website's Sent history.
+    static func counts(_ sends: [SentTrack]) -> String {
+        if sends.isEmpty { return "0 tracks sent" }
+        let heard = sends.filter { $0.listenedAt != nil }.count
+        return "\(sends.count) track\(sends.count == 1 ? "" : "s") sent · \(heard) listened to"
     }
 }
