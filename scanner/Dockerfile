@@ -13,8 +13,9 @@ RUN freshclam --stdout || echo "freshclam at build failed; start.sh will fetch"
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 COPY server.mjs clamd.mjs start.sh ./
-COPY clamd-extra.conf /etc/clamav/clamd-extra.conf
-RUN cat /etc/clamav/clamd-extra.conf >> /etc/clamav/clamd.conf && chmod +x /app/start.sh
+COPY clamd-extra.conf freshclam-extra.conf /etc/clamav/
+RUN cat /etc/clamav/clamd-extra.conf >> /etc/clamav/clamd.conf \
+ && cat /etc/clamav/freshclam-extra.conf >> /etc/clamav/freshclam.conf && chmod +x /app/start.sh
 
 EXPOSE 8080
 CMD ["/app/start.sh"]
