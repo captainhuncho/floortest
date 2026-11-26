@@ -27,7 +27,6 @@ export function footerGroups(): { title: string; links: FooterLink[] }[] {
         page("Cookie settings", "#cookie-settings"),
         page("Your Privacy Choices", "/privacy-choices"),
         page("Notice and Takedown", "/takedown"),
-        page("Sub-processors", "/subprocessors"),
         page("Law Enforcement", "/law-enforcement"),
         page("Third-party licenses", "/licenses"),
       ],

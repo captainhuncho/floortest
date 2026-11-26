@@ -149,7 +149,7 @@ function SignupBars({ buckets, weekly }: { buckets: { at: number; n: number; pai
         <span className="flex gap-4 text-[12px] text-mute">
           <span className="flex items-center gap-1.5">
             <span aria-hidden className="size-2.5 rounded-[3px] bg-bone/55" />
-            Free
+            On Fresher
           </span>
           <span className="flex items-center gap-1.5">
             <span aria-hidden className="size-2.5 rounded-[3px] bg-lime" />
