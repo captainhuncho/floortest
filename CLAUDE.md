@@ -68,6 +68,27 @@ Never run scripts against `./data` while the dev server runs (PGlite is single-p
 experiments: copy it to a scratch folder and set `DATA_DIR` (a `.claude/launch.json` entry can pass it as `env`).
 Scripts that send mail need an `APP_SECRET`; use a throwaway value locally.
 
+## Agent skills (matt skills, owner 26 Nov)
+
+### Issue tracker
+Specs and tickets are markdown files under `docs/specs/<feature>/`, not GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), kept as a
+`Status:` line in each ticket. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+Single-context: one `GLOSSARY.md` at the root and `docs/adr/`, both created when a term or decision is first settled.
+See `docs/agents/domain.md`.
+
+### Limits on the matt skills (owner, 26 Nov; recorded in `~/.claude/skills/SOURCES.md`)
+- `implement-spec`: its merger agents never merge into `main`. Safety clears every head before ship, one e2e at a
+  time, and deleting worktrees or branches needs the owner's yes.
+- `wizard`: any script built from its template is run by the owner himself, never by an agent, and is never committed
+  with real values.
+- `to-tickets` and `triage`: anything they would post to GitHub issues follows the owner's posting rules (here they
+  write to `docs/specs/` instead).
+
 ## Never
 Secrets in the repo or chat; editing the legal pages (lawyer wording); installing third-party hooks or plugins;
 deleting buckets, databases or accounts (the owner does that); changing production settings without being asked.
