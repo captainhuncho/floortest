@@ -28,7 +28,7 @@ Owner words, typed in the Desk: "ship it #777", "ship it #776", "ship it #779" (
 
 - Live: the pinned test clock and `recordRun`'s return value. Nothing on the site changed.
 - Effect: CI `npm test` stops failing on this test for every PR once each PR's checks run against the new main.
-- Not done here: GitHub Actions minutes for the private repo ran out on 28 Oct; how to pay for CI waits on the owner (board #109).
+- Not done here: running the full e2e suite in CI. The free Actions minutes for the private repo ran out on 28 Oct (October's allowance); the current CI jobs run, but a 25 to 35 minute e2e job would need paid minutes or a plan, which waits on the owner (board #109).
 
 mobile-next: `2c7ecd6e` (holds `417e12fa`, the desktop List try-it `965acfa8` and the #778 try-it `732a8992`), preview `dpl_Gqo6o19LLz9WviQvtyt48HwquZdg`, test link repointed.
 Rollback target: production deploy `dpl_2mqbvR6b9epLk7EiCQRe3tYuKgGW` (merge `bf755080`, Vercel Instant Rollback), or a revert PR.
