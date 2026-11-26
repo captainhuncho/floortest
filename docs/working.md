@@ -101,6 +101,14 @@ Same format as the other panels: one or two lines per voice, one recommendation,
 
     **Final check:** Is it specific to this product? Is it easy to understand? Does it actually work? What can we remove without losing value?
 
+16. Who picks up work, and overlaps (owner, 26 Nov, typed in BUILD: "1, send it to the hub and the Desk"; his question: "how do we handle overlaps? I think also depending on who has the best understanding or capacity should pick up work"):
+    - Every task is claimed on the hub board, with an owner session, before work starts. A claim names the paths it will touch.
+    - The hub assigns by fit first (Build: screens and the app; Backend: server, database and speed; Safety: security; Research: questions), then by capacity: an idle session beats a busy one.
+    - Before a branch starts, the hub compares its planned paths with open PRs and branches.
+    - On an overlap, the work goes to the session already in those files, or waits until the first branch merges.
+17. The codebase map stays current (owner, 26 Nov): Build refreshes `graphify-out/` after each release, as a map-only PR off `main`, never inside a feature PR. No other branch edits `graphify-out/`. Map PRs ship like any other PR, on the owner's word in the desk.
+18. Review and PR writing (owner, 26 Nov): every session uses `matt-code-review` before sending "ready", and `matt-pr` for PR bodies.
+
 ## Round one, 14 Oct: how should the work run up to the beta?
 
 State on 14 Oct: `mobile-next` is 18 commits (130 files, +4,122 / −1,930) ahead of `main`, almost all the design audit batches 1–3 and the home copy cut from one day. Two batches (1C, 1D) sit on preview twice, once from the live-safe branch. Nine finished agent worktrees sit in `.claude/worktrees/`, all merged, none with changes. Usage widens 17 Oct; beta week 19 Oct.
