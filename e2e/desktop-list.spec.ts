@@ -60,9 +60,6 @@ test("desktop: the callout head shows the track a row plays, and More shows what
   // "Kept" when an earlier test already kept this track.
   await expect(head.getByRole("button", { name: /^(Keep|Kept)$/ })).toBeVisible();
   await expect(head.getByRole("button", { name: "Not for me" })).toBeVisible();
-  // The row's own More is a full 44px target with a mouse too.
-  const rowMore = await row.getByRole("button", { name: /^More about/ }).locator("visible=true").boundingBox();
-  expect(Math.min(rowMore?.width ?? 0, rowMore?.height ?? 0)).toBeGreaterThanOrEqual(44);
   await head.getByRole("button", { name: /^More about/ }).click();
   const more = page.getByRole("dialog", { name: title });
   await expect(more.getByText("Sent by")).toBeVisible();

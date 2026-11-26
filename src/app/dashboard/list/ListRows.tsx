@@ -413,7 +413,7 @@ export function ListRows({
                         aria-haspopup="dialog"
                         aria-label={`More about ${r.title}`}
                         title="Everything the sender added"
-                        className="grid size-11 place-items-center rounded-[10px] text-mute transition hover:bg-ink-4 hover:text-bone"
+                        className="grid size-9 place-items-center rounded-[10px] text-mute transition hover:bg-ink-4 hover:text-bone pointer-coarse:size-11"
                       >
                         <Dots />
                       </button>
