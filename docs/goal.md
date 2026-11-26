@@ -1,6 +1,6 @@
 # FloorTest goal
 
-Approved by the owner ("goal ok", 11 Nov 2026); the iPhone app added on his "goal ok" of 20 Nov 2026. Under it, small changes that serve this goal can go live without
+Approved by the owner ("goal ok", 11 Nov 2026); the iPhone app added on his "goal ok" of 20 Nov 2026, and made a native app on his "goal ok" of 26 Nov 2026. Under it, small changes that serve this goal can go live without
 asking (`lane:auto`, see "Standing approval" in the owner's rules); anything outside it, or anything the owner would
 notice, still waits for "ship it". A new goal or a change of direction needs a fresh yes.
 
@@ -14,8 +14,8 @@ FloorTest opens to the public: the Coming soon password is gone, anyone can sign
 - Every person sees only their own desk's data (per-person database rules, B8), backups restore in a recorded drill,
   and uploads never reach a desk unscanned.
 
-FloorTest's iPhone app passes App Review and is on the App Store, built on the existing Capacitor wrapper (`mobile/`),
-alongside the web launch. On the way: music keeps playing on the lock screen, push tells a receiver when a track
+FloorTest's iPhone app passes App Review and is on the App Store as a native SwiftUI app (`mobile/native-ios/`),
+alongside the web launch. The Capacitor wrapper (`mobile/`) stays as the backup and TestFlight fallback. On the way: music keeps playing on the lock screen, push tells a receiver when a track
 arrives, the share sheet sends a file to FloorTest, plans are bought with Apple in-app purchase (through RevenueCat)
 with Restore Purchases, web checkout never shows in the app, and account deletion, the privacy manifest, the listing's
 privacy table and safe areas all match [app-store-review.md](app-store-review.md).
@@ -30,7 +30,7 @@ Work on the [Road to public launch](06-plan.md) list, in its order:
   owners, admins and ops, security emails and alerts, Safety's follow-ups.
 - Proving it holds: restore drills, the load test, a second virus scanner, monitoring.
 - Paddle checkout once the owner has the account.
-- The iPhone app (`mobile/`) and the server pieces it needs: push, purchase checks (RevenueCat webhooks and its API),
+- The native iPhone app (`mobile/native-ios/`), the Capacitor fallback (`mobile/`) and the server pieces it needs: push, purchase checks (RevenueCat webhooks and its API),
   entitlements, one plan per account whatever the source.
 
 ## Out of scope for this goal
