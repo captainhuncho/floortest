@@ -82,6 +82,11 @@ $20 a month always on; $1–3 at beta volume once it sleeps, see docs/costs.md) 
 
 To turn scanning off quickly, remove `SCAN_URL` in Vercel and redeploy.
 
+**Deploys after the first one (board #131):** `.github/workflows/scanner-deploy.yml` runs `wrangler deploy` from this
+folder when a change under `scanner/` lands on the production branch, or on a manual run from it; never on pull requests
+or other branches. It needs two repository secrets, `CLOUDFLARE_API_TOKEN` (Workers Scripts edit and Containers edit)
+and `CLOUDFLARE_ACCOUNT_ID`; without them it stops before building anything. The Worker's own secrets stay as set above.
+
 ## Fallback: Fly.io (only if Cloudflare can't keep up)
 
 Not in use. Switch only if the Cloudflare scanner can't hold the platform: "Virus check unavailable" incidents that keep

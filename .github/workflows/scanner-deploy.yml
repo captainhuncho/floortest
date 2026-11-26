@@ -1,0 +1,59 @@
+# Deploys the virus scanner (scanner/cloudflare: the Worker and its ClamAV container) when scanner changes reach main
+# (board #131, owner's yes in the Desk). Never on pull requests or other branches. A manual run (workflow_dispatch) also
+# deploys only from main. Wrangler comes from scanner/cloudflare's lockfile (pinned there), and actions are pinned by
+# commit. Reads two repository secrets the owner creates: CLOUDFLARE_API_TOKEN (Workers Scripts edit and Containers
+# edit on the FloorTest account) and CLOUDFLARE_ACCOUNT_ID. Without them the run fails before anything is built.
+name: Scanner deploy
+
+on:
+  push:
+    branches: [main]
+    paths: ["scanner/**"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scanner-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: scanner/cloudflare
+    steps:
+      - name: Secrets present
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: .
+        run: |
+          if [ "$HAS_TOKEN" != "true" ] || [ "$HAS_ACCOUNT" != "true" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must both be set as repository secrets. Nothing was deployed."
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Install the pinned wrangler
+        run: npm ci --no-audit --no-fund
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy
