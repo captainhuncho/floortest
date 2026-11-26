@@ -123,6 +123,15 @@ actor APIClient {
 
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
+    /// The website's sign-up, opened in Safari from the welcome story. Built from the server address only: nothing
+    /// from the person or their sign-in goes in it.
+    nonisolated var signupURL: URL {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = baseURL.host ?? "floortest.app"
+        c.path = "/signup"
+        return c.url!
+    }
 
     func terms(token: String) async throws -> TermsStatus {
         try await send("/api/v1/terms", method: "GET", body: Optional<String>.none, token: token)
