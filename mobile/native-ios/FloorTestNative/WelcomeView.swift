@@ -39,6 +39,8 @@ struct WelcomeView: View {
     let onLogIn: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// VoiceOver moves to the new chapter's words after Next or Skip, so it reads on instead of staying on the button.
+    @AccessibilityFocusState private var wordsFocused: Bool
     @Environment(\.openURL) private var openURL
     @State private var at = 0
     @State private var progress = 0.0
@@ -126,6 +128,7 @@ struct WelcomeView: View {
         .transition(.opacity)
         .padding(.top, 20)
         .accessibilityElement(children: .combine)
+        .accessibilityFocused($wordsFocused)
     }
 
     private var header: some View {
@@ -168,9 +171,9 @@ struct WelcomeView: View {
                 Button("I already have one", action: onLogIn)
                     .buttonStyle(FloorButtonStyle(prominent: false))
             } else {
-                Button("Next", action: next)
+                Button("Next") { next(); focusWords() }
                     .buttonStyle(FloorButtonStyle(prominent: false))
-                Button("Skip to the end") { go(to: count) }
+                Button("Skip to the end") { go(to: count); focusWords() }
                     .font(.subheadline)
                     .foregroundStyle(Color.mute)
                     .frame(minHeight: 44)
@@ -203,6 +206,11 @@ struct WelcomeView: View {
     }
 
     private func next() { go(to: min(at + 1, count)) }
+
+    /// After the new chapter renders (its words get a new identity), hand VoiceOver focus to them.
+    private func focusWords() {
+        Task { @MainActor in wordsFocused = true }
+    }
 
     private func go(to n: Int) {
         at = n
