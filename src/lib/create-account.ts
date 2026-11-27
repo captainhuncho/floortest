@@ -29,6 +29,19 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SIGNUP_BUSY = "Sign-up is busy right now. Try again later.";
 const INVITE_TRIES_EMAIL = 5;
 const INVITE_TRIES_IP = 20;
+/** What a locked-out invite try sees, on the website and in the app. */
+export const INVITE_LOCKED = "Too many tries. Wait an hour, then use the sign-up link in your invite email.";
+
+/** Whether wrong invite tries for this email or connection in the last hour have reached the lockout. */
+export async function inviteLocked(email: string, ip: string) {
+  return (await recentCount("invite_fail_email", email, HOUR)) >= INVITE_TRIES_EMAIL || (await recentCount("invite_fail_ip", ip, HOUR)) >= INVITE_TRIES_IP;
+}
+
+/** Counts one wrong invite try against this email and connection. */
+export async function countInviteFail(email: string, ip: string) {
+  await record("invite_fail_email", email);
+  await record("invite_fail_ip", ip);
+}
 
 const validTz = (tz: string) => {
   try {
@@ -57,8 +70,7 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
   // connection) and stop well before a code could be found by trying.
   const ip = await requestIp();
   // A team invite link counts too: its masked address must not be guessable by trying emails (owner, 2 Nov).
-  if ((!open || form.get("team")) && ((await recentCount("invite_fail_email", a.email, HOUR)) >= INVITE_TRIES_EMAIL || (await recentCount("invite_fail_ip", ip, HOUR)) >= INVITE_TRIES_IP))
-    return { error: "Too many tries. Wait an hour, then use the sign-up link in your invite email." };
+  if ((!open || form.get("team")) && (await inviteLocked(a.email, ip))) return { error: INVITE_LOCKED };
   // Closed: only a personal Ops invite to this exact email, with its emailed code, opens an account (src/lib/invites.ts).
   const invite = await resolveInvite(String(form.get("ref") || form.get("invite") || ""), a.email, open, { emailProven: opts.googleEmail });
   // The code only ever went to that inbox, so using it proves the email.
@@ -72,13 +84,11 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
   const teamMiss = !team ? await liveTeamInvite(form) : undefined;
   // Counted like a wrong invite code, so the masked hint can't be used to guess the full address.
   if (teamMiss) {
-    await record("invite_fail_email", a.email);
-    await record("invite_fail_ip", ip);
+    await countInviteFail(a.email, ip);
     return { error: `This invite went to ${maskEmail(teamMiss.email)}. Sign up with that email to join ${teamMiss.account_name}.` };
   }
   if (!open && !invite.valid && !team) {
-    await record("invite_fail_email", a.email);
-    await record("invite_fail_ip", ip);
+    await countInviteFail(a.email, ip);
     return { error: INVITE_ONLY };
   }
   if (!a.firstName || !a.lastName || !a.email || !a.handle) return { error: "Fill in your first name, surname, username and email." };
