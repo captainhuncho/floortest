@@ -17,6 +17,7 @@ import { stored, useBrowserValue } from "@/components/useBrowserValue";
 import { recallSender } from "@/lib/sender-memory";
 import { AI_CHOICES, AI_HELP, Choice, MIX_CHOICES, PLAY_CHOICES, RELEASE_CHOICES, playHelp } from "./Choice";
 import { normalEmail } from "@/lib/email-normal";
+import { sendDoneOnce } from "@/lib/send-done";
 
 /** Things that arrive on the page (a chosen track, a step, the result) settle in from just below. Reduced motion keeps only the fade. */
 const ENTER = "starting:opacity-0 motion-safe:starting:translate-y-1 transition-[opacity,translate] duration-200 ease-[var(--ease-out)]";
@@ -242,15 +243,16 @@ export function SubmitForm({
     };
   }, [takesDrop, add]);
 
-  // From the dashboard, refresh the page so the new tracks show in your Sent list.
+  // From the dashboard, refresh the page so the new tracks show in your Sent list. Once per send (src/lib/send-done.ts):
+  // the refresh brings a new `account` object, which re-runs this effect.
+  const doneHandled = useRef(false);
   useEffect(() => {
-    if (account && phase === "done") router.refresh();
-    if (phase === "done") {
-      // Sent: nothing left to keep for this tab.
-      touched.current = false;
-      writeDraft(handle, null);
-      onSent?.();
-    }
+    if (!sendDoneOnce(doneHandled, phase)) return;
+    if (account) router.refresh();
+    // Sent: nothing left to keep for this tab.
+    touched.current = false;
+    writeDraft(handle, null);
+    onSent?.();
   }, [account, phase, router, onSent, handle]);
   // The page above folds away (data-picked on the done screen), so bring the confirmation to the top once it shows.
   useEffect(() => {
