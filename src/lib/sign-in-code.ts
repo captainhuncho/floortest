@@ -50,6 +50,11 @@ export async function storeSignInCode(userId: number, device: string): Promise<s
   return code;
 }
 
+/** Whether this device already has a live code with tries left (so a new one isn't sent and its tries aren't reset). */
+export async function liveSignInCode(userId: number, device: string): Promise<boolean> {
+  return !!(await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ? AND requester = ? AND expires_at > ? AND attempts < ?", userId, deviceHash(device), now(), CODE_TRIES));
+}
+
 /**
  * Checks and uses up this device's code. True only for the right, live, unused code within its CODE_TRIES tries. Pass
  * userId 0 for an email with no account: the same query runs (and matches nothing), so the time taken doesn't tell.

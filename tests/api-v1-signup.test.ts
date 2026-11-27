@@ -94,11 +94,17 @@ test("without the 18+ and Terms tick, nothing is made", async () => {
 
 test("with open sign-up off, the app can't make an account (no invite in the app)", async () => {
   await openSignup(false);
+  const { q } = await import("../src/lib/db");
+  const slots = async () => Number((await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'app_signup_all'"))!.n);
+  const before = await slots();
   const d = details();
   const r = await post("signup", d);
   assert.equal(r.status, 400);
   assert.match(r.json.error, /invite-only/);
   assert.equal(await userBy(d.email), undefined);
+  const failed = await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'invite_fail_email' AND key = ?", d.email);
+  assert.equal(Number(failed!.n), 0, "not counted as a failed invite");
+  assert.equal(await slots(), before, "no daily slot used");
   await openSignup(true);
 });
 
@@ -196,4 +202,74 @@ test("app sign-in to an unconfirmed email gets a code, not tokens; confirmed acc
   const after = await post("login", { email: d.email, password: PASSWORD, deviceId: d.deviceId });
   assert.equal(after.status, 200, "confirmed: tokens as before");
   assert.ok(after.json.accessToken);
+});
+
+test("a taken link name gets the same reply whether or not the email has an account", async () => {
+  await openSignup(true);
+  const owner = details();
+  await post("signup", owner);
+  const existing = await post("signup", details({ email: owner.email, handle: owner.handle }));
+  const fresh = await post("signup", details({ handle: owner.handle }));
+  assert.equal(existing.status, fresh.status);
+  assert.deepEqual(existing.json, fresh.json);
+});
+
+/** Waits for the after-answer work, then counts this account's stored codes. */
+async function codesFor(userId: number) {
+  const { q } = await import("../src/lib/db");
+  await new Promise((r) => setTimeout(r, 300));
+  return Number((await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM sign_in_codes WHERE user_id = ?", userId))!.n);
+}
+
+test("signing in again on the same install keeps the live code, and confirmation emails are capped per account", async () => {
+  await openSignup(true);
+  const { APP_CODE_CAPS } = await import("../src/lib/app-email-code");
+  const d = details();
+  await post("signup", d);
+  const u = (await userBy(d.email))!;
+  const code = await knownCode(u.id, d.deviceId);
+  await post("login", { email: d.email, password: PASSWORD, deviceId: d.deviceId });
+  assert.equal(await codesFor(u.id), 1, "no second code for the same install");
+  assert.equal((await post("verify", { email: d.email, code: "000000", deviceId: d.deviceId })).status, 401);
+  // Other installs each ask for a code; past the hourly cap nothing more is stored or sent.
+  for (let i = 0; i < APP_CODE_CAPS.hour + 2; i++) await post("login", { email: d.email, password: PASSWORD, deviceId: device() });
+  assert.equal(await codesFor(u.id), APP_CODE_CAPS.hour, "capped per hour, the sign-up's code included");
+  const ok = await post("verify", { email: d.email, code, deviceId: d.deviceId });
+  assert.equal(ok.status, 200, "the first code still works, its tries not reset");
+});
+
+test("wrong codes are capped per email per day as well as per hour", async () => {
+  await openSignup(true);
+  const { q } = await import("../src/lib/db");
+  const { APP_VERIFY_CAPS } = await import("../src/app/api/v1/auth/verify/route");
+  const d = details();
+  await post("signup", d);
+  const u = (await userBy(d.email))!;
+  const code = await knownCode(u.id, d.deviceId);
+  const earlier = Date.now() - 2 * 3_600_000;
+  for (let i = 0; i < APP_VERIFY_CAPS.emailDay; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_verify_email_day', ?, ?)", d.email, earlier);
+  const r = await post("verify", { email: d.email, code, deviceId: d.deviceId });
+  assert.equal(r.status, 429);
+  assert.match(r.json.error, /tomorrow/);
+  assert.equal(r.json.accessToken, undefined);
+  assert.equal((await userBy(d.email))!.email_verified_at, null);
+});
+
+test("an app session on an unconfirmed email can't refresh: it's told to confirm", async () => {
+  await openSignup(true);
+  const { q } = await import("../src/lib/db");
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const d = details();
+  await post("signup", d);
+  const u = (await userBy(d.email))!;
+  const { refreshToken } = await issueAppSession(u.id, "test");
+  const r = await post("refresh", { refreshToken });
+  assert.equal(r.status, 403);
+  assert.equal(r.json.needsVerify, true);
+  assert.equal(r.json.accessToken, undefined);
+  await q.run("UPDATE users SET email_verified_at = ? WHERE id = ?", Date.now(), u.id);
+  const again = await issueAppSession(u.id, "test");
+  const ok = await post("refresh", { refreshToken: again.refreshToken });
+  assert.equal(ok.status, 200, "confirmed accounts refresh as before");
+  assert.ok(ok.json.accessToken);
 });

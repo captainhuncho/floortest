@@ -39,6 +39,8 @@ const validTz = (tz: string) => {
 };
 
 /** The same answer whether the email or the link name is the problem, so sign-up never confirms who has an account. */
+export const INVITE_ONLY = "FloorTest is invite-only during the beta. Use the sign-up link in your invite email, with the email it went to.";
+
 export const TAKEN = "We couldn't create an account with those details. If you already have one, log in or reset your password. Otherwise, try a different link name.";
 
 export type NewAccount = { email: string; firstName: string; lastName: string; handle: string; name: string; passwordHash: string; verified: boolean };
@@ -76,7 +78,7 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
   if (!open && !invite.valid && !team) {
     await record("invite_fail_email", a.email);
     await record("invite_fail_ip", ip);
-    return { error: "FloorTest is invite-only during the beta. Use the sign-up link in your invite email, with the email it went to." };
+    return { error: INVITE_ONLY };
   }
   if (!a.firstName || !a.lastName || !a.email || !a.handle) return { error: "Fill in your first name, surname, username and email." };
   if (!EMAIL.test(a.email)) return { error: "Enter a valid email." };
@@ -87,6 +89,9 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
   if (!(await allow("signup_ip", ip, SIGNUP_CAPS.ipHour, HOUR))) return { error: "Too many sign-ups from this connection. Try again later." };
   if (!(await allow("signup_ip_day", ip, SIGNUP_CAPS.ipDay, DAY))) return { error: "Too many sign-ups from this connection. Try again tomorrow." };
   if (!(await allow("signup_all", "all", SIGNUP_CAPS.allHour, HOUR))) return { error: SIGNUP_BUSY };
+  // The link name first (board #122 review): checked after the email, a taken name would answer differently for an
+  // email with an account and one without, and tell them apart.
+  if ((await q.get("SELECT 1 FROM users WHERE handle = ?", a.handle)) || (await handleHeld(a.handle))) return { error: "That link is taken." };
   // Never say whether an email has an account: the real owner gets a quiet heads-up instead (at most once a day), sent
   // after the answer has gone back so how long it takes never shows the email has an account (sign-in audit M2).
   const owner = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ?", a.email);
@@ -104,7 +109,6 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
     }, "[signup] existing-account notice failed");
     return { error: TAKEN };
   }
-  if ((await q.get("SELECT 1 FROM users WHERE handle = ?", a.handle)) || (await handleHeld(a.handle))) return { error: "That link is taken." };
   // Read before the transaction: a second query inside it would wait on the transaction's own connection.
   const terms = await termsVersion();
   // The exact Terms text they tick, archived by its hash (Research brief, owner 15 Nov).

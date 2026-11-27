@@ -2,10 +2,11 @@ import { body, fail, json } from "@/lib/api-v1";
 import { isDeviceId, sendAppCode } from "@/lib/app-email-code";
 import { hashPassword } from "@/lib/auth";
 import { breachedError } from "@/lib/breached";
-import { createAccount, TAKEN } from "@/lib/create-account";
+import { createAccount, INVITE_ONLY, TAKEN } from "@/lib/create-account";
 import { normalEmail } from "@/lib/email-normal";
 import { passwordStrength } from "@/lib/password-strength";
-import { allow, requestIp } from "@/lib/ratelimit";
+import { allow, claim, handBack, requestIp } from "@/lib/ratelimit";
+import { switchOn } from "@/lib/switches";
 
 export const runtime = "nodejs";
 
@@ -32,7 +33,8 @@ export async function POST(req: Request) {
   // Before any check that touches an account, a row or an email.
   if (!(await allow("app_signup_ip", ip, APP_SIGNUP_CAPS.ipDay, DAY))) return fail("Too many sign-ups from this connection. Try again tomorrow.", 429);
   if (!(await allow("app_signup_email", email, APP_SIGNUP_CAPS.emailDay, DAY))) return fail("Too many tries with this email. Try again tomorrow.", 429);
-  if (!(await allow("app_signup_all", "all", APP_SIGNUP_CAPS.allDay, DAY))) return fail("Sign-up is busy right now. Try again later.", 429);
+  // The app has no invite link, so while sign-up is invite-only it answers here, the same words as the website.
+  if (!(await switchOn("open_signup"))) return fail(INVITE_ONLY, 400);
   const firstName = text(b.firstName, 60);
   const lastName = text(b.lastName, 60);
   const handle = String(b.handle ?? "").trim().toLowerCase();
@@ -51,9 +53,16 @@ export async function POST(req: Request) {
   if (typeof b.kind === "string") form.set("kind", b.kind);
   if (b.updates === true) form.set("updates", "on");
   if (b.offers === true) form.set("offers", "on");
+  // The shared daily cap counts only sign-ups that got this far, and gives the slot back when one is refused.
+  const slot = await claim("app_signup_all", "all", APP_SIGNUP_CAPS.allDay, DAY);
+  if (slot === null) return fail("Sign-up is busy right now. Try again later.", 429);
   const r = await createAccount(form, { email, firstName, lastName, handle, name, passwordHash: await hashPassword(password), verified: false });
   // An email that already has an account gets the same reply as a new one; its owner gets the quiet note instead.
-  if ("error" in r) return r.error === TAKEN ? json(CHECK_EMAIL, 202) : fail(r.error, 400);
+  if ("error" in r) {
+    if (r.error === TAKEN) return json(CHECK_EMAIL, 202);
+    await handBack(slot);
+    return fail(r.error, 400);
+  }
   sendAppCode(r.id, b.deviceId);
   return json(CHECK_EMAIL, 202);
 }

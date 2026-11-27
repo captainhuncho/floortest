@@ -2,7 +2,8 @@ import "server-only";
 import { q } from "@/lib/db";
 import { accountEmailAllowed } from "@/lib/email-budget";
 import { afterResponse, sendMail } from "@/lib/mail";
-import { DEVICE, spendSignInCode, storeSignInCode } from "@/lib/sign-in-code";
+import { allow } from "@/lib/ratelimit";
+import { DEVICE, liveSignInCode, spendSignInCode, storeSignInCode } from "@/lib/sign-in-code";
 
 /**
  * The app's email confirmation (board #122): a 6-digit code, emailed after an app sign-up or an app sign-in to an
@@ -13,11 +14,22 @@ import { DEVICE, spendSignInCode, storeSignInCode } from "@/lib/sign-in-code";
 export const isDeviceId = (v: unknown): v is string => typeof v === "string" && DEVICE.test(v);
 const key = (deviceId: string) => `app:${deviceId}`;
 
-/** Stores a code for this install and emails it, after the answer has gone back so timing tells nothing. */
+const HOUR = 3_600_000;
+/** Confirmation emails per account (board #122 review): a live code is never replaced, and sends are capped. */
+export const APP_CODE_CAPS = { hour: 3, day: 10 } as const;
+
+/**
+ * Stores a code for this install and emails it, after the answer has gone back so timing tells nothing. Nothing is sent
+ * while this install still has a live code (it keeps its tries), or past the hourly and daily caps for the account.
+ */
 export function sendAppCode(userId: number, deviceId: string) {
   afterResponse(async () => {
+    if (await liveSignInCode(userId, key(deviceId))) return;
     const u = await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", userId);
-    if (!u || !(await accountEmailAllowed())) return;
+    if (!u) return;
+    if (!(await allow("app_code_hour", String(userId), APP_CODE_CAPS.hour, HOUR))) return;
+    if (!(await allow("app_code_day", String(userId), APP_CODE_CAPS.day, 24 * HOUR))) return;
+    if (!(await accountEmailAllowed())) return;
     const code = await storeSignInCode(userId, key(deviceId));
     if (!code) return;
     await sendMail({

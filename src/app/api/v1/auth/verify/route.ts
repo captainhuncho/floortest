@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 
 const HOUR = 3_600_000;
 /** Code tries from one connection in an hour, every email together; and per email, every install together. */
-export const APP_VERIFY_CAPS = { ipHour: 30, emailHour: CODE_TRIES * 3 } as const;
+export const APP_VERIFY_CAPS = { ipHour: 30, emailHour: CODE_TRIES * 3, emailDay: 30 } as const;
 /** One answer for a wrong, used-up, expired or missing code, whether or not the email has an account. */
 const CODE_FAILED = "That code didn't work or has expired. Sign in again for a new code.";
 
@@ -30,11 +30,16 @@ export async function POST(req: Request) {
   // Takes its place in the email's hourly count before anything is compared; handed back when it's right.
   const guess = await claim("app_verify_email", email, APP_VERIFY_CAPS.emailHour, HOUR);
   if (guess === null) return fail("Too many wrong codes for this email. Try again in an hour.", 429);
+  const today = await claim("app_verify_email_day", email, APP_VERIFY_CAPS.emailDay, 24 * HOUR);
+  if (today === null) {
+    await handBack(guess);
+    return fail("Too many wrong codes for this email. Try again tomorrow.", 429);
+  }
   const user = await q.get<{ id: number; suspended_at: number | null; email_verified_at: number | null }>("SELECT id, suspended_at, email_verified_at FROM users WHERE email = ?", email);
   // Run for a missing account too, so the time taken doesn't tell the two apart.
   const ok = await spendAppCode(user?.id ?? 0, b.deviceId, code);
   if (!user || !ok) return fail(CODE_FAILED, 401);
-  await handBack(guess);
+  await handBack(guess, today);
   if (user.suspended_at) return fail("This account is suspended.", 403);
   if (!user.email_verified_at) {
     await q.run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?), email_verify_token = NULL WHERE id = ?", now(), user.id);

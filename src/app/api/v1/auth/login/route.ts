@@ -81,7 +81,7 @@ export async function POST(req: Request) {
     sendAppCode(u.id, b.deviceId);
     return fail("Confirm your email: we've sent you a 6-digit code.", 403, { needsVerify: true });
   }
-  const tokens = await issueAppSession(u.id, String(b.device ?? "FloorTest app"));
+  const tokens = await issueAppSession(u.id, String(b.device ?? "FloorTest app").slice(0, 100));
   await audit(u.id, "signed_in", "with the app");
   return json(tokens);
 }
