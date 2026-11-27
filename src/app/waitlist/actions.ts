@@ -6,6 +6,7 @@ import { RESERVED_HANDLES } from "@/lib/plans";
 import { allow, requestIp } from "@/lib/ratelimit";
 import { BOT_MESSAGE, passedTurnstile } from "@/lib/turnstile";
 import { addToWaitlist, waitlistEmail } from "@/lib/waitlist";
+import { isWaitlistRole } from "@/lib/waitlist-roles";
 
 export type WaitlistState = { ok?: boolean; error?: string } | undefined;
 
@@ -18,7 +19,9 @@ export async function joinWaitlist(_: WaitlistState, form: FormData): Promise<Wa
   if (!(await passedTurnstile(form.get("cf-turnstile-response"), await requestIp(), "waitlist"))) return { error: BOT_MESSAGE };
   const str = (k: string) => String(form.get(k) || "");
   // The shared insert (src/lib/waitlist.ts) trims and cuts each field to the same lengths as before.
-  await addToWaitlist({ email, name: str("name"), role: str("role"), link: str("link"), note: str("note"), handle: str("handle"), source: str("source") });
+  // A role outside the form's choices is stored as none (board #186), the same rule as the app.
+  const role = str("role");
+  await addToWaitlist({ email, name: str("name"), role: isWaitlistRole(role) ? role : "", link: str("link"), note: str("note"), handle: str("handle"), source: str("source") });
   return { ok: true };
 }
 
