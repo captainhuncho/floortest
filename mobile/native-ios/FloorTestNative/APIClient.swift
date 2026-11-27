@@ -122,6 +122,27 @@ actor APIClient {
         return try await send("/api/v1/auth/code/verify", method: "POST", body: body, token: nil)
     }
 
+    /// Whether sign-up in the app is open (GET /api/v1/auth/signup → { open }). Anything but a clear yes, such as a
+    /// missing route, an error or a slow answer, counts as closed, so the app falls back to the website's sign-up.
+    func signupOpen() async -> Bool {
+        struct State: Decodable { let open: Bool }
+        let state: State? = try? await send("/api/v1/auth/signup", method: "GET", body: Optional<String>.none, token: nil, timeout: 8)
+        return state?.open == true
+    }
+
+    /// App sign-up (#168), step 1: 202 with the server's "check your email" words. No tokens: the emailed code does that.
+    func signUp(_ form: SignUpForm) async throws -> String {
+        struct Sent: Decodable { let message: String }
+        let sent: Sent = try await send("/api/v1/auth/signup", method: "POST", body: form, token: nil)
+        return sent.message
+    }
+
+    /// App sign-up, step 2: the code emailed to this install confirms the email and signs the person in.
+    func confirmSignUp(email: String, code: String, deviceId: String) async throws -> AppTokens {
+        let body = ["email": email, "code": code, "deviceId": deviceId, "device": "FloorTest native iPhone"]
+        return try await send("/api/v1/auth/verify", method: "POST", body: body, token: nil)
+    }
+
     /// A 401 here means the sign-in chain is over (expired, revoked or reused): the caller signs out.
     func refresh(_ refreshToken: String) async throws -> AppTokens {
         try await send("/api/v1/auth/refresh", method: "POST", body: ["refreshToken": refreshToken], token: nil, signedOutOn401: true)
@@ -623,6 +644,48 @@ enum InstallID {
     /// The server's rule: exactly 32 of A–Z, a–z, 0–9, "_" and "-".
     static func isValid(_ id: String) -> Bool {
         id.count == 32 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+}
+
+/// What app sign-up sends (POST /api/v1/auth/signup). The server does every check; `problem` only catches what the
+/// app can see before sending, in the server's own words, so the person isn't sent a round trip for an empty field.
+struct SignUpForm: Encodable, Equatable, Sendable {
+    var firstName = ""
+    var lastName = ""
+    var email = ""
+    var password = ""
+    var handle = ""
+    var agree = false
+    var updates = false
+    var offers = false
+    var tz = TimeZone.current.identifier
+    var deviceId = ""
+
+    static let missing = "Fill in your first name, surname, username and email."
+    static let badEmail = "Enter a valid email."
+    static let badHandle = "Link names use 2–30 letters, numbers, - or _."
+    static let noPassword = "Choose a password."
+    static let notAgreed = "Please confirm you're 18 or over and agree to the Terms to create an account."
+
+    /// The first thing to fix before sending, or nil when it can go.
+    var problem: String? {
+        let c = cleaned
+        if c.firstName.isEmpty || c.lastName.isEmpty || c.email.isEmpty || c.handle.isEmpty { return Self.missing }
+        if c.email.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) == nil { return Self.badEmail }
+        if c.handle.range(of: #"^[a-z0-9][a-z0-9_-]{1,29}$"#, options: .regularExpression) == nil { return Self.badHandle }
+        if password.isEmpty { return Self.noPassword }
+        if !agree { return Self.notAgreed }
+        return nil
+    }
+
+    /// What goes over the wire: trimmed, the handle lower-cased, as the server reads them.
+    var cleaned: SignUpForm {
+        var c = self
+        c.firstName = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.lastName = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.handle = handle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return c
     }
 }
 
