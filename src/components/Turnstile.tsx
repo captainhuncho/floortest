@@ -31,8 +31,13 @@ const api = () => (window as unknown as { turnstile?: TurnstileApi }).turnstile;
  * `action` names the form; the server refuses a check solved for another one.
  * Renders nothing when `siteKey` is null (switched off or not configured).
  */
-export function Turnstile({ siteKey, action, theme = "dark", eager = false }: { siteKey: string | null; action: BotAction; theme?: "dark" | "light" | "auto"; /** Start the check straight away (it appeared because one is needed now). */ eager?: boolean }) {
+export function Turnstile({ siteKey, action, theme = "dark", eager = false, onError }: { siteKey: string | null; action: BotAction; theme?: "dark" | "light" | "auto"; /** Start the check straight away (it appeared because one is needed now). */ eager?: boolean; /** Told when a check fails, so a page with nothing else to fall back on can say so. */ onError?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Kept in a ref so a new function each render doesn't re-render the widget.
+  const errorRef = useRef(onError);
+  useEffect(() => {
+    errorRef.current = onError;
+  }, [onError]);
   const [started, setStarted] = useState(eager);
 
   // Wait for the first sign of use.
@@ -61,7 +66,10 @@ export function Turnstile({ siteKey, action, theme = "dark", eager = false }: { 
       // Without an error callback Cloudflare throws every failed check as a page crash (seen in Sentry when a send
       // page sat open for hours and the background renewal failed). Handled here: Cloudflare retries on its own, the
       // next submit renews the check anyway, and the server still refuses a send without a valid token.
-      id = t.render(el, { sitekey: siteKey, action, theme, size: "flexible", execution: "execute", appearance: "interaction-only", "error-callback": () => true });
+      id = t.render(el, { sitekey: siteKey, action, theme, size: "flexible", execution: "execute", appearance: "interaction-only", "error-callback": () => {
+          errorRef.current?.();
+          return true;
+        } });
       t.execute(id);
       return true;
     };
