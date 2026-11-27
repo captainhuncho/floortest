@@ -63,6 +63,32 @@ final class SignUpTests: XCTestCase {
         XCTAssertFalse(open)
     }
 
+    func testClosedWhenTheRouteDoesNotExistYet() async {
+        MockURLProtocol.handler = { request in Self.reply(request, 404, "Not found") }
+        let open = await client.signupOpen()
+        XCTAssertFalse(open)
+    }
+
+    func testClosedOnAServerError() async {
+        MockURLProtocol.handler = { request in Self.reply(request, 500, #"{"error":"Something went wrong."}"#) }
+        let open = await client.signupOpen()
+        XCTAssertFalse(open)
+    }
+
+    func testClosedOnATimeout() async {
+        MockURLProtocol.handler = { _ in throw URLError(.timedOut) }
+        let open = await client.signupOpen()
+        XCTAssertFalse(open)
+    }
+
+    func testAsksBrieflySoTheStartScreenNeverWaits() async {
+        MockURLProtocol.handler = { request in
+            XCTAssertLessThanOrEqual(request.timeoutInterval, 4)
+            return Self.reply(request, 404, "Not found")
+        }
+        _ = await client.signupOpen()
+    }
+
     func testClosedWhenOffline() async {
         MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
         let open = await client.signupOpen()

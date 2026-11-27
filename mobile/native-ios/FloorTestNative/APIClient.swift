@@ -126,7 +126,7 @@ actor APIClient {
     /// missing route, an error or a slow answer, counts as closed, so the app falls back to the website's sign-up.
     func signupOpen() async -> Bool {
         struct State: Decodable { let open: Bool }
-        let state: State? = try? await send("/api/v1/auth/signup", method: "GET", body: Optional<String>.none, token: nil, timeout: 8)
+        let state: State? = try? await send("/api/v1/auth/signup", method: "GET", body: Optional<String>.none, token: nil, timeout: 4)
         return state?.open == true
     }
 

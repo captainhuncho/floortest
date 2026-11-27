@@ -42,6 +42,7 @@ struct SignInView: View {
                     TextField("", text: $email)
                         .textContentType(.username).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityLabel("Email")
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     FieldBox(label: "Password") {
@@ -55,6 +56,7 @@ struct SignInView: View {
                                 }
                             }
                             .textContentType(.password)
+                            .accessibilityLabel("Password")
                             Button { showPassword.toggle() } label: {
                                 Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 44, height: 44)
                             }
