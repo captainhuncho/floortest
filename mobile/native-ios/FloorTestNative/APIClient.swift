@@ -79,7 +79,16 @@ actor APIClient {
     /// Shown when the check is closed, or still asked for after the one retry.
     static let tooManyTriesMessage = "Too many wrong tries. Wait 15 minutes, then try again, or reset your password."
 
-    init(session: URLSession = .shared, baseURL: URL? = nil) {
+    /// The API's session keeps nothing: no URL cache in memory or on disk, so no track list, name or email outlives the
+    /// call. The sign-in itself lives only in the Keychain.
+    static func uncachedSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }
+
+    init(session: URLSession = APIClient.uncachedSession(), baseURL: URL? = nil) {
         self.session = session
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
     }
@@ -196,6 +205,11 @@ actor APIClient {
         return c.url!
     }
 
+    /// Who's signed in (GET /api/v1/me). A short wait: the Welcome back screen is skipped rather than held up.
+    func me(token: String) async throws -> Me {
+        try await send("/api/v1/me", method: "GET", body: Optional<String>.none, token: token, timeout: 8)
+    }
+
     func terms(token: String) async throws -> TermsStatus {
         try await send("/api/v1/terms", method: "GET", body: Optional<String>.none, token: token)
     }
@@ -267,12 +281,26 @@ actor SessionCore {
 
     /// Picks up the saved sign-in. Offline or a server error keeps it; only a refused refresh signs out.
     func restore() async {
-        guard tokens == nil else { return }
+        guard loadSaved() else { return }
+        await refreshSaved()
+    }
+
+    /// The launch's first step, from the Keychain only (no network), so the app knows straight away whether to open
+    /// the Floor or the start screen. True when a saved sign-in was picked up.
+    @discardableResult
+    func loadSaved() -> Bool {
+        guard tokens == nil else { return true }
         let saved: AppTokens?
-        do { saved = try store.load() } catch { store.clear(); return }
-        guard let saved else { return }
+        do { saved = try store.load() } catch { store.clear(); return false }
+        guard let saved else { return false }
         tokens = saved
-        _ = try? await refreshOnce(from: saved)
+        return true
+    }
+
+    /// The launch's second step, behind the Floor: one refresh. A refused refresh signs out; offline keeps it.
+    func refreshSaved() async {
+        guard let current = tokens else { return }
+        _ = try? await refreshOnce(from: current)
     }
 
     func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async throws {
@@ -597,5 +625,45 @@ enum CodeResend {
     /// Whole seconds until a new code may be asked for; 0 means now.
     static func secondsLeft(sentAt: Date, now: Date) -> Int {
         max(0, Int((wait - now.timeIntervalSince(sentAt)).rounded(.up)))
+    }
+}
+
+/// Which screen the app shows (owner, 27 Nov). Signed out: the start screen and its flow. Signed in: Terms when the
+/// server asks, Welcome back on a cold launch with a saved sign-in, the intro once after a first sign-in on this
+/// phone, then the Floor. Welcome back and the intro never meet: one is a cold launch, the other a fresh sign-in.
+/// Which screen the app shows (owner, 27 Nov). Until the Keychain has been read: the launch view, matching the iOS
+/// launch screen. A saved sign-in opens the Floor straight away, with no story and no greeting. Terms come before
+/// anything signed in; Welcome back shows once, only after a sign-in made on this screen.
+enum AppScreen: Equatable {
+    case launching, signedOut, terms, welcomeBack, floor
+
+    static func pick(launched: Bool, signedIn: Bool, termsNeeded: Bool, welcomeBack: Bool) -> AppScreen {
+        if !launched { return .launching }
+        if !signedIn { return .signedOut }
+        if termsNeeded { return .terms }
+        if welcomeBack { return .welcomeBack }
+        return .floor
+    }
+}
+
+/// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
+/// account" plays the story, then the start screen opens its sheet to choose how to create the account (invite
+/// sign-up or the waitlist, on the website). Back walks the same way home.
+enum SignedOutStep: Equatable {
+    case start(sheet: Bool), intro, choices, password, emailCode
+
+    enum Action { case haveAccount, createAccount, introDone, password, emailCode, back }
+
+    func after(_ action: Action) -> SignedOutStep {
+        switch (self, action) {
+        case (.start, .haveAccount): .choices
+        case (.start, .createAccount): .intro
+        case (.intro, .introDone): .start(sheet: true)
+        case (.choices, .password): .password
+        case (.choices, .emailCode): .emailCode
+        case (.choices, .back): .start(sheet: false)
+        case (.password, .back), (.emailCode, .back): .choices
+        default: self
+        }
     }
 }
