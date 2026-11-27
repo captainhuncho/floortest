@@ -257,7 +257,7 @@ final class SignUpEntryTests: XCTestCase {
     }
 
     func testNoExclamationMarksOrBrackets() {
-        for line in [SignUpEntry.intro, SignUpEntry.agreement, SignUpEntry.updates, SignUpEntry.offers] {
+        for line in [SignUpEntry.beta, SignUpEntry.intro, SignUpEntry.agreement, SignUpEntry.updates, SignUpEntry.offers] {
             XCTAssertFalse(line.contains("!"), line)
             XCTAssertFalse(line.contains("["), line)
         }

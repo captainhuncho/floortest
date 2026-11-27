@@ -111,7 +111,7 @@ private struct SignUpForm_: View {
                     BackHeader(onBack: onBack)
                     Text("Create your account").font(.headline28).foregroundStyle(Color.bone)
                         .accessibilityAddTraits(.isHeader)
-                    Text(SignUpEntry.intro).foregroundStyle(Color.mute)
+                    Text("\(SignUpEntry.beta) \(SignUpEntry.intro)").foregroundStyle(Color.mute)
                         .fixedSize(horizontal: false, vertical: true)
                     text(.firstName, "First name", $flow.form.firstName, content: .givenName, caps: .words)
                     text(.lastName, "Surname", $flow.form.lastName, content: .familyName, caps: .words)

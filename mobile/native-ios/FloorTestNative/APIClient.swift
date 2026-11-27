@@ -694,6 +694,9 @@ enum SignUpField: String, CaseIterable, Sendable { case firstName, lastName, han
 
 /// The website's sign-up words (src/lib/signup-flow.ts, GuidedSignup.tsx), word for word.
 enum SignUpEntry {
+    /// Owner, 27 Nov (via the hub): "Yes, free while in beta is true". Must change or go once paid plans or in-app
+    /// purchase are live: App Store 3.1.2 needs the price shown to match what is sold.
+    static let beta = "Free while we're in beta."
     static let intro = "Kept private: for your account, billing and receipts. Never shown on your page."
     static let agreement = "I'm 18 or over, and I have read, understood and agree to the Terms, including that music I send may be played by the receiver, and have read the Privacy Policy."
     static let updates = "The FloorTest newsletter: product news and tips"
