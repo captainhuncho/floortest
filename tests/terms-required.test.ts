@@ -87,10 +87,15 @@ test("every desk door checks the Terms: pages, actions, API changes and reads, a
   assert.match(auth, /return d && !d\.termsNeeded \? d\.user : null;/, "currentUser: no desk without the tick");
   assert.match(auth, /if \(d\.termsNeeded\) redirect\("\/accept-terms"\);/, "requireUser and requireRole");
   assert.match(auth, /if \(d\.termsNeeded\) return Response\.json\(\{ error: TERMS_NEEDED_ERROR, termsNeeded: true \}, \{ status: 403 \}\);/, "currentDeskForChange");
-  // Every app route but sign-in, sign-out, refresh and the Terms themselves goes through appUserAgreed.
+  // Every app route but sign-in, sign-out, refresh and the Terms themselves goes through appUserAgreed. Delete account
+  // works before the tick too, like the website's (owner, 15 Nov), so it uses appUser.
   const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name === "route.ts" ? [path.join(dir, e.name)] : []));
   for (const f of walk("src/app/api/v1")) {
     if (/\/auth\/|\/terms\//.test(f)) continue;
+    if (f.endsWith(path.join("me", "delete", "route.ts"))) {
+      assert.match(fs.readFileSync(f, "utf8"), /appUser\(req\)/, "delete account still needs a signed-in app user");
+      continue;
+    }
     const src = fs.readFileSync(f, "utf8");
     assert.ok(!/\bappUser\(/.test(src), `${f} uses appUser without the Terms check`);
     assert.match(src, /appUserAgreed\(req\)/, `${f} checks the Terms`);

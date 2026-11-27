@@ -96,10 +96,13 @@ test("a sender sends a track from the app; it lands on the receiver's desk and i
   const password = "Correct-Horse-Battery-77";
   await signUp(page, { kind: "Producer / DJ", first: "Appy", last: "Sender", handle: `app${stamp}`, email: email, password: password });
 
-  // Until its email is confirmed, the new account can't send; the rest uses a confirmed sender.
-  const fresh = await (await request.post("/api/v1/auth/login", { data: { email, password } })).json();
-  const unconfirmed = { to: "maxwell", title: "x", artist: "x", genre: "House", mix_status: "mastered", release_status: "unsigned", ai_use: "none", fileName: "a.wav", size: 1000 };
-  expect((await request.post("/api/v1/sends", { headers: { Authorization: `Bearer ${fresh.accessToken}` }, data: unconfirmed })).status()).toBe(403);
+  // Until its email is confirmed, the app gets no token for the new account, only a code by email (board #122); the
+  // rest uses a confirmed sender.
+  const fresh = await request.post("/api/v1/auth/login", { data: { email, password, deviceId: "e2e".padEnd(32, "x") } });
+  expect(fresh.status()).toBe(403);
+  const freshBody = await fresh.json();
+  expect(freshBody.needsVerify).toBe(true);
+  expect(freshBody.accessToken).toBeUndefined();
   const sender = await (await request.post("/api/v1/auth/login", { data: { email: "sender@floortest.test", password: "floortest-demo" } })).json();
   const auth = { Authorization: `Bearer ${sender.accessToken}` };
 

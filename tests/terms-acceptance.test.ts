@@ -346,7 +346,7 @@ test("the desk sends someone who hasn't accepted the current Terms to /accept-te
 test("sign-up records the tick inside the account's own transaction", async () => {
   // The sign-up action needs the bot check and mail; its call is pinned here, the record itself is tested above.
   const fs = await import("node:fs");
-  const signup = fs.readFileSync(new URL("../src/app/(auth)/actions.ts", import.meta.url), "utf8");
+  const signup = fs.readFileSync(new URL("../src/lib/create-account.ts", import.meta.url), "utf8"); // createAccount, shared by every sign-up
   assert.match(signup, /await recordAcceptance\(\{ userId: u\.id, email: a\.email \}, a\.name, accepted, db\)/);
 });
 
