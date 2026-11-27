@@ -7,6 +7,10 @@ struct SignInChoicesView: View {
     let onBack: () -> Void
     let onPassword: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The icon's slot grows with the text so the symbol is never clipped.
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
+    /// A pill at normal sizes; at large text the row is tall, so a rounded rectangle instead of a stretched oval.
+    private var rowShape: AnyShape { typeSize > .xxLarge ? AnyShape(RoundedRectangle(cornerRadius: 24)) : AnyShape(Capsule()) }
 
     var body: some View {
         ScrollView {
@@ -39,9 +43,9 @@ struct SignInChoicesView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Color.boothCard, in: Capsule())
-                .overlay(Capsule().stroke(Color.boothLine, lineWidth: 1))
-                .contentShape(Capsule())
+                .background(Color.boothCard, in: rowShape)
+                .overlay(rowShape.stroke(Color.boothLine, lineWidth: 1))
+                .contentShape(rowShape)
         }
         .buttonStyle(.plain)
         .disabled(!choice.available)
@@ -52,7 +56,7 @@ struct SignInChoicesView: View {
 
     /// Icon left and label centred; at large text the label wraps beside the icon and the pill drops under it.
     @ViewBuilder private func label(_ choice: SignInChoice) -> some View {
-        let icon = Image(systemName: choice.icon).font(.body.weight(.semibold)).frame(width: 24)
+        let icon = Image(systemName: choice.icon).font(.body.weight(.semibold)).frame(width: iconWidth)
         if typeSize > .xxLarge {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 icon
@@ -72,7 +76,7 @@ struct SignInChoicesView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 // The right slot balances the icon so the label stays centred when there is no pill.
                 Group {
-                    if let pill = choice.pill { Pill(text: pill) } else { Color.clear.frame(width: 24, height: 1) }
+                    if let pill = choice.pill { Pill(text: pill) } else { Color.clear.frame(width: iconWidth, height: 1) }
                 }
             }
         }
