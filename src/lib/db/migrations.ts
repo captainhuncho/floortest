@@ -2545,7 +2545,7 @@ create policy person_desk_folders_delete on desk_folders for delete to ft_person
   {
     // Board #176 (Safety): "No thanks" on a waitlist invite keeps that address off the waitlist, so nobody can list it
     // again and get it invited twice. Only the waitlist reads it: account and sign-in email are never affected. Holds a
-    // SHA-256 of the normalised email, never the address. Additive; 0159–0161 are held by other branches.
+    // keyed HMAC of the normalised email (APP_SECRET), never the address. Additive; 0159–0161 are held by other branches.
     id: "0162_waitlist_declined",
     sql: `create table if not exists waitlist_declined (
   email_hash text primary key check (length(email_hash) = 64),
