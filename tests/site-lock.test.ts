@@ -235,7 +235,7 @@ test("account-email and newsletter unsubscribe links open while locked, and noth
   for (const open of ["/unsubscribe/abc.def", "/unsubscribe/abc.def/", "/unsubscribe/abc.def?done=1", "/newsletter/unsubscribe/abc", "/newsletter/unsubscribe/abc/"])
     assert.equal(await gatedAt(open), false, `${open} opens`);
   for (const shut of [
-    "/unsubscribex",
+    "/unsubscribex/abc",
     "/unsubscribe.",
     "/unsubscribe%2Fabc",
     "//unsubscribe/abc",
@@ -250,7 +250,11 @@ test("account-email and newsletter unsubscribe links open while locked, and noth
     "//newsletter/unsubscribe/abc",
   ])
     assert.equal(await gatedAt(shut), true, `${shut} stays locked`);
-  const { proxy } = await import("../src/proxy");
+  // A one-part name such as /unsubscribex is a receiving link, open whatever the gate says; /unsubscribe and /newsletter
+  // themselves are reserved names, so they never are.
+  const { proxy, receivingLinkPath } = await import("../src/proxy");
+  assert.equal(receivingLinkPath("/unsubscribex"), true);
+  for (const reserved of ["/unsubscribe", "/newsletter", "/waitlist"]) assert.equal(receivingLinkPath(reserved), false, `${reserved} is reserved`);
   for (const enc of ["/unsubscribe/..%2Fadmin", "/newsletter/unsubscribe/..%2F..%2Fadmin"]) {
     const res = await proxy(new NextRequest(`${SITE}${enc}`));
     assert.ok(!/\/admin/.test(res.headers.get("x-middleware-rewrite") ?? ""), `${enc} is never rewritten to admin`);
