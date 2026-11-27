@@ -1,10 +1,14 @@
 import SwiftUI
 
 /// Two-step sign-in (#149): after the password, when the server asks for it, the 6-digit authenticator code on its
-/// own screen, or a recovery code for someone without their phone. The server's wording for a wrong code shows under the field and is read out by VoiceOver.
+/// own screen, or a recovery code for someone without their phone; also after an emailed code. The server's wording
+/// for a wrong code shows under the field and is read out by VoiceOver.
 struct AuthenticatorCodeView: View {
-    @EnvironmentObject var session: SessionStore
     @Binding var code: String
+    let error: String?
+    let working: Bool
+    /// Clears the server's first answer, which only asks for the code that this screen already asks for.
+    let onShown: () -> Void
     let onLogIn: () -> Void
     let onBack: () -> Void
     @FocusState private var fieldFocused: Bool
@@ -33,16 +37,16 @@ struct AuthenticatorCodeView: View {
                             if cleaned != new { code = cleaned }
                         }
                 }
-                if let error = session.error {
+                if let error {
                     Text(error).font(.footnote).foregroundStyle(Color.danger)
                 }
-                Button(session.working ? "Logging in…" : "Log in", action: onLogIn)
+                Button(working ? "Logging in…" : "Log in", action: onLogIn)
                     .buttonStyle(FloorButtonStyle(prominent: true))
-                    .disabled(session.working || !AuthenticatorCode.isComplete(code, recovery: recovery))
+                    .disabled(working || !AuthenticatorCode.isComplete(code, recovery: recovery))
                 Button(recovery ? "Use your authenticator app" : "Use a recovery code") {
                     recovery.toggle()
                     code = ""
-                    session.error = nil
+                    onShown()
                     fieldFocused = true
                 }
                 .font(.subheadline.weight(.semibold))
@@ -58,11 +62,10 @@ struct AuthenticatorCodeView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color.boothBlack.ignoresSafeArea())
         .onAppear {
-            // The server's first answer only asks for the code, which this screen already says.
-            session.error = nil
+            onShown()
             fieldFocused = true
         }
-        .onChange(of: session.error) { error in
+        .onChange(of: error) { error in
             guard let error else { return }
             UIAccessibility.post(notification: .announcement, argument: error)
             fieldFocused = true
