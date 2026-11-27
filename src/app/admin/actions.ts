@@ -544,7 +544,8 @@ export async function resendInvite(code: string): Promise<OpsResult> {
 async function sendWaitlistInvite(id: number, a: { id: number; name: string }) {
   const w = await q.get<{ email: string; invited_at: number | null; handle: string }>("SELECT email, invited_at, handle FROM waitlist WHERE id = ?", id);
   if (!w || w.invited_at) return { r: "invited" as const };
-  if (await q.get("SELECT 1 FROM users WHERE email = ?", w.email)) {
+  // An address that has an account by now (a sign-up can race past the waitlist delete) gets no invite (Safety, board #169).
+  if (await q.get("SELECT 1 FROM users WHERE lower(email) = ?", w.email)) {
     await q.run("UPDATE waitlist SET invited_at = ? WHERE id = ?", now(), id);
     return { r: "joined" as const };
   }

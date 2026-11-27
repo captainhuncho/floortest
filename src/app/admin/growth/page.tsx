@@ -65,13 +65,13 @@ export default async function Growth() {
     q.all<{ w: number; n: number }>(`SELECT ${week("created_at")} AS w, COUNT(*) AS n FROM tracks WHERE created_at >= ? GROUP BY 1`, from, from),
     q.get<{ waitlist: number; invited: number; joined: number; tracked: number; kept: number; paid: number }>(
       `SELECT
-         (SELECT COUNT(*) FROM waitlist WHERE created_at >= ?) AS waitlist,
-         (SELECT COUNT(*) FROM waitlist WHERE invited_at >= ?) AS invited,
+         (SELECT COUNT(*) FROM waitlist WHERE created_at >= ?) + (SELECT COUNT(*) FROM users WHERE waitlist_joined_at >= ?) AS waitlist,
+         (SELECT COUNT(*) FROM waitlist WHERE invited_at >= ?) + (SELECT COUNT(*) FROM users WHERE waitlist_invited_at >= ?) AS invited,
          (SELECT COUNT(*) FROM users WHERE created_at >= ?) AS joined,
          (SELECT COUNT(*) FROM users u WHERE u.created_at >= ? AND EXISTS (SELECT 1 FROM tracks t WHERE t.user_id = u.id)) AS tracked,
          (SELECT COUNT(*) FROM users u WHERE u.created_at >= ? AND EXISTS (SELECT 1 FROM tracks t WHERE t.user_id = u.id AND t.decision = 'kept')) AS kept,
          (SELECT COUNT(*) FROM users WHERE created_at >= ? AND plan <> ?) AS paid`,
-      since, since, since, since, since, since, FREE_PLAN,
+      since, since, since, since, since, since, since, since, FREE_PLAN,
     ),
     q.all<{ name: string; people: number; activated: number; paid: number }>(
       `SELECT COALESCE(NULLIF(split_part(u.signup_source, ' / ', 1), ''), 'Unknown') AS name, COUNT(*) AS people,
@@ -307,7 +307,7 @@ async function loadBeta(): Promise<[BetaAccountRow[], BetaActivityRow[], BetaTra
     q.all<BetaAccountRow>(
       `SELECT u.id, lower(u.email) AS email, u.created_at, u.suspended_at,
          EXISTS (SELECT 1 FROM ops_members o WHERE o.user_id = u.id) AS ops,
-         (COALESCE(u.invite_code, '') <> '' OR EXISTS (SELECT 1 FROM waitlist w WHERE w.invited_at IS NOT NULL AND lower(w.email) = lower(u.email))) AS invited,
+         (COALESCE(u.invite_code, '') <> '' OR u.waitlist_invited_at IS NOT NULL) AS invited,
          ARRAY(SELECT lower(m.email) FROM account_members am JOIN users m ON m.id = am.user_id WHERE am.account_id = u.id) AS team_emails
        FROM users u WHERE u.suspended_at IS NULL AND lower(u.email) NOT LIKE ? ORDER BY u.id LIMIT 50000`,
       "%@floortest.test",
