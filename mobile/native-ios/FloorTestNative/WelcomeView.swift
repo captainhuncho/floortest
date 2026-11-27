@@ -38,6 +38,7 @@ struct SignedOutView: View {
 struct WelcomeView: View {
     let onLogIn: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
     @State private var at = 0
     @State private var progress = 0.0
@@ -68,24 +69,34 @@ struct WelcomeView: View {
                 }
                 .padding(.top, 4)
             }
-            FitToHeight(minHeight: 220) { scene }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .gesture(sceneGesture, including: at == 3 ? .subviews : .all)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(chapter.title).font(.headline28).foregroundStyle(Color.bone)
-                    .accessibilityAddTraits(.isHeader)
-                Text(chapter.line).font(.body).foregroundStyle(Color.mute)
+            if large {
+                // Past xxLarge the words grow in full and the chapter scrolls; the buttons stay pinned below.
+                // A plain tap moves on (a press-and-hold gesture would stop the scroll), and the pause button holds.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        scene
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                            .onTapGesture { if !end, at != 3 { next() } }
+                        words
+                    }
+                    .padding(.bottom, 24)
+                }
+                buttons
+                    .padding(.top, 12)
+            } else {
+                FitToHeight(minHeight: 220) { scene }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(sceneGesture, including: at == 3 ? .subviews : .all)
+                words
+                    // Words win the height: on a short phone the scene shrinks, the title never truncates.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                Spacer(minLength: 24)
+                buttons
             }
-            // Words win the height: on a short phone at large text the scene shrinks, the title never truncates.
-            .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(1)
-            .id(at)
-            .transition(.opacity)
-            .padding(.top, 20)
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 24)
-            buttons
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
@@ -93,11 +104,23 @@ struct WelcomeView: View {
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity)
         .background(Color.boothBlack.ignoresSafeArea())
-        // The story is a fixed, tap-driven page (no scrolling, so tap and hold keep working);
-        // past xxLarge its scenes overlapped on a 375 pt phone. Log in and Sign up scroll and keep every size.
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: at)
         .onReceive(tick) { _ in advanceClock() }
+    }
+
+    /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).
+    private var large: Bool { typeSize > .xxLarge }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(chapter.title).font(.headline28).foregroundStyle(Color.bone)
+                .accessibilityAddTraits(.isHeader)
+            Text(chapter.line).font(.body).foregroundStyle(Color.mute)
+        }
+        .id(at)
+        .transition(.opacity)
+        .padding(.top, 20)
+        .accessibilityElement(children: .combine)
     }
 
     private var header: some View {
@@ -166,9 +189,10 @@ struct WelcomeView: View {
             }
     }
 
-    /// The bars fill only when motion is allowed; with Reduce Motion chapters change only on a tap.
+    /// The bars fill only when motion is allowed; with Reduce Motion, or text above xxLarge (more to read and
+    /// scroll), chapters change only on a tap.
     private func advanceClock() {
-        guard !end, !stopped, !held, !reduceMotion else { return }
+        guard !end, !stopped, !held, !reduceMotion, !large else { return }
         progress += 0.05 / WelcomeStory.chapterSeconds
         if progress >= 1 { next() }
     }
