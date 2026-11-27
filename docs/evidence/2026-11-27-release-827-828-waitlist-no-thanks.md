@@ -29,7 +29,7 @@ Owner words, typed in the Desk:
 | CI `checks` | passed on both heads. CodeQL Analyze and dependency-review show skipped (code security off since 27 Nov, board #98) |
 | Owner try | #827 on the test link before ship; #828 not needed (three paths past the lock, no screen change) |
 | Live health after each merge | passed: `/api/health`, `/`, `/login` and `/signup` returned 200 after both deploys (Safety). The Desk's own curl returns `000` from this machine, so Safety's checks are the evidence |
-| Migration 0162 on production | passed: `waitlist_declined` exists (`email_hash` text, `created_at` bigint), RLS on with no policies, server-only (Safety, read-only check) |
+| Migration 0162 on production | passed: `waitlist_declined` exists (`email_hash` text, `created_at` bigint), RLS on with no policies, server-only (Safety, read-only check of the production database: schema only, no rows). Production DB reads by Safety are paused pending the owner's decision (board #195). |
 | Site lock | partly checked live: the three opened paths show their own pages. The production lock has been off since 25 Nov, so every path is open and production can't show the others stay locked. That proof is the unit tests and `e2e:site-lock` run with the lock forced on |
 | Safety merge check | passed: both main merges have two parents (the previous main and the cleared head) and a tree equal to `git merge-tree`. The same holds for the mobile-next merges `7e95c1ee` (owner's try of #827), `f4461914` and `6a127785` |
 
@@ -43,7 +43,7 @@ mobile-next: `6a127785` (holds `6b060486` and the desktop List try-it `965acfa8`
 
 ## Rollback
 
-- Vercel Instant Rollback: `dpl_FD1S9XG9qmHC9QzSgGRVKRs92FYs` (merge `0d8388e1`) undoes #828 only; the deploy for `ba4ee44a` undoes both.
+- Vercel Instant Rollback: `dpl_FD1S9XG9qmHC9QzSgGRVKRs92FYs` (merge `0d8388e1`) undoes #828 only; `dpl_9yCMfiXesgxnAWu23v8XRrHy1u1m` (merge `ba4ee44a`) undoes both.
 - Or a revert PR.
 - Migration 0162 only adds `waitlist_declined`; older code ignores it, so a code rollback is safe. Rolling back past #828 makes the "No thanks" link show Coming soon whenever the lock is on.
 
