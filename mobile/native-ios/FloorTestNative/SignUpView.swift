@@ -158,7 +158,9 @@ private struct SignUpForm_: View {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(field) }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            // Also after the keyboard changes size, e.g. once iOS's strong-password panel closes over the password field.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)
+                .merge(with: NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification))) { _ in
                 guard let field = focused else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(field) }
             }
