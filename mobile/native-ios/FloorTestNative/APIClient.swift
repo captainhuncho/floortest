@@ -437,12 +437,21 @@ enum HumanCheck {
         return token
     }
 
-    /// The sheet may load only our page's host and Cloudflare's check, over https.
-    static func allowsNavigation(to url: URL?, apiHost: String?) -> Bool {
-        guard let url, url.scheme == "https", let host = url.host else {
-            return url?.absoluteString == "about:blank"
-        }
-        return host == apiHost || host == checkHost
+    /// The sheet may load only our page's host and Cloudflare's check, over https. Cloudflare's frames inside the
+    /// page also start as about:blank or about:srcdoc (its docs for web views), so frames, never the page itself,
+    /// may load those, with or without an extra part.
+    static func allowsNavigation(to url: URL?, isMainFrame: Bool, apiHost: String?) -> Bool {
+        guard let url else { return false }
+        if url.scheme == "https", let host = url.host { return host == apiHost || host == checkHost }
+        if url.absoluteString == "about:blank" { return true }
+        return !isMainFrame && isBlankFrame(url)
+    }
+
+    /// about:blank or about:srcdoc, optionally followed by ? or #.
+    private static func isBlankFrame(_ url: URL) -> Bool {
+        guard url.scheme == "about" else { return false }
+        let rest = url.absoluteString.dropFirst("about:".count)
+        return ["blank", "srcdoc"].contains { rest == $0 || rest.hasPrefix($0 + "?") || rest.hasPrefix($0 + "#") }
     }
 }
 

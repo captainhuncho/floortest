@@ -91,7 +91,11 @@ private struct CheckWebView: UIViewRepresentable {
             decidePolicyFor action: WKNavigationAction,
             decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
         ) {
-            decisionHandler(HumanCheck.allowsNavigation(to: action.request.url, apiHost: apiHost) ? .allow : .cancel)
+            // A navigation with no frame (a new window) counts as the page itself.
+            let allowed = HumanCheck.allowsNavigation(
+                to: action.request.url, isMainFrame: action.targetFrame?.isMainFrame ?? true, apiHost: apiHost
+            )
+            decisionHandler(allowed ? .allow : .cancel)
         }
 
         /// No new windows: links from the check never open anywhere.

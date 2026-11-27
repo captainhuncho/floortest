@@ -173,13 +173,29 @@ final class APIClientTests: XCTestCase {
 
     func testSheetLoadsOnlyOurPageAndTheCheck() {
         let host = "floortest.app"
-        XCTAssertTrue(HumanCheck.allowsNavigation(to: URL(string: "https://floortest.app/app/human-check"), apiHost: host))
-        XCTAssertTrue(HumanCheck.allowsNavigation(to: URL(string: "https://challenges.cloudflare.com/x"), apiHost: host))
-        XCTAssertTrue(HumanCheck.allowsNavigation(to: URL(string: "about:blank"), apiHost: host))
-        XCTAssertFalse(HumanCheck.allowsNavigation(to: URL(string: "http://floortest.app/app/human-check"), apiHost: host))
-        XCTAssertFalse(HumanCheck.allowsNavigation(to: URL(string: "https://evil.example/"), apiHost: host))
-        XCTAssertFalse(HumanCheck.allowsNavigation(to: URL(string: "https://floortest.app.evil.example/"), apiHost: host))
-        XCTAssertFalse(HumanCheck.allowsNavigation(to: nil, apiHost: host))
+        func page(_ s: String?) -> Bool { HumanCheck.allowsNavigation(to: s.flatMap(URL.init(string:)), isMainFrame: true, apiHost: host) }
+        XCTAssertTrue(page("https://floortest.app/app/human-check"))
+        XCTAssertTrue(page("https://challenges.cloudflare.com/x"))
+        XCTAssertTrue(page("about:blank"))
+        XCTAssertFalse(page("http://floortest.app/app/human-check"))
+        XCTAssertFalse(page("https://evil.example/"))
+        XCTAssertFalse(page("https://floortest.app.evil.example/"))
+        XCTAssertFalse(page(nil))
+    }
+
+    /// Turnstile in a web view needs its frames to load about:blank and about:srcdoc; the page itself never may.
+    func testCheckFramesMayLoadBlankAndSrcdocButThePageMayNot() {
+        let host = "floortest.app"
+        func frame(_ s: String) -> Bool { HumanCheck.allowsNavigation(to: URL(string: s), isMainFrame: false, apiHost: host) }
+        func page(_ s: String) -> Bool { HumanCheck.allowsNavigation(to: URL(string: s), isMainFrame: true, apiHost: host) }
+        for ok in ["about:srcdoc", "about:blank", "about:blank#top", "about:srcdoc?x=1", "https://challenges.cloudflare.com/cdn-cgi/x"] {
+            XCTAssertTrue(frame(ok), ok)
+        }
+        for no in ["about:srcdoc", "about:blank#top", "about:srcdoc?x=1"] { XCTAssertFalse(page(no), no) }
+        for no in ["about:srcdocs", "about:blankx", "about:config", "data:text/html,x", "javascript:alert(1)",
+                   "blob:https://floortest.app/1", "http://challenges.cloudflare.com/x", "https://evil.example/"] {
+            XCTAssertFalse(frame(no), no)
+        }
     }
 
     func testCheckIsOfferedOncePerLogInTap() {
