@@ -179,7 +179,20 @@ test("app sign-in to an unconfirmed email gets a code, not tokens; confirmed acc
   assert.equal(login.json.accessToken, undefined);
   const u = (await userBy(d.email))!;
   const code = await knownCode(u.id, d.deviceId);
-  assert.equal((await post("verify", { email: d.email, code, deviceId: d.deviceId })).status, 200);
+  const wrong = await post("verify", { email: d.email, code: "000000", deviceId: d.deviceId });
+  assert.equal(wrong.status, 401, "a wrong code gets no tokens");
+  assert.equal(wrong.json.accessToken, undefined);
+  const { q: db } = await import("../src/lib/db");
+  await db.run("UPDATE sign_in_codes SET expires_at = ? WHERE user_id = ?", Date.now() - 1, u.id);
+  const expired = await post("verify", { email: d.email, code, deviceId: d.deviceId });
+  assert.equal(expired.status, 401, "an expired code gets no tokens");
+  assert.equal(expired.json.accessToken, undefined);
+  assert.equal((await userBy(d.email))!.email_verified_at, null, "still unconfirmed");
+  // Signing in again sends a fresh code; that one works.
+  await db.run("DELETE FROM sign_in_codes WHERE user_id = ?", u.id);
+  assert.equal((await post("login", { email: d.email, password: PASSWORD, deviceId: d.deviceId })).json.needsVerify, true);
+  const fresh = await knownCode(u.id, d.deviceId, "654321");
+  assert.equal((await post("verify", { email: d.email, code: fresh, deviceId: d.deviceId })).status, 200);
   const after = await post("login", { email: d.email, password: PASSWORD, deviceId: d.deviceId });
   assert.equal(after.status, 200, "confirmed: tokens as before");
   assert.ok(after.json.accessToken);
