@@ -40,8 +40,11 @@ export const LOCK_READ_TIMEOUT_MS = 6_000;
 /** A failed read is remembered this long, so an outage costs one wait at a time, not one per request. */
 export const LOCK_FAIL_CACHE_MS = 1_500;
 /**
- * When a read fails (database waking, pool busy, outage), the last good read is used if it is at most this old, so a
- * slow moment doesn't lock out people who hold a pass. Older than that, or none yet: locked, and no pass is good.
+ * The hard cap on how old a read may be and still count (Safety, 27 Nov). After LOCK_CACHE_MS a good read is still
+ * served, with one fresh read run behind it, so requests don't wait on the database. A failed read falls back to it
+ * too, so a slow moment doesn't lock out people who hold a pass. The age is counted from the last good read, so a
+ * failed refresh never extends it. Older than this, or no good read yet (a new server): the request waits for a fresh
+ * read, and if that fails the site is locked and no pass is good.
  */
 export const LOCK_LAST_GOOD_MS = 30_000;
 /** A generation no pass is ever made for: used when the switch can't be read, so the site stays locked for everyone. */
@@ -91,7 +94,21 @@ async function readWithTimeout(): Promise<LockRead> {
 }
 
 function lockState(): Promise<LockRead> {
-  if (mem.cached && Date.now() - mem.cached.at < (mem.cached.ok ? LOCK_CACHE_MS : LOCK_FAIL_CACHE_MS)) return Promise.resolve(mem.cached.read);
+  const now = Date.now();
+  const good = mem.lastGood && now - mem.lastGood.at < LOCK_LAST_GOOD_MS ? mem.lastGood.read : null;
+  if (mem.cached && now - mem.cached.at < (mem.cached.ok ? LOCK_CACHE_MS : LOCK_FAIL_CACHE_MS))
+    // A remembered failure counts only while the good read behind it is inside the cap.
+    return Promise.resolve(mem.cached.ok ? mem.cached.read : (good ?? { on: true, gen: UNREADABLE }));
+  if (good) {
+    // Stale but inside the cap: answer now, refresh behind it (one at a time).
+    void freshRead();
+    return Promise.resolve(good);
+  }
+  return freshRead();
+}
+
+/** One read of the switch at a time, shared by every caller; caches a good result and remembers a failure briefly. */
+function freshRead(): Promise<LockRead> {
   if (mem.inflight && mem.inflight.epoch === mem.epoch) return mem.inflight.read;
   const mine = mem.epoch;
   const read: Promise<LockRead> = readWithTimeout().then(
@@ -103,7 +120,7 @@ function lockState(): Promise<LockRead> {
       return r;
     },
     (e) => {
-      const recent = mem.lastGood && Date.now() - mem.lastGood.at <= LOCK_LAST_GOOD_MS ? mem.lastGood.read : null;
+      const recent = mem.lastGood && Date.now() - mem.lastGood.at < LOCK_LAST_GOOD_MS ? mem.lastGood.read : null;
       console.error(`[site-gate] couldn't read site_lock, ${recent ? "using the last good read" : "keeping the site locked"}`, e);
       const r = recent ?? { on: true, gen: UNREADABLE };
       if (mine === mem.epoch) mem.cached = { read: r, at: Date.now(), ok: false };
@@ -119,10 +136,10 @@ function lockState(): Promise<LockRead> {
 
 /**
  * Forgets everything read so far, so this process (the proxy's copy of this module included) sees a flip on its next
- * request (the admin action calls it; tests too). Other server instances see it when their cache runs out: within ~5 s,
- * up to ~6.5 s if a read was under way. If their reads fail just then, they keep their last good read for up to
- * LOCK_LAST_GOOD_MS (30 s), so a slow database doesn't lock out pass holders; failing closed instead brought back the
- * 20 Nov lock-outs.
+ * request (the admin action calls it; tests too). Other server instances see it once their last good read is older
+ * than LOCK_CACHE_MS and a request starts the refresh behind it: usually within a few seconds, and never later than
+ * LOCK_LAST_GOOD_MS (30 s), when a request waits for a fresh read. If that read fails they lock; keeping the last good
+ * read inside the cap is what stops a slow database locking out pass holders (the 20 Nov lock-outs).
  */
 export function forgetGateLock() {
   mem.epoch++;
