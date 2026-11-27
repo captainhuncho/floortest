@@ -8,7 +8,7 @@ struct FloorTestNativeApp: App {
             Group {
                 if !session.isSignedIn { SignedOutView() }
                 else if session.termsNeeded { TermsView() }
-                else { FloorView() }
+                else { MainTabView { FloorView() } }
             }
                 .environmentObject(session)
                 .task { await session.restore() }
