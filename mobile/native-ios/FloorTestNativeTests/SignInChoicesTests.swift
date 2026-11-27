@@ -2,12 +2,15 @@ import XCTest
 @testable import FloorTestNativeCore
 
 final class SignInChoicesTests: XCTestCase {
-    func testPasswordIsOfferedAndThePasskeyWaitsForPhaseTwo() {
-        XCTAssertEqual(SignInChoice.allCases, [.password, .passkey])
-        XCTAssertTrue(SignInChoice.password.available)
-        XCTAssertFalse(SignInChoice.passkey.available)
-        XCTAssertEqual(SignInChoice.password.title, "Email and password")
-        XCTAssertEqual(SignInChoice.passkey.title, "Sign in with a passkey")
+    func testOwnersRowsInOrderWithOnlyEmailLiveForNow() {
+        XCTAssertEqual(SignInChoice.allCases, [.apple, .google, .password, .passkey])
+        XCTAssertEqual(SignInChoice.allCases.map(\.title),
+                       ["Sign in with Apple", "Sign in with Google", "Sign in with Email", "Sign in with Passkey"])
+        XCTAssertEqual(SignInChoice.allCases.filter(\.available), [.password])
+        XCTAssertEqual(SignInChoice.apple.pill, "Soon")
+        XCTAssertEqual(SignInChoice.google.pill, "Soon")
+        XCTAssertEqual(SignInChoice.passkey.pill, "Phase 2")
+        XCTAssertNil(SignInChoice.password.pill)
     }
 
     func testCodeKeepsOnlySixAsciiDigits() {

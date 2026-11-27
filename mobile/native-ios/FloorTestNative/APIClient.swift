@@ -488,25 +488,38 @@ enum LegalLine {
     }
 }
 
-/// The ways in behind "I have an account" (owner, 27 Nov, 3a). The passkey row shows dimmed with a "Phase 2" pill
-/// until passkeys ship (#147); the emailed code joins the list when its screens ship (#151).
+/// The ways in behind "I have an account" (owner, 27 Nov), in his order. Apple and Google are placeholders until
+/// his developer setup is done (no SDK, no entitlement, no server work); passkeys wait for phase 2 (#147). The
+/// emailed code joins between Email and Passkey when its screens ship (#151).
 enum SignInChoice: CaseIterable, Identifiable {
-    case password, passkey
+    case apple, google, password, passkey
 
     var id: Self { self }
     var title: String {
         switch self {
-        case .password: "Email and password"
-        case .passkey: "Sign in with a passkey"
+        case .apple: "Sign in with Apple"
+        case .google: "Sign in with Google"
+        case .password: "Sign in with Email"
+        case .passkey: "Sign in with Passkey"
         }
     }
     var icon: String {
         switch self {
-        case .password: "key"
+        case .apple: "apple.logo"
+        case .google: "g.circle"
+        case .password: "envelope"
         case .passkey: "person.badge.key"
         }
     }
-    var available: Bool { self != .passkey }
+    /// The pill on a row that can't be used yet; nil means the row works.
+    var pill: String? {
+        switch self {
+        case .apple, .google: "Soon"
+        case .passkey: "Phase 2"
+        case .password: nil
+        }
+    }
+    var available: Bool { pill == nil }
 }
 
 /// The 6-digit code from an authenticator app, asked for only after the password when two-step is on (#149).
