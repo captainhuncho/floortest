@@ -38,6 +38,7 @@ struct SignedOutView: View {
 struct WelcomeView: View {
     let onLogIn: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
     @State private var at = 0
     @State private var progress = 0.0
@@ -52,7 +53,9 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // The header and the Example row stop at xxLarge, as they did before, so the story's words get the room.
             header
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             StoryBars(count: count, at: at, progress: progress)
                 .padding(.top, 20)
             if !end {
@@ -67,22 +70,38 @@ struct WelcomeView: View {
                     .accessibilityLabel(stopped ? "Play the story" : "Pause the story")
                 }
                 .padding(.top, 4)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             }
-            scene
-                .frame(maxWidth: .infinity, minHeight: 220)
-                .contentShape(Rectangle())
-                .gesture(sceneGesture, including: at == 3 ? .subviews : .all)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(chapter.title).font(.headline28).foregroundStyle(Color.bone)
-                    .accessibilityAddTraits(.isHeader)
-                Text(chapter.line).font(.body).foregroundStyle(Color.mute)
+            if large {
+                // Past xxLarge the words grow in full and the chapter scrolls; the buttons stay pinned below.
+                // A plain tap moves on (a press-and-hold gesture would stop the scroll), and the pause button holds.
+                // Words first, so the chapter reads without scrolling; the example follows below them.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        words
+                        scene
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                            .onTapGesture { if !end, at != 3 { next() } }
+                    }
+                    .padding(.bottom, 24)
+                }
+                buttons
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+            } else {
+                FitToHeight(minHeight: 220) { scene }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(sceneGesture, including: at == 3 ? .subviews : .all)
+                words
+                    // Words win the height: on a short phone the scene shrinks, the title never truncates.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                Spacer(minLength: 24)
+                buttons
             }
-            .id(at)
-            .transition(.opacity)
-            .padding(.top, 20)
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 24)
-            buttons
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
@@ -94,20 +113,41 @@ struct WelcomeView: View {
         .onReceive(tick) { _ in advanceClock() }
     }
 
+    /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).
+    private var large: Bool { typeSize > .xxLarge }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(chapter.title).font(.headline28).foregroundStyle(Color.bone)
+                .accessibilityAddTraits(.isHeader)
+            Text(chapter.line).font(.body).foregroundStyle(Color.mute)
+        }
+        .id(at)
+        .transition(.opacity)
+        .padding(.top, 20)
+        .accessibilityElement(children: .combine)
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "circle.circle")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Color.cueLimeText)
-                .accessibilityHidden(true)
-            Text("FloorTest").font(.headline.weight(.bold)).foregroundStyle(Color.bone)
-            Spacer()
-            Text("Already have a link?").font(.footnote).foregroundStyle(Color.faint)
-            Button("Log in", action: onLogIn)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.cueLimeText)
-                .frame(minHeight: 44)
+            Logo()
+            Spacer(minLength: 8)
+            // Narrow phones (320 pt) drop the lead-in so the logo and Log in never overlap.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text("Already have a link?").font(.footnote).foregroundStyle(Color.faint)
+                    logInButton
+                }
+                logInButton
+            }
         }
+    }
+
+    private var logInButton: some View {
+        Button("Log in", action: onLogIn)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.cueLimeText)
+            .frame(minHeight: 44)
     }
 
     @ViewBuilder private var scene: some View {
@@ -154,9 +194,10 @@ struct WelcomeView: View {
             }
     }
 
-    /// The bars fill only when motion is allowed; with Reduce Motion chapters change only on a tap.
+    /// The bars fill only when motion is allowed; with Reduce Motion, or text above xxLarge (more to read and
+    /// scroll), chapters change only on a tap.
     private func advanceClock() {
-        guard !end, !stopped, !held, !reduceMotion else { return }
+        guard !end, !stopped, !held, !reduceMotion, !large else { return }
         progress += 0.05 / WelcomeStory.chapterSeconds
         if progress >= 1 { next() }
     }
@@ -200,8 +241,14 @@ private struct StoryScene: View {
         switch chapter {
         case 0:
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    ForEach(["Second Light", "Harmattan", "Night Bus"], id: \.self) { Chip(text: $0) }
+                // Three chips when they fit, two at large text: never cut to "Second…".
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(["Second Light", "Harmattan", "Night Bus"], id: \.self) { Chip(text: $0) }
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(["Second Light", "Harmattan"], id: \.self) { Chip(text: $0) }
+                    }
                 }
                 LinkCard(host: host, name: "max", role: "DJ", initials: "MA")
             }
@@ -379,4 +426,33 @@ private struct Steps: View {
             }
         }
     }
+}
+
+/// Shows its content at full size when there is room (keeping at least `minHeight` so chapters don't jump),
+/// and scales it down from the top when the screen is too short, instead of letting it overlap the words below.
+private struct FitToHeight<Content: View>: View {
+    let minHeight: CGFloat
+    @ViewBuilder var content: Content
+    @State private var natural: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { g in
+            let scale = natural > 0 ? min(1, g.size.height / natural) : 1
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: g.size.width, alignment: .top)
+                .background(GeometryReader { c in
+                    Color.clear.preference(key: NaturalHeight.self, value: c.size.height)
+                })
+                .scaleEffect(scale, anchor: .top)
+                .frame(width: g.size.width, height: g.size.height, alignment: .top)
+        }
+        .frame(minHeight: 0, maxHeight: max(minHeight, natural))
+        .onPreferenceChange(NaturalHeight.self) { natural = $0 }
+    }
+}
+
+private struct NaturalHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

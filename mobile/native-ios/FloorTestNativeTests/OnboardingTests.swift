@@ -24,4 +24,18 @@ final class OnboardingTests: XCTestCase {
         let api = APIClient(baseURL: URL(string: "http://floortest.app")!)
         XCTAssertEqual(api.signupURL.scheme, "https")
     }
+
+    /// Log in's links (Forgot your password?, Sign up, Terms, Privacy) are fixed website pages on the server's host.
+    func testLogInLinksAreFixedPagesOnTheServerHost() {
+        let api = APIClient(baseURL: URL(string: "http://preview.floortest.test/api?token=secret#x")!)
+        let expected: [APIClient.WebsitePage: String] = [
+            .signup: "https://preview.floortest.test/signup",
+            .forgot: "https://preview.floortest.test/forgot",
+            .terms: "https://preview.floortest.test/terms",
+            .privacy: "https://preview.floortest.test/privacy",
+        ]
+        for page in APIClient.WebsitePage.allCases {
+            XCTAssertEqual(api.websiteURL(page).absoluteString, expected[page])
+        }
+    }
 }
