@@ -61,8 +61,13 @@ export function passTime(pass: string, email: string, device: string): number | 
  * replaces only this device's. `where` is the wording in the email ("browser" on the website, "app" in the app).
  */
 export async function emailLoginCode(email: string, device: string, where: "browser" | "app") {
-  // A switched-off (deleted) account may still get a code inside its 14 days: signing in is how it is restored.
-  const user = await signInAccountByEmail(email);
+  // On the website a switched-off (deleted) account may still get a code inside its 14 days: signing in there is how it
+  // is restored. The app can't restore one and refuses its code, so it gets no email at all (Safety P3, 27 Nov). The
+  // caller's answer is the same either way: it is sent before this runs.
+  const user =
+    where === "app"
+      ? await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ? AND suspended_at IS NULL", email)
+      : await signInAccountByEmail(email);
   if (!user || !(await accountEmailAllowed())) return;
   const code = await storeSignInCode(user.id, device);
   if (!code) return;

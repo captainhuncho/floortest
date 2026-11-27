@@ -88,6 +88,19 @@ test("asking answers the same for an account and for an unknown email; only the 
   assert.ok(await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ?", u.id), "the account has a code");
 });
 
+test("a deleted account inside its 14 days gets the same answer in the app, but no code and no email", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const u = await user();
+  await q.run("UPDATE users SET deletion_requested_at = ?, suspended_at = ? WHERE id = ?", now(), now(), u.id);
+  const deleted = await post("code", { email: u.email, deviceId: device() });
+  const unknown = await post("code", { email: `nobody${Date.now()}@example.test`, deviceId: device() });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(Object.keys(deleted.json).sort(), Object.keys(unknown.json).sort(), "nothing tells the two apart");
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!(await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ?", u.id)), "no code stored");
+  assert.ok(!(await q.get("SELECT 1 FROM outbox WHERE to_email = ? AND subject LIKE '%sign-in code%'", u.email)), "no email");
+});
+
 test("the right code on the same install signs in, once", async () => {
   const u = await user();
   const { deviceId, pass } = await asked(u.email);
