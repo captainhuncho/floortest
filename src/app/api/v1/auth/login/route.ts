@@ -10,16 +10,18 @@ import { normalEmail } from "@/lib/email-normal";
 import { afterRightPassword, claimTry, holdAnswer, loginLocked, passwordHold, recordLoginFailure } from "@/lib/login-limits";
 import { alertGuessedAccount } from "@/lib/login-alert";
 import { guardTwoStep } from "@/lib/two-step-limits";
+import { isDeviceId, sendAppCode } from "@/lib/app-email-code";
 
 export const runtime = "nodejs";
 
 const DUMMY = hashPassword("timing-equaliser");
 
 /**
- * App sign-in: { email, password, code?, humanToken?, device? } → { accessToken, refreshToken, expiresIn }.
+ * App sign-in: { email, password, code?, humanToken?, device?, deviceId? } → { accessToken, refreshToken, expiresIn }.
  * The same rules as the website, sharing its counters and holds (lib/login-limits): one message for any wrong detail,
  * the growing holds on this email from this connection (`holdLeft`, `holdFinal`), the human check after 3 wrong tries
- * (`needsHuman`), the per-connection stop, and the two-step code when it's on (`needsCode`).
+ * (`needsHuman`), the per-connection stop, and the two-step code when it's on (`needsCode`). An unconfirmed email gets
+ * `needsVerify` and an emailed code instead of tokens (send `deviceId`, the install's 32-character id).
  */
 export async function POST(req: Request) {
   const b = await body(req);
@@ -43,8 +45,8 @@ export async function POST(req: Request) {
     const a = holdAnswer(attempt.hold);
     return fail(a.error, 429, { holdLeft: a.holdLeft, holdFinal: a.holdFinal });
   }
-  const u = await q.get<{ id: number; password_hash: string; suspended_at: number | null; totp_enabled_at: number | null }>(
-    "SELECT id, password_hash, suspended_at, totp_enabled_at FROM users WHERE email = ?",
+  const u = await q.get<{ id: number; password_hash: string; suspended_at: number | null; totp_enabled_at: number | null; email_verified_at: number | null }>(
+    "SELECT id, password_hash, suspended_at, totp_enabled_at, email_verified_at FROM users WHERE email = ?",
     email,
   );
   const ok = await verifyPassword(password, u?.password_hash ?? (await DUMMY));
@@ -72,7 +74,14 @@ export async function POST(req: Request) {
       return fail("That code didn't work.", 401, { needsCode: true });
     }
   }
-  const tokens = await issueAppSession(u.id, String(b.device ?? "FloorTest app"));
+  // No app tokens for an unconfirmed email (board #122): a code goes to the inbox, for this install only, and
+  // /api/v1/auth/verify turns it into tokens. Nobody is locked out: whoever can read the inbox gets in.
+  if (!u.email_verified_at) {
+    if (!isDeviceId(b.deviceId)) return fail("Update the app to confirm your email.", 403, { needsVerify: true });
+    sendAppCode(u.id, b.deviceId, ip);
+    return fail("Confirm your email: we've sent you a 6-digit code.", 403, { needsVerify: true });
+  }
+  const tokens = await issueAppSession(u.id, String(b.device ?? "FloorTest app").slice(0, 100));
   await audit(u.id, "signed_in", "with the app");
   return json(tokens);
 }

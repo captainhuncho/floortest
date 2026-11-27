@@ -121,7 +121,7 @@ test("recovering a name is super-admin only, needs a reason and is logged", asyn
 });
 
 test("sign-up refuses a held name", async () => {
-  const auth = fs.readFileSync(new URL("../src/app/(auth)/actions.ts", import.meta.url), "utf8");
+  const auth = fs.readFileSync(new URL("../src/lib/create-account.ts", import.meta.url), "utf8"); // createAccount, shared by every sign-up
   assert.match(auth, /await handleHeld\(a\.handle\)\)\) return \{ error: "That link is taken\." \}/);
   const { changeHandle, handleHeld, make } = await setup();
   const owner = await make("sign@x.io", "signupheld");
