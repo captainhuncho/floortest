@@ -24,6 +24,7 @@ import { redirect } from "next/navigation";
 import { issueViewTicket } from "@/lib/ops";
 import { APP_URL } from "@/lib/mail";
 import { env } from "@/lib/env";
+import { waitlistInviteMail } from "@/lib/waitlist-no-thanks";
 import { HIDDEN, sendMail, sendMailHeld } from "@/lib/mail";
 import { readUndo, signUndo, takeBack, type UndoItem } from "@/lib/ops-undo";
 import { approvePendingIdentity, rejectPendingIdentity } from "@/lib/identity-approve";
@@ -482,8 +483,9 @@ async function inviteMail(code: string, email: string, inviter: string, note: st
 }
 
 /** An invite email held for Undo; the invite is marked sent only once the email has gone. `id` is the invite's id. */
-async function mailInviteHeld(admin: { id: number; name: string }, what: string, code: string, id: string, email: string, note: string, handle = "") {
-  const mail = await heldSend(admin.id, what, email, await inviteMail(code, email, admin.name, note, handle), async (status) => {
+async function mailInviteHeld(admin: { id: number; name: string }, what: string, code: string, id: string, email: string, note: string, handle = "", fromWaitlist = false) {
+  const message = fromWaitlist ? await waitlistInviteMail(code, id, email, handle) : await inviteMail(code, email, admin.name, note, handle);
+  const mail = await heldSend(admin.id, what, email, message, async (status) => {
     if (!status.startsWith("failed")) await q.run("UPDATE invites SET sent_at = ? WHERE code = ?", now(), id);
   });
   // Delete for good finds the invite's email by this id, since its stored copy hides the code.
@@ -548,7 +550,7 @@ async function sendWaitlistInvite(id: number, a: { id: number; name: string }) {
   }
   const inv = await addPersonalInvite(w.email, "From the waitlist");
   await q.run("UPDATE waitlist SET invited_at = ? WHERE id = ?", now(), id);
-  const mail = await mailInviteHeld(a, "invited from waitlist", inv.code, inv.id, w.email, "", w.handle);
+  const mail = await mailInviteHeld(a, "invited from waitlist", inv.code, inv.id, w.email, "", w.handle, true);
   await logAdmin(a.id, "invited from waitlist", w.email, inv.label);
   return { r: "sent" as const, mail, item: { ref: id, code: inv.id } };
 }

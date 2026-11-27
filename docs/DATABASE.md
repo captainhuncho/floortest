@@ -25,6 +25,7 @@ The main relationships are:
 - Events provide receiver and sender lifecycle history.
 - Sessions and sensitive tokens are stored as hashes where the flow requires reusable secrets.
 - Share, team, stem, upload and deletion tables model bounded access and asynchronous file lifecycle work.
+- `waitlist_declined` (migration 0162, board #176) holds a keyed HMAC (`APP_SECRET`) of each address that pressed "no thanks" on a waitlist invite; only the waitlist reads it, so it never blocks account or other email.
 - `terms_versions` archives each Terms text by its hash; `terms_acceptances` records each tick (`kind` account or sender, always with an email) pointing at the archived text it accepted; an account's rows survive its deletion (`on delete set null`) and the nightly clean-up deletes them 6 years later, senders' 6 years after the tick.
 
 Inspect the current migration file before relying on a field name; this guide describes responsibilities rather than freezing every column.
@@ -79,6 +80,7 @@ PostgreSQL stores metadata and private object keys. Storage contains audio, stem
 - Account or sender erasure includes relational data and every associated object.
 - Use the durable storage-deletion queue for audio, stems, artwork, verification proof and pending uploads.
 - Deletion routines must be idempotent and observable.
+- `waitlist_declined` is deleted when that email creates an account (inside the sign-up transaction) and otherwise after 2 years by the nightly sweep (owner, 27 Nov); a privacy erasure leaves it, like `email_suppressions`, so the person's "no thanks" holds. Rotating `APP_SECRET` orphans its rows.
 - Backups need an expiry policy, restore procedure and documented treatment after privacy deletion.
 
 ## Connection and performance guidance
