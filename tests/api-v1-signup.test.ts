@@ -1,0 +1,186 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { testDataDir } from "./test-db";
+import { inRequest } from "./request-scope";
+
+// App sign-up and email confirmation (board #122): the website's createAccount makes the account, no tokens until the
+// emailed code is used on the same install, and app sign-in to an unconfirmed email gets a code instead of tokens.
+process.env.DATA_DIR = testDataDir("ft-v1-signup-");
+process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
+delete process.env.DATABASE_URL;
+delete process.env.RESEND_API_KEY;
+delete process.env.VERCEL_ENV;
+delete process.env.TURNSTILE_SECRET_KEY;
+
+const PASSWORD = "plum-ferry-lantern-quartz-91";
+let n = 0;
+let ipN = 0;
+const freshIp = () => `198.51.100.${++ipN}`;
+const device = () => crypto.randomBytes(24).toString("base64url");
+
+const post = async (route: string, data: Record<string, unknown>, ip = freshIp()) => {
+  const mod = await import(`../src/app/api/v1/auth/${route}/route`);
+  const res = (await inRequest(new Map(), ip, () =>
+    mod.POST(new Request(`http://localhost/api/v1/auth/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })),
+  )).answer as Response;
+  return { status: res.status, json: await res.json() };
+};
+
+const details = (over: Record<string, unknown> = {}) => {
+  n++;
+  return { firstName: "App", lastName: `Tester${n}`, email: `appsign${n}@example.test`, handle: `appsign${n}`, password: PASSWORD, agree: true, deviceId: device(), ...over };
+};
+
+async function openSignup(on: boolean) {
+  const { q } = await import("../src/lib/db");
+  await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('open_signup', ?, ?) ON CONFLICT (key) DO UPDATE SET on_ = excluded.on_", on ? 1 : 0, Date.now());
+}
+
+const userBy = async (email: string) => {
+  const { q } = await import("../src/lib/db");
+  return q.get<{ id: number; email_verified_at: number | null; terms_version: string | null; terms_accepted_at: number | null }>(
+    "SELECT id, email_verified_at, terms_version, terms_accepted_at FROM users WHERE email = ?",
+    email,
+  );
+};
+
+/** The emailed code is stored after the answer; set it to one the test knows, for this install. */
+async function knownCode(userId: number, deviceId: string, code = "123456") {
+  const { q } = await import("../src/lib/db");
+  const { env } = await import("../src/lib/env");
+  const requester = crypto.createHash("sha256").update(`app:${deviceId}`).digest("hex");
+  const hash = crypto.createHmac("sha256", env.secret).update(`${userId}:${code}`).digest("hex");
+  let set = 0;
+  for (let i = 0; i < 50 && !set; i++) {
+    set = (await q.run("UPDATE sign_in_codes SET code_hash = ? WHERE user_id = ? AND requester = ?", hash, userId, requester)).changes;
+    if (!set) await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.ok(set, "a code was stored for this install");
+  return code;
+}
+
+test("sign-up makes an unconfirmed account with the Terms recorded, and gives no tokens", async () => {
+  await openSignup(true);
+  const d = details();
+  const r = await post("signup", d);
+  assert.equal(r.status, 202);
+  assert.equal(r.json.verify, true);
+  assert.equal(r.json.accessToken, undefined, "no access token");
+  assert.equal(r.json.refreshToken, undefined, "no refresh token");
+  const u = await userBy(d.email);
+  assert.ok(u, "account made");
+  assert.equal(u!.email_verified_at, null, "not confirmed yet");
+  const { termsVersion } = await import("../src/lib/legal-sharing");
+  assert.equal(u!.terms_version, await termsVersion(), "current Terms version recorded");
+  assert.ok(u!.terms_accepted_at, "Terms acceptance time recorded");
+});
+
+test("an email that already has an account gets exactly the same reply", async () => {
+  await openSignup(true);
+  const first = details();
+  const a = await post("signup", first);
+  const b = await post("signup", details({ email: first.email }));
+  assert.equal(b.status, a.status);
+  assert.deepEqual(b.json, a.json);
+});
+
+test("without the 18+ and Terms tick, nothing is made", async () => {
+  await openSignup(true);
+  const d = details({ agree: false });
+  assert.equal((await post("signup", d)).status, 400);
+  assert.equal(await userBy(d.email), undefined);
+});
+
+test("with open sign-up off, the app can't make an account (no invite in the app)", async () => {
+  await openSignup(false);
+  const d = details();
+  const r = await post("signup", d);
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /invite-only/);
+  assert.equal(await userBy(d.email), undefined);
+  await openSignup(true);
+});
+
+test("a throwaway email is refused", async () => {
+  await openSignup(true);
+  const d = details({ email: `x${n}@mailinator.com` });
+  const r = await post("signup", d);
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error, "Use a permanent email address.");
+  assert.equal(await userBy(d.email), undefined);
+});
+
+test("sign-ups are capped per connection and per email", async () => {
+  await openSignup(true);
+  const { APP_SIGNUP_CAPS } = await import("../src/app/api/v1/auth/signup/route");
+  const ip = freshIp();
+  let last = 0;
+  for (let i = 0; i <= APP_SIGNUP_CAPS.ipDay; i++) last = (await post("signup", details(), ip)).status;
+  assert.equal(last, 429, "per connection");
+  const email = details().email;
+  for (let i = 0; i <= APP_SIGNUP_CAPS.emailDay; i++) last = (await post("signup", details({ email, handle: `capmail${i}x${n}` }))).status;
+  assert.equal(last, 429, "per email");
+});
+
+test("the emailed code on the same install confirms the email and signs in; wrong install, wrong, reused codes don't", async () => {
+  await openSignup(true);
+  const d = details();
+  await post("signup", d);
+  const u = (await userBy(d.email))!;
+  const code = await knownCode(u.id, d.deviceId);
+  const failed = { error: "That code didn't work or has expired. Sign in again for a new code." };
+  const other = await post("verify", { email: d.email, code, deviceId: device() });
+  assert.equal(other.status, 401, "another install can't use it");
+  assert.deepEqual(other.json, failed);
+  const wrong = await post("verify", { email: d.email, code: "000000", deviceId: d.deviceId });
+  assert.deepEqual(wrong.json, failed, "same answer for a wrong code");
+  const ok = await post("verify", { email: d.email, code, deviceId: d.deviceId });
+  assert.equal(ok.status, 200);
+  assert.ok(ok.json.accessToken && ok.json.refreshToken, "tokens only now");
+  assert.ok((await userBy(d.email))!.email_verified_at, "email confirmed");
+  const again = await post("verify", { email: d.email, code, deviceId: d.deviceId });
+  assert.deepEqual(again.json, failed, "used once");
+  const none = await post("verify", { email: "nobody-here@example.test", code, deviceId: d.deviceId });
+  assert.deepEqual(none.json, failed, "same answer for an email with no account");
+});
+
+test("an expired code and too many tries get the same answer", async () => {
+  await openSignup(true);
+  const { q } = await import("../src/lib/db");
+  const failed = "That code didn't work or has expired. Sign in again for a new code.";
+  const d = details();
+  await post("signup", d);
+  const u = (await userBy(d.email))!;
+  const code = await knownCode(u.id, d.deviceId);
+  await q.run("UPDATE sign_in_codes SET expires_at = ? WHERE user_id = ?", Date.now() - 1, u.id);
+  assert.equal((await post("verify", { email: d.email, code, deviceId: d.deviceId })).json.error, failed, "expired");
+
+  const e = details();
+  await post("signup", e);
+  const v = (await userBy(e.email))!;
+  const good = await knownCode(v.id, e.deviceId);
+  for (let i = 0; i < 5; i++) await post("verify", { email: e.email, code: "999999", deviceId: e.deviceId });
+  const late = await post("verify", { email: e.email, code: good, deviceId: e.deviceId });
+  assert.equal(late.json.error, failed, "the right code after five wrong ones is used up");
+  assert.equal((await userBy(e.email))!.email_verified_at, null);
+});
+
+test("app sign-in to an unconfirmed email gets a code, not tokens; confirmed accounts sign in as before", async () => {
+  await openSignup(true);
+  const { q } = await import("../src/lib/db");
+  const d = details();
+  await post("signup", d);
+  // Clear the sign-up's code, so the one set below is the one this sign-in sent.
+  for (let i = 0; i < 50 && !(await q.run("DELETE FROM sign_in_codes WHERE user_id = (SELECT id FROM users WHERE email = ?)", d.email)).changes; i++) await new Promise((r) => setTimeout(r, 20));
+  const login = await post("login", { email: d.email, password: PASSWORD, deviceId: d.deviceId });
+  assert.equal(login.status, 403);
+  assert.equal(login.json.needsVerify, true);
+  assert.equal(login.json.accessToken, undefined);
+  const u = (await userBy(d.email))!;
+  const code = await knownCode(u.id, d.deviceId);
+  assert.equal((await post("verify", { email: d.email, code, deviceId: d.deviceId })).status, 200);
+  const after = await post("login", { email: d.email, password: PASSWORD, deviceId: d.deviceId });
+  assert.equal(after.status, 200, "confirmed: tokens as before");
+  assert.ok(after.json.accessToken);
+});

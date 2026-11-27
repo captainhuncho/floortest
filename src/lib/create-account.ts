@@ -39,7 +39,7 @@ const validTz = (tz: string) => {
 };
 
 /** The same answer whether the email or the link name is the problem, so sign-up never confirms who has an account. */
-const TAKEN = "We couldn't create an account with those details. If you already have one, log in or reset your password. Otherwise, try a different link name.";
+export const TAKEN = "We couldn't create an account with those details. If you already have one, log in or reset your password. Otherwise, try a different link name.";
 
 export type NewAccount = { email: string; firstName: string; lastName: string; handle: string; name: string; passwordHash: string; verified: boolean };
 

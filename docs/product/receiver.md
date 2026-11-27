@@ -22,6 +22,8 @@ Where: `/signup`, `/signup/google`, `/accept-terms`, `src/lib/terms-record.ts`, 
 
 Where: `/dashboard/floor`
 
+The SwiftUI app signs up with `POST /api/v1/auth/signup` (the website's sign-up rules, no tokens until the emailed code is entered) and deletes the account with `POST /api/v1/me/delete` (the same phrase, two-step code and 14-day restore as Settings) (`docs/5. API.md`).
+
 The SwiftUI app reads the same Getting started card from `GET /api/v1/getting-started` and ticks Share your link with `POST /api/v1/link-shared` (`docs/5. API.md`).
 
 ## Tour / How FloorTest works
