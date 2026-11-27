@@ -53,7 +53,9 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // The header and the Example row stop at xxLarge, as they did before, so the story's words get the room.
             header
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             StoryBars(count: count, at: at, progress: progress)
                 .padding(.top, 20)
             if !end {
@@ -68,22 +70,25 @@ struct WelcomeView: View {
                     .accessibilityLabel(stopped ? "Play the story" : "Pause the story")
                 }
                 .padding(.top, 4)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             }
             if large {
                 // Past xxLarge the words grow in full and the chapter scrolls; the buttons stay pinned below.
                 // A plain tap moves on (a press-and-hold gesture would stop the scroll), and the pause button holds.
+                // Words first, so the chapter reads without scrolling; the example follows below them.
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
+                        words
                         scene
                             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                             .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
                             .onTapGesture { if !end, at != 3 { next() } }
-                        words
                     }
                     .padding(.bottom, 24)
                 }
                 buttons
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
             } else {
                 FitToHeight(minHeight: 220) { scene }
