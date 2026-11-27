@@ -33,9 +33,34 @@ final class OnboardingTests: XCTestCase {
             .forgot: "https://preview.floortest.test/forgot",
             .terms: "https://preview.floortest.test/terms",
             .privacy: "https://preview.floortest.test/privacy",
+            .waitlist: "https://preview.floortest.test/#waitlist",
         ]
         for page in APIClient.WebsitePage.allCases {
             XCTAssertEqual(api.websiteURL(page).absoluteString, expected[page])
         }
+    }
+
+    /// Only the waitlist has a fragment, and it is the fixed word: nothing from the server address carries over.
+    func testOnlyTheWaitlistHasAFixedFragment() {
+        let api = APIClient(baseURL: URL(string: "https://floortest.app/x#evil")!)
+        for page in APIClient.WebsitePage.allCases where page != .waitlist {
+            XCTAssertNil(api.websiteURL(page).fragment, page.rawValue)
+        }
+        XCTAssertEqual(api.websiteURL(.waitlist).fragment, "waitlist")
+        XCTAssertNil(api.websiteURL(.waitlist).query)
+    }
+
+    /// The owner's sentence, word for word, with Terms and Privacy Policy linked to their pages.
+    func testLegalLineIsTheOwnersSentenceWithBothLinks() {
+        XCTAssertEqual(
+            LegalLine.text,
+            "By continuing, you acknowledge and confirm that you've read and accepted our Terms and Privacy Policy."
+        )
+        let terms = URL(string: "https://floortest.app/terms")!, privacy = URL(string: "https://floortest.app/privacy")!
+        let line = LegalLine.attributed(terms: terms, privacy: privacy)
+        XCTAssertEqual(String(line.characters), LegalLine.text)
+        let links = line.runs.compactMap { run in run.link.map { (String(line[run.range].characters), $0) } }
+        XCTAssertEqual(links.map(\.0), ["Terms", "Privacy Policy"])
+        XCTAssertEqual(links.map(\.1), [terms, privacy])
     }
 }
