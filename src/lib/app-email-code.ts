@@ -2,6 +2,7 @@ import "server-only";
 import { q } from "@/lib/db";
 import { accountEmailAllowed } from "@/lib/email-budget";
 import { afterResponse, sendMail } from "@/lib/mail";
+import { MAIL_LIMITS, MAIL_RESERVED_SHARE } from "@/lib/mail-quota";
 import { allow } from "@/lib/ratelimit";
 import { DEVICE, liveSignInCode, spendSignInCode, storeSignInCode } from "@/lib/sign-in-code";
 
@@ -15,20 +16,32 @@ export const isDeviceId = (v: unknown): v is string => typeof v === "string" && 
 const key = (deviceId: string) => `app:${deviceId}`;
 
 const HOUR = 3_600_000;
-/** Confirmation emails per account (board #122 review): a live code is never replaced, and sends are capped. */
-export const APP_CODE_CAPS = { hour: 3, day: 10 } as const;
+/**
+ * Confirmation emails (board #122 review): a live code is never replaced, and sends are capped per account, per
+ * connection and in all. The daily total stays within half the share of the mail limit kept for account emails, so app
+ * sign-ups can never use up what sign-in codes and resets rely on.
+ */
+export const APP_CODE_CAPS = {
+  hour: 3,
+  day: 10,
+  ipDay: 10,
+  allDay: Math.max(10, Math.floor((MAIL_LIMITS.day * MAIL_RESERVED_SHARE) / 2)),
+} as const;
 
 /**
  * Stores a code for this install and emails it, after the answer has gone back so timing tells nothing. Nothing is sent
- * while this install still has a live code (it keeps its tries), or past the hourly and daily caps for the account.
+ * while this install still has a live code (it keeps its tries), or past the caps for the account, the connection
+ * (`ip`, read by the route while the request is live) or all app confirmations.
  */
-export function sendAppCode(userId: number, deviceId: string) {
+export function sendAppCode(userId: number, deviceId: string, ip: string) {
   afterResponse(async () => {
     if (await liveSignInCode(userId, key(deviceId))) return;
     const u = await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", userId);
     if (!u) return;
     if (!(await allow("app_code_hour", String(userId), APP_CODE_CAPS.hour, HOUR))) return;
     if (!(await allow("app_code_day", String(userId), APP_CODE_CAPS.day, 24 * HOUR))) return;
+    if (!(await allow("app_code_ip", ip, APP_CODE_CAPS.ipDay, 24 * HOUR))) return;
+    if (!(await allow("app_code_all", "all", APP_CODE_CAPS.allDay, 24 * HOUR))) return;
     if (!(await accountEmailAllowed())) return;
     const code = await storeSignInCode(userId, key(deviceId));
     if (!code) return;

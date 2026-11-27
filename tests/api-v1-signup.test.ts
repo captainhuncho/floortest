@@ -35,6 +35,8 @@ const details = (over: Record<string, unknown> = {}) => {
 async function openSignup(on: boolean) {
   const { q } = await import("../src/lib/db");
   await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('open_signup', ?, ?) ON CONFLICT (key) DO UPDATE SET on_ = excluded.on_", on ? 1 : 0, Date.now());
+  // Each test starts with the day's total of app confirmation emails at zero (the total cap has its own test).
+  await q.run("DELETE FROM rate_events WHERE bucket = 'app_code_all'");
 }
 
 const userBy = async (email: string) => {
@@ -272,4 +274,24 @@ test("an app session on an unconfirmed email can't refresh: it's told to confirm
   const ok = await post("refresh", { refreshToken: again.refreshToken });
   assert.equal(ok.status, 200, "confirmed accounts refresh as before");
   assert.ok(ok.json.accessToken);
+});
+
+test("app confirmation emails stop at the daily total and per connection, so they can't use up the account email share", async () => {
+  await openSignup(true);
+  const { q } = await import("../src/lib/db");
+  const { APP_CODE_CAPS } = await import("../src/lib/app-email-code");
+  const { MAIL_LIMITS, MAIL_RESERVED_SHARE } = await import("../src/lib/mail-quota");
+  assert.ok(APP_CODE_CAPS.allDay <= (MAIL_LIMITS.day * MAIL_RESERVED_SHARE) / 2 || APP_CODE_CAPS.allDay === 10, "within half the kept share");
+  const earlier = Date.now() - 3_600_000;
+  for (let i = 0; i < APP_CODE_CAPS.allDay; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_code_all', 'all', ?)", earlier);
+  const d = details();
+  assert.equal((await post("signup", d)).status, 202, "the reply doesn't change");
+  assert.equal(await codesFor((await userBy(d.email))!.id), 0, "no code stored or sent past the daily total");
+  await q.run("DELETE FROM rate_events WHERE bucket = 'app_code_all'");
+
+  const ip = freshIp();
+  for (let i = 0; i < APP_CODE_CAPS.ipDay; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_code_ip', ?, ?)", ip, earlier);
+  const e = details();
+  assert.equal((await post("signup", e, ip)).status, 202);
+  assert.equal(await codesFor((await userBy(e.email))!.id), 0, "no code past the connection's daily cap");
 });

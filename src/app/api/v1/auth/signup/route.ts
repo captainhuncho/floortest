@@ -63,6 +63,6 @@ export async function POST(req: Request) {
     await handBack(slot);
     return fail(r.error, 400);
   }
-  sendAppCode(r.id, b.deviceId);
+  sendAppCode(r.id, b.deviceId, ip);
   return json(CHECK_EMAIL, 202);
 }

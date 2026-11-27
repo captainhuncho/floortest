@@ -78,7 +78,7 @@ export async function POST(req: Request) {
   // /api/v1/auth/verify turns it into tokens. Nobody is locked out: whoever can read the inbox gets in.
   if (!u.email_verified_at) {
     if (!isDeviceId(b.deviceId)) return fail("Update the app to confirm your email.", 403, { needsVerify: true });
-    sendAppCode(u.id, b.deviceId);
+    sendAppCode(u.id, b.deviceId, ip);
     return fail("Confirm your email: we've sent you a 6-digit code.", 403, { needsVerify: true });
   }
   const tokens = await issueAppSession(u.id, String(b.device ?? "FloorTest app").slice(0, 100));
