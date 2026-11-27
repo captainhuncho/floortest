@@ -24,7 +24,7 @@ Owner words, typed in the Desk: "ship it #800"; "ship it #802"; "ship it #801"; 
 | CI `checks` | passed | passed | passed |
 | dependency-review, CodeQL Analyze | failed: the private-repo limit (board #98), not findings; named before the owner's word | same | same |
 | Live health after merge | `/api/health`, `/`, `/login`, `/signup` all 200 | all 200 | all 200 |
-| Safety merge check | VERIFIED | VERIFIED: main `720af570` = `bbdb2480` + `08bdb3d5`, tree matches merge-tree | requested |
+| Safety merge check | VERIFIED | VERIFIED: main `720af570` = `bbdb2480` + `08bdb3d5`, tree matches merge-tree | VERIFIED: main `5b6b5d9b` = `720af570` + `9e5b9e0d`, tree `12e6f5e4` matches merge-tree |
 
 ## Scanner deploy
 
