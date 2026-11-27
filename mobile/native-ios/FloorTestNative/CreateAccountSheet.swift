@@ -11,7 +11,7 @@ struct CreateAccountSheet: View {
     @StateObject private var signup = SignUpFlow()
     @State private var showWaitlist = false
     @State private var showSignUp = false
-    /// The last answer heard; the fresh one replaces it once, while the choices still show.
+    /// The start screen's answer, read once when the sheet opens, so the rows never move while it shows.
     @State private var signupOpen = SignupOpen.last
     @State private var detent = PresentationDetent.medium
 
@@ -36,10 +36,7 @@ struct CreateAccountSheet: View {
             detent = shown ? .large : .medium
             if !shown { titleFocused = true }
         }
-        .task {
-            await SignupOpen.refresh()
-            if !showWaitlist && !showSignUp { signupOpen = SignupOpen.last }
-        }
+
     }
 
     private var choices: some View {

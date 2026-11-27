@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Whether sign-up is open, as last heard from the server. Closed until the server says otherwise.
+/// Whether sign-up is open, as last heard from the server; the start screen asks when it appears. Closed until the
+/// server says otherwise, so a slow or missing answer shows the invite and waitlist rows.
 @MainActor
 enum SignupOpen {
     static var last = false

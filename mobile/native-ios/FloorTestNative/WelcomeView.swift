@@ -146,6 +146,8 @@ struct WelcomeView: View {
         .onReceive(tick) { _ in advanceClock() }
         .sheet(isPresented: $creating) { CreateAccountSheet() }
         .onAppear { if opensSheet { creating = true } }
+        // Asked here, so the Create-an-account sheet already knows when it opens and its rows never move.
+        .task { if mode == .start { await SignupOpen.refresh() } }
     }
 
     /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).
