@@ -28,7 +28,7 @@ struct RootView: View {
                 if let greeting = session.welcomeBack {
                     WelcomeBackView(greeting: greeting) { session.welcomeBack = nil }.transition(.opacity)
                 }
-            case .floor: FloorView().transition(.opacity)
+            case .floor: MainTabView { FloorView() }.transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: session.screen)
