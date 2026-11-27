@@ -86,6 +86,9 @@ struct WelcomeView: View {
                             .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
                             .onTapGesture { if !end, at != 3 { next() } }
+                        // At large text the sentence scrolls with the chapter so it is never cut; only the two
+                        // buttons stay pinned.
+                        if end { LegalLineText().padding(.top, 16) }
                     }
                     .padding(.bottom, 24)
                 }
@@ -158,7 +161,7 @@ struct WelcomeView: View {
                     .buttonStyle(FloorButtonStyle(prominent: true))
                 Button("I have an account", action: onLogIn)
                     .buttonStyle(FloorButtonStyle(prominent: false))
-                LegalLineText()
+                if !large { LegalLineText() }
             } else {
                 Button("Next") { next(); focusWords() }
                     .buttonStyle(FloorButtonStyle(prominent: false))
