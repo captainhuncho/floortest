@@ -51,10 +51,7 @@ struct FloorView: View {
                 .toolbarBackground(Color.boothBlack, for: .navigationBar)
                 // Sent lives in Prepare & send and Sign out in Settings now (owner, 27 Nov).
                 .toolbar { TopRightButtons() }
-                .task {
-                    }
-                    await load(showLoading: true)
-                }
+                .task { await load(showLoading: true) }
                 .task(id: loading) {
                     guard loading else { showSkeleton = false; return }
                     try? await Task.sleep(for: Self.skeletonDelay)

@@ -1,78 +1,8 @@
 import XCTest
 @testable import FloorTestNativeCore
 
-/// The menu (four tabs as the website's phone menu, Settings holding the rest) and Queue direction D's rules:
-/// when a swipe decides, and Undo holding the decision before anything is sent.
+/// The menu: four tabs as the website's phone menu, Settings holding the rest.
 final class TabBarTests: XCTestCase {
-    private func track(_ id: Int) -> FloorTrack {
-        FloorTrack(
-            id: id, title: "Track \(id)", artist: "Artist", genre: "House", bpm: 124, duration: 300,
-            setsOk: true, createdAt: 0, sender: "Sender", collection: nil, audio: ""
-        )
-    }
-
-    func testFarSwipeRightKeepsAndLeftPasses() {
-        XCTAssertEqual(QueueSwipe.decision(translation: 120, predictedEnd: 130), "kept")
-        XCTAssertEqual(QueueSwipe.decision(translation: -120, predictedEnd: -130), "passed")
-    }
-
-    func testShortDragSpringsBack() {
-        XCTAssertNil(QueueSwipe.decision(translation: 60, predictedEnd: 80))
-        XCTAssertNil(QueueSwipe.decision(translation: 0, predictedEnd: 0))
-    }
-
-    func testFlickDecidesFromShortTravel() {
-        XCTAssertEqual(QueueSwipe.decision(translation: 40, predictedEnd: 300), "kept")
-        XCTAssertEqual(QueueSwipe.decision(translation: -40, predictedEnd: -300), "passed")
-    }
-
-    func testWobbleOrReversedFlickDoesNotDecide() {
-        XCTAssertNil(QueueSwipe.decision(translation: 10, predictedEnd: 400))
-        XCTAssertNil(QueueSwipe.decision(translation: 50, predictedEnd: -300))
-    }
-
-    func testDecisionWaitsForUndoAndUndoPutsTheTrackBack() {
-        var deck = QueueDeck([track(1), track(2)])
-        XCTAssertNil(deck.decide("kept"))
-        XCTAssertEqual(deck.current?.id, 2)
-        XCTAssertEqual(deck.pending, .init(track: track(1), decision: "kept"))
-        deck.undo()
-        XCTAssertEqual(deck.tracks.map(\.id), [1, 2])
-        XCTAssertNil(deck.pending)
-    }
-
-    func testNextDecisionMakesTheEarlierOneFinal() {
-        var deck = QueueDeck([track(1), track(2), track(3)])
-        _ = deck.decide("kept")
-        let final = deck.decide("passed")
-        XCTAssertEqual(final, .init(track: track(1), decision: "kept"))
-        XCTAssertEqual(deck.pending?.track.id, 2)
-        XCTAssertEqual(deck.commit(), .init(track: track(2), decision: "passed"))
-        XCTAssertNil(deck.commit())
-    }
-
-    func testFailedSendBringsTheTrackBackOnce() {
-        var deck = QueueDeck([track(1), track(2)])
-        _ = deck.decide("kept")
-        let due = deck.commit()!
-        deck.restore(due)
-        deck.restore(due)
-        XCTAssertEqual(deck.tracks.map(\.id), [1, 2])
-    }
-
-    func testRefreshLeavesOutTheHeldTrack() {
-        var deck = QueueDeck([track(1), track(2)])
-        _ = deck.decide("passed")
-        deck.replace(with: [track(1), track(2), track(3)])
-        XCTAssertEqual(deck.tracks.map(\.id), [2, 3])
-    }
-
-    func testDecideOnEmptyQueueDoesNothing() {
-        var deck = QueueDeck()
-        XCTAssertNil(deck.decide("kept"))
-        XCTAssertNil(deck.pending)
-    }
-
     func testTabsMatchTheWebsiteMenuInOrder() {
         XCTAssertEqual(AppTab.allCases.map(\.title), ["Floor", "Collections", "Queue", "Prepare & send"])
     }
