@@ -153,14 +153,20 @@ actor APIClient {
         case forgot = "/forgot"
         case terms = "/terms"
         case privacy = "/privacy"
+        /// The home page's waitlist form.
+        case waitlist = "/"
+
+        /// A fixed part after # for the pages that need one. A constant here, never anything from the person.
+        var fragment: String? { self == .waitlist ? "waitlist" : nil }
     }
 
-    /// https, the server's host, the page's path; no query, no fragment.
+    /// https, the server's host, the page's path and its fixed fragment, if any; no query.
     nonisolated func websiteURL(_ page: WebsitePage) -> URL {
         var c = URLComponents()
         c.scheme = "https"
         c.host = baseURL.host ?? "floortest.app"
         c.path = page.rawValue
+        c.fragment = page.fragment
         return c.url!
     }
 
@@ -467,4 +473,17 @@ struct HumanCheckGate: Equatable {
 
     /// A new sign-in (the person changed the email or password, or signed in fine) starts fresh.
     mutating func reset() { offered = false }
+}
+
+/// The sentence under the start screen's buttons (owner, 27 Nov), word for word. Legal wording is the owner's:
+/// change it only on his word. "Terms" and "Privacy Policy" link to the website's pages.
+enum LegalLine {
+    static let text = "By continuing, you acknowledge and confirm that you've read and accepted our Terms and Privacy Policy."
+
+    static func attributed(terms: URL, privacy: URL) -> AttributedString {
+        var line = AttributedString(text)
+        if let r = line.range(of: "Terms") { line[r].link = terms }
+        if let r = line.range(of: "Privacy Policy") { line[r].link = privacy }
+        return line
+    }
 }
