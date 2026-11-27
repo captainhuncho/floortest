@@ -27,6 +27,14 @@ test("only the bot check runs, with the sign-in action", () => {
   assert.match(page, /robots: \{ index: false, follow: false \}/);
 });
 
+test("a failed check says so and offers Try again", () => {
+  assert.match(client, /onError=\{\(\) => setState/);
+  assert.match(client, /state === "failed" \? "The check couldn\u2019t finish/);
+  assert.match(client, /Try again/);
+  const widget = readFileSync("src/components/Turnstile.tsx", "utf8");
+  assert.match(widget, /"error-callback": \(\) => \{\s*errorRef\.current\?\.\(\);\s*return true;/, "still handled, and the page is told");
+});
+
 test("the cookie banner and pull to refresh stay off app sheets only", async () => {
   const { appSheet } = await import("../src/lib/app-sheet");
   assert.equal(appSheet("/app/human-check"), true);

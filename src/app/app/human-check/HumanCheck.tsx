@@ -10,11 +10,11 @@ const handler = () => (window as unknown as Bridge).webkit?.messageHandlers?.flo
 export const TOKEN_MAX = 2048;
 const POLL_MS = 200;
 
-type State = "checking" | "done" | "outside";
+type State = "checking" | "done" | "outside" | "failed";
 
 /**
  * Runs the bot check at once and hands the solved token to the app, once. The token stays in memory: never in the
- * address, storage or the console. On an error or an expired check, "Try again" reloads the page for a fresh one.
+ * address, storage or the console. If the check fails it says so; "Try again" reloads the page for a fresh one.
  */
 export function HumanCheck({ siteKey }: { siteKey: string | null }) {
   const box = useRef<HTMLDivElement>(null);
@@ -47,8 +47,10 @@ export function HumanCheck({ siteKey }: { siteKey: string | null }) {
     // A plain container, not a form: nothing here can be submitted, so nothing can land in the address.
     <div ref={box} className="flex flex-col items-center gap-5">
       <h1 className="text-xl">Confirm you&rsquo;re human</h1>
-      <p className="text-sm">{state === "done" ? "Done. Signing you in…" : "This takes a moment. If a box appears, tap it."}</p>
-      <Turnstile siteKey={siteKey} action="auth" theme="auto" eager />
+      <p className="text-sm" role="status">
+        {state === "done" ? "Done. Signing you in…" : state === "failed" ? "The check couldn’t finish. Check your connection, then try again." : "This takes a moment. If a box appears, tap it."}
+      </p>
+      <Turnstile siteKey={siteKey} action="auth" theme="auto" eager onError={() => setState((s) => (s === "done" ? s : "failed"))} />
       {state !== "done" && (
         <button type="button" onClick={() => window.location.reload()} className="min-h-11 rounded-full border px-5 text-sm">
           Try again
