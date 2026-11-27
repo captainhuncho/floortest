@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useEffect, useRef, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { appSheet } from "@/lib/app-sheet";
 import { pullView } from "@/lib/pull-refresh";
 import { stretchTarget, usePullToRefresh } from "./usePullToRefresh";
 
@@ -24,9 +25,13 @@ function paint(el: HTMLElement, transition: string, translate: string) {
  * the Refresh button it offers. The page stretches down (`translate`, so a page's own `transform` animations are left
  * alone), a ring above fills and its arrow flips when armed, then the page holds while the ring spins and the route's
  * data reloads in place (router.refresh: what's typed and what's playing are kept). Reduced motion: no stretch, the
- * ring just fades. Mounted once, in the root layout.
+ * ring just fades. Mounted once, in the root layout. Off on the pages the app opens in a sheet (app-sheet.ts).
  */
 export function PullToRefresh() {
+  return appSheet(usePathname()) ? null : <Pull />;
+}
+
+function Pull() {
   const router = useRouter();
   const path = usePathname() ?? "";
   const { state, send } = usePullToRefresh(path);
