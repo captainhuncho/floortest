@@ -226,24 +226,26 @@ test("a second try never changes the stored entry, byte for byte", async () => {
 
 test("any detail that doesn't fit gets one fixed 400, before any cap, and writes nothing", async () => {
   await clearAll();
-  const bad: Record<string, unknown>[] = [
-    { name: "x".repeat(101) },
-    { name: 42 },
-    { role: "Boss<script>" },
-    { role: ["DJ"] },
-    { handle: "a" },
-    { handle: "has space" },
-    { handle: "x".repeat(31) },
-    { link: "javascript:alert(1)" },
-    { link: "data:text/html,hi" },
-    { link: `https://example.com/${"a".repeat(200)}` },
-    { link: "https://user:pw@example.com" },
+  // `probe` is a distinctive part of the value that must never come back; the short and non-text cases check shape only.
+  const bad: { extra: Record<string, unknown>; probe?: string }[] = [
+    { extra: { name: `zq7reflectname${"x".repeat(90)}` }, probe: "zq7reflectname" },
+    { extra: { name: 42 } },
+    { extra: { role: "Zq7reflectrole<script>" }, probe: "Zq7reflectrole" },
+    { extra: { role: ["DJ"] } },
+    { extra: { handle: "a" } },
+    { extra: { handle: "zq7reflect check" }, probe: "zq7reflect" },
+    { extra: { handle: `zq7reflecthandle${"x".repeat(20)}` }, probe: "zq7reflecthandle" },
+    { extra: { link: "javascript:zq7reflectjs()" }, probe: "zq7reflectjs" },
+    { extra: { link: "data:text/html,zq7reflectdata" }, probe: "zq7reflectdata" },
+    { extra: { link: `https://zq7reflectlong.example/${"a".repeat(200)}` }, probe: "zq7reflectlong" },
+    { extra: { link: "https://zq7user:pw@example.com" }, probe: "zq7user" },
   ];
-  for (const extra of bad) {
+  for (const { extra, probe } of bad) {
     const email = freshEmail();
     const r = await join({ email, ...extra });
     assert.equal(r.status, 400, JSON.stringify(extra));
-    assert.deepEqual(r.json, CHECK, "the one fixed answer, so nothing sent comes back");
+    assert.deepEqual(r.json, CHECK, "the one fixed answer");
+    if (probe) assert.ok(!JSON.stringify(r.json).includes(probe), `never repeats the value (${probe})`);
     assert.equal(await entry(email), undefined);
     assert.equal(await count("app_waitlist_email", email), 0, "no cap counted");
   }
