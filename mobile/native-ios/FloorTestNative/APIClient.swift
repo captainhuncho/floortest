@@ -37,6 +37,8 @@ enum FloorTestError: LocalizedError, Equatable {
     case needsCode(String)
     /// Log in answered { needsHuman: true } after too many wrong tries: the app offers the check once.
     case needsHuman
+    /// The emailed code was right and two-step is on: { needsCode: true, ticket } carries on to the authenticator code.
+    case needsTicketCode(String, ticket: String)
 
     var errorDescription: String? {
         switch self {
@@ -47,6 +49,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .termsChanged(let message): message
         case .needsCode(let message): message
         case .needsHuman: APIClient.tooManyTriesMessage
+        case .needsTicketCode(let message, _): message
         }
     }
 }
@@ -56,6 +59,7 @@ private struct APIProblem: Decodable {
     let termsNeeded: Bool?
     let needsCode: Bool?
     let needsHuman: Bool?
+    let ticket: String?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -85,6 +89,28 @@ actor APIClient {
         if let code, !code.isEmpty { body["code"] = code }
         if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
         return try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
+    }
+
+    /// Emailed-code sign-in, step 1 (#151): the server emails a code if the email has an account and answers the same
+    /// either way. The pass proves this install asked; it goes back with the code.
+    func requestLoginCode(email: String, deviceId: String, humanToken: String? = nil) async throws -> String {
+        struct Pass: Decodable { let pass: String }
+        var body = ["email": email, "deviceId": deviceId]
+        if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
+        let answer: Pass = try await send("/api/v1/auth/code", method: "POST", body: body, token: nil)
+        return answer.pass
+    }
+
+    /// Emailed-code sign-in, step 2. With two-step on this throws `needsTicketCode`, and `verifyLoginTicket` follows.
+    func verifyLoginCode(email: String, deviceId: String, pass: String, code: String) async throws -> AppTokens {
+        let body = ["email": email, "deviceId": deviceId, "pass": pass, "code": code, "device": "FloorTest native iPhone"]
+        return try await send("/api/v1/auth/code/verify", method: "POST", body: body, token: nil)
+    }
+
+    /// The authenticator code after the emailed one, on the server's short-lived ticket.
+    func verifyLoginTicket(_ ticket: String, code: String) async throws -> AppTokens {
+        let body = ["ticket": ticket, "code": code, "device": "FloorTest native iPhone"]
+        return try await send("/api/v1/auth/code/verify", method: "POST", body: body, token: nil)
     }
 
     /// A 401 here means the sign-in chain is over (expired, revoked or reused): the caller signs out.
@@ -153,14 +179,20 @@ actor APIClient {
         case forgot = "/forgot"
         case terms = "/terms"
         case privacy = "/privacy"
+        /// The home page's waitlist form.
+        case waitlist = "/"
+
+        /// A fixed part after # for the pages that need one. A constant here, never anything from the person.
+        var fragment: String? { self == .waitlist ? "waitlist" : nil }
     }
 
-    /// https, the server's host, the page's path; no query, no fragment.
+    /// https, the server's host, the page's path and its fixed fragment, if any; no query.
     nonisolated func websiteURL(_ page: WebsitePage) -> URL {
         var c = URLComponents()
         c.scheme = "https"
         c.host = baseURL.host ?? "floortest.app"
         c.path = page.rawValue
+        c.fragment = page.fragment
         return c.url!
     }
 
@@ -204,6 +236,7 @@ actor APIClient {
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
             let message = problem?.error ?? "FloorTest could not complete that request."
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
+            if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
             if problem?.needsHuman == true { throw FloorTestError.needsHuman }
             throw FloorTestError.message(message)
@@ -248,9 +281,13 @@ actor SessionCore {
     }
 
     func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async throws {
+        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken))
+    }
+
+    /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in.
+    func adopt(_ fresh: AppTokens) throws {
         generation += 1
         refreshing = nil
-        let fresh = try await api.login(email: email, password: password, code: code, humanToken: humanToken)
         try store.save(fresh)
         tokens = fresh
     }
@@ -472,4 +509,98 @@ struct HumanCheckGate: Equatable {
 
     /// A new sign-in (the person changed the email or password, or signed in fine) starts fresh.
     mutating func reset() { offered = false }
+}
+
+/// The sentence under the start screen's buttons (owner, 27 Nov), word for word. Legal wording is the owner's:
+/// change it only on his word. "Terms" and "Privacy Policy" link to the website's pages.
+enum LegalLine {
+    static let text = "By continuing, you acknowledge and confirm that you've read and accepted our Terms and Privacy Policy."
+
+    static func attributed(terms: URL, privacy: URL) -> AttributedString {
+        var line = AttributedString(text)
+        if let r = line.range(of: "Terms") { line[r].link = terms }
+        if let r = line.range(of: "Privacy Policy") { line[r].link = privacy }
+        return line
+    }
+}
+
+/// The ways in behind "I have an account" (owner, 27 Nov), in his order. Apple and Google are placeholders until
+/// his developer setup is done (no SDK, no entitlement, no server work); passkeys wait for phase 2 (#147).
+enum SignInChoice: CaseIterable, Identifiable {
+    // Google is left out of the app (owner, 27 Nov).
+    case apple, password, emailCode, passkey
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .apple: "Sign in with Apple"
+        case .password: "Sign in with Email"
+        case .emailCode: "Sign in with a code"
+        case .passkey: "Sign in with Passkey"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .apple: "apple.logo"
+        case .password: "envelope"
+        case .emailCode: "number"
+        case .passkey: "person.badge.key"
+        }
+    }
+    /// The pill on a row that can't be used yet; nil means the row works.
+    var pill: String? {
+        switch self {
+        case .apple: "Soon"
+        case .passkey: "Phase 2"
+        case .password, .emailCode: nil
+        }
+    }
+    var available: Bool { pill == nil }
+}
+
+/// The second step after the password when two-step is on (#149): the 6-digit code from an authenticator app, or
+/// one of the account's recovery codes (ten letters and digits, issued as "abcde-fghjk"). The server takes either.
+enum AuthenticatorCode {
+    static let length = 6
+    static let recoveryLength = 10
+
+    /// Authenticator code: ASCII digits only, at most six, so a pasted "123 456" still works.
+    /// Recovery code: ASCII letters and digits, lower-cased, at most ten, shown with the dash after five.
+    static func clean(_ raw: String, recovery: Bool = false) -> String {
+        guard recovery else { return String(raw.filter { $0.isASCII && $0.isNumber }.prefix(length)) }
+        let kept = raw.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(recoveryLength)
+        return kept.count > 5 ? "\(kept.prefix(5))-\(kept.dropFirst(5))" : String(kept)
+    }
+
+    static func isComplete(_ code: String, recovery: Bool = false) -> Bool {
+        clean(code, recovery: recovery) == code && code.count == (recovery ? recoveryLength + 1 : length)
+    }
+}
+
+/// This install's id for emailed-code sign-in: 32 letters and digits, made once and kept on this phone. A code can
+/// only be used by the install that asked for it. It names no person and is not used for anything else.
+enum InstallID {
+    static let key = "floortest.installID"
+
+    static func current(_ defaults: UserDefaults = .standard) -> String {
+        if let saved = defaults.string(forKey: key), isValid(saved) { return saved }
+        let fresh = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        defaults.set(fresh, forKey: key)
+        return fresh
+    }
+
+    /// The server's rule: exactly 32 of A–Z, a–z, 0–9, "_" and "-".
+    static func isValid(_ id: String) -> Bool {
+        id.count == 32 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+}
+
+/// "Send a new code" waits 30 seconds after each send, so a slow email isn't answered with a second one.
+enum CodeResend {
+    static let wait: TimeInterval = 30
+
+    /// Whole seconds until a new code may be asked for; 0 means now.
+    static func secondsLeft(sentAt: Date, now: Date) -> Int {
+        max(0, Int((wait - now.timeIntervalSince(sentAt)).rounded(.up)))
+    }
 }

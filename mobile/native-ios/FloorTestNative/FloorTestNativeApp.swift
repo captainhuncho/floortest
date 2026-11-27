@@ -73,6 +73,18 @@ final class SessionStore: ObservableObject {
         error = APIClient.tooManyTriesMessage
     }
 
+    /// Emailed-code sign-in (#151): the flow got tokens from the server; keep them as this phone's sign-in.
+    func adopt(_ tokens: AppTokens) async {
+        // Like signIn: a fresh sign-in drops any Welcome back the cold launch was still loading.
+        signIns += 1
+        welcomeBack = nil
+        do {
+            try await core.adopt(tokens)
+            needsCode = false
+        } catch { self.error = error.localizedDescription }
+        await sync()
+    }
+
     func access<T: Sendable>(_ operation: @Sendable (String) async throws -> T) async throws -> T {
         do {
             let result = try await core.access(operation)

@@ -1,39 +1,42 @@
 import SwiftUI
 
-/// Log in, laid out like the website's log-in page: crest and Beta tag, email, password with show/hide,
-/// "Forgot your password?", the authenticator code only once the server asks for it, "Have an invite? Sign up",
-/// and Terms / Privacy. Website pages open in Safari. Google sign-in stays off in the app (owner, 15 Nov).
+/// Log in with email and password, laid out like the website's log-in page: email, password with show/hide,
+/// "Forgot your password?" and Terms / Privacy (website pages open in Safari). When two-step is on, the authenticator
+/// code follows on its own screen (#149). Google sign-in stays off in the app (owner, 15 Nov).
 struct SignInView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.openURL) private var openURL
-    /// Back to the welcome story (signed-out start).
+    /// Back to the sign-in choices.
     var onBack: (() -> Void)? = nil
     @State var email = ""; @State var password = ""; @State var code = ""
     @State private var showPassword = false
 
     var body: some View {
+        Group {
+            if session.needsCode {
+                AuthenticatorCodeView(
+                    code: $code, error: session.error, working: session.working,
+                    onShown: { session.error = nil },
+                    onLogIn: { Task { await logIn(humanToken: nil) } }, onBack: leaveCode
+                )
+            } else {
+                form
+            }
+        }
+        .sheet(isPresented: $session.humanCheckShown, onDismiss: humanCheckDismissed) {
+            HumanCheckView(url: APIClient.shared.humanCheckURL, apiHost: APIClient.shared.host) { token in
+                solvedToken = token
+                session.humanCheckShown = false
+            } onCancel: {
+                session.humanCheckShown = false
+            }
+        }
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // Back gets its own 44 pt slot (mirrored on the right) so it never sits on the logo.
-                HStack(spacing: 0) {
-                    Group {
-                        if let onBack {
-                            Button(action: onBack) {
-                                Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                            }
-                            .foregroundStyle(Color.mute)
-                            .accessibilityLabel("Back")
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    Spacer(minLength: 8)
-                    Logo()
-                    Spacer(minLength: 8)
-                    Color.clear.frame(width: 44, height: 44)
-                }
-                .padding(.bottom, 32)
+                BackHeader(onBack: onBack)
                 Text("Back to the desk").font(.headline28).foregroundStyle(Color.bone)
                 FieldBox(label: "Email") {
                     TextField("", text: $email)
@@ -61,11 +64,6 @@ struct SignInView: View {
                     }
                     link("Forgot your password?", .forgot)
                 }
-                if session.needsCode {
-                    FieldBox(label: "Authenticator code") {
-                        TextField("", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
-                    }
-                }
                 if let error = session.error {
                     Text(error).font(.footnote).foregroundStyle(Color.danger)
                 }
@@ -74,12 +72,6 @@ struct SignInView: View {
                 }
                 .buttonStyle(FloorButtonStyle(prominent: true))
                 .disabled(session.working || email.isEmpty || password.isEmpty)
-                HStack(spacing: 4) {
-                    Text("Have an invite?").foregroundStyle(Color.faint)
-                    link("Sign up", .signup)
-                }
-                .font(.footnote)
-                .frame(maxWidth: .infinity)
                 HStack(spacing: 16) {
                     link("Terms", .terms, color: .mute)
                     link("Privacy", .privacy, color: .mute)
@@ -95,14 +87,13 @@ struct SignInView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.boothBlack.ignoresSafeArea())
-        .sheet(isPresented: $session.humanCheckShown, onDismiss: humanCheckDismissed) {
-            HumanCheckView(url: APIClient.shared.humanCheckURL, apiHost: APIClient.shared.host) { token in
-                solvedToken = token
-                session.humanCheckShown = false
-            } onCancel: {
-                session.humanCheckShown = false
-            }
-        }
+    }
+
+    /// Back from the code screen to the form: the code and its message are dropped, email and password kept.
+    private func leaveCode() {
+        code = ""
+        session.error = nil
+        session.needsCode = false
     }
 
     /// The solved check waits here only until the sheet has closed, then goes on the one retry and is dropped.
