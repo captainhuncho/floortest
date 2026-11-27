@@ -1,17 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { acceptedEarlierOnThisPage, clearConsent, COOKIE_SETTINGS_HASH, writeConsent } from "@/lib/consent";
+import { appSheet } from "@/lib/app-sheet";
 import { useConsent } from "@/lib/use-consent";
 
 /**
  * Asks before Vercel Analytics or browser Sentry run (owner's rule, 20 Oct 2026). Accept and Not now are the same size
  * on the same bar, and both are remembered. Any link to #cookie-settings (footer, sign-in pages) brings it back.
- * Main site only: the root layout leaves it off the ops host.
+ * Main site only: the root layout leaves it off the ops host. Not on the pages the app opens in a sheet (app-sheet.ts).
  */
 export function ConsentBanner() {
   const consent = useConsent();
+  const sheet = appSheet(usePathname());
 
   useEffect(() => {
     const reopen = () => {
@@ -35,7 +38,7 @@ export function ConsentBanner() {
     };
   }, []);
 
-  if (consent !== null) return null;
+  if (consent !== null || sheet) return null;
 
   const decline = () => {
     writeConsent("rejected");
