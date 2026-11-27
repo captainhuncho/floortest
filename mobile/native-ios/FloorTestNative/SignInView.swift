@@ -14,18 +14,26 @@ struct SignInView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Logo()
-                    .frame(maxWidth: .infinity)
-                    .overlay(alignment: .leading) {
+                // Back gets its own 44 pt slot (mirrored on the right) so it never sits on the logo.
+                HStack(spacing: 0) {
+                    Group {
                         if let onBack {
                             Button(action: onBack) {
                                 Image(systemName: "chevron.left").frame(width: 44, height: 44)
                             }
                             .foregroundStyle(Color.mute)
                             .accessibilityLabel("Back")
+                        } else {
+                            Color.clear
                         }
                     }
-                    .padding(.bottom, 32)
+                    .frame(width: 44, height: 44)
+                    Spacer(minLength: 8)
+                    Logo()
+                    Spacer(minLength: 8)
+                    Color.clear.frame(width: 44, height: 44)
+                }
+                .padding(.bottom, 32)
                 Text("Back to the desk").font(.headline28).foregroundStyle(Color.bone)
                 FieldBox(label: "Email") {
                     TextField("", text: $email)
