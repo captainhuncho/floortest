@@ -232,6 +232,77 @@ test("a failed read uses the last good one for up to 30 seconds, then locks", as
   }
 });
 
+// Safety's limits for answering from a stale read (27 Nov): fresh for 5 s, then served while one refresh runs behind it,
+// never past 30 s from the last good read; a failed refresh never extends that; past it the request waits, and a failure
+// there locks.
+const settle = () => new Promise((r) => setTimeout(r, 300));
+/** Changes the switch row as another server would: this copy's memory is not told. */
+async function flipElsewhere(on: boolean) {
+  const { q } = await import("../src/lib/db");
+  await q.run("UPDATE switches SET on_ = ?, updated_at = ? WHERE key = 'site_lock'", on ? 1 : 0, Date.now() + 1);
+}
+
+test("a stale read inside 30 seconds answers at once and refreshes behind it; a flip elsewhere lands within 30 seconds", async (t) => {
+  const g = await import("../src/lib/site-gate");
+  await flip(true);
+  g.forgetGateLock();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    assert.ok(await g.gateLock(), "locked to start");
+    await flipElsewhere(false);
+    t.mock.timers.tick(g.LOCK_CACHE_MS + 1);
+    const r0 = g.lockReads();
+    assert.ok(await g.gateLock(), "stale: the old answer, without waiting");
+    assert.equal(g.lockReads() - r0, 1, "one refresh started behind it");
+    await g.gateLock();
+    assert.equal(g.lockReads() - r0, 1, "and only one at a time");
+    await settle();
+    assert.equal(await g.gateLock(), null, "the refresh brought in the flip");
+  } finally {
+    t.mock.timers.reset();
+    g.forgetGateLock();
+  }
+});
+
+test("past 30 seconds the request waits for a fresh read instead of the stale one", async (t) => {
+  const g = await import("../src/lib/site-gate");
+  await flip(true);
+  g.forgetGateLock();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    assert.ok(await g.gateLock());
+    await flipElsewhere(false);
+    t.mock.timers.tick(g.LOCK_LAST_GOOD_MS);
+    assert.equal(await g.gateLock(), null, "the flip, read before answering");
+  } finally {
+    t.mock.timers.reset();
+    g.forgetGateLock();
+  }
+});
+
+test("a failed refresh never extends the stale read: past 30 seconds the site locks", async (t) => {
+  const g = await import("../src/lib/site-gate");
+  await flip(true);
+  g.forgetGateLock();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const good = (await g.gatePass())!;
+  const undo = await breakLockRead();
+  try {
+    t.mock.timers.tick(g.LOCK_CACHE_MS + 1);
+    assert.equal(await g.hasGatePass(good), true, "stale and inside the cap");
+    await settle(); // the refresh behind it fails
+    t.mock.timers.tick(g.LOCK_FAIL_CACHE_MS + 1);
+    assert.equal(await g.hasGatePass(good), true, "still inside the cap");
+    await settle();
+    t.mock.timers.tick(g.LOCK_LAST_GOOD_MS - g.LOCK_CACHE_MS - g.LOCK_FAIL_CACHE_MS);
+    assert.equal(await g.hasGatePass(good), false, "30 s after the last good read, failures don't keep it: locked");
+  } finally {
+    undo();
+    t.mock.timers.reset();
+    g.forgetGateLock();
+  }
+});
+
 test("a read that started before a flip never caches the old state", async () => {
   const g = await import("../src/lib/site-gate");
   const { q } = await import("../src/lib/db");
