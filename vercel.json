@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["lhr1"],
+  "functions": {
+    "src/proxy.ts": { "regions": ["lhr1"] }
+  },
   "crons": [
     { "path": "/api/cron/digest", "schedule": "0 8 * * *" },
     { "path": "/api/cron/purge", "schedule": "30 3 * * *" },
