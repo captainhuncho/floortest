@@ -164,6 +164,11 @@ actor APIClient {
         return c.url!
     }
 
+    /// Who's signed in (GET /api/v1/me). A short wait: the Welcome back screen is skipped rather than held up.
+    func me(token: String) async throws -> Me {
+        try await send("/api/v1/me", method: "GET", body: Optional<String>.none, token: token, timeout: 8)
+    }
+
     func terms(token: String) async throws -> TermsStatus {
         try await send("/api/v1/terms", method: "GET", body: Optional<String>.none, token: token)
     }

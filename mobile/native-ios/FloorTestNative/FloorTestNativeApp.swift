@@ -8,6 +8,9 @@ struct FloorTestNativeApp: App {
             Group {
                 if !session.isSignedIn { SignedOutView() }
                 else if session.termsNeeded { TermsView() }
+                else if let greeting = session.welcomeBack {
+                    WelcomeBackView(greeting: greeting) { session.welcomeBack = nil }
+                }
                 else { FloorView() }
             }
                 .environmentObject(session)
@@ -27,11 +30,21 @@ final class SessionStore: ObservableObject {
     @Published var working = false
     /// Log in answered needsHuman: the human check sheet shows (once per Log in tap).
     @Published var humanCheckShown = false
+    /// Set only by a cold launch that picked up a saved sign-in; Continue clears it.
+    @Published var welcomeBack: WelcomeBack.Greeting?
+    /// Bumped by every log-in, so a launch greeting that arrives after one is dropped.
+    private var signIns = 0
     private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
 
     func restore() async {
-        await core.restore()
+        let started = signIns
+        do {
+            let greeting = try await WelcomeBack.onLaunch(core, .shared)
+            if signIns == started { welcomeBack = greeting }
+        } catch {
+            termsNeeded = true // onLaunch throws only termsNeeded
+        }
         await sync()
     }
 
@@ -40,6 +53,8 @@ final class SessionStore: ObservableObject {
         working = true; error = nil
         defer { working = false }
         if humanToken == nil { humanGate.reset() }
+        signIns += 1
+        welcomeBack = nil
         do {
             try await core.signIn(email: email, password: password, code: code, humanToken: humanToken)
             needsCode = false
@@ -86,6 +101,7 @@ final class SessionStore: ObservableObject {
     func signOut() async {
         isSignedIn = false
         termsNeeded = false
+        welcomeBack = nil
         let ended = await core.signOut()
         isSignedIn = false
         error = ended ? nil : "Signed out on this iPhone. FloorTest couldn't be reached, so the old sign-in ends when it expires."
