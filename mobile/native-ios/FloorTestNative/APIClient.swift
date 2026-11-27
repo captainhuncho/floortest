@@ -689,6 +689,53 @@ struct SignUpForm: Encodable, Equatable, Sendable {
     }
 }
 
+/// The sign-up form's fields, in screen order (Jessy's spec, owner 27 Nov: "1a 2a 3a 4a 5a 6a").
+enum SignUpField: String, CaseIterable, Sendable { case firstName, lastName, handle, email, password, agree }
+
+/// The website's sign-up words (src/lib/signup-flow.ts, GuidedSignup.tsx), word for word.
+enum SignUpEntry {
+    static let intro = "Kept private: for your account, billing and receipts. Never shown on your page."
+    static let agreement = "I'm 18 or over, and I have read, understood and agree to the Terms, including that music I send may be played by the receiver, and have read the Privacy Policy."
+    static let updates = "The FloorTest newsletter: product news and tips"
+    static let offers = "Offers and promotions from FloorTest"
+    static let minPassword = 8
+
+    /// The username as typed, cleaned like the website's sign-up: lower-case, spaces become "-", only a-z 0-9 - _, 30 at most.
+    static func cleanHandle(_ raw: String) -> String {
+        let dashed = raw.lowercased().replacingOccurrences(of: #"\s+"#, with: "-", options: .regularExpression)
+        return String(dashed.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
+    }
+
+    /// Which field a server error belongs beside; nil means the banner above the button.
+    static func field(forServerError text: String) -> SignUpField? {
+        if text.hasPrefix("Link names use") || text.hasPrefix("That link name is reserved") || text.hasPrefix("That name is protected")
+            || text.hasPrefix("That link is taken") { return .handle }
+        if text == SignUpForm.badEmail || text.hasPrefix("Use a permanent email address") { return .email }
+        return nil
+    }
+
+    /// The switch went off while the form was open: the banner offers the way back to the choices.
+    static func isInviteOnly(_ text: String) -> Bool { text.hasPrefix("FloorTest is invite-only") }
+}
+
+extension SignUpForm {
+    /// Every field's first problem, in the website's words. Empty means the form can go.
+    var issues: [SignUpField: String] {
+        let c = cleaned
+        var out: [SignUpField: String] = [:]
+        if c.firstName.isEmpty { out[.firstName] = "Add your first name." }
+        if c.lastName.isEmpty { out[.lastName] = "Add your surname." }
+        if c.handle.isEmpty { out[.handle] = "Choose a username." }
+        else if c.handle.range(of: #"^[a-z0-9][a-z0-9_-]{1,29}$"#, options: .regularExpression) == nil { out[.handle] = "Use 2–30 letters, numbers, - or _." }
+        if c.email.isEmpty { out[.email] = "Enter your email." }
+        else if c.email.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) == nil { out[.email] = "That doesn't look like an email address." }
+        if password.isEmpty { out[.password] = "Choose a password of 8 characters or more." }
+        else if password.count < SignUpEntry.minPassword { out[.password] = "At least 8 characters." }
+        if !agree { out[.agree] = "Tick this to continue." }
+        return out
+    }
+}
+
 /// "Send a new code" waits 30 seconds after each send, so a slow email isn't answered with a second one.
 enum CodeResend {
     static let wait: TimeInterval = 30

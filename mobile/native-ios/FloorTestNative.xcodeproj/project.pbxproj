@@ -14,6 +14,7 @@
 		A100000000000000000000B2 /* WelcomeBackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000B2 /* WelcomeBackView.swift */; };
 		A1000000000000000000001A /* CreateAccountSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001A /* CreateAccountSheet.swift */; };
 		A1000000000000000000F001 /* WaitlistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000F001 /* WaitlistView.swift */; };
+		A1000000000000000000F002 /* SignUpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000F002 /* SignUpView.swift */; };
 		A100000000000000000000C1 /* SignInChoicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C1 /* SignInChoicesView.swift */; };
 		A100000000000000000000C2 /* AuthenticatorCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C2 /* AuthenticatorCodeView.swift */; };
 		A100000000000000000000C3 /* EmailCodeEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C3 /* EmailCodeEntryView.swift */; };
@@ -47,6 +48,7 @@
 		A200000000000000000000B2 /* WelcomeBackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeBackView.swift; sourceTree = "<group>"; };
 		A2000000000000000000001A /* CreateAccountSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateAccountSheet.swift; sourceTree = "<group>"; };
 		A2000000000000000000F001 /* WaitlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaitlistView.swift; sourceTree = "<group>"; };
+		A2000000000000000000F002 /* SignUpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignUpView.swift; sourceTree = "<group>"; };
 		A200000000000000000000C1 /* SignInChoicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInChoicesView.swift; sourceTree = "<group>"; };
 		A200000000000000000000C2 /* AuthenticatorCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticatorCodeView.swift; sourceTree = "<group>"; };
 		A200000000000000000000C3 /* EmailCodeEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailCodeEntryView.swift; sourceTree = "<group>"; };
@@ -78,6 +80,7 @@
 				A200000000000000000000B2 /* WelcomeBackView.swift */,
 				A2000000000000000000001A /* CreateAccountSheet.swift */,
 				A2000000000000000000F001 /* WaitlistView.swift */,
+				A2000000000000000000F002 /* SignUpView.swift */,
 				A200000000000000000000C1 /* SignInChoicesView.swift */,
 				A200000000000000000000C2 /* AuthenticatorCodeView.swift */,
 				A200000000000000000000C3 /* EmailCodeEntryView.swift */,
@@ -160,6 +163,7 @@
 				A100000000000000000000B2 /* WelcomeBackView.swift in Sources */,
 				A1000000000000000000001A /* CreateAccountSheet.swift in Sources */,
 				A1000000000000000000F001 /* WaitlistView.swift in Sources */,
+				A1000000000000000000F002 /* SignUpView.swift in Sources */,
 				A100000000000000000000C1 /* SignInChoicesView.swift in Sources */,
 				A100000000000000000000C2 /* AuthenticatorCodeView.swift in Sources */,
 				A100000000000000000000C3 /* EmailCodeEntryView.swift in Sources */,

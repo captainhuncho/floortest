@@ -181,3 +181,59 @@ final class SignUpTests: XCTestCase {
         (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
     }
 }
+
+/// The form's own words, field by field, and where the server's words go.
+final class SignUpEntryTests: XCTestCase {
+    private var filled: SignUpForm {
+        SignUpForm(firstName: "Kofi", lastName: "Mensah", email: "dj@example.com", password: "longenough",
+                   handle: "djkofi", agree: true)
+    }
+
+    func testAFilledFormHasNoIssues() {
+        XCTAssertEqual(filled.issues, [:])
+    }
+
+    func testEmptyFormNamesEveryRequiredField() {
+        let issues = SignUpForm().issues
+        XCTAssertEqual(issues[.firstName], "Add your first name.")
+        XCTAssertEqual(issues[.lastName], "Add your surname.")
+        XCTAssertEqual(issues[.handle], "Choose a username.")
+        XCTAssertEqual(issues[.email], "Enter your email.")
+        XCTAssertEqual(issues[.password], "Choose a password of 8 characters or more.")
+        XCTAssertEqual(issues[.agree], "Tick this to continue.")
+    }
+
+    func testWrongValuesGetTheirOwnWords() {
+        var form = filled
+        form.handle = "a"; form.email = "dj@example"; form.password = "short"
+        XCTAssertEqual(form.issues[.handle], "Use 2–30 letters, numbers, - or _.")
+        XCTAssertEqual(form.issues[.email], "That doesn't look like an email address.")
+        XCTAssertEqual(form.issues[.password], "At least 8 characters.")
+    }
+
+    func testUsernameIsCleanedLikeTheWebsitesSignUp() {
+        XCTAssertEqual(SignUpEntry.cleanHandle("DJ Kofi_1!"), "dj-kofi_1")
+        XCTAssertEqual(SignUpEntry.cleanHandle(String(repeating: "a", count: 40)).count, 30)
+    }
+
+    func testServerWordsGoToTheirField() {
+        XCTAssertEqual(SignUpEntry.field(forServerError: "That link is taken."), .handle)
+        XCTAssertEqual(SignUpEntry.field(forServerError: "That link name is reserved."), .handle)
+        XCTAssertEqual(SignUpEntry.field(forServerError: SignUpForm.badHandle), .handle)
+        XCTAssertEqual(SignUpEntry.field(forServerError: SignUpForm.badEmail), .email)
+        XCTAssertEqual(SignUpEntry.field(forServerError: "Use a permanent email address."), .email)
+        XCTAssertNil(SignUpEntry.field(forServerError: "Too many tries. Try again later."))
+    }
+
+    func testInviteOnlyIsRecognised() {
+        XCTAssertTrue(SignUpEntry.isInviteOnly("FloorTest is invite-only during the beta. Join the waitlist."))
+        XCTAssertFalse(SignUpEntry.isInviteOnly("Enter a valid email."))
+    }
+
+    func testNoExclamationMarksOrBrackets() {
+        for line in [SignUpEntry.intro, SignUpEntry.agreement, SignUpEntry.updates, SignUpEntry.offers] {
+            XCTAssertFalse(line.contains("!"), line)
+            XCTAssertFalse(line.contains("["), line)
+        }
+    }
+}

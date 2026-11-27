@@ -1,18 +1,26 @@
 import SwiftUI
 
 /// "Create an account" on the start screen (owner, 27 Nov, 1a): an invite opens the website's sign-up in Safari, and
-/// the waitlist is a form inside the app (#168 slice 2). In-app sign-up follows once it works.
+/// the waitlist is a form inside the app (#168 slice 2). While the server says sign-up is open, "Create your account"
+/// comes first and the waitlist is hidden (owner, 27 Nov: "Sign-up: 1a 2a…").
 struct CreateAccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @AccessibilityFocusState private var titleFocused: Bool
     @StateObject private var waitlist = WaitlistFlow()
+    @StateObject private var signup = SignUpFlow()
     @State private var showWaitlist = false
+    @State private var showSignUp = false
+    /// The last answer heard; the fresh one replaces it once, while the choices still show.
+    @State private var signupOpen = SignupOpen.last
     @State private var detent = PresentationDetent.medium
 
     var body: some View {
         Group {
-            if showWaitlist {
+            if showSignUp {
+                SignUpView(flow: signup, onBack: { showSignUp = false },
+                           onChoices: { showSignUp = false; signupOpen = false; SignupOpen.last = false })
+            } else if showWaitlist {
                 WaitlistView(flow: waitlist, onBack: { showWaitlist = false }, onFinished: { dismiss() })
             } else {
                 choices
@@ -23,6 +31,14 @@ struct CreateAccountSheet: View {
         .onChange(of: showWaitlist) { shown in
             detent = shown ? .large : .medium
             if !shown { titleFocused = true }
+        }
+        .onChange(of: showSignUp) { shown in
+            detent = shown ? .large : .medium
+            if !shown { titleFocused = true }
+        }
+        .task {
+            await SignupOpen.refresh()
+            if !showWaitlist && !showSignUp { signupOpen = SignupOpen.last }
         }
     }
 
@@ -41,12 +57,19 @@ struct CreateAccountSheet: View {
                 .foregroundStyle(Color.mute)
                 .accessibilityLabel("Close")
             }
+            if signupOpen {
+                row("Create your account", icon: "person.crop.circle.badge.plus", trailing: "chevron.right", hint: nil) {
+                    showSignUp = true
+                }
+            }
             row("I have an invite", icon: "envelope.open", trailing: "arrow.up.right", hint: "Opens in Safari") {
                 openURL(APIClient.shared.websiteURL(.signup))
                 dismiss()
             }
-            row("Join the waitlist", icon: "list.bullet", trailing: "chevron.right", hint: nil) {
-                showWaitlist = true
+            if !signupOpen {
+                row("Join the waitlist", icon: "list.bullet", trailing: "chevron.right", hint: nil) {
+                    showWaitlist = true
+                }
             }
             Spacer(minLength: 0)
         }
