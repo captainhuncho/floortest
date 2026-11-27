@@ -13,7 +13,7 @@ import { createPasswordReset, createSession, currentPerson, destroySession, hash
 import { now, q } from "@/lib/db";
 import { env } from "@/lib/env";
 import { afterResponse, APP_URL, sendMail } from "@/lib/mail";
-import { allow, claim, handBack, recentCount, record, requestIp } from "@/lib/ratelimit";
+import { allow, recentCount, record, requestIp } from "@/lib/ratelimit";
 import { afterRightPassword, claimTry, holdAnswer, loginLocked, passwordHold, recordLoginFailure } from "@/lib/login-limits";
 import { alertGuessedAccount } from "@/lib/login-alert";
 import { normalEmail } from "@/lib/email-normal";
@@ -26,13 +26,13 @@ import { accountEmailAllowed } from "@/lib/email-budget";
 import { HUMAN_CHECK_AFTER, HUMAN_MESSAGE, humanCheck, recentFailures } from "@/lib/human-check";
 import { breachedError } from "@/lib/breached";
 import { resetWithLink } from "@/lib/password-reset";
-import { revokeAllSessions } from "@/lib/sessions";
 import { checkPasskey, hasPasskey, secondStepOptions, signInOptions } from "@/lib/passkeys";
 import { guardTwoStep } from "@/lib/two-step-limits";
-import { restorable, signInAccountByEmail } from "@/lib/account-deletion";
-import { EMAIL_CEILING, emailRequestBlocked } from "@/lib/email-request-limits";
+import { restorable } from "@/lib/account-deletion";
+import { emailRequestBlocked } from "@/lib/email-request-limits";
 import { createAccount } from "@/lib/create-account";
-import { CODE_MS, CODE_TRIES, DEVICE, spendSignInCode, storeSignInCode } from "@/lib/sign-in-code";
+import { CODE_MS, DEVICE } from "@/lib/sign-in-code";
+import { checkLoginCode, CODE_TOO_LONG, confirmOnFirstCode, emailLoginCode, makePass } from "@/lib/login-code";
 
 const CHALLENGE = "floortest_2fa";
 /** Set by a share link: where to land after signing in or up (see `safeNext`). */
@@ -234,39 +234,8 @@ export async function resetPassword(token: string, _: FormState, form: FormData)
 const CODE_EMAIL = "floortest_code_email";
 /** The browser that asked for a code: each gets its own, so asking with someone's email never replaces theirs (M4). */
 const CODE_DEVICE = "floortest_code_device";
-/** One answer for a wrong, used-up or missing code, whether or not the email has an account (sign-in audit M3). */
-const CODE_FAILED = "That code didn't work or has expired. Check the latest email, or ask for a new code.";
-/**
- * Wrong codes for one email in an hour, from every browser together (Safety, 7 Nov): each browser's code has its own five
- * tries, so without this a guesser could ask for code after code. Past it, code sign-in for that email pauses; password
- * and passkey still work. Keyed on the email, not the account, so it looks the same whether or not there is one.
- * Set to five tries for each of the most requests one address can get in an hour (owner, 7 Nov), so pausing it costs a
- * stranger as many requests and solved human checks as the request ceiling itself, never a handful.
- */
-const CODE_GUESSES_AN_HOUR = CODE_TRIES * EMAIL_CEILING;
-const CODES_PAUSED = "Too many wrong codes for this email. Try again in an hour, reset your password, or log in with your password or a passkey.";
-/** Code tries from one connection in an hour, for every email together: one connection can't pause code sign-in for many addresses. */
-const CODE_TRIES_PER_IP = 30;
-const CODE_TRIES_IP_PAUSED = "Too many codes tried from this connection. Try again in an hour, or log in with your password or a passkey.";
-const CODE_TOO_LONG = "That took too long. Ask for a new code.";
-/**
- * Proof that this browser asked for a code for this email in the last 10 minutes (Safety, 7 Nov): the time, and an HMAC on
- * the app secret over email, browser and time. Without it, anyone could set the email and browser cookies by hand and
- * spend an address's wrong-code allowance without ever asking for a code (or passing the human check). Set for every
- * request, account or not, so it tells nothing.
- */
+/** The pass proving this browser asked for a code for this email (lib/login-code). */
 const CODE_PASS = "floortest_code_pass";
-const passMac = (email: string, device: string, t: number) => crypto.createHmac("sha256", env.secret).update(`code-pass:${email}|${device}|${t}`).digest("base64url");
-const makePass = (email: string, device: string, t = now()) => `${t}.${passMac(email, device, t)}`;
-/** The pass's time when it is genuine, for this email and browser, and under 10 minutes old; otherwise null. */
-function passTime(pass: string, email: string, device: string): number | null {
-  const [ts, mac] = pass.split(".");
-  const t = Number(ts);
-  if (!/^\d{13}$/.test(ts ?? "") || !mac || now() - t > CODE_MS || t > now() + 60_000) return null;
-  const want = Buffer.from(passMac(email, device, t));
-  const got = Buffer.from(mac);
-  return got.length === want.length && crypto.timingSafeEqual(got, want) ? t : null;
-}
 
 /** Emails a 6-digit sign-in code. Always moves on to the code page, so it can't reveal which emails have accounts. */
 export async function requestLoginCode(_: FormState, form: FormData): Promise<FormState> {
@@ -278,24 +247,7 @@ export async function requestLoginCode(_: FormState, form: FormData): Promise<Fo
   const jar = await cookies();
   const kept = jar.get(CODE_DEVICE)?.value ?? "";
   const device = DEVICE.test(kept) ? kept : crypto.randomBytes(24).toString("base64url");
-  // Looked up and sent after the answer has gone back, so how long the page takes never shows whether the address has
-  // an account (sign-in audit M2). The code is this browser's alone: a new one here replaces only this browser's.
-  afterResponse(async () => {
-    // A switched-off (deleted) account may still get a code inside its 14 days: signing in is how it is restored.
-    const user = await signInAccountByEmail(email);
-    if (!user || !(await accountEmailAllowed())) return;
-    const code = await storeSignInCode(user.id, device);
-    if (!code) return;
-    await sendMail({
-      reserved: true,
-      userId: user.id,
-      audience: "receiver",
-      to: email,
-      secrets: [code],
-      subject: `${code} is your FloorTest sign-in code`,
-      body: `Hi ${user.name.split(/\s+/)[0]},\n\nYour sign-in code is:\n\n${code}\n\nIt works once, for 10 minutes, in the browser you asked for it in. If you didn't try to sign in, ignore this email. Nobody can get in without the code.\n\n— FloorTest`,
-    });
-  }, "[login] sign-in code email failed");
+  afterResponse(() => emailLoginCode(email, device, "browser"), "[login] sign-in code email failed");
   const cookie = { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: CODE_MS / 1000 } as const;
   jar.set(CODE_EMAIL, email, cookie);
   jar.set(CODE_DEVICE, device, cookie);
@@ -308,55 +260,15 @@ export async function verifyLoginCode(_: FormState, form: FormData): Promise<For
   const jar = await cookies();
   const email = jar.get(CODE_EMAIL)?.value ?? "";
   const device = jar.get(CODE_DEVICE)?.value ?? "";
-  // Nothing is counted until the cookies prove this browser asked for a code for this email in the last 10 minutes; a
-  // hand-set or old pair gets the same answer as a timed-out one, whether or not the email has an account.
   if (email.length > 200 || !EMAIL.test(email) || !DEVICE.test(device)) return { error: CODE_TOO_LONG };
-  const pass = passTime(jar.get(CODE_PASS)?.value ?? "", email, device);
-  if (pass === null) return { error: CODE_TOO_LONG };
-  const code = String(form.get("code") || "").replace(/\D/g, "").slice(0, 6);
-  if ((await claim("login_code_verify_ip", await requestIp(), CODE_TRIES_PER_IP, HOUR)) === null) return { error: CODE_TRIES_IP_PAUSED };
-  // Five tries per code request in this browser, account or not: more needs another request, which meets the human check.
-  const thisPass = crypto.createHash("sha256").update(`${email}|${device}|${pass}`).digest("hex");
-  if ((await claim("login_code_guess_pass", thisPass, CODE_TRIES, HOUR)) === null) return { error: CODE_FAILED };
-  // This try takes its place in the email's hourly count before anything is compared, and is handed back if it's refused
-  // here or turns out right, so parallel guesses from many browsers can't all slip under the cap.
-  const guess = await claim("login_code_guess", email, CODE_GUESSES_AN_HOUR, HOUR);
-  if (guess === null) return { error: CODES_PAUSED };
-  const user = await q.get<{ id: number; suspended_at: number | null; email_verified_at: number | null }>("SELECT id, suspended_at, email_verified_at FROM users WHERE email = ?", email);
-  // Counted, compared and used up in the shared store; run for a missing account too, so the time taken doesn't tell.
-  const ok = await spendSignInCode(user?.id ?? 0, device, code);
-  if (!user || !ok) return { error: CODE_FAILED };
-  await handBack(guess);
+  const checked = await checkLoginCode(email, device, jar.get(CODE_PASS)?.value ?? "", String(form.get("code") || ""), await requestIp());
+  if ("error" in checked) return { error: checked.error };
+  const { user } = checked;
   if (user.suspended_at && !(await restorable(user.id))) return { error: "This account is suspended. To appeal, go to the Contact page and choose Suspension appeal." };
   jar.delete(CODE_EMAIL);
   jar.delete(CODE_DEVICE);
   jar.delete(CODE_PASS);
-  // Receiving the code proves the address is theirs. The account was never confirmed, so whoever created it may not be
-  // this person (someone can sign up with another's email and wait). Reset what the creator set up: sign out every
-  // other session, replace the password with an unusable one, turn off two-factor and remove any passkeys. The owner sets their own.
-  if (!user.email_verified_at) {
-    await q.tx(async (db) => {
-      await db.run(
-        "UPDATE users SET email_verified_at = ?, password_hash = ?, totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes = '[]' WHERE id = ?",
-        now(),
-        await hashPassword(crypto.randomBytes(32).toString("base64url")),
-        user.id,
-      );
-      await db.run("DELETE FROM passkeys WHERE user_id = ?", user.id);
-      await revokeAllSessions(user.id, { db });
-    });
-    const u = await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", user.id);
-    if (u)
-      await sendMail({
-        reserved: true,
-        userId: user.id,
-        audience: "receiver",
-        to: u.email,
-        subject: "Your email is confirmed: set a password",
-        body: `Hi ${u.name.split(/\s+/)[0]},\n\nYou've confirmed your email by signing in with a code. To keep your account yours, we signed out every other device and cleared any password, two-factor sign-in or passkey set before the email was confirmed.\n\nTo set your own password, use "Forgot your password?" on the log-in page: ${APP_URL}/forgot\n\n— FloorTest`,
-      });
-    await sendWelcome(user.id);
-  }
+  if (!user.email_verified_at) await confirmOnFirstCode(user.id);
   await afterPassword(user.id, "email code");
   return undefined;
 }
