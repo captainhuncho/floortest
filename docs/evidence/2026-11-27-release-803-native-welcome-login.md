@@ -18,13 +18,13 @@ Owner words, typed in the Desk: "ship it #800"; "ship it #802"; "ship it #801"; 
 |---|---|---|---|
 | Safety | CLEAR on `de984c8e` | CLEAR on `08bdb3d5` (11 native files, Swift tests 30/30) | CLEAR on `9e5b9e0d`; one non-blocking VoiceOver P3 sent to BUILD |
 | Hub | READY on `de984c8e` | READY on `08bdb3d5` | READY on `9e5b9e0d` |
-| Swift tests | in BUILD's and Safety's clear | 30/30 | 30/30 (BUILD, after its iPhone SE check at the largest text size) |
+| Swift tests | 27/27 | 30/30 | 30/30 (BUILD, after its iPhone SE check at the largest text size) |
 | e2e | not needed: native files only, no web change | not needed: native files only | not needed: native files only |
-| Owner phone check | the owner chose to ship without a further check | passed: Log in at normal size | first try on `457341cf` failed (welcome story at the largest text); BUILD fixed it (`542d550f`, then `9e5b9e0d` after two more cut-offs found on the SE); passed on `9e5b9e0d` |
+| Owner phone check | the owner chose to ship without a further check | passed: Log in at normal size | first try on `457341cf` failed (welcome story at the largest text); BUILD fixed it (`3ffbc8f2`, then `9e5b9e0d` after two more cut-offs found on the SE); passed on `9e5b9e0d` |
 | CI `checks` | passed | passed | passed |
 | dependency-review, CodeQL Analyze | failed: the private-repo limit (board #98), not findings; named before the owner's word | same | same |
 | Live health after merge | `/api/health`, `/`, `/login`, `/signup` all 200 | all 200 | all 200 |
-| Safety merge check | VERIFIED | VERIFIED: main `720af570` = `bbdb2480` + `08bdb3d5`, tree matches merge-tree | VERIFIED: main `5b6b5d9b` = `720af570` + `9e5b9e0d`, tree `12e6f5e4` matches merge-tree |
+| Safety merge check | VERIFIED: main `543c015c` = `6aa310c4` + `de984c8e`, tree `33a14fd8` matches merge-tree | VERIFIED: main `720af570` = `bbdb2480` + `08bdb3d5`, tree matches merge-tree | VERIFIED: main `5b6b5d9b` = `720af570` + `9e5b9e0d`, tree `12e6f5e4` matches merge-tree |
 
 ## Scanner deploy
 
