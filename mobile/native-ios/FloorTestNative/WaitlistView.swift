@@ -87,11 +87,19 @@ struct WaitlistView: View {
             guard let issue else { return }
             UIAccessibility.post(notification: .announcement, argument: issue)
             focused = .handle
+            // The field may already be focused (no scroll from focus), so bring the words into view too.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(Field.handle) }
+            }
         }
         .onChange(of: flow.linkIssue) { issue in
             guard let issue else { return }
             UIAccessibility.post(notification: .announcement, argument: issue)
-            if flow.handleIssue == nil { focused = .link }
+            guard flow.handleIssue == nil else { return }
+            focused = .link
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(Field.link) }
+            }
         }
         .onChange(of: flow.done) { done in
             guard done != nil else { return }
@@ -145,30 +153,36 @@ struct WaitlistView: View {
                 .accessibilityLabel("What do you do?")
                 .accessibilityValue(flow.form.role.isEmpty ? "Choose one" : flow.form.role)
             }
-            FieldBox(label: "The link you'd like") {
-                HStack(spacing: 0) {
-                    Text("\(APIClient.shared.host ?? "floortest.app")/").foregroundStyle(Color.faint)
-                        .lineLimit(1).truncationMode(.head)
-                        .accessibilityHidden(true)
-                    TextField("", text: Binding(get: { flow.form.handle }, set: { flow.form.handle = WaitlistEntry.cleanHandle($0) }))
-                        .frame(minWidth: 96)
-                        .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .focused($focused, equals: .handle).submitLabel(.next)
-                        .onSubmit { focused = .link }
-                        .accessibilityLabel("The link you'd like")
+            // The words stay with their box, so scrolling to the field shows both above the keyboard.
+            VStack(alignment: .leading, spacing: 8) {
+                FieldBox(label: "The link you'd like") {
+                    HStack(spacing: 0) {
+                        Text("\(APIClient.shared.host ?? "floortest.app")/").foregroundStyle(Color.faint)
+                            .lineLimit(1).truncationMode(.head)
+                            .accessibilityHidden(true)
+                        TextField("", text: Binding(get: { flow.form.handle }, set: { flow.form.handle = WaitlistEntry.cleanHandle($0) }))
+                            .frame(minWidth: 96)
+                            .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($focused, equals: .handle).submitLabel(.next)
+                            .onSubmit { focused = .link }
+                            .accessibilityLabel("The link you'd like")
+                    }
                 }
+                if let issue = flow.handleIssue { issueLine(issue) }
             }
             .id(Field.handle)
-            if let issue = flow.handleIssue { issueLine(issue) }
-            FieldBox(label: "Instagram, SoundCloud or site (optional)") {
-                TextField("", text: $flow.form.link)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .focused($focused, equals: .link).submitLabel(.send)
-                    .onSubmit { Task { await flow.send() } }
-                    .accessibilityLabel("Instagram, SoundCloud or site, optional")
+            // The words stay with their box, so scrolling to the field shows both above the keyboard.
+            VStack(alignment: .leading, spacing: 8) {
+                FieldBox(label: "Instagram, SoundCloud or site (optional)") {
+                    TextField("", text: $flow.form.link)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focused, equals: .link).submitLabel(.send)
+                        .onSubmit { Task { await flow.send() } }
+                        .accessibilityLabel("Instagram, SoundCloud or site, optional")
+                }
+                if let issue = flow.linkIssue { issueLine(issue) }
             }
             .id(Field.link)
-            if let issue = flow.linkIssue { issueLine(issue) }
             if let error = flow.error {
                 Text(error).font(.footnote).foregroundStyle(Color.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -188,7 +202,6 @@ struct WaitlistView: View {
     private func issueLine(_ words: String) -> some View {
         Text(words).font(.footnote).foregroundStyle(Color.danger)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, -12)
     }
 
     private func finished(_ words: String) -> some View {
