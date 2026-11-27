@@ -599,3 +599,48 @@ enum CodeResend {
         max(0, Int((wait - now.timeIntervalSince(sentAt)).rounded(.up)))
     }
 }
+
+/// Which screen the app shows (owner, 27 Nov). Signed out: the start screen and its flow. Signed in: Terms when the
+/// server asks, Welcome back on a cold launch with a saved sign-in, the intro once after a first sign-in on this
+/// phone, then the Floor. Welcome back and the intro never meet: one is a cold launch, the other a fresh sign-in.
+enum AppScreen: Equatable {
+    case signedOut, terms, welcomeBack, intro, floor
+
+    static func pick(signedIn: Bool, termsNeeded: Bool, welcomeBack: Bool, introPending: Bool) -> AppScreen {
+        if !signedIn { return .signedOut }
+        if termsNeeded { return .terms }
+        if welcomeBack { return .welcomeBack }
+        if introPending { return .intro }
+        return .floor
+    }
+}
+
+/// Whether this phone has shown the intro story: set when the story ends or is skipped, on either path (Create an
+/// account, or after a first sign-in). Kept on this phone only; it names no person.
+enum IntroSeen {
+    static let key = "floortest.introSeen"
+
+    static func get(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
+    static func set(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
+}
+
+/// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
+/// account" plays the intro, then the start screen opens its invite / waitlist sheet. Back walks the same way home.
+enum SignedOutStep: Equatable {
+    case start(sheet: Bool), intro, choices, password, emailCode
+
+    enum Action { case haveAccount, createAccount, introDone, password, emailCode, back }
+
+    func after(_ action: Action) -> SignedOutStep {
+        switch (self, action) {
+        case (.start, .haveAccount): .choices
+        case (.start, .createAccount): .intro
+        case (.intro, .introDone): .start(sheet: true)
+        case (.choices, .password): .password
+        case (.choices, .emailCode): .emailCode
+        case (.choices, .back): .start(sheet: false)
+        case (.password, .back), (.emailCode, .back): .choices
+        default: self
+        }
+    }
+}

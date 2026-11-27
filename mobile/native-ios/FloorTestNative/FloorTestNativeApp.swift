@@ -6,9 +6,13 @@ struct FloorTestNativeApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if !session.isSignedIn { SignedOutView() }
-                else if session.termsNeeded { TermsView() }
-                else { FloorView() }
+                switch session.screen {
+                case .signedOut: SignedOutView()
+                case .terms: TermsView()
+                // The intro once after a first sign-in on this phone; ending or skipping it opens the Floor.
+                case .intro: WelcomeView(mode: .intro, onDone: { session.finishIntro() })
+                case .welcomeBack, .floor: FloorView()
+                }
             }
                 .environmentObject(session)
                 .task { await session.restore() }
@@ -25,6 +29,11 @@ final class SessionStore: ObservableObject {
     @Published var needsCode = false
     @Published var error: String?
     @Published var working = false
+    /// A first sign-in on this phone that hasn't seen the intro yet: it shows after Terms, before the Floor.
+    @Published private(set) var introPending = false
+    var screen: AppScreen {
+        AppScreen.pick(signedIn: isSignedIn, termsNeeded: termsNeeded, welcomeBack: false, introPending: introPending)
+    }
     /// Log in answered needsHuman: the human check sheet shows (once per Log in tap).
     @Published var humanCheckShown = false
     private var humanGate = HumanCheckGate()
@@ -43,6 +52,7 @@ final class SessionStore: ObservableObject {
         do {
             try await core.signIn(email: email, password: password, code: code, humanToken: humanToken)
             needsCode = false
+            queueIntro()
         } catch FloorTestError.needsCode(let message) {
             needsCode = true
             self.error = message
@@ -64,8 +74,22 @@ final class SessionStore: ObservableObject {
         do {
             try await core.adopt(tokens)
             needsCode = false
+            queueIntro()
         } catch { self.error = error.localizedDescription }
         await sync()
+    }
+
+    /// After a fresh sign-in on a phone that hasn't seen the intro: check Terms first (the Terms screen moves on by
+    /// itself when they're already accepted), then the intro.
+    private func queueIntro() {
+        guard !IntroSeen.get() else { return }
+        introPending = true
+        termsNeeded = true
+    }
+
+    func finishIntro() {
+        IntroSeen.set()
+        introPending = false
     }
 
     func access<T: Sendable>(_ operation: @Sendable (String) async throws -> T) async throws -> T {
@@ -96,6 +120,7 @@ final class SessionStore: ObservableObject {
     func signOut() async {
         isSignedIn = false
         termsNeeded = false
+        introPending = false
         let ended = await core.signOut()
         isSignedIn = false
         error = ended ? nil : "Signed out on this iPhone. FloorTest couldn't be reached, so the old sign-in ends when it expires."

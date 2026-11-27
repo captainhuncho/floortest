@@ -22,25 +22,37 @@ enum WelcomeStory {
     static let chapterSeconds: Double = 6
 }
 
-/// Signed out: the story first, ending on the start screen (owner, 27 Nov): "Create an account" opens a sheet with
-/// the website's sign-up and waitlist in Safari (no sign-in token in a link), "I have an account" opens the sign-in
-/// choices, where Email and password opens Log in and the emailed code its own screens. Back walks the same way home.
+/// Signed out (owner, 27 Nov): the start screen first. "I have an account" opens the sign-in choices; "Create an
+/// account" plays the intro story, then the start screen opens its sheet with the website's sign-up and waitlist in
+/// Safari (no sign-in token in a link). Back walks the same way home (SignedOutStep).
 struct SignedOutView: View {
-    private enum Step { case start, choices, password, emailCode }
-    @State private var step = Step.start
+    @State private var step = SignedOutStep.start(sheet: false)
     var body: some View {
         switch step {
-        case .start: WelcomeView(onLogIn: { step = .choices })
+        case .start(let sheet):
+            WelcomeView(mode: .start, opensSheet: sheet,
+                        onLogIn: { go(.haveAccount) }, onCreate: { go(.createAccount) })
+        case .intro:
+            WelcomeView(mode: .intro, onDone: { IntroSeen.set(); go(.introDone) })
         case .choices:
-            SignInChoicesView(onBack: { step = .start }, onPassword: { step = .password }, onEmailCode: { step = .emailCode })
-        case .password: SignInView(onBack: { step = .choices })
-        case .emailCode: EmailCodeSignIn(onBack: { step = .choices })
+            SignInChoicesView(onBack: { go(.back) }, onPassword: { go(.password) }, onEmailCode: { go(.emailCode) })
+        case .password: SignInView(onBack: { go(.back) })
+        case .emailCode: EmailCodeSignIn(onBack: { go(.back) })
         }
     }
+
+    private func go(_ action: SignedOutStep.Action) { step = step.after(action) }
 }
 
+/// `.start`: the start screen alone (Create an account, I have an account, the legal sentence). `.intro`: the story's
+/// chapters; reaching the end, or Skip, calls `onDone`.
 struct WelcomeView: View {
-    let onLogIn: () -> Void
+    enum Mode { case start, intro }
+    let mode: Mode
+    var opensSheet = false
+    var onLogIn: () -> Void = {}
+    var onCreate: () -> Void = {}
+    var onDone: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     /// VoiceOver moves to the new chapter's words after Next or Skip, so it reads on instead of staying on the button.
@@ -57,13 +69,25 @@ struct WelcomeView: View {
     private var end: Bool { at >= count }
     private var chapter: StoryChapter { end ? WelcomeStory.end : WelcomeStory.chapters[at] }
 
+    init(mode: Mode, opensSheet: Bool = false, onLogIn: @escaping () -> Void = {}, onCreate: @escaping () -> Void = {},
+         onDone: @escaping () -> Void = {}) {
+        self.mode = mode
+        self.opensSheet = opensSheet
+        self.onLogIn = onLogIn
+        self.onCreate = onCreate
+        self.onDone = onDone
+        _at = State(initialValue: mode == .start ? WelcomeStory.chapters.count : 0)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The header and the Example row stop at xxLarge, as they did before, so the story's words get the room.
             header
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            StoryBars(count: count, at: at, progress: progress)
-                .padding(.top, 20)
+            if mode == .intro {
+                StoryBars(count: count, at: at, progress: progress)
+                    .padding(.top, 20)
+            }
             if !end {
                 HStack {
                     Eyebrow("Example")
@@ -121,6 +145,7 @@ struct WelcomeView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: at)
         .onReceive(tick) { _ in advanceClock() }
         .sheet(isPresented: $creating) { CreateAccountSheet() }
+        .onAppear { if opensSheet { creating = true } }
     }
 
     /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).
@@ -161,7 +186,7 @@ struct WelcomeView: View {
     @ViewBuilder private var buttons: some View {
         VStack(spacing: 12) {
             if end {
-                Button("Create an account") { creating = true }
+                Button("Create an account", action: onCreate)
                     .buttonStyle(FloorButtonStyle(prominent: true))
                 Button("I have an account", action: onLogIn)
                     .buttonStyle(FloorButtonStyle(prominent: false))
@@ -209,6 +234,8 @@ struct WelcomeView: View {
     }
 
     private func go(to n: Int) {
+        // The intro hands over at its end; only the start screen shows the end state.
+        if mode == .intro, n >= count { onDone(); return }
         at = n
         progress = 0
     }
