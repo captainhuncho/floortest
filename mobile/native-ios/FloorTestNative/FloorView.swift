@@ -14,7 +14,7 @@ struct FloorView: View {
         NavigationStack {
             ScrollView {
                 Group {
-                    if loading { ProgressView("Loading the Floor").tint(Color.mute).foregroundStyle(Color.mute) }
+                    if loading { FloorSkeleton() }
                     else if let track = tracks.first { card(track) }
                     else {
                         VStack(spacing: 12) {
@@ -184,5 +184,47 @@ struct FloorView: View {
     func decide(_ track: FloorTrack, _ decision: String) async {
         do { try await session.access { try await APIClient.shared.decide(trackID: track.id, decision: decision, token: $0) }; player.stop(); tracks.removeAll { $0.id == track.id } }
         catch { self.error = error.localizedDescription }
+    }
+}
+
+/// While the Floor loads: its card in outline (eyebrow, title, details, Play, progress, the two decisions), with no
+/// words or track data in it. A slow pulse, held still with Reduce Motion; VoiceOver hears one "Loading the Floor".
+struct FloorSkeleton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                bar(width: 96, height: 10)
+                bar(width: 220, height: 22)
+                bar(width: 160, height: 12)
+            }
+            bar(height: 48, radius: Radius.control)
+            bar(height: 4)
+            HStack(spacing: 12) {
+                bar(height: 48, radius: Radius.control)
+                bar(height: 48, radius: Radius.control)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.boothCard)
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .opacity(dim ? 0.55 : 1)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading the Floor")
+    }
+
+    private func bar(width: CGFloat? = nil, height: CGFloat, radius: CGFloat = 4) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(Color.boothRaised)
+            .frame(maxWidth: width ?? .infinity)
+            .frame(width: width, height: height)
     }
 }

@@ -5,21 +5,33 @@ struct FloorTestNativeApp: App {
     @StateObject private var session = SessionStore()
     var body: some Scene {
         WindowGroup {
-            Group {
-                switch session.screen {
-                case .launching: LaunchView()
-                case .signedOut: SignedOutView()
-                case .terms: TermsView()
-                case .welcomeBack:
-                    if let greeting = session.welcomeBack {
-                        WelcomeBackView(greeting: greeting) { session.welcomeBack = nil }
-                    }
-                case .floor: FloorView()
-                }
-            }
+            RootView()
                 .environmentObject(session)
                 .task { await session.restore() }
         }
+    }
+}
+
+/// One screen at a time, chosen only by `session.screen`, with one short cross-fade per move (none with Reduce
+/// Motion), so no other screen shows in between.
+struct RootView: View {
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            switch session.screen {
+            case .launching: LaunchView().transition(.opacity)
+            case .signedOut: SignedOutView().transition(.opacity)
+            case .terms: TermsView().transition(.opacity)
+            case .welcomeBack:
+                if let greeting = session.welcomeBack {
+                    WelcomeBackView(greeting: greeting) { session.welcomeBack = nil }.transition(.opacity)
+                }
+            case .floor: FloorView().transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: session.screen)
     }
 }
 
