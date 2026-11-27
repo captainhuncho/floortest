@@ -281,7 +281,8 @@ test("app confirmation emails stop at the daily total and per connection, so the
   const { q } = await import("../src/lib/db");
   const { APP_CODE_CAPS } = await import("../src/lib/app-email-code");
   const { MAIL_LIMITS, MAIL_RESERVED_SHARE } = await import("../src/lib/mail-quota");
-  assert.ok(APP_CODE_CAPS.allDay <= (MAIL_LIMITS.day * MAIL_RESERVED_SHARE) / 2 || APP_CODE_CAPS.allDay === 10, "within half the kept share");
+  assert.equal(APP_CODE_CAPS.allDay, Math.max(10, Math.floor((MAIL_LIMITS.day * MAIL_RESERVED_SHARE) / 2)), "half the kept share");
+  assert.ok(APP_CODE_CAPS.allDay < MAIL_LIMITS.day * MAIL_RESERVED_SHARE, "under the kept share");
   const earlier = Date.now() - 3_600_000;
   for (let i = 0; i < APP_CODE_CAPS.allDay; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_code_all', 'all', ?)", earlier);
   const d = details();
@@ -294,4 +295,41 @@ test("app confirmation emails stop at the daily total and per connection, so the
   const e = details();
   assert.equal((await post("signup", e, ip)).status, 202);
   assert.equal(await codesFor((await userBy(e.email))!.id), 0, "no code past the connection's daily cap");
+});
+
+test("the heads-up to an email that already has an account counts against the same daily total", async () => {
+  await openSignup(true);
+  const { q } = await import("../src/lib/db");
+  const { APP_CODE_CAPS } = await import("../src/lib/app-email-code");
+  const owner = details();
+  await post("signup", owner);
+  await new Promise((r) => setTimeout(r, 300));
+  const notices = async () => Number((await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM outbox WHERE to_email = ? AND subject LIKE 'Someone tried to sign up%'", owner.email))!.n);
+  const earlier = Date.now() - 3_600_000;
+  for (let i = 0; i < APP_CODE_CAPS.allDay; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_code_all', 'all', ?)", earlier);
+  const r = await post("signup", details({ email: owner.email }));
+  assert.equal(r.status, 202, "same answer");
+  await new Promise((res) => setTimeout(res, 300));
+  assert.equal(await notices(), 0, "no heads-up past the daily total");
+  await q.run("DELETE FROM rate_events WHERE bucket = 'app_code_all'");
+  await post("signup", details({ email: owner.email }));
+  await new Promise((res) => setTimeout(res, 300));
+  assert.equal(await notices(), 1, "under the total it's sent");
+});
+
+test("signing in to an unconfirmed email sends its code under the same caps", async () => {
+  await openSignup(true);
+  const { q } = await import("../src/lib/db");
+  const { APP_CODE_CAPS } = await import("../src/lib/app-email-code");
+  const d = details();
+  await post("signup", d);
+  const u = (await userBy(d.email))!;
+  await codesFor(u.id);
+  await q.run("DELETE FROM sign_in_codes WHERE user_id = ?", u.id);
+  for (let i = 0; i < APP_CODE_CAPS.allDay; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_code_all', 'all', ?)", Date.now() - 3_600_000);
+  assert.equal((await post("login", { email: d.email, password: PASSWORD, deviceId: device() })).json.needsVerify, true);
+  assert.equal(await codesFor(u.id), 0, "no code past the daily total");
+  await q.run("DELETE FROM rate_events WHERE bucket = 'app_code_all'");
+  await post("login", { email: d.email, password: PASSWORD, deviceId: device() });
+  assert.equal(await codesFor(u.id), 1, "under it, one code");
 });

@@ -49,7 +49,7 @@ export type NewAccount = { email: string; firstName: string; lastName: string; h
  * Everything both sign-ups (password and Google) check and do once the person is known: the invite (unless sign-up
  * is open), terms, the link name, the rate limit, and creating the account with its Inbox. Returns the new id or an error.
  */
-export async function createAccount(form: FormData, a: NewAccount, opts: { googleEmail?: boolean; unchecked?: boolean } = {}): Promise<{ id: number; teamAccount?: number } | { error: string }> {
+export async function createAccount(form: FormData, a: NewAccount, opts: { googleEmail?: boolean; unchecked?: boolean; /** An extra budget the owner's heads-up must fit (app sign-ups share the app's email budget). */ noticeBudget?: () => Promise<boolean> } = {}): Promise<{ id: number; teamAccount?: number } | { error: string }> {
   if (form.get("agree") !== "on") return { error: "Please confirm you're 18 or over and agree to the Terms to create an account." };
   const open = await switchOn("open_signup");
   // The invite code is what proves the email while sign-up is closed, so wrong guesses are counted (per email and per
@@ -97,7 +97,11 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
   const owner = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ?", a.email);
   if (owner) {
     afterResponse(async () => {
-      if (!(await allow("signup_exists_notice", a.email, 1, 24 * HOUR)) || !(await accountEmailAllowed())) return;
+      const once = await claim("signup_exists_notice", a.email, 1, 24 * HOUR);
+      if (once === null) return;
+      // Over another budget, the once-a-day slot goes back, so a later try can still send the heads-up.
+      if (opts.noticeBudget && !(await opts.noticeBudget())) return void (await handBack(once));
+      if (!(await accountEmailAllowed())) return;
       await sendMail({
         userId: owner.id,
         audience: "receiver",

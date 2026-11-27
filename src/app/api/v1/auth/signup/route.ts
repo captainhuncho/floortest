@@ -1,5 +1,5 @@
 import { body, fail, json } from "@/lib/api-v1";
-import { isDeviceId, sendAppCode } from "@/lib/app-email-code";
+import { appEmailSlot, isDeviceId, sendAppCode } from "@/lib/app-email-code";
 import { hashPassword } from "@/lib/auth";
 import { breachedError } from "@/lib/breached";
 import { createAccount, INVITE_ONLY, TAKEN } from "@/lib/create-account";
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
   // The shared daily cap counts only sign-ups that got this far, and gives the slot back when one is refused.
   const slot = await claim("app_signup_all", "all", APP_SIGNUP_CAPS.allDay, DAY);
   if (slot === null) return fail("Sign-up is busy right now. Try again later.", 429);
-  const r = await createAccount(form, { email, firstName, lastName, handle, name, passwordHash: await hashPassword(password), verified: false });
+  const r = await createAccount(form, { email, firstName, lastName, handle, name, passwordHash: await hashPassword(password), verified: false }, { noticeBudget: appEmailSlot });
   // An email that already has an account gets the same reply as a new one; its owner gets the quiet note instead.
   if ("error" in r) {
     if (r.error === TAKEN) return json(CHECK_EMAIL, 202);

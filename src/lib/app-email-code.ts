@@ -29,6 +29,12 @@ export const APP_CODE_CAPS = {
 } as const;
 
 /**
+ * Takes one of the day's app email slots (confirmation codes and the "someone tried to sign up with your email"
+ * heads-up from the app share it). False once the day's total is used.
+ */
+export const appEmailSlot = () => allow("app_code_all", "all", APP_CODE_CAPS.allDay, 24 * HOUR);
+
+/**
  * Stores a code for this install and emails it, after the answer has gone back so timing tells nothing. Nothing is sent
  * while this install still has a live code (it keeps its tries), or past the caps for the account, the connection
  * (`ip`, read by the route while the request is live) or all app confirmations.
@@ -41,7 +47,7 @@ export function sendAppCode(userId: number, deviceId: string, ip: string) {
     if (!(await allow("app_code_hour", String(userId), APP_CODE_CAPS.hour, HOUR))) return;
     if (!(await allow("app_code_day", String(userId), APP_CODE_CAPS.day, 24 * HOUR))) return;
     if (!(await allow("app_code_ip", ip, APP_CODE_CAPS.ipDay, 24 * HOUR))) return;
-    if (!(await allow("app_code_all", "all", APP_CODE_CAPS.allDay, 24 * HOUR))) return;
+    if (!(await appEmailSlot())) return;
     if (!(await accountEmailAllowed())) return;
     const code = await storeSignInCode(userId, key(deviceId));
     if (!code) return;
