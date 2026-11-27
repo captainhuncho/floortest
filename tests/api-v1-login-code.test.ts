@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { testDataDir } from "./test-db";
-import { inRequest } from "./request-scope";
+import { form, inRequest, type Jar } from "./request-scope";
 
 // App sign-in with an emailed code (board #150): the website's /login/code rules through /api/v1/auth/code, the same
 // answer whether or not the email has an account, and the authenticator step still applies.
@@ -45,10 +45,10 @@ async function user({ verified = true } = {}) {
 }
 
 /** The emailed code is stored after the answer; set it to one the test knows, for this install's sign-in codes. */
-async function knownCode(userId: number, deviceId: string, code = "123456") {
+async function knownCode(userId: number, deviceId: string, code = "123456", prefix = "app-login:") {
   const { q } = await import("../src/lib/db");
   const { env } = await import("../src/lib/env");
-  const requester = crypto.createHash("sha256").update(`app-login:${deviceId}`).digest("hex");
+  const requester = crypto.createHash("sha256").update(`${prefix}${deviceId}`).digest("hex");
   const hash = crypto.createHmac("sha256", env.secret).update(`${userId}:${code}`).digest("hex");
   let set = 0;
   for (let i = 0; i < 50 && !set; i++) {
@@ -161,16 +161,25 @@ test("with two-step on, the code alone gives no tokens: a single-use ticket and 
   assert.equal((await post("code/verify", { ticket: "made-up", code: totp() })).status, 401);
 });
 
-test("a suspended account gets no tokens", async () => {
+test("a suspended account gets 403 and no tokens, also when suspended after the ticket", async () => {
   const { q, now } = await import("../src/lib/db");
   const u = await user();
-  await q.run("UPDATE users SET suspended_at = ? WHERE id = ?", now(), u.id);
   const { deviceId, pass } = await asked(u.email);
-  await new Promise((r) => setTimeout(r, 100));
-  const code = (await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ?", u.id)) ? await knownCode(u.id, deviceId) : "123456";
+  const code = await knownCode(u.id, deviceId);
+  await q.run("UPDATE users SET suspended_at = ? WHERE id = ?", now(), u.id);
   const r = await post("code/verify", { email: u.email, deviceId, pass, code });
-  assert.notEqual(r.status, 200);
+  assert.equal(r.status, 403);
   assert.equal(r.json.accessToken, undefined);
+
+  const v = await user();
+  const totp = await totpOn(v.id);
+  const a = await asked(v.email);
+  const first = await post("code/verify", { email: v.email, deviceId: a.deviceId, pass: a.pass, code: await knownCode(v.id, a.deviceId) });
+  assert.equal(first.json.needsCode, true);
+  await q.run("UPDATE users SET suspended_at = ? WHERE id = ?", now(), v.id);
+  const late = await post("code/verify", { ticket: first.json.ticket, code: totp() });
+  assert.equal(late.status, 403);
+  assert.equal(late.json.accessToken, undefined);
 });
 
 test("the first code on an unconfirmed account confirms it and clears what its creator set up", async () => {
@@ -216,4 +225,57 @@ test("bad input is refused before anything is counted", async () => {
   assert.equal((await post("code", { email: "not-an-email", deviceId: device() })).status, 400);
   assert.equal((await post("code", { email: "a@example.test", deviceId: "short" })).status, 400);
   assert.equal((await post("code/verify", { email: "a@example.test", deviceId: "short", pass: "x", code: "123456" })).status, 401);
+});
+
+test("an email-confirmation code can't be spent on the sign-in route", async () => {
+  const { storeSignInCode } = await import("../src/lib/sign-in-code");
+  const u = await user();
+  const { deviceId, pass } = await asked(u.email);
+  await knownCode(u.id, deviceId, "123456");
+  // The install's confirmation code (stored under its own key) with a different value.
+  assert.ok(await storeSignInCode(u.id, `app:${deviceId}`));
+  const confirmation = await knownCode(u.id, deviceId, "654321", "app:");
+  const r = await post("code/verify", { email: u.email, deviceId, pass, code: confirmation });
+  assert.equal(r.status, 401);
+  assert.equal(r.json.accessToken, undefined);
+});
+
+test("wrong authenticator codes after the emailed code meet the two-step hold, with no tokens", async () => {
+  const u = await user();
+  await totpOn(u.id);
+  const { deviceId, pass } = await asked(u.email);
+  const first = await post("code/verify", { email: u.email, deviceId, pass, code: await knownCode(u.id, deviceId) });
+  const ticket = first.json.ticket as string;
+  let held: { status: number; json: Record<string, unknown> } | null = null;
+  for (let i = 0; i < 12 && !held; i++) {
+    const r = await post("code/verify", { ticket, code: "000000" });
+    assert.equal(r.json.accessToken, undefined);
+    if (r.status === 429) held = r;
+    else assert.equal(r.status, 401);
+  }
+  assert.ok(held, "a hold starts");
+  assert.ok(Number(held!.json.holdLeft) > 0, "the hold says how long");
+  assert.equal(held!.json.needsCode, true);
+});
+
+test("the website and the app count wrong codes in the same per-email and per-connection buckets", async () => {
+  const { q } = await import("../src/lib/db");
+  const { verifyLoginCode, requestLoginCode } = await import("../src/app/(auth)/actions");
+  const count = async (bucket: string, key: string) => Number((await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = ? AND key = ?", bucket, key))!.n);
+  const u = await user();
+  const ip = "203.0.113.150";
+  // App: one wrong try.
+  const { deviceId, pass } = await asked(u.email);
+  await knownCode(u.id, deviceId);
+  assert.equal((await post("code/verify", { email: u.email, deviceId, pass, code: "000000" }, ip)).status, 401);
+  const afterApp = { email: await count("login_code_guess", u.email), ip: await count("login_code_verify_ip", ip) };
+  assert.equal(afterApp.email, 1);
+  assert.equal(afterApp.ip, 1);
+  // Website: one wrong try from the same connection for the same email.
+  const jar = new Map() as Jar;
+  await inRequest(jar, ip, () => requestLoginCode(undefined, form({ email: u.email })));
+  const out = (await inRequest(jar, ip, () => verifyLoginCode(undefined, form({ code: "000000" })))).answer as { error?: string };
+  assert.ok(out?.error, "wrong code refused on the website");
+  assert.equal(await count("login_code_guess", u.email), afterApp.email + 1, "same per-email bucket");
+  assert.equal(await count("login_code_verify_ip", ip), afterApp.ip + 1, "same per-connection bucket");
 });
