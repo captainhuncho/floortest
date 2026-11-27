@@ -243,8 +243,7 @@ test("any detail that doesn't fit gets one fixed 400, before any cap, and writes
     const email = freshEmail();
     const r = await join({ email, ...extra });
     assert.equal(r.status, 400, JSON.stringify(extra));
-    assert.deepEqual(r.json, CHECK);
-    assert.ok(!JSON.stringify(r.json).includes(String(Object.values(extra)[0]).slice(0, 8)), "never repeats the value");
+    assert.deepEqual(r.json, CHECK, "the one fixed answer, so nothing sent comes back");
     assert.equal(await entry(email), undefined);
     assert.equal(await count("app_waitlist_email", email), 0, "no cap counted");
   }
