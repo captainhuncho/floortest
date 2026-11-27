@@ -17,7 +17,7 @@ type State = "checking" | "done" | "outside";
  * address, storage or the console. On an error or an expired check, "Try again" reloads the page for a fresh one.
  */
 export function HumanCheck({ siteKey }: { siteKey: string | null }) {
-  const form = useRef<HTMLFormElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<State>("checking");
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function HumanCheck({ siteKey }: { siteKey: string | null }) {
         clearInterval(timer);
         return setState("outside");
       }
-      const field = form.current?.querySelector<HTMLInputElement>('input[name="cf-turnstile-response"]');
+      const field = box.current?.querySelector<HTMLInputElement>('input[name="cf-turnstile-response"]');
       const token = field?.value ?? "";
       if (sent || !token || token.length > TOKEN_MAX) return;
       sent = true;
@@ -44,7 +44,8 @@ export function HumanCheck({ siteKey }: { siteKey: string | null }) {
   if (state === "outside") return <p className="text-sm">Open this from the FloorTest app.</p>;
 
   return (
-    <form ref={form} onSubmit={(e) => e.preventDefault()} className="flex flex-col items-center gap-5">
+    // A plain container, not a form: nothing here can be submitted, so nothing can land in the address.
+    <div ref={box} className="flex flex-col items-center gap-5">
       <h1 className="text-xl">Confirm you&rsquo;re human</h1>
       <p className="text-sm">{state === "done" ? "Done. Signing you in…" : "This takes a moment. If a box appears, tap it."}</p>
       <Turnstile siteKey={siteKey} action="auth" theme="auto" eager />
@@ -53,6 +54,6 @@ export function HumanCheck({ siteKey }: { siteKey: string | null }) {
           Try again
         </button>
       )}
-    </form>
+    </div>
   );
 }
