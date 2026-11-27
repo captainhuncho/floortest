@@ -38,6 +38,7 @@ struct WaitlistView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 BackHeader(onBack: flow.done == nil ? onBack : nil)
@@ -55,6 +56,18 @@ struct WaitlistView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: flow.done)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Scrolls just enough to keep the whole focused box above the keyboard, also in landscape on the smallest phone.
+        .onChange(of: focused) { field in
+            guard let field else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(field) }
+            }
+        }
+        // The first keyboard can arrive after that scroll (the email field is focused on appear).
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            guard let field = focused else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(field) }
+        }
         .background(Color.boothBlack.ignoresSafeArea())
         .onAppear { if !UIAccessibility.isVoiceOverRunning && flow.done == nil { focused = .email } }
         .onChange(of: flow.error) { error in
@@ -64,6 +77,7 @@ struct WaitlistView: View {
             guard done != nil else { return }
             UIAccessibility.post(notification: .announcement, argument: WaitlistEntry.doneTitle)
             doneFocused = true
+        }
         }
     }
 
@@ -82,6 +96,7 @@ struct WaitlistView: View {
                     .onSubmit { focused = .name }
                     .accessibilityLabel("Email")
             }
+            .id(Field.email)
             FieldBox(label: "Name or artist name") {
                 TextField("", text: $flow.form.name)
                     .textContentType(.name).textInputAutocapitalization(.words).autocorrectionDisabled()
@@ -89,27 +104,41 @@ struct WaitlistView: View {
                     .onSubmit { focused = .handle }
                     .accessibilityLabel("Name or artist name")
             }
+            .id(Field.name)
             FieldBox(label: "What do you do?") {
-                Picker("What do you do?", selection: $flow.form.role) {
-                    Text("Choose one").tag("")
-                    ForEach(WaitlistEntry.roles, id: \.self) { Text($0).tag($0) }
+                // A Menu around an inline Picker, so the label lines up with the text in the other fields.
+                Menu {
+                    Picker("What do you do?", selection: $flow.form.role) {
+                        Text("Choose one").tag("")
+                        ForEach(WaitlistEntry.roles, id: \.self) { Text($0).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(flow.form.role.isEmpty ? "Choose one" : flow.form.role)
+                            .foregroundStyle(flow.form.role.isEmpty ? Color.faint : Color.bone)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(Color.faint)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .contentShape(Rectangle())
                 }
-                .pickerStyle(.menu)
-                .tint(Color.bone)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("What do you do?")
+                .accessibilityValue(flow.form.role.isEmpty ? "Choose one" : flow.form.role)
             }
             FieldBox(label: "The link you'd like") {
                 HStack(spacing: 0) {
                     Text("\(APIClient.shared.host ?? "floortest.app")/").foregroundStyle(Color.faint)
-                        .lineLimit(1).layoutPriority(-1)
+                        .lineLimit(1).truncationMode(.head)
                         .accessibilityHidden(true)
                     TextField("", text: Binding(get: { flow.form.handle }, set: { flow.form.handle = WaitlistEntry.cleanHandle($0) }))
+                        .frame(minWidth: 96)
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .focused($focused, equals: .handle).submitLabel(.next)
                         .onSubmit { focused = .link }
                         .accessibilityLabel("The link you'd like")
                 }
             }
+            .id(Field.handle)
             FieldBox(label: "Instagram, SoundCloud or site (optional)") {
                 TextField("", text: $flow.form.link)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -117,6 +146,7 @@ struct WaitlistView: View {
                     .onSubmit { Task { await flow.send() } }
                     .accessibilityLabel("Instagram, SoundCloud or site, optional")
             }
+            .id(Field.link)
             if let error = flow.error {
                 Text(error).font(.footnote).foregroundStyle(Color.danger)
                     .fixedSize(horizontal: false, vertical: true)
