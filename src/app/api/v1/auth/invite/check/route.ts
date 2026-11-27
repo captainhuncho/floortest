@@ -27,6 +27,8 @@ export async function POST(req: Request) {
   if (!b || !isDeviceId(b.deviceId)) return fail(UPDATE_APP, 400);
   const email = normalEmail(String(typeof b.email === "string" ? b.email : "").trim().slice(0, 200));
   const invite = typeof b.invite === "string" ? b.invite.trim().slice(0, APP_INVITE_MAX) : "";
+  // No email: nothing to look up, and no cap or count is spent on an empty key.
+  if (!email) return fail(INVITE_ONLY, 400);
   const ip = await requestIp();
   if (!(await allow("app_signup_ip", ip, APP_SIGNUP_CAPS.ipDay, DAY))) return fail("Too many sign-ups from this connection. Try again tomorrow.", 429);
   if (!(await allow("app_signup_email", email, APP_SIGNUP_CAPS.emailDay, DAY))) return fail("Too many tries with this email. Try again tomorrow.", 429);

@@ -154,6 +154,10 @@ test("with sign-up open the check says ok without looking anything up or countin
 test("bad bodies: not an object, no install id, too big", async () => {
   for (const body of ["[]", "{nope", '"x"']) assert.deepEqual((await call("invite/check", { body })).json, { error: "Update the app to sign up." });
   assert.equal((await check({ invite: "x", email: freshEmail() })).status, 400, "no install id");
+  const before = await fails("app_signup_email", "");
+  assert.deepEqual((await check({ invite: "x", email: "", deviceId: device() })).json, { error: INVITE_ONLY }, "no email");
+  assert.equal(await fails("app_signup_email", ""), before, "no cap spent on an empty email");
+  assert.equal(await fails("invite_fail_email", ""), 0);
   const big = JSON.stringify({ invite: "x".repeat(3000), email: freshEmail(), deviceId: device() });
   assert.equal((await call("invite/check", { body: big })).status, 413);
 });

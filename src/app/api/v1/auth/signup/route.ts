@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   // invite goes to createAccount, which counts a wrong one and applies the lockout (board #179). Only the personal
   // invite field is passed: never "team" or a proven email, so team invites finish on the website.
   const invite = typeof b.invite === "string" ? b.invite.trim().slice(0, APP_INVITE_MAX) : "";
-  if (!invite && !(await switchOn("open_signup"))) return fail(INVITE_ONLY, 400);
+  if (!invite && !(await switchOn("open_signup").catch(() => false))) return fail(INVITE_ONLY, 400);
   const firstName = text(b.firstName, 60);
   const lastName = text(b.lastName, 60);
   const handle = String(b.handle ?? "").trim().toLowerCase();
