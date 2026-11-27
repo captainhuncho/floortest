@@ -2,7 +2,8 @@ import SwiftUI
 
 struct FloorView: View {
     @EnvironmentObject var session: SessionStore
-    @StateObject var player = PlayerStore()
+    /// The menu's shared player, so one track plays at a time across tabs.
+    @EnvironmentObject var player: PlayerStore
     @State var tracks: [FloorTrack] = []; @State var error: String?; @State var loading = true; @State var refreshing = false
     var body: some View {
         NavigationStack {
@@ -38,33 +39,9 @@ struct FloorView: View {
                 .background(Color.boothBlack)
                 .navigationTitle("The Floor")
                 .toolbarBackground(Color.boothBlack, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink {
-                            SentView()
-                        } label: {
-                            Label("Sent", systemImage: "paperplane")
-                        }
-                        .accessibilityHint("Your sends and their receipts")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            player.stop(); Task { await session.signOut() }
-                        } label: {
-                            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                        }
-                        .accessibilityLabel("Sign out")
-                        .accessibilityHint("Ends this FloorTest session on this iPhone")
-                    }
-                }
-                .task {
-                    player.listenReporter = { trackID, event in
-                        _ = try? await session.access {
-                            try await APIClient.shared.reportListen(trackID: trackID, event: event, token: $0)
-                        }
-                    }
-                    await load(showLoading: true)
-                }
+                // Sent lives in Prepare & send and Sign out in Settings now (owner, 27 Nov).
+                .toolbar { TopRightButtons() }
+                .task { await load(showLoading: true) }
         }
     }
     func card(_ track: FloorTrack) -> some View {

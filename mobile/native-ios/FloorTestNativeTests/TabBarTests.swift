@@ -1,7 +1,8 @@
 import XCTest
 @testable import FloorTestNativeCore
 
-/// Queue direction D's rules: when a swipe decides, and Undo holding the decision before anything is sent.
+/// The menu (four tabs as the website's phone menu, Settings holding the rest) and Queue direction D's rules:
+/// when a swipe decides, and Undo holding the decision before anything is sent.
 final class TabBarTests: XCTestCase {
     private func track(_ id: Int) -> FloorTrack {
         FloorTrack(
@@ -70,5 +71,21 @@ final class TabBarTests: XCTestCase {
         var deck = QueueDeck()
         XCTAssertNil(deck.decide("kept"))
         XCTAssertNil(deck.pending)
+    }
+
+    func testTabsMatchTheWebsiteMenuInOrder() {
+        XCTAssertEqual(AppTab.allCases.map(\.title), ["Floor", "Collections", "Queue", "Prepare & send"])
+    }
+
+    func testSettingsHoldsTheRestAndKeepsSignOut() {
+        XCTAssertEqual(
+            SettingsItem.allCases.map(\.title),
+            ["Contacts", "Activity", "How it works", "Sign out"]
+        )
+        XCTAssertFalse(SettingsItem.allCases.map(\.title).contains("Send music"))
+    }
+
+    func testOnlySignOutHasANativeScreenInSettings() {
+        XCTAssertEqual(SettingsItem.allCases.filter(\.hasNativeScreen), [.signOut])
     }
 }
