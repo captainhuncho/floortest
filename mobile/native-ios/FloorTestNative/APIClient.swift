@@ -855,6 +855,35 @@ enum WaitlistEntry {
         String(raw.lowercased().filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
     }
 
+    /// Board #186: the server turns down the whole request, with one fixed line, when a detail doesn't fit. The app
+    /// checks the two a person can get wrong first, so the words land under the field that needs changing.
+    static let handleIssue = "Use 2 to 30 letters or numbers. It can't start with - or _."
+    static let linkIssue = "Enter a web address, like soundcloud.com/yourname."
+
+    /// The server's rule (src/app/api/v1/waitlist/route.ts): a letter or number first, then 1 to 29 more.
+    static func handleFits(_ cleaned: String) -> Bool {
+        cleaned.isEmpty || cleaned.range(of: #"^[a-z0-9][a-z0-9_-]{1,29}$"#, options: .regularExpression) != nil
+    }
+
+    /// An outside web address, as the server reads one (src/lib/safe-links.ts httpsLink): no spaces or backslashes,
+    /// http or https (added when there is no scheme), a host with a dot, no user name or password. The server stays the judge.
+    static func linkFits(_ cleaned: String) -> Bool {
+        if cleaned.isEmpty { return true }
+        if cleaned.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0.value < 0x20 || $0.value == 0x7f || $0 == "\\" }) { return false }
+        let hasScheme = cleaned.range(of: #"^[a-zA-Z][a-zA-Z0-9+.-]*:"#, options: .regularExpression) != nil
+            && cleaned.range(of: #"^[^:/]+:[0-9]+(/|$)"#, options: .regularExpression) == nil
+        guard let url = URLComponents(string: hasScheme ? cleaned : "https://\(cleaned)"),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host, host.contains("."), url.user == nil, url.password == nil else { return false }
+        return true
+    }
+
+    /// The words for each detail that wouldn't be taken, nil when it fits. Checked on the cleaned form, as sent.
+    static func detailIssues(_ form: WaitlistForm) -> (handle: String?, link: String?) {
+        let c = form.cleaned
+        return (handleFits(c.handle) ? nil : handleIssue, linkFits(c.link) ? nil : linkIssue)
+    }
+
     /// The red line under the field for a failed try.
     static func message(for error: Error) -> String {
         if error is URLError { return offline }
@@ -871,9 +900,12 @@ struct WaitlistForm: Encodable, Equatable, Sendable {
     var link = ""
     var deviceId = ""
 
-    /// Trimmed, with the website's lengths (name 100, link 200) and the link name cleaned.
+    /// Trimmed, with the website's lengths (name 100, link 200) and the link name cleaned. Lengths count code points,
+    /// as the server does (Array.from), so an emoji never pushes a name over.
     var cleaned: WaitlistForm {
-        func trim(_ s: String, _ max: Int) -> String { String(s.trimmingCharacters(in: .whitespacesAndNewlines).prefix(max)) }
+        func trim(_ s: String, _ max: Int) -> String {
+            String(String.UnicodeScalarView(s.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.prefix(max)))
+        }
         return WaitlistForm(email: trim(email, 200), name: trim(name, 100),
                             role: WaitlistEntry.roles.contains(role) ? role : "",
                             handle: WaitlistEntry.cleanHandle(handle), link: trim(link, 200), deviceId: deviceId)

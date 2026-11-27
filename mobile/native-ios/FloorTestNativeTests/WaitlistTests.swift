@@ -137,8 +137,41 @@ final class WaitlistEntryTests: XCTestCase {
         XCTAssertEqual(long.link.count, 200)
     }
 
+    func testLinkNameMustFitTheServersRule() {
+        XCTAssertTrue(WaitlistEntry.handleFits(""))
+        XCTAssertTrue(WaitlistEntry.handleFits("djkofi_1-"))
+        XCTAssertTrue(WaitlistEntry.handleFits("ab"))
+        XCTAssertFalse(WaitlistEntry.handleFits("a"))
+        XCTAssertFalse(WaitlistEntry.handleFits("_kofi"))
+        XCTAssertFalse(WaitlistEntry.handleFits("-kofi"))
+    }
+
+    func testLinkMustBeAWebAddressLikeTheServerReadsIt() {
+        for good in ["", "soundcloud.com/kofi", "https://instagram.com/djkofi", "http://kofi.example", "example.com:8080/x"] {
+            XCTAssertTrue(WaitlistEntry.linkFits(good), good)
+        }
+        for bad in ["@djkofi", "djkofi", "javascript:alert(1)", "mailto:a@b.co", "soundcloud.com/ko fi", "https://me:pw@example.com", #"example.com\x"#] {
+            XCTAssertFalse(WaitlistEntry.linkFits(bad), bad)
+        }
+    }
+
+    func testADetailThatWouldNotFitGetsWordsForItsOwnField() {
+        let both = WaitlistEntry.detailIssues(WaitlistForm(email: "dj@example.com", handle: "_kofi", link: "@djkofi"))
+        XCTAssertEqual(both.handle, WaitlistEntry.handleIssue)
+        XCTAssertEqual(both.link, WaitlistEntry.linkIssue)
+        let fine = WaitlistEntry.detailIssues(WaitlistForm(email: "dj@example.com", handle: "DJ Kofi", link: " soundcloud.com/kofi "))
+        XCTAssertNil(fine.handle)
+        XCTAssertNil(fine.link)
+    }
+
+    func testNameIsCutByCodePointsLikeTheServer() {
+        let name = String(repeating: "🇬🇭", count: 60) // 120 code points, 60 characters
+        XCTAssertEqual(WaitlistForm(email: "a@b.co", name: name).cleaned.name.unicodeScalars.count, 100)
+    }
+
     func testNoExclamationMarksOrBrackets() {
-        for line in [WaitlistEntry.title, WaitlistEntry.intro, WaitlistEntry.offline, WaitlistEntry.doneTitle] {
+        for line in [WaitlistEntry.title, WaitlistEntry.intro, WaitlistEntry.offline, WaitlistEntry.doneTitle,
+                     WaitlistEntry.handleIssue, WaitlistEntry.linkIssue] {
             XCTAssertFalse(line.contains("!"), line)
             XCTAssertFalse(line.contains("["), line)
         }

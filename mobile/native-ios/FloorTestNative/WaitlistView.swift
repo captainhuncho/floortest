@@ -3,7 +3,15 @@ import SwiftUI
 /// The waitlist form's state (#168 slice 2). It lives with the Create-an-account sheet, so Back keeps the typed email.
 @MainActor
 final class WaitlistFlow: ObservableObject {
-    @Published var form = WaitlistForm()
+    @Published var form = WaitlistForm() {
+        didSet {
+            if form.handle != oldValue.handle { handleIssue = nil }
+            if form.link != oldValue.link { linkIssue = nil }
+        }
+    }
+    /// Words under the link-name or link field when that detail wouldn't be taken (board #186).
+    @Published var handleIssue: String?
+    @Published var linkIssue: String?
     @Published var error: String?
     @Published var working = false
     /// The server's words once the email is on the list.
@@ -13,6 +21,8 @@ final class WaitlistFlow: ObservableObject {
 
     func send() async {
         guard canSend else { return }
+        (handleIssue, linkIssue) = WaitlistEntry.detailIssues(form)
+        guard handleIssue == nil, linkIssue == nil else { return }
         working = true; error = nil
         defer { working = false }
         do {
@@ -72,6 +82,16 @@ struct WaitlistView: View {
         .onAppear { if !UIAccessibility.isVoiceOverRunning && flow.done == nil { focused = .email } }
         .onChange(of: flow.error) { error in
             if let error { UIAccessibility.post(notification: .announcement, argument: error) }
+        }
+        .onChange(of: flow.handleIssue) { issue in
+            guard let issue else { return }
+            UIAccessibility.post(notification: .announcement, argument: issue)
+            focused = .handle
+        }
+        .onChange(of: flow.linkIssue) { issue in
+            guard let issue else { return }
+            UIAccessibility.post(notification: .announcement, argument: issue)
+            if flow.handleIssue == nil { focused = .link }
         }
         .onChange(of: flow.done) { done in
             guard done != nil else { return }
@@ -139,6 +159,7 @@ struct WaitlistView: View {
                 }
             }
             .id(Field.handle)
+            if let issue = flow.handleIssue { issueLine(issue) }
             FieldBox(label: "Instagram, SoundCloud or site (optional)") {
                 TextField("", text: $flow.form.link)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -147,6 +168,7 @@ struct WaitlistView: View {
                     .accessibilityLabel("Instagram, SoundCloud or site, optional")
             }
             .id(Field.link)
+            if let issue = flow.linkIssue { issueLine(issue) }
             if let error = flow.error {
                 Text(error).font(.footnote).foregroundStyle(Color.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -161,6 +183,12 @@ struct WaitlistView: View {
             .disabled(!flow.canSend)
         }
         .disabled(flow.working)
+    }
+
+    private func issueLine(_ words: String) -> some View {
+        Text(words).font(.footnote).foregroundStyle(Color.danger)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, -12)
     }
 
     private func finished(_ words: String) -> some View {
