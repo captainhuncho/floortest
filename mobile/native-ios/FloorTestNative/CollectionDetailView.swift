@@ -1,0 +1,90 @@
+import SwiftUI
+
+/// One collection's tracks, newest first. Tap a track to play or pause it on the shared player.
+struct CollectionDetailView: View {
+    let summary: CollectionSummary
+    @EnvironmentObject var session: SessionStore
+    @EnvironmentObject var player: PlayerStore
+    @State private var tracks: [CollectionDetail.Track]?
+    @State private var failed = false
+    @State private var playError: String?
+
+    var body: some View {
+        List {
+            Section {
+                Text(summary.summary).font(.footnote).foregroundStyle(Color.faint)
+                    .listRowBackground(Color.boothBlack)
+                if let playError {
+                    Text(playError).font(.footnote).foregroundStyle(Color.danger)
+                        .listRowBackground(Color.boothBlack)
+                }
+            }
+            if let tracks {
+                if tracks.isEmpty {
+                    Text("Nothing in this collection yet.").foregroundStyle(Color.mute)
+                        .listRowBackground(Color.boothBlack)
+                } else {
+                    ForEach(tracks) { t in
+                        Button { Task { await play(t) } } label: { row(t) }
+                            .listRowBackground(Color.boothCard)
+                    }
+                }
+            } else if failed {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("This collection couldn't load. Check your connection and try again.")
+                        .foregroundStyle(Color.mute)
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(FloorButtonStyle(prominent: false))
+                }
+                .listRowBackground(Color.boothBlack)
+            } else {
+                ForEach(0..<4, id: \.self) { _ in CollectionSkeletonRow().listRowBackground(Color.boothCard) }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.boothBlack)
+        .navigationTitle(summary.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        .refreshable { await load() }
+        .task { if tracks == nil { await load() } }
+    }
+
+    private func row(_ t: CollectionDetail.Track) -> some View {
+        let isPlaying = player.trackID == t.id && player.playing
+        return HStack(spacing: 12) {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .foregroundStyle(Color.cueLimeText)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(t.title).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
+                Text(t.artist).font(.subheadline).foregroundStyle(Color.mute).lineLimit(1)
+                Text("\(t.decisionLabel) · from \(t.sender)").font(.footnote).foregroundStyle(Color.faint).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(isPlaying ? "Pauses this track" : "Starts this track")
+    }
+
+    private func load() async {
+        do {
+            let detail = try await session.access { try await APIClient.shared.collection(id: summary.id, token: $0) }
+            tracks = detail.tracks
+            failed = false
+        } catch {
+            if tracks == nil { failed = true }
+        }
+    }
+
+    private func play(_ t: CollectionDetail.Track) async {
+        do {
+            let url = try await session.access { try await APIClient.shared.audioURL(trackID: t.id, token: $0) }
+            player.toggle(t.floorTrack, url: url)
+            playError = nil
+        } catch {
+            playError = "That track couldn't play. Try again."
+        }
+    }
+}
