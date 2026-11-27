@@ -41,6 +41,8 @@ final class SessionStore: ObservableObject {
     @Published var humanCheckShown = false
     /// Set by a sign-in made in the app; Continue clears it.
     @Published var welcomeBack: WelcomeBack.Greeting?
+    /// A sign-in met the Terms first: the greeting is asked for once they're ticked.
+    private var greetAfterTerms = false
     private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
 
@@ -96,7 +98,7 @@ final class SessionStore: ObservableObject {
             welcomeBack = try await WelcomeBack.afterSignIn(core, .shared)
         } catch {
             termsNeeded = true // afterSignIn throws only termsNeeded
-            welcomeBack = WelcomeBack.Greeting(firstName: nil, joinedAt: nil)
+            greetAfterTerms = true
         }
     }
 
@@ -121,7 +123,10 @@ final class SessionStore: ObservableObject {
     private func terms(_ step: () async throws -> TermsScreen) async -> TermsScreen {
         let screen = (try? await step()) ?? .blocked(TermsFlow.unreadable)
         await sync()
-        if screen == .done { termsNeeded = false }
+        if screen == .done {
+            if greetAfterTerms { greetAfterTerms = false; await greet() }
+            termsNeeded = false
+        }
         return screen
     }
 
@@ -129,12 +134,22 @@ final class SessionStore: ObservableObject {
         isSignedIn = false
         termsNeeded = false
         welcomeBack = nil
+        greetAfterTerms = false
         let ended = await core.signOut()
         isSignedIn = false
         error = ended ? nil : "Signed out on this iPhone. FloorTest couldn't be reached, so the old sign-in ends when it expires."
     }
 
-    private func sync() async { isSignedIn = await core.isSignedIn }
+    /// A sign-in that ended here (a refused refresh: the Keychain is already clear) drops everything tied to it; the
+    /// Floor stops its player as it goes. No logout call and no retry.
+    private func sync() async {
+        isSignedIn = await core.isSignedIn
+        if !isSignedIn {
+            termsNeeded = false
+            welcomeBack = nil
+            greetAfterTerms = false
+        }
+    }
 }
 
 /// Until the Keychain has been read: the iOS launch screen's look (the crest on the page colour, both themes), so the

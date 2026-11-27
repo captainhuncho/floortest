@@ -46,14 +46,14 @@ final class WelcomeBackTests: XCTestCase {
         XCTAssertEqual(log.count("/api/v1/me"), 1)
     }
 
-    func testMeFailingStillGreetsWithoutAName() async throws {
+    func testMeFailingSkipsTheGreeting() async throws {
         let core = SessionCore(api: api, store: MemoryTokenStore(saved))
         server(meStatus: 500, #"{"error":"down"}"#)
         _ = await core.loadSaved()
 
         let greeting = try await WelcomeBack.afterSignIn(core, api)
 
-        XCTAssertEqual(greeting, WelcomeBack.Greeting(firstName: nil, joinedAt: nil))
+        XCTAssertNil(greeting, "the greeting comes only from a successful /me")
         let signedIn = await core.isSignedIn
         XCTAssertTrue(signedIn)
     }
@@ -120,6 +120,50 @@ final class WelcomeBackTests: XCTestCase {
         let signedIn = await core.isSignedIn
         XCTAssertTrue(signedIn)
         XCTAssertEqual(store.current, saved)
+    }
+
+    func testOfflineAtLaunchKeepsTheTokens() async {
+        let store = MemoryTokenStore(saved)
+        let core = SessionCore(api: api, store: store)
+        MockURLProtocol.handler = { [log] request in
+            log!.add(request.url!.path)
+            throw URLError(.notConnectedToInternet)
+        }
+        _ = await core.loadSaved()
+
+        await core.refreshSaved()
+
+        let signedIn = await core.isSignedIn
+        XCTAssertTrue(signedIn)
+        XCTAssertEqual(store.current, saved)
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 1, "tried once, no retry")
+    }
+
+    /// The launch refresh and a Floor call meeting a 401 at the same moment send the refresh token once.
+    func testAFloor401AndTheLaunchRefreshShareOneRefresh() async throws {
+        let store = MemoryTokenStore(saved)
+        let core = SessionCore(api: api, store: store)
+        MockURLProtocol.handler = { [log, fresh] request in
+            log!.add(request.url!.path)
+            if request.url!.path == "/api/v1/auth/refresh" { return Self.reply(request, 200, fresh) }
+            let bearer = request.value(forHTTPHeaderField: "Authorization")
+            return bearer == "Bearer new" ? Self.reply(request, 200, #"{"firstName":"Ama"}"#) : Self.reply(request, 401, #"{"error":"expired"}"#)
+        }
+        _ = await core.loadSaved()
+
+        async let background: Void = core.refreshSaved()
+        async let floor = core.access { [api] in try await api!.me(token: $0) }
+        let (_, me) = try await (background, floor)
+
+        XCTAssertEqual(me.firstName, "Ama")
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 1, "never two refreshes with the same token")
+        XCTAssertEqual(store.current?.refreshToken, "r-new")
+    }
+
+    func testTheAPISessionKeepsNoCache() {
+        let configuration = APIClient.uncachedSession().configuration
+        XCTAssertNil(configuration.urlCache, "no /api/v1 response is cached in memory or on disk")
+        XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
     }
 
     func testJoinedAtReadsMillisecondsStringsAndISODates() throws {

@@ -5,6 +5,12 @@ struct FloorView: View {
     @StateObject var player = PlayerStore()
     @State var tracks: [FloorTrack] = []; @State var error: String?; @State var loading = true; @State var refreshing = false
     var body: some View {
+        // Leaving the Floor (signed out, or a refused refresh) stops the sound and clears the lock screen. On the whole
+        // stack, so opening a screen inside the Floor doesn't stop it.
+        floor.onDisappear { player.stop() }
+    }
+
+    private var floor: some View {
         NavigationStack {
             ScrollView {
                 Group {

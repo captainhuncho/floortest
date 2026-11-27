@@ -79,7 +79,16 @@ actor APIClient {
     /// Shown when the check is closed, or still asked for after the one retry.
     static let tooManyTriesMessage = "Too many wrong tries. Wait 15 minutes, then try again, or reset your password."
 
-    init(session: URLSession = .shared, baseURL: URL? = nil) {
+    /// The API's session keeps nothing: no URL cache in memory or on disk, so no track list, name or email outlives the
+    /// call. The sign-in itself lives only in the Keychain.
+    static func uncachedSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }
+
+    init(session: URLSession = APIClient.uncachedSession(), baseURL: URL? = nil) {
         self.session = session
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
     }

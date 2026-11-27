@@ -36,23 +36,23 @@ struct Me: Decodable, Equatable, Sendable {
 }
 
 /// Welcome back (owner, 27 Nov): once, right after a sign-in made in the app ("I have an account"). Never on a launch
-/// with a saved sign-in, never signed out. If /me can't be read, it greets without a name.
+/// with a saved sign-in, never signed out. If /me can't be read, it is skipped.
 enum WelcomeBack {
     struct Greeting: Equatable, Sendable {
         let firstName: String?
         let joinedAt: Date?
     }
 
-    /// Reads /me after a sign-in. Throws only termsNeeded (Terms come first, then this greeting); any other failure
-    /// greets without a name rather than holding the person up.
-    static func afterSignIn(_ core: SessionCore, _ api: APIClient) async throws -> Greeting {
+    /// Reads /me after a sign-in. The greeting comes only from a successful /me: any other failure returns nil and
+    /// the Floor opens without one. Throws termsNeeded, so the Terms come first (the greeting is asked again after).
+    static func afterSignIn(_ core: SessionCore, _ api: APIClient) async throws -> Greeting? {
         do {
             let me = try await core.access { try await api.me(token: $0) }
             return Greeting(firstName: me.firstName, joinedAt: me.joinedAt)
         } catch FloorTestError.termsNeeded {
             throw FloorTestError.termsNeeded
         } catch {
-            return Greeting(firstName: nil, joinedAt: nil)
+            return nil
         }
     }
 
