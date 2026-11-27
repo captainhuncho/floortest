@@ -487,3 +487,55 @@ enum LegalLine {
         return line
     }
 }
+
+/// The ways in behind "I have an account" (owner, 27 Nov), in his order. Apple and Google are placeholders until
+/// his developer setup is done (no SDK, no entitlement, no server work); passkeys wait for phase 2 (#147). The
+/// emailed code joins between Email and Passkey when its screens ship (#151).
+enum SignInChoice: CaseIterable, Identifiable {
+    // Google is left out of the app (owner, 27 Nov).
+    case apple, password, passkey
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .apple: "Sign in with Apple"
+        case .password: "Sign in with Email"
+        case .passkey: "Sign in with Passkey"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .apple: "apple.logo"
+        case .password: "envelope"
+        case .passkey: "person.badge.key"
+        }
+    }
+    /// The pill on a row that can't be used yet; nil means the row works.
+    var pill: String? {
+        switch self {
+        case .apple: "Soon"
+        case .passkey: "Phase 2"
+        case .password: nil
+        }
+    }
+    var available: Bool { pill == nil }
+}
+
+/// The second step after the password when two-step is on (#149): the 6-digit code from an authenticator app, or
+/// one of the account's recovery codes (ten letters and digits, issued as "abcde-fghjk"). The server takes either.
+enum AuthenticatorCode {
+    static let length = 6
+    static let recoveryLength = 10
+
+    /// Authenticator code: ASCII digits only, at most six, so a pasted "123 456" still works.
+    /// Recovery code: ASCII letters and digits, lower-cased, at most ten, shown with the dash after five.
+    static func clean(_ raw: String, recovery: Bool = false) -> String {
+        guard recovery else { return String(raw.filter { $0.isASCII && $0.isNumber }.prefix(length)) }
+        let kept = raw.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(recoveryLength)
+        return kept.count > 5 ? "\(kept.prefix(5))-\(kept.dropFirst(5))" : String(kept)
+    }
+
+    static func isComplete(_ code: String, recovery: Bool = false) -> Bool {
+        clean(code, recovery: recovery) == code && code.count == (recovery ? recoveryLength + 1 : length)
+    }
+}
