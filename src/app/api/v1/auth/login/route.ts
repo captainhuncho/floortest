@@ -5,7 +5,7 @@ import { body, fail, json } from "@/lib/api-v1";
 import { q } from "@/lib/db";
 import { HUMAN_CHECK_AFTER, HUMAN_MESSAGE, humanCheck, recentFailures } from "@/lib/human-check";
 import { record, requestIp } from "@/lib/ratelimit";
-import { checkSecondFactor } from "@/lib/security";
+import { appSignInAlert, checkSecondFactor } from "@/lib/security";
 import { normalEmail } from "@/lib/email-normal";
 import { afterRightPassword, claimTry, holdAnswer, loginLocked, passwordHold, recordLoginFailure } from "@/lib/login-limits";
 import { alertGuessedAccount } from "@/lib/login-alert";
@@ -62,6 +62,7 @@ export async function POST(req: Request) {
   await afterRightPassword("login", email, ip, attempt);
   if (u.suspended_at) return fail("This account is suspended.", 403);
   await upgradePasswordHash(u.id, password, u.password_hash);
+  let how = "password";
   if (u.totp_enabled_at) {
     const code = String(b.code ?? "").trim().slice(0, 20);
     if (!code) return fail("Enter the code from your authenticator app.", 401, { needsCode: true });
@@ -73,6 +74,7 @@ export async function POST(req: Request) {
       await record("login_fail_email", email);
       return fail("That code didn't work.", 401, { needsCode: true });
     }
+    how = tried.result === "code" ? "password and two-step" : "password and recovery code";
   }
   // No app tokens for an unconfirmed email (board #122): a code goes to the inbox, for this install only, and
   // /api/v1/auth/verify turns it into tokens. Nobody is locked out: whoever can read the inbox gets in.
@@ -83,5 +85,6 @@ export async function POST(req: Request) {
   }
   const tokens = await issueAppSession(u.id, String(b.device ?? "FloorTest app").slice(0, 100));
   await audit(u.id, "signed_in", "with the app");
+  await appSignInAlert(u.id, how);
   return json(tokens);
 }
