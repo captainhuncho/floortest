@@ -23,14 +23,16 @@ enum WelcomeStory {
 }
 
 /// Signed out: the story first, ending on the start screen (owner, 27 Nov): "Create an account" opens a sheet with
-/// the website's sign-up and waitlist in Safari (no sign-in token in a link), "I have an account" opens Log in.
+/// the website's sign-up and waitlist in Safari (no sign-in token in a link), "I have an account" opens the sign-in
+/// choices, and Email and password opens Log in. Back walks the same way home.
 struct SignedOutView: View {
-    @State private var signingIn = false
+    private enum Step { case start, choices, password }
+    @State private var step = Step.start
     var body: some View {
-        if signingIn {
-            SignInView(onBack: { signingIn = false })
-        } else {
-            WelcomeView(onLogIn: { signingIn = true })
+        switch step {
+        case .start: WelcomeView(onLogIn: { step = .choices })
+        case .choices: SignInChoicesView(onBack: { step = .start }, onPassword: { step = .password })
+        case .password: SignInView(onBack: { step = .choices })
         }
     }
 }

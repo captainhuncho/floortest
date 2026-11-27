@@ -487,3 +487,36 @@ enum LegalLine {
         return line
     }
 }
+
+/// The ways in behind "I have an account" (owner, 27 Nov, 3a). The passkey row shows dimmed with a "Phase 2" pill
+/// until passkeys ship (#147); the emailed code joins the list when its screens ship (#151).
+enum SignInChoice: CaseIterable, Identifiable {
+    case password, passkey
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .password: "Email and password"
+        case .passkey: "Sign in with a passkey"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .password: "key"
+        case .passkey: "person.badge.key"
+        }
+    }
+    var available: Bool { self != .passkey }
+}
+
+/// The 6-digit code from an authenticator app, asked for only after the password when two-step is on (#149).
+enum AuthenticatorCode {
+    static let length = 6
+
+    /// Keeps ASCII digits only, at most six, so a pasted "123 456" still works.
+    static func clean(_ raw: String) -> String {
+        String(raw.filter { $0.isASCII && $0.isNumber }.prefix(length))
+    }
+
+    static func isComplete(_ code: String) -> Bool { clean(code) == code && code.count == length }
+}
