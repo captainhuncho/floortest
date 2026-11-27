@@ -46,7 +46,8 @@ export async function issueAppSession(userId: number, label: string, signedInAt 
 
 /**
  * Swaps a refresh token for new ones (the old one stops working). Null if it's unknown, expired, revoked or the sign-in
- * is older than APP_SESSION_MAX_MS (the old row is removed either way).
+ * is older than APP_SESSION_MAX_MS (the old row is removed either way). `{ needsVerify: true }` when the account's email
+ * isn't confirmed (board #122): signing in again sends the code that confirms it.
  */
 export async function refreshAppSession(refresh: string) {
   const hash = hashToken(String(refresh).slice(0, 200));
@@ -65,8 +66,10 @@ export async function refreshAppSession(refresh: string) {
   );
   const signedInAt = Number(old.created_at);
   if (!(now() - signedInAt < APP_SESSION_MAX_MS)) return null;
-  const live = await q.get("SELECT 1 FROM users WHERE id = ? AND suspended_at IS NULL", old.user_id);
-  return live ? issueAppSession(old.user_id, old.label, signedInAt) : null;
+  const live = await q.get<{ email_verified_at: number | null }>("SELECT email_verified_at FROM users WHERE id = ? AND suspended_at IS NULL", old.user_id);
+  if (!live) return null;
+  if (!live.email_verified_at) return { needsVerify: true as const };
+  return issueAppSession(old.user_id, old.label, signedInAt);
 }
 
 /**
