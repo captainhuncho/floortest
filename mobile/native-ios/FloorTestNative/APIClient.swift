@@ -220,6 +220,15 @@ actor APIClient {
         let _: OK = try await send("/api/v1/terms", method: "POST", body: Tick(hash: hash), token: token)
     }
 
+    /// Join the waitlist from the app (POST /api/v1/waitlist): 202 with the server's words, the same for a new email,
+    /// one already listed and one with an account. Errors (400, 413, 429) carry the server's own wording.
+    func joinWaitlist(email: String, deviceId: String) async throws -> String {
+        struct Listed: Decodable { let message: String }
+        let body = ["email": email.trimmingCharacters(in: .whitespacesAndNewlines), "deviceId": deviceId]
+        let listed: Listed = try await send("/api/v1/waitlist", method: "POST", body: body, token: nil, timeout: 15)
+        return listed.message
+    }
+
     private func send<Response: Decodable, Body: Encodable>(
         _ path: String,
         method: String,
