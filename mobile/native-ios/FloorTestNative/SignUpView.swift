@@ -116,7 +116,11 @@ private struct SignUpForm_: View {
                     text(.firstName, "First name", $flow.form.firstName, content: .givenName, caps: .words)
                     text(.lastName, "Surname", $flow.form.lastName, content: .familyName, caps: .words)
                     username
-                    text(.email, "Email", $flow.form.email, content: .username, keyboard: .emailAddress)
+                    if flow.form.invite == nil {
+                        text(.email, "Email", $flow.form.email, content: .username, keyboard: .emailAddress)
+                    } else {
+                        invitedEmail
+                    }
                     password
                     agreement.id(SignUpField.agree)
                     optional
@@ -175,7 +179,8 @@ private struct SignUpForm_: View {
     }
 
     private func next(after field: SignUpField) -> SignUpField? {
-        let order: [SignUpField] = [.firstName, .lastName, .handle, .email, .password]
+        let order: [SignUpField] = flow.form.invite == nil ? [.firstName, .lastName, .handle, .email, .password]
+                                                            : [.firstName, .lastName, .handle, .password]
         guard let i = order.firstIndex(of: field), i + 1 < order.count else { return nil }
         return order[i + 1]
     }
@@ -216,6 +221,18 @@ private struct SignUpForm_: View {
             }
         }
         .id(SignUpField.handle)
+    }
+
+    /// An invite belongs to one email, so it shows as text; Back changes it on the invite screen.
+    private var invitedEmail: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Eyebrow("Email")
+            Text(flow.form.email).foregroundStyle(Color.bone)
+                .lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .id(SignUpField.email)
     }
 
     private var password: some View {

@@ -26,6 +26,8 @@ struct FloorTrack: Decodable, Identifiable, Equatable {
 }
 
 enum FloorTestError: LocalizedError, Equatable {
+    /// What a failed answer says when the server sent no words of its own.
+    static let noWords = "FloorTest could not complete that request."
     case message(String)
     case signedOut
     case unsupportedResponse
@@ -135,6 +137,16 @@ actor APIClient {
         struct Sent: Decodable { let message: String }
         let sent: Sent = try await send("/api/v1/auth/signup", method: "POST", body: form, token: nil)
         return sent.message
+    }
+
+    /// "I have an invite", step 1: does this code belong to this email? 200 { ok: true }, else the server's words.
+    /// Proposed shape (BACKEND #179, not yet cleared by Safety).
+    func checkInvite(_ code: String, email: String, deviceId: String) async throws {
+        struct Check: Encodable { let invite: String; let email: String; let deviceId: String }
+        struct OK: Decodable { let ok: Bool }
+        let body = Check(invite: InviteEntry.cleanCode(code), email: email.trimmingCharacters(in: .whitespacesAndNewlines), deviceId: deviceId)
+        let answer: OK = try await send("/api/v1/auth/invite/check", method: "POST", body: body, token: nil, timeout: 15)
+        guard answer.ok else { throw FloorTestError.unsupportedResponse }
     }
 
     /// App sign-up, step 2: the code emailed to this install confirms the email and signs the person in.
@@ -272,7 +284,7 @@ actor APIClient {
         guard (200..<300).contains(http.statusCode) else {
             let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
-            let message = problem?.error ?? "FloorTest could not complete that request."
+            let message = problem?.error ?? FloorTestError.noWords
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
@@ -660,6 +672,9 @@ struct SignUpForm: Encodable, Equatable, Sendable {
     var offers = false
     var tz = TimeZone.current.identifier
     var deviceId = ""
+    /// The code from an invite email (as the website's `invite`), so an invited person can sign up while sign-up is
+    /// closed. Left out of the request when nil.
+    var invite: String?
 
     static let missing = "Fill in your first name, surname, username and email."
     static let badEmail = "Enter a valid email."
@@ -685,7 +700,36 @@ struct SignUpForm: Encodable, Equatable, Sendable {
         c.lastName = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
         c.email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         c.handle = handle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        c.invite = invite.map(InviteEntry.cleanCode)
         return c
+    }
+}
+
+/// "I have an invite" inside the app (owner, 27 Nov: "invite sign-up: 1"). The server's words win; these are the app's
+/// own few. The check's API is a proposal until BACKEND's #179 design is cleared.
+enum InviteEntry {
+    static let title = "Your invite"
+    static let intro = "Enter the code from your invite email and the email it was sent to."
+    static let serverDown = "We couldn't check your invite here. You can finish signing up on the website."
+    static let openWebsite = "Finish on the website"
+
+    /// As the server reads a code: trimmed, in capitals, at most 32 characters (src/lib/invites.ts cleanInviteCode).
+    static func cleanCode(_ raw: String) -> String {
+        String(raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().prefix(32))
+    }
+
+    /// Enough to send: the shortest code Ops can make is 8 characters (TYPED_CODE_MIN_LENGTH).
+    static func looksValid(_ raw: String) -> Bool { cleanCode(raw).count >= 8 }
+
+    /// The server gave no words of its own (a missing route, a crash, an odd answer): only then is the website offered.
+    /// No connection is not that; the website would fail too, so the app says so and lets the person try again.
+    static func serverFailed(_ error: Error) -> Bool {
+        if error is URLError { return false }
+        switch error as? FloorTestError {
+        case .unsupportedResponse: return true
+        case .message(let text): return text == FloorTestError.noWords
+        default: return false
+        }
     }
 }
 

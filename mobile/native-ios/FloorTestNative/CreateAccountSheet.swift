@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// "Create an account" on the start screen (owner, 27 Nov, 1a): an invite opens the website's sign-up in Safari, and
+/// "Create an account" on the start screen (owner, 27 Nov, 1a; "invite sign-up: 1"): an invite signs up inside the app
+/// (the website only when the server gives no words), and
 /// the waitlist is a form inside the app (#168 slice 2). While the server says sign-up is open, "Create your account"
 /// comes first and the waitlist is hidden (owner, 27 Nov: "Sign-up: 1a 2a…").
 struct CreateAccountSheet: View {
@@ -9,6 +10,9 @@ struct CreateAccountSheet: View {
     @AccessibilityFocusState private var titleFocused: Bool
     @StateObject private var waitlist = WaitlistFlow()
     @StateObject private var signup = SignUpFlow()
+    @StateObject private var invite = InviteFlow()
+    @StateObject private var invited = SignUpFlow()
+    @State private var showInvite = false
     @State private var showWaitlist = false
     @State private var showSignUp = false
     /// The start screen's answer, read once when the sheet opens, so the rows never move while it shows.
@@ -17,7 +21,10 @@ struct CreateAccountSheet: View {
 
     var body: some View {
         Group {
-            if showSignUp {
+            if showInvite {
+                InviteSignUp(invite: invite, signup: invited, onBack: { showInvite = false },
+                             onWebsite: { openURL(APIClient.shared.websiteURL(.signup)); dismiss() })
+            } else if showSignUp {
                 SignUpView(flow: signup, onBack: { showSignUp = false },
                            onChoices: { showSignUp = false; signupOpen = false; SignupOpen.last = false })
             } else if showWaitlist {
@@ -29,6 +36,10 @@ struct CreateAccountSheet: View {
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .onChange(of: showWaitlist) { shown in
+            detent = shown ? .large : .medium
+            if !shown { titleFocused = true }
+        }
+        .onChange(of: showInvite) { shown in
             detent = shown ? .large : .medium
             if !shown { titleFocused = true }
         }
@@ -59,9 +70,8 @@ struct CreateAccountSheet: View {
                     showSignUp = true
                 }
             }
-            row("I have an invite", icon: "envelope.open", trailing: "arrow.up.right", hint: "Opens in Safari") {
-                openURL(APIClient.shared.websiteURL(.signup))
-                dismiss()
+            row("I have an invite", icon: "envelope.open", trailing: "chevron.right", hint: nil) {
+                showInvite = true
             }
             if !signupOpen {
                 row("Join the waitlist", icon: "list.bullet", trailing: "chevron.right", hint: nil) {

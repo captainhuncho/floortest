@@ -192,6 +192,78 @@ final class SignUpTests: XCTestCase {
 
     // MARK: helpers
 
+    // MARK: I have an invite
+
+    func testInviteCheckSendsTheCleanedCodeAndEmail() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/invite/check")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let json = try Self.object(request)
+            XCTAssertEqual(json["invite"] as? String, "FLOOR-ABCD1234")
+            XCTAssertEqual(json["email"] as? String, "dj@example.com")
+            XCTAssertEqual(json["deviceId"] as? String, String(repeating: "a", count: 32))
+            return Self.reply(request, 200, #"{"ok":true}"#)
+        }
+        try await client.checkInvite(" floor-abcd1234 ", email: " dj@example.com ", deviceId: String(repeating: "a", count: 32))
+    }
+
+    func testWrongInviteKeepsTheServersWordsAndDoesNotOfferTheWebsite() async {
+        let words = "That invite code doesn't match this email."
+        MockURLProtocol.handler = { request in Self.reply(request, 400, #"{"error":"\#(words)"}"#) }
+        do {
+            try await client.checkInvite("FLOOR-ABCD1234", email: "dj@example.com", deviceId: "")
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .message(words))
+            XCTAssertFalse(InviteEntry.serverFailed(error))
+        }
+    }
+
+    func testMissingRouteOrServerErrorOffersTheWebsite() async {
+        for (status, body) in [(404, "Not found"), (405, ""), (500, #"{"oops":1}"#)] {
+            MockURLProtocol.handler = { request in Self.reply(request, status, body) }
+            do {
+                try await client.checkInvite("FLOOR-ABCD1234", email: "dj@example.com", deviceId: "")
+                XCTFail("expected an error for \(status)")
+            } catch {
+                XCTAssertTrue(InviteEntry.serverFailed(error), "status \(status)")
+            }
+        }
+    }
+
+    func testOfflineDoesNotOfferTheWebsite() async {
+        MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
+        do {
+            try await client.checkInvite("FLOOR-ABCD1234", email: "dj@example.com", deviceId: "")
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertFalse(InviteEntry.serverFailed(error))
+        }
+    }
+
+    func testSignUpCarriesTheInviteOnlyWhenThereIsOne() async throws {
+        var form = filled()
+        form.invite = " floor-abcd1234 "
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(try Self.object(request)["invite"] as? String, "FLOOR-ABCD1234")
+            return Self.reply(request, 202, #"{"verify":true,"message":"ok"}"#)
+        }
+        _ = try await client.signUp(form.cleaned)
+        MockURLProtocol.handler = { request in
+            XCTAssertNil(try Self.object(request)["invite"])
+            return Self.reply(request, 202, #"{"verify":true,"message":"ok"}"#)
+        }
+        _ = try await client.signUp(filled().cleaned)
+    }
+
+    func testInviteCodeIsCleanedLikeTheServer() {
+        XCTAssertEqual(InviteEntry.cleanCode("  floor-ab12  "), "FLOOR-AB12")
+        XCTAssertEqual(InviteEntry.cleanCode(String(repeating: "a", count: 40)).count, 32)
+        XCTAssertTrue(InviteEntry.looksValid("floor-ab"))
+        XCTAssertFalse(InviteEntry.looksValid(" abc "))
+    }
+
     private static func object(_ request: URLRequest) throws -> [String: Any] {
         var data = request.httpBody
         if data == nil, let stream = request.httpBodyStream {
