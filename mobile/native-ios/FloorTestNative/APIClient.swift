@@ -52,6 +52,7 @@ private struct APIProblem: Decodable {
     let error: String?
     let termsNeeded: Bool?
     let needsCode: Bool?
+    let needsHuman: Bool?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -67,6 +68,9 @@ actor APIClient {
     static let shared = APIClient()
     private let session: URLSession
     private let baseURL: URL
+
+    /// After too many wrong tries the website asks for a check the app can't show yet, so the app says to wait.
+    static let tooManyTriesMessage = "Too many wrong tries. Wait 15 minutes, then try again, or reset your password."
 
     init(session: URLSession = .shared, baseURL: URL? = nil) {
         self.session = session
@@ -184,6 +188,7 @@ actor APIClient {
             let message = problem?.error ?? "FloorTest could not complete that request."
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
+            if problem?.needsHuman == true { throw FloorTestError.message(Self.tooManyTriesMessage) }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }

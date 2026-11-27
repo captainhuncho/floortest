@@ -100,6 +100,23 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    /// The app has no check of its own to offer, so it says to wait instead of pointing at a check that isn't there.
+    func testLoginLockedForTooManyTriesSaysToWait() async throws {
+        MockURLProtocol.handler = { request in
+            Self.response(
+                for: request, status: 403,
+                json: #"{"error":"Too many wrong tries. Confirm you're human below, then try again.","needsHuman":true}"#
+            )
+        }
+        do {
+            _ = try await client.login(email: "receiver@example.com", password: "nope", code: nil)
+            XCTFail("expected message")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .message(APIClient.tooManyTriesMessage))
+            XCTAssertFalse(APIClient.tooManyTriesMessage.contains("below"))
+        }
+    }
+
     func testQueueUsesBearerTokenAndDecodesTrack() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/queue")
