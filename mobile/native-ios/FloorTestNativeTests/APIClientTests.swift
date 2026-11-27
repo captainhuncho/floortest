@@ -152,19 +152,23 @@ final class APIClientTests: XCTestCase {
     }
 
     func testTokenAcceptedOnlyFromOurMainFrame() {
-        let ok = HumanCheck.token(from: "abc", isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app")
+        let ok = HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app")
         XCTAssertEqual(ok, "abc")
-        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: false, originHost: "floortest.app", apiHost: "floortest.app"))
-        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originHost: "evil.example", apiHost: "floortest.app"))
-        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originHost: "challenges.cloudflare.com", apiHost: "floortest.app"))
-        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originHost: nil, apiHost: nil))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: false, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: "evil.example", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: "challenges.cloudflare.com", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: nil, apiHost: nil))
+    }
+
+    func testTokenRefusedFromAPlainHTTPPage() {
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "http", originHost: "floortest.app", apiHost: "floortest.app"))
     }
 
     func testTokenMustBeAShortPlainString() {
-        XCTAssertNil(HumanCheck.token(from: ["token": "abc"], isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app"))
-        XCTAssertNil(HumanCheck.token(from: "", isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: ["token": "abc"], isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "", isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
         let long = String(repeating: "a", count: HumanCheck.maxTokenLength + 1)
-        XCTAssertNil(HumanCheck.token(from: long, isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: long, isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
     }
 
     func testSheetLoadsOnlyOurPageAndTheCheck() {

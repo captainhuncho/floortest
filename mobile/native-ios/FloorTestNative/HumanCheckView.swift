@@ -78,6 +78,7 @@ private struct CheckWebView: UIViewRepresentable {
             guard !solved, let token = HumanCheck.token(
                 from: message.body,
                 isMainFrame: message.frameInfo.isMainFrame,
+                originProtocol: message.frameInfo.securityOrigin.protocol,
                 originHost: message.frameInfo.securityOrigin.host,
                 apiHost: apiHost
             ) else { return }

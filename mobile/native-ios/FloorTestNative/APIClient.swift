@@ -429,8 +429,10 @@ enum HumanCheck {
     static let checkHost = "challenges.cloudflare.com"
 
     /// Only our page (main frame, our host) may hand back a token, and only a short plain string.
-    static func token(from body: Any, isMainFrame: Bool, originHost: String?, apiHost: String?) -> String? {
-        guard isMainFrame, let apiHost, originHost == apiHost,
+    static func token(
+        from body: Any, isMainFrame: Bool, originProtocol: String, originHost: String?, apiHost: String?
+    ) -> String? {
+        guard isMainFrame, originProtocol == "https", let apiHost, originHost == apiHost,
               let token = body as? String, !token.isEmpty, token.count <= maxTokenLength else { return nil }
         return token
     }
