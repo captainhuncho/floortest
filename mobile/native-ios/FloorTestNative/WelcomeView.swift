@@ -22,8 +22,8 @@ enum WelcomeStory {
     static let chapterSeconds: Double = 6
 }
 
-/// Signed out: the story first, then Log in. "Claim your link" opens the website's sign-up in Safari (no sign-in
-/// token in the link) until sign-up works in the app.
+/// Signed out: the story first, ending on the start screen (owner, 27 Nov): "Create an account" opens a sheet with
+/// the website's sign-up and waitlist in Safari (no sign-in token in a link), "I have an account" opens Log in.
 struct SignedOutView: View {
     @State private var signingIn = false
     var body: some View {
@@ -41,13 +41,13 @@ struct WelcomeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// VoiceOver moves to the new chapter's words after Next or Skip, so it reads on instead of staying on the button.
     @AccessibilityFocusState private var wordsFocused: Bool
-    @Environment(\.openURL) private var openURL
     @State private var at = 0
     @State private var progress = 0.0
     @State private var stopped = false
     @State private var held = false
     @State private var keep: Bool?
     @State private var pressedAt: Date?
+    @State private var creating = false
     private let tick = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     private var count: Int { WelcomeStory.chapters.count }
     private var end: Bool { at >= count }
@@ -113,6 +113,7 @@ struct WelcomeView: View {
         .background(Color.boothBlack.ignoresSafeArea())
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: at)
         .onReceive(tick) { _ in advanceClock() }
+        .sheet(isPresented: $creating) { CreateAccountSheet() }
     }
 
     /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).
@@ -131,26 +132,13 @@ struct WelcomeView: View {
         .accessibilityFocused($wordsFocused)
     }
 
+    /// The logo only: Log in waits on the start screen at the end of the story.
     private var header: some View {
         HStack(spacing: 8) {
             Logo()
             Spacer(minLength: 8)
-            // Narrow phones (320 pt) drop the lead-in so the logo and Log in never overlap.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Text("Already have a link?").font(.footnote).foregroundStyle(Color.faint)
-                    logInButton
-                }
-                logInButton
-            }
         }
-    }
-
-    private var logInButton: some View {
-        Button("Log in", action: onLogIn)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.cueLimeText)
-            .frame(minHeight: 44)
+        .frame(minHeight: 44)
     }
 
     @ViewBuilder private var scene: some View {
@@ -166,10 +154,11 @@ struct WelcomeView: View {
     @ViewBuilder private var buttons: some View {
         VStack(spacing: 12) {
             if end {
-                Button("Claim your link") { openURL(APIClient.shared.signupURL) }
+                Button("Create an account") { creating = true }
                     .buttonStyle(FloorButtonStyle(prominent: true))
-                Button("I already have one", action: onLogIn)
+                Button("I have an account", action: onLogIn)
                     .buttonStyle(FloorButtonStyle(prominent: false))
+                LegalLineText()
             } else {
                 Button("Next") { next(); focusWords() }
                     .buttonStyle(FloorButtonStyle(prominent: false))
@@ -215,6 +204,40 @@ struct WelcomeView: View {
     private func go(to n: Int) {
         at = n
         progress = 0
+    }
+}
+
+/// The owner's acceptance sentence (LegalLine), centred under the start screen's buttons. Terms and Privacy Policy
+/// open in Safari; VoiceOver reads it as one sentence with an action for each page.
+private struct LegalLineText: View {
+    @Environment(\.openURL) private var openURL
+
+    private var terms: URL { APIClient.shared.websiteURL(.terms) }
+    private var privacy: URL { APIClient.shared.websiteURL(.privacy) }
+
+    private var line: AttributedString {
+        var line = LegalLine.attributed(terms: terms, privacy: privacy)
+        for run in line.runs where run.link != nil {
+            line[run.range].foregroundColor = .cueLimeText
+            line[run.range].font = .footnote.weight(.semibold)
+        }
+        return line
+    }
+
+    var body: some View {
+        Text(line)
+            .font(.footnote)
+            .foregroundStyle(Color.mute)
+            .tint(.cueLimeText)
+            .multilineTextAlignment(.center)
+            .lineSpacing(6)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.top, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(LegalLine.text)
+            .accessibilityAction(named: "Open Terms") { openURL(terms) }
+            .accessibilityAction(named: "Open Privacy Policy") { openURL(privacy) }
     }
 }
 
