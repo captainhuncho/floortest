@@ -70,12 +70,7 @@ struct SignInView: View {
                     Text(error).font(.footnote).foregroundStyle(Color.danger)
                 }
                 Button(session.working ? "Logging in…" : "Log in") {
-                    Task {
-                        await session.signIn(
-                            email: email, password: password,
-                            code: session.needsCode && !code.isEmpty ? code : nil
-                        )
-                    }
+                    Task { await logIn(humanToken: nil) }
                 }
                 .buttonStyle(FloorButtonStyle(prominent: true))
                 .disabled(session.working || email.isEmpty || password.isEmpty)
@@ -100,6 +95,31 @@ struct SignInView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.boothBlack.ignoresSafeArea())
+        .sheet(isPresented: $session.humanCheckShown, onDismiss: humanCheckDismissed) {
+            HumanCheckView(url: APIClient.shared.humanCheckURL, apiHost: APIClient.shared.host) { token in
+                solvedToken = token
+                session.humanCheckShown = false
+            } onCancel: {
+                session.humanCheckShown = false
+            }
+        }
+    }
+
+    /// The solved check waits here only until the sheet has closed, then goes on the one retry and is dropped.
+    @State private var solvedToken: String?
+
+    private func humanCheckDismissed() {
+        guard let token = solvedToken else { return session.humanCheckCancelled() }
+        solvedToken = nil
+        Task { await logIn(humanToken: token) }
+    }
+
+    private func logIn(humanToken: String?) async {
+        await session.signIn(
+            email: email, password: password,
+            code: session.needsCode && !code.isEmpty ? code : nil,
+            humanToken: humanToken
+        )
     }
 
     /// A text link to a website page, opened in Safari; 44 pt tall to tap.

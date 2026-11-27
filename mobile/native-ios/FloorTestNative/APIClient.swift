@@ -35,6 +35,8 @@ enum FloorTestError: LocalizedError, Equatable {
     case termsChanged(String)
     /// Log in answered { needsCode: true }: two-step is on, so the authenticator code field shows.
     case needsCode(String)
+    /// Log in answered { needsHuman: true } after too many wrong tries: the app offers the check once.
+    case needsHuman
 
     var errorDescription: String? {
         switch self {
@@ -44,6 +46,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .termsNeeded: "Accept the Terms to keep using FloorTest."
         case .termsChanged(let message): message
         case .needsCode(let message): message
+        case .needsHuman: APIClient.tooManyTriesMessage
         }
     }
 }
@@ -52,6 +55,7 @@ private struct APIProblem: Decodable {
     let error: String?
     let termsNeeded: Bool?
     let needsCode: Bool?
+    let needsHuman: Bool?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -68,14 +72,18 @@ actor APIClient {
     private let session: URLSession
     private let baseURL: URL
 
+    /// Shown when the check is closed, or still asked for after the one retry.
+    static let tooManyTriesMessage = "Too many wrong tries. Wait 15 minutes, then try again, or reset your password."
+
     init(session: URLSession = .shared, baseURL: URL? = nil) {
         self.session = session
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
     }
 
-    func login(email: String, password: String, code: String?) async throws -> AppTokens {
+    func login(email: String, password: String, code: String?, humanToken: String? = nil) async throws -> AppTokens {
         var body = ["email": email, "password": password, "device": "FloorTest native iPhone"]
         if let code, !code.isEmpty { body["code"] = code }
+        if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
         return try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
     }
 
@@ -130,6 +138,14 @@ actor APIClient {
     /// The website's sign-up, opened in Safari from the welcome story. Built from the server address only: nothing
     /// from the person or their sign-in goes in it.
     nonisolated var signupURL: URL { websiteURL(.signup) }
+    /// The page that runs the human check inside the app's sheet. Fixed, with no query.
+    nonisolated var humanCheckURL: URL {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = baseURL.host ?? "floortest.app"
+        c.path = HumanCheck.path
+        return c.url!
+    }
 
     /// Website pages the app opens in Safari. A fixed list, so nothing from the person or their sign-in goes in a link.
     enum WebsitePage: String, CaseIterable, Sendable {
@@ -184,6 +200,7 @@ actor APIClient {
             let message = problem?.error ?? "FloorTest could not complete that request."
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
+            if problem?.needsHuman == true { throw FloorTestError.needsHuman }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
@@ -225,10 +242,10 @@ actor SessionCore {
         _ = try? await refreshOnce(from: saved)
     }
 
-    func signIn(email: String, password: String, code: String?) async throws {
+    func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async throws {
         generation += 1
         refreshing = nil
-        let fresh = try await api.login(email: email, password: password, code: code)
+        let fresh = try await api.login(email: email, password: password, code: code, humanToken: humanToken)
         try store.save(fresh)
         tokens = fresh
     }
@@ -400,4 +417,54 @@ enum Receipt {
         let heard = sends.filter { $0.listenedAt != nil }.count
         return "\(sends.count) track\(sends.count == 1 ? "" : "s") sent · \(heard) listened to"
     }
+}
+
+/// The in-app human check's rules, kept here so tests reach them without a web view.
+enum HumanCheck {
+    static let path = "/app/human-check"
+    /// The name the page posts the solved check to.
+    static let handlerName = "floortestHumanCheck"
+    static let maxTokenLength = 2048
+    /// Cloudflare runs the check itself from this host; every other place stays closed.
+    static let checkHost = "challenges.cloudflare.com"
+
+    /// Only our page (main frame, our host) may hand back a token, and only a short plain string.
+    static func token(
+        from body: Any, isMainFrame: Bool, originProtocol: String, originHost: String?, apiHost: String?
+    ) -> String? {
+        guard isMainFrame, originProtocol == "https", let apiHost, originHost == apiHost,
+              let token = body as? String, !token.isEmpty, token.count <= maxTokenLength else { return nil }
+        return token
+    }
+
+    /// The sheet may load only our page's host and Cloudflare's check, over https. Cloudflare's frames inside the
+    /// page also start as about:blank or about:srcdoc (its docs for web views), so frames, never the page itself,
+    /// may load those, with or without an extra part.
+    static func allowsNavigation(to url: URL?, isMainFrame: Bool, apiHost: String?) -> Bool {
+        guard let url else { return false }
+        if url.scheme == "https", let host = url.host { return host == apiHost || host == checkHost }
+        if url.absoluteString == "about:blank" { return true }
+        return !isMainFrame && isBlankFrame(url)
+    }
+
+    /// about:blank or about:srcdoc, optionally followed by ? or #.
+    private static func isBlankFrame(_ url: URL) -> Bool {
+        guard url.scheme == "about" else { return false }
+        let rest = url.absoluteString.dropFirst("about:".count)
+        return ["blank", "srcdoc"].contains { rest == $0 || rest.hasPrefix($0 + "?") || rest.hasPrefix($0 + "#") }
+    }
+}
+
+/// One check per sign-in: if the server still asks after the retry, the wait message shows instead.
+struct HumanCheckGate: Equatable {
+    private(set) var offered = false
+
+    /// true: open the check now. false: it was already offered for this sign-in, so show the wait message.
+    mutating func offer() -> Bool {
+        defer { offered = true }
+        return !offered
+    }
+
+    /// A new sign-in (the person changed the email or password, or signed in fine) starts fresh.
+    mutating func reset() { offered = false }
 }
