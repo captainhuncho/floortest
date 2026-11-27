@@ -36,7 +36,7 @@ The owner deployed the scanner Worker with `npx wrangler deploy` from `~/floorte
 ## What is live and what isn't
 
 - On main: the welcome story, the Log in look and the large-text fix in the native app's code. No web page changed.
-- Live: the scanner cron (Worker `8cd3d64a`); a cron run not yet evidenced.
+- Scanner `8cd3d64a` deployed; cron run not yet evidenced.
 - Not in the store: the native app is an internal build on the owner's phone only ([goal.md](../goal.md)).
 
 mobile-next: `13c114b0` (holds `5b6b5d9b` and the desktop List try-it `965acfa8`), preview `dpl_7KKnvYp8MS3Yh3EJ2aY3bQvBdBuV`, test link repointed.
