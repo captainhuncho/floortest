@@ -96,18 +96,24 @@ struct WelcomeView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "circle.circle")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Color.cueLimeText)
-                .accessibilityHidden(true)
-            Text("FloorTest").font(.headline.weight(.bold)).foregroundStyle(Color.bone)
-            Spacer()
-            Text("Already have a link?").font(.footnote).foregroundStyle(Color.faint)
-            Button("Log in", action: onLogIn)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.cueLimeText)
-                .frame(minHeight: 44)
+            Logo()
+            Spacer(minLength: 8)
+            // Narrow phones (320 pt) drop the lead-in so the logo and Log in never overlap.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text("Already have a link?").font(.footnote).foregroundStyle(Color.faint)
+                    logInButton
+                }
+                logInButton
+            }
         }
+    }
+
+    private var logInButton: some View {
+        Button("Log in", action: onLogIn)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.cueLimeText)
+            .frame(minHeight: 44)
     }
 
     @ViewBuilder private var scene: some View {
