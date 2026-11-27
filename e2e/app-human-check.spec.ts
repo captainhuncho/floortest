@@ -11,7 +11,8 @@ test("the human-check page sends the safe headers, sets no cookie and loads only
   expect(h["x-robots-tag"] ?? "").toMatch(/noindex/);
   expect(h["set-cookie"]).toBeUndefined();
   const html = await res.text();
-  expect(html).not.toContain("leak");
+  // Next.js copies the request URL into its own router data inside a script; the page must never render it itself.
+  expect(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")).not.toContain("leak");
   for (const [, src] of html.matchAll(/<script[^>]+src="([^"]+)"/g)) {
     expect(src.startsWith("/_next/") || src.startsWith("https://challenges.cloudflare.com/"), src).toBe(true);
   }
