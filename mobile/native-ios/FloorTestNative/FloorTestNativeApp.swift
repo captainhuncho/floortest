@@ -6,9 +6,16 @@ struct FloorTestNativeApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if !session.isSignedIn { SignedOutView() }
-                else if session.termsNeeded { TermsView() }
-                else { FloorView() }
+                switch session.screen {
+                case .launching: LaunchView()
+                case .signedOut: SignedOutView()
+                case .terms: TermsView()
+                case .welcomeBack:
+                    if let greeting = session.welcomeBack {
+                        WelcomeBackView(greeting: greeting) { session.welcomeBack = nil }
+                    }
+                case .floor: FloorView()
+                }
             }
                 .environmentObject(session)
                 .task { await session.restore() }
@@ -25,13 +32,25 @@ final class SessionStore: ObservableObject {
     @Published var needsCode = false
     @Published var error: String?
     @Published var working = false
+    /// False until the launch has read the Keychain; the launch view shows until then, never the story.
+    @Published private(set) var launched = false
+    var screen: AppScreen {
+        AppScreen.pick(launched: launched, signedIn: isSignedIn, termsNeeded: termsNeeded, welcomeBack: welcomeBack != nil)
+    }
     /// Log in answered needsHuman: the human check sheet shows (once per Log in tap).
     @Published var humanCheckShown = false
+    /// Set by a sign-in made in the app; Continue clears it.
+    @Published var welcomeBack: WelcomeBack.Greeting?
     private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
 
+    /// Launch: the Keychain decides the first screen (a saved sign-in opens the Floor, otherwise the start screen),
+    /// then one refresh runs behind it. Only a refused refresh signs out, back to the start screen.
     func restore() async {
-        await core.restore()
+        await core.loadSaved()
+        await sync()
+        launched = true
+        await core.refreshSaved()
         await sync()
     }
 
@@ -40,9 +59,11 @@ final class SessionStore: ObservableObject {
         working = true; error = nil
         defer { working = false }
         if humanToken == nil { humanGate.reset() }
+        welcomeBack = nil
         do {
             try await core.signIn(email: email, password: password, code: code, humanToken: humanToken)
             needsCode = false
+            await greet()
         } catch FloorTestError.needsCode(let message) {
             needsCode = true
             self.error = message
@@ -59,13 +80,24 @@ final class SessionStore: ObservableObject {
     }
 
     /// Emailed-code sign-in (#151): the flow got tokens from the server; keep them as this phone's sign-in.
-    /// Merge note: when this meets Welcome back (#816), also do `signIns += 1; welcomeBack = nil` here, as signIn does.
     func adopt(_ tokens: AppTokens) async {
+        welcomeBack = nil
         do {
             try await core.adopt(tokens)
             needsCode = false
+            await greet()
         } catch { self.error = error.localizedDescription }
         await sync()
+    }
+
+    /// Welcome back once after a sign-in made here. When the Terms need ticking they come first, then the greeting.
+    private func greet() async {
+        do {
+            welcomeBack = try await WelcomeBack.afterSignIn(core, .shared)
+        } catch {
+            termsNeeded = true // afterSignIn throws only termsNeeded
+            welcomeBack = WelcomeBack.Greeting(firstName: nil, joinedAt: nil)
+        }
     }
 
     func access<T: Sendable>(_ operation: @Sendable (String) async throws -> T) async throws -> T {
@@ -96,10 +128,22 @@ final class SessionStore: ObservableObject {
     func signOut() async {
         isSignedIn = false
         termsNeeded = false
+        welcomeBack = nil
         let ended = await core.signOut()
         isSignedIn = false
         error = ended ? nil : "Signed out on this iPhone. FloorTest couldn't be reached, so the old sign-in ends when it expires."
     }
 
     private func sync() async { isSignedIn = await core.isSignedIn }
+}
+
+/// Until the Keychain has been read: the iOS launch screen's look (the crest on the page colour, both themes), so the
+/// hand-over from the launch screen is seamless and the story never flashes up for someone already signed in.
+struct LaunchView: View {
+    var body: some View {
+        Image("Crest")
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.boothBlack.ignoresSafeArea())
+    }
 }
