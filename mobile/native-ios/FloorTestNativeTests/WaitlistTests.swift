@@ -19,17 +19,30 @@ final class WaitlistTests: XCTestCase {
         super.tearDown()
     }
 
-    func testSendsTheTrimmedEmailAndInstallAndReturnsTheServersWords() async throws {
+    func testSendsEveryAnswerTrimmedAndReturnsTheServersWords() async throws {
         let words = "You're on the list. We'll email you when there's a place."
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/waitlist")
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-            XCTAssertEqual(try Self.json(request), ["email": "dj@example.com", "deviceId": String(repeating: "a", count: 32)])
+            XCTAssertEqual(try Self.json(request), [
+                "email": "dj@example.com", "name": "DJ Kofi", "role": "Label / A&R", "handle": "dj-kofi_1",
+                "link": "soundcloud.com/kofi", "deviceId": String(repeating: "a", count: 32),
+            ])
             return Self.reply(request, 202, #"{"ok":true,"message":"\#(words)"}"#)
         }
-        let message = try await client.joinWaitlist(email: "  dj@example.com ", deviceId: device)
+        let form = WaitlistForm(email: "  dj@example.com ", name: " DJ Kofi ", role: "Label / A&R",
+                                handle: "DJ Kofi_1!", link: " soundcloud.com/kofi ", deviceId: device)
+        let message = try await client.joinWaitlist(form)
         XCTAssertEqual(message, words)
+    }
+
+    func testEmptyAnswersAreLeftOut() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(try Self.json(request), ["email": "dj@example.com"])
+            return Self.reply(request, 202, #"{"ok":true,"message":"ok"}"#)
+        }
+        _ = try await client.joinWaitlist(WaitlistForm(email: "dj@example.com", name: "   "))
     }
 
     func testBadEmailKeepsTheServersWording() async throws {
@@ -47,7 +60,7 @@ final class WaitlistTests: XCTestCase {
     func testOfflineIsAnErrorNotASuccess() async throws {
         MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
         do {
-            _ = try await client.joinWaitlist(email: "dj@example.com", deviceId: device)
+            _ = try await client.joinWaitlist(WaitlistForm(email: "dj@example.com", deviceId: device))
             XCTFail("expected an error")
         } catch {
             XCTAssertEqual((error as? URLError)?.code, .notConnectedToInternet)
@@ -59,7 +72,7 @@ final class WaitlistTests: XCTestCase {
     private func expectError(_ status: Int, _ wording: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         MockURLProtocol.handler = { request in Self.reply(request, status, #"{"error":"\#(wording)"}"#) }
         do {
-            _ = try await client.joinWaitlist(email: "dj@example.com", deviceId: device)
+            _ = try await client.joinWaitlist(WaitlistForm(email: "dj@example.com", deviceId: device))
             XCTFail("expected an error", file: file, line: line)
         } catch {
             XCTAssertEqual(error as? FloorTestError, .message(wording), file: file, line: line)
@@ -107,8 +120,25 @@ final class WaitlistEntryTests: XCTestCase {
         XCTAssertEqual(WaitlistEntry.message(for: URLError(.timedOut)), WaitlistEntry.offline)
     }
 
+    func testOnlyTheWebsitesRolesAreSent() {
+        XCTAssertEqual(WaitlistForm(email: "a@b.co", role: "Curator / radio").cleaned.role, "Curator / radio")
+        XCTAssertEqual(WaitlistForm(email: "a@b.co", role: "Admin").cleaned.role, "")
+        XCTAssertEqual(WaitlistEntry.roles, ["DJ", "Label / A&R", "Curator / radio", "Artist / producer", "Other"])
+    }
+
+    func testLinkNameIsCleanedLikeTheWebsite() {
+        XCTAssertEqual(WaitlistEntry.cleanHandle("DJ Kofi_1!-é"), "djkofi_1-")
+        XCTAssertEqual(WaitlistEntry.cleanHandle(String(repeating: "a", count: 40)).count, 30)
+    }
+
+    func testLongAnswersAreCutToTheWebsitesLengths() {
+        let long = WaitlistForm(email: "a@b.co", name: String(repeating: "n", count: 150), link: String(repeating: "l", count: 300)).cleaned
+        XCTAssertEqual(long.name.count, 100)
+        XCTAssertEqual(long.link.count, 200)
+    }
+
     func testNoExclamationMarksOrBrackets() {
-        for line in [WaitlistEntry.intro, WaitlistEntry.offline, WaitlistEntry.doneTitle] {
+        for line in [WaitlistEntry.title, WaitlistEntry.intro, WaitlistEntry.offline, WaitlistEntry.doneTitle] {
             XCTAssertFalse(line.contains("!"), line)
             XCTAssertFalse(line.contains("["), line)
         }

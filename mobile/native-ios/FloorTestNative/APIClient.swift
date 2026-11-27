@@ -222,10 +222,9 @@ actor APIClient {
 
     /// Join the waitlist from the app (POST /api/v1/waitlist): 202 with the server's words, the same for a new email,
     /// one already listed and one with an account. Errors (400, 413, 429) carry the server's own wording.
-    func joinWaitlist(email: String, deviceId: String) async throws -> String {
+    func joinWaitlist(_ form: WaitlistForm) async throws -> String {
         struct Listed: Decodable { let message: String }
-        let body = ["email": email.trimmingCharacters(in: .whitespacesAndNewlines), "deviceId": deviceId]
-        let listed: Listed = try await send("/api/v1/waitlist", method: "POST", body: body, token: nil, timeout: 15)
+        let listed: Listed = try await send("/api/v1/waitlist", method: "POST", body: form.cleaned, token: nil, timeout: 15)
         return listed.message
     }
 
@@ -680,7 +679,10 @@ enum SignedOutStep: Equatable {
 /// The app's waitlist form (#168 slice 2): when the button may be pressed, and the words for each way it can end.
 /// The server's own words win; only a failure to reach it is worded here.
 enum WaitlistEntry {
-    static let intro = "Invites go out a few at a time. Leave your email and we'll send yours."
+    /// The website's waitlist words (content-fields.ts, WaitlistDialog.tsx), word for word (owner, 27 Nov: "1, match the website").
+    static let title = "No invite yet?"
+    static let intro = "Invites go out a few at a time. Leave your details and we'll email yours."
+    static let roles = ["DJ", "Label / A&R", "Curator / radio", "Artist / producer", "Other"]
     static let offline = "Couldn't reach FloorTest. Check your connection and try again."
     static let doneTitle = "You're on the list."
 
@@ -691,9 +693,42 @@ enum WaitlistEntry {
         return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasSuffix(".") && !trimmed.contains(" ")
     }
 
+    /// The link name as typed, cleaned like the website: lower-case, only a-z 0-9 - _, at most 30.
+    static func cleanHandle(_ raw: String) -> String {
+        String(raw.lowercased().filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
+    }
+
     /// The red line under the field for a failed try.
     static func message(for error: Error) -> String {
         if error is URLError { return offline }
         return (error as? LocalizedError)?.errorDescription ?? offline
+    }
+}
+
+/// What "Request an invite" sends (POST /api/v1/waitlist). Only the email is required; empty answers are left out.
+struct WaitlistForm: Encodable, Equatable, Sendable {
+    var email = ""
+    var name = ""
+    var role = ""
+    var handle = ""
+    var link = ""
+    var deviceId = ""
+
+    /// Trimmed, with the website's lengths (name 100, link 200) and the link name cleaned.
+    var cleaned: WaitlistForm {
+        func trim(_ s: String, _ max: Int) -> String { String(s.trimmingCharacters(in: .whitespacesAndNewlines).prefix(max)) }
+        return WaitlistForm(email: trim(email, 200), name: trim(name, 100),
+                            role: WaitlistEntry.roles.contains(role) ? role : "",
+                            handle: WaitlistEntry.cleanHandle(handle), link: trim(link, 200), deviceId: deviceId)
+    }
+
+    private enum CodingKeys: String, CodingKey { case email, name, role, handle, link, deviceId }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(email, forKey: .email)
+        for (key, value) in [(CodingKeys.name, name), (.role, role), (.handle, handle), (.link, link), (.deviceId, deviceId)] where !value.isEmpty {
+            try c.encode(value, forKey: key)
+        }
     }
 }
