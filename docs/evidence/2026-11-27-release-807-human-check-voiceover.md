@@ -24,8 +24,8 @@ Owner words, typed in the Desk: "VoiceOver jumps to the new words after Next and
 | CI `checks` | passed | passed |
 | dependency-review, CodeQL Analyze | failed: the private-repo limit (board #98), not findings | same |
 | Live health after merge | `/api/health`, `/`, `/login`, `/signup` all 200 | same, plus `/app/human-check` 200 |
-| Production check key | not applicable | likely set: the live page loads the check script, which it does only when a site key is configured (seen from the public page, no settings read). The secret key cannot be seen from outside: blocked until the app try below |
-| Safety merge check | VERIFIED: main `4293ef90` = `87c12a52` + `be92db39`, tree `3d3d8c02` matches merge-tree | requested |
+| Production check key | not applicable | site key set: the live page carries a real public site key (not a Cloudflare test key), seen from the public page only, no settings read. The secret key cannot be seen from outside: blocked until the app try below |
+| Safety merge check | VERIFIED: main `4293ef90` = `87c12a52` + `be92db39`, tree `3d3d8c02` matches merge-tree | VERIFIED: main `6a773629` = `4293ef90` + `3d89ae68`, tree `961b56e9` matches merge-tree; mobile-next `aabe3d18` = `f81f8bc2` + `6a773629`, tree matches merge-tree |
 
 ## What is live and what isn't
 
