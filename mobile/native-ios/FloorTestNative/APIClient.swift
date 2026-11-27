@@ -676,3 +676,24 @@ enum SignedOutStep: Equatable {
         }
     }
 }
+
+/// The app's waitlist form (#168 slice 2): when the button may be pressed, and the words for each way it can end.
+/// The server's own words win; only a failure to reach it is worded here.
+enum WaitlistEntry {
+    static let intro = "Invites go out a few at a time. Leave your email and we'll send yours."
+    static let offline = "Couldn't reach FloorTest. Check your connection and try again."
+    static let doneTitle = "You're on the list."
+
+    /// An "@" with text either side and a dot after it, no spaces. The server stays the judge.
+    static func looksValid(_ email: String) -> Bool {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasSuffix(".") && !trimmed.contains(" ")
+    }
+
+    /// The red line under the field for a failed try.
+    static func message(for error: Error) -> String {
+        if error is URLError { return offline }
+        return (error as? LocalizedError)?.errorDescription ?? offline
+    }
+}

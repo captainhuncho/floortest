@@ -81,3 +81,36 @@ final class WaitlistTests: XCTestCase {
         (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
     }
 }
+
+/// The form's own rules: when the button is on, and which words show when it fails.
+final class WaitlistEntryTests: XCTestCase {
+    func testButtonNeedsSomethingEitherSideOfTheAt() {
+        XCTAssertTrue(WaitlistEntry.looksValid("dj@example.com"))
+        XCTAssertTrue(WaitlistEntry.looksValid("  dj@example.com "))
+        XCTAssertFalse(WaitlistEntry.looksValid(""))
+        XCTAssertFalse(WaitlistEntry.looksValid("dj"))
+        XCTAssertFalse(WaitlistEntry.looksValid("@example.com"))
+        XCTAssertFalse(WaitlistEntry.looksValid("dj@"))
+        XCTAssertFalse(WaitlistEntry.looksValid("dj@example"))
+        XCTAssertFalse(WaitlistEntry.looksValid("dj@example."))
+        XCTAssertFalse(WaitlistEntry.looksValid("d j@example.com"))
+        XCTAssertFalse(WaitlistEntry.looksValid("dj@@example.com"))
+    }
+
+    func testServerWordsShowAsTheyCame() {
+        XCTAssertEqual(WaitlistEntry.message(for: FloorTestError.message("Too many tries with this email. Try again tomorrow.")),
+                       "Too many tries with this email. Try again tomorrow.")
+    }
+
+    func testNoConnectionGetsEverydayWords() {
+        XCTAssertEqual(WaitlistEntry.message(for: URLError(.notConnectedToInternet)), WaitlistEntry.offline)
+        XCTAssertEqual(WaitlistEntry.message(for: URLError(.timedOut)), WaitlistEntry.offline)
+    }
+
+    func testNoExclamationMarksOrBrackets() {
+        for line in [WaitlistEntry.intro, WaitlistEntry.offline, WaitlistEntry.doneTitle] {
+            XCTAssertFalse(line.contains("!"), line)
+            XCTAssertFalse(line.contains("["), line)
+        }
+    }
+}
