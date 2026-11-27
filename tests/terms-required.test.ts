@@ -92,6 +92,13 @@ test("every desk door checks the Terms: pages, actions, API changes and reads, a
   const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name === "route.ts" ? [path.join(dir, e.name)] : []));
   for (const f of walk("src/app/api/v1")) {
     if (/\/auth\/|\/terms\//.test(f)) continue;
+    // The app's waitlist (board #168) is for people with no account, so there's no one to agree to the Terms. Only this
+    // exact file is let off, and it must stay signed-out: no app user, no session, no sign-in helpers at all.
+    if (f === path.join("src", "app", "api", "v1", "waitlist", "route.ts")) {
+      const src = fs.readFileSync(f, "utf8");
+      assert.ok(!/\bappUser(Agreed)?\(|currentUser\(|requireUser\(|cookies\(|authorization|@\/lib\/(app-)?auth"/i.test(src), "the waitlist route never reads who is signed in");
+      continue;
+    }
     if (f.endsWith(path.join("me", "delete", "route.ts"))) {
       assert.match(fs.readFileSync(f, "utf8"), /appUser\(req\)/, "delete account still needs a signed-in app user");
       continue;
