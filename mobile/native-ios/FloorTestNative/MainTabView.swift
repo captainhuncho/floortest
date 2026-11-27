@@ -35,7 +35,7 @@ struct MainTabView<Floor: View>: View {
     @ViewBuilder private func content(_ item: AppTab) -> some View {
         switch item {
         case .floor: floor
-        case .collections: NavigationStack { PlaceholderView(title: "Collections", icon: "books.vertical").toolbar { TopRightButtons() } }
+        case .collections: NavigationStack { CollectionsView().toolbar { TopRightButtons() } }
         case .queue: NavigationStack { QueueView(player: player).toolbar { TopRightButtons() } }
         case .prepare: NavigationStack { PrepareSendView().toolbar { TopRightButtons() } }
         }
