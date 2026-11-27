@@ -32,6 +32,7 @@ import { guardTwoStep } from "@/lib/two-step-limits";
 import { restorable, signInAccountByEmail } from "@/lib/account-deletion";
 import { EMAIL_CEILING, emailRequestBlocked } from "@/lib/email-request-limits";
 import { createAccount } from "@/lib/create-account";
+import { CODE_MS, CODE_TRIES, DEVICE, spendSignInCode, storeSignInCode } from "@/lib/sign-in-code";
 
 const CHALLENGE = "floortest_2fa";
 /** Set by a share link: where to land after signing in or up (see `safeNext`). */
@@ -233,14 +234,8 @@ export async function resetPassword(token: string, _: FormState, form: FormData)
 const CODE_EMAIL = "floortest_code_email";
 /** The browser that asked for a code: each gets its own, so asking with someone's email never replaces theirs (M4). */
 const CODE_DEVICE = "floortest_code_device";
-const CODE_MS = 10 * 60_000;
-const CODE_TRIES = 5;
 /** One answer for a wrong, used-up or missing code, whether or not the email has an account (sign-in audit M3). */
 const CODE_FAILED = "That code didn't work or has expired. Check the latest email, or ask for a new code.";
-// Keyed with the app secret, so a leaked table can't be brute-forced back into codes.
-const codeHash = (userId: number, code: string) => crypto.createHmac("sha256", env.secret).update(`${userId}:${code}`).digest("hex");
-const deviceHash = (device: string) => crypto.createHash("sha256").update(device).digest("hex");
-const DEVICE = /^[A-Za-z0-9_-]{32}$/;
 /**
  * Wrong codes for one email in an hour, from every browser together (Safety, 7 Nov): each browser's code has its own five
  * tries, so without this a guesser could ask for code after code. Past it, code sign-in for that email pauses; password
@@ -254,8 +249,6 @@ const CODES_PAUSED = "Too many wrong codes for this email. Try again in an hour,
 const CODE_TRIES_PER_IP = 30;
 const CODE_TRIES_IP_PAUSED = "Too many codes tried from this connection. Try again in an hour, or log in with your password or a passkey.";
 const CODE_TOO_LONG = "That took too long. Ask for a new code.";
-/** Live codes an account can have at once, across browsers. A new browser past it gets none; older ones are never replaced. */
-const LIVE_CODES = 5;
 /**
  * Proof that this browser asked for a code for this email in the last 10 minutes (Safety, 7 Nov): the time, and an HMAC on
  * the app secret over email, browser and time. Without it, anyone could set the email and browser cookies by hand and
@@ -291,32 +284,8 @@ export async function requestLoginCode(_: FormState, form: FormData): Promise<Fo
     // A switched-off (deleted) account may still get a code inside its 14 days: signing in is how it is restored.
     const user = await signInAccountByEmail(email);
     if (!user || !(await accountEmailAllowed())) return;
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
-    const requester = deviceHash(device);
-    // Only while the account has fewer than LIVE_CODES live codes from other browsers: past that, nothing is stored or sent.
-    // The account's row is locked for the count and the write, so requests at the same moment can't overshoot the cap.
-    const saved = await q.tx(async (db) => {
-      await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", user.id);
-      return db.run(
-        `INSERT INTO sign_in_codes (user_id, requester, code_hash, attempts, expires_at, created_at)
-         SELECT ?, ?, ?, 0, ?, ? WHERE (SELECT COUNT(*) FROM sign_in_codes WHERE user_id = ? AND requester <> ? AND expires_at > ?) < ?
-         ON CONFLICT (user_id, requester) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, created_at = excluded.created_at`,
-        user.id,
-        requester,
-        codeHash(user.id, code),
-        now() + CODE_MS,
-        now(),
-        user.id,
-        requester,
-        now(),
-        LIVE_CODES,
-      );
-    });
-    if (!saved.changes) {
-      // Shown on Admin → Security: someone may be keeping this account's codes full.
-      await record("login_code_full", String(user.id));
-      return;
-    }
+    const code = await storeSignInCode(user.id, device);
+    if (!code) return;
     await sendMail({
       reserved: true,
       userId: user.id,
@@ -354,20 +323,9 @@ export async function verifyLoginCode(_: FormState, form: FormData): Promise<For
   const guess = await claim("login_code_guess", email, CODE_GUESSES_AN_HOUR, HOUR);
   if (guess === null) return { error: CODES_PAUSED };
   const user = await q.get<{ id: number; suspended_at: number | null; email_verified_at: number | null }>("SELECT id, suspended_at, email_verified_at FROM users WHERE email = ?", email);
-  // Each try is counted before the code is compared, in one statement, so parallel guesses can't all slip in at once.
-  // Run for a missing account too (it matches nothing), so the time taken doesn't tell the two apart.
-  const row = await q.get<{ code_hash: string; attempts: number }>(
-    "UPDATE sign_in_codes SET attempts = attempts + 1 WHERE user_id = ? AND requester = ? AND expires_at > ? AND attempts < ? RETURNING code_hash, attempts",
-    user?.id ?? 0,
-    deviceHash(device),
-    now(),
-    CODE_TRIES,
-  );
-  const ok = !!user && !!row && code.length === 6 && crypto.timingSafeEqual(Buffer.from(codeHash(user.id, code)), Buffer.from(row.code_hash));
-  if (!user || !row || !ok) return { error: CODE_FAILED };
-  // Used once: deleting it is what makes the code single-use.
-  const used = await q.run("DELETE FROM sign_in_codes WHERE user_id = ? AND requester = ? AND code_hash = ?", user.id, deviceHash(device), row.code_hash);
-  if (!used.changes) return { error: CODE_FAILED };
+  // Counted, compared and used up in the shared store; run for a missing account too, so the time taken doesn't tell.
+  const ok = await spendSignInCode(user?.id ?? 0, device, code);
+  if (!user || !ok) return { error: CODE_FAILED };
   await handBack(guess);
   if (user.suspended_at && !(await restorable(user.id))) return { error: "This account is suspended. To appeal, go to the Contact page and choose Suspension appeal." };
   jar.delete(CODE_EMAIL);
