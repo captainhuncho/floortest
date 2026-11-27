@@ -2,11 +2,11 @@ import XCTest
 @testable import FloorTestNativeCore
 
 final class SignInChoicesTests: XCTestCase {
-    func testOwnersRowsInOrderWithOnlyEmailLiveForNow() {
-        XCTAssertEqual(SignInChoice.allCases, [.apple, .password, .passkey], "no Google row in the app")
+    func testOwnersRowsInOrderWithEmailAndCodeLive() {
+        XCTAssertEqual(SignInChoice.allCases, [.apple, .password, .emailCode, .passkey], "no Google row in the app")
         XCTAssertEqual(SignInChoice.allCases.map(\.title),
-                       ["Sign in with Apple", "Sign in with Email", "Sign in with Passkey"])
-        XCTAssertEqual(SignInChoice.allCases.filter(\.available), [.password])
+                       ["Sign in with Apple", "Sign in with Email", "Sign in with a code", "Sign in with Passkey"])
+        XCTAssertEqual(SignInChoice.allCases.filter(\.available), [.password, .emailCode])
         XCTAssertEqual(SignInChoice.apple.pill, "Soon")
         XCTAssertEqual(SignInChoice.passkey.pill, "Phase 2")
         XCTAssertNil(SignInChoice.password.pill)

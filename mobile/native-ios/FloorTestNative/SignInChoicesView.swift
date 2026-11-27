@@ -6,6 +6,7 @@ import SwiftUI
 struct SignInChoicesView: View {
     let onBack: () -> Void
     let onPassword: () -> Void
+    let onEmailCode: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The icon's slot grows with the text so the symbol is never clipped.
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
@@ -36,7 +37,11 @@ struct SignInChoicesView: View {
 
     private func row(_ choice: SignInChoice) -> some View {
         Button {
-            if choice == .password { onPassword() }
+            switch choice {
+            case .password: onPassword()
+            case .emailCode: onEmailCode()
+            case .apple, .passkey: break
+            }
         } label: {
             label(choice)
                 .foregroundStyle(choice.available ? Color.bone : Color.mute)

@@ -14,7 +14,11 @@ struct SignInView: View {
     var body: some View {
         Group {
             if session.needsCode {
-                AuthenticatorCodeView(code: $code, onLogIn: { Task { await logIn(humanToken: nil) } }, onBack: leaveCode)
+                AuthenticatorCodeView(
+                    code: $code, error: session.error, working: session.working,
+                    onShown: { session.error = nil },
+                    onLogIn: { Task { await logIn(humanToken: nil) } }, onBack: leaveCode
+                )
             } else {
                 form
             }
