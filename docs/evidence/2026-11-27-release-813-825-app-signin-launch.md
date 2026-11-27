@@ -18,7 +18,7 @@ Previous report: #812 (release report for #808 and #806, evidence only), merge `
 | #819 | The human-check page says when the check fails (BACKEND) | `26c3afd1` | `8c8e5774` | `dpl_Azfx72oJAmoiyU5UCkKzX2FqSrWt` |
 | #820 | Site lock answers from its last read while it refreshes in the background, which fixes slow page loads (BACKEND) | `98d574e0` | `71e0f51e` | `dpl_87EMzcfbVPq8vczT7tYzdjrzpRHa` |
 | #822 | App sign-ins send the "New sign-in to FloorTest" alert email, labelled "FloorTest app" (BACKEND) | `868d4352` | `6b573ba1` | `dpl_Hb3bwRbf5sRZ4h11W3awDo5o7WNb` |
-| #823 | No app sign-in code email for a deleted account; the answer is the same either way (BACKEND) | `d4189c48` | `f20311a8` | `dpl_CYooKoNNGF3Ckun1a1rByMsgF5DB` |
+| #823 | No app sign-in code email for a deleted or suspended account; the answer is the same either way (BACKEND) | `d4189c48` | `f20311a8` | `dpl_CYooKoNNGF3Ckun1a1rByMsgF5DB` |
 | #821 | Native app launch flow: a saved sign-in opens the Floor, signed out opens the Start screen, Welcome back shows once after sign-in, and the story shows only on Create an account. Floor skeleton after 300 ms, one cross-fade per move, Reduce Motion respected. 12 native files (BUILD) | `4285ddfe` | `35cb6d8f` | `dpl_Gye8D5BZh4epZrgp19QkGQezAHnF` |
 | #825 | Join the waitlist from the app: the `/api/v1/waitlist` server route; the native form comes later (BACKEND) | `cf0602f6` | `2dedc03b` | `dpl_EC9hH9DXG6xVdFLVhPVZDJQ65jJk` |
 | #824 | Test: sign-up answers a taken link name the same for every email. One test and one line in docs/14 (BACKEND, lane:auto) | `af9de66d` | `1ceec06c` | `dpl_52uN4VWYmmH4w6JuHMaH33VHU8Fq` |
@@ -48,7 +48,7 @@ Owner words, typed in the Desk:
 
 ## Status
 
-- Live on floortest.app: app sign-in by code (#813), `joinedAt` (#815), the human-check failure message (#819), the faster site lock (#820), app sign-in alerts (#822), no code email for deleted accounts (#823), and the app waitlist route (#825).
+- Live on floortest.app: app sign-in by code (#813), `joinedAt` (#815), the human-check failure message (#819), the faster site lock (#820), app sign-in alerts (#822), no code email for deleted or suspended accounts (#823), and the app waitlist route (#825).
 - On main, not in the store: the native start screen, sign-in choices, code sign-in and launch flow (#814, #817, #818, #821). The native app is an internal build on the owner's phone only ([goal.md](../goal.md)).
 - Not built yet:
   - Sign in with Apple and Google wait for the owner's Apple Developer account (board #162).
