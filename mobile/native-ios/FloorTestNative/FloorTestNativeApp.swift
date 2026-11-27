@@ -21,6 +21,8 @@ final class SessionStore: ObservableObject {
     @Published private(set) var isSignedIn = false
     /// The server answered 403 termsNeeded: the Terms screen shows until they're ticked.
     @Published var termsNeeded = false
+    /// Log in answered needsCode: the authenticator code field shows.
+    @Published var needsCode = false
     @Published var error: String?
     @Published var working = false
     private let core = SessionCore(api: .shared, store: KeychainStore())
@@ -33,8 +35,13 @@ final class SessionStore: ObservableObject {
     func signIn(email: String, password: String, code: String?) async {
         working = true; error = nil
         defer { working = false }
-        do { try await core.signIn(email: email, password: password, code: code) }
-        catch { self.error = error.localizedDescription }
+        do {
+            try await core.signIn(email: email, password: password, code: code)
+            needsCode = false
+        } catch FloorTestError.needsCode(let message) {
+            needsCode = true
+            self.error = message
+        } catch { self.error = error.localizedDescription }
         await sync()
     }
 

@@ -117,3 +117,26 @@ struct FieldBox<Field: View>: View {
         }
     }
 }
+
+/// The crest, the name and the Beta tag, as on the website's log-in page (Logo.tsx): 28 pt crest from
+/// public/brand/crest.svg, bold name, lime-edged mono "BETA".
+struct Logo: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Image("Crest").resizable().frame(width: 28, height: 28).accessibilityHidden(true)
+            Text("FloorTest").font(.headline.weight(.bold)).foregroundStyle(Color.bone)
+            Text("BETA")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .tracking(1.2)
+                .foregroundStyle(Color.cueLimeText)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.cueLime.opacity(0.4), lineWidth: 1))
+        }
+        // Never squeezed or wrapped ("Floor-Test" at 375 pt): narrow headers fall back around it instead.
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("FloorTest, beta")
+    }
+}
