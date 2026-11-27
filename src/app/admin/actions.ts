@@ -24,6 +24,7 @@ import { redirect } from "next/navigation";
 import { issueViewTicket } from "@/lib/ops";
 import { APP_URL } from "@/lib/mail";
 import { env } from "@/lib/env";
+import { waitlistEmailHasAccount } from "@/lib/waitlist-account";
 import { waitlistInviteMail } from "@/lib/waitlist-no-thanks";
 import { HIDDEN, sendMail, sendMailHeld } from "@/lib/mail";
 import { readUndo, signUndo, takeBack, type UndoItem } from "@/lib/ops-undo";
@@ -545,7 +546,7 @@ async function sendWaitlistInvite(id: number, a: { id: number; name: string }) {
   const w = await q.get<{ email: string; invited_at: number | null; handle: string }>("SELECT email, invited_at, handle FROM waitlist WHERE id = ?", id);
   if (!w || w.invited_at) return { r: "invited" as const };
   // An address that has an account by now (a sign-up can race past the waitlist delete) gets no invite (Safety, board #169).
-  if (await q.get("SELECT 1 FROM users WHERE lower(email) = ?", w.email)) {
+  if (await waitlistEmailHasAccount(w.email)) {
     await q.run("UPDATE waitlist SET invited_at = ? WHERE id = ?", now(), id);
     return { r: "joined" as const };
   }

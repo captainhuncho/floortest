@@ -89,17 +89,16 @@ test("the nightly sweep removes rows older than 12 months and rows for emails wi
   assert.ok(await q.get("SELECT 1 FROM waitlist_declined WHERE email_hash = ?", marker), "the 'no thanks' marker keeps its own 2-year rule");
 });
 
-test("Ops' invite from the waitlist skips an email that already has an account", async () => {
+test("Ops' invite from the waitlist skips an email that already has an account, whatever its case", async () => {
   const q = await db();
   const email = freshEmail();
-  await q.run("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at) VALUES (?, 'h', 'J', ?, 'free', 'UTC', ?)", email, `joined${n}`, Date.now());
-  await q.run("INSERT INTO waitlist (email, source, created_at) VALUES (?, '', ?)", email, Date.now());
+  await q.run("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at) VALUES (?, 'h', 'J', ?, 'free', 'UTC', ?)", email.toUpperCase(), `joined${n}`, Date.now());
+  const { waitlistEmailHasAccount } = await import("../src/lib/waitlist-account");
+  assert.equal(await waitlistEmailHasAccount(email), true);
+  assert.equal(await waitlistEmailHasAccount(freshEmail()), false);
   const src = fs.readFileSync("src/app/admin/actions.ts", "utf8");
   const fn = src.slice(src.indexOf("async function sendWaitlistInvite("), src.indexOf("export async function inviteFromWaitlist("));
-  assert.match(fn, /SELECT 1 FROM users WHERE lower\(email\) = \?/, "the account check comes before any invite is made");
-  assert.ok(fn.indexOf("FROM users WHERE lower(email)") < fn.indexOf("addPersonalInvite("));
-  assert.ok(await q.get("SELECT 1 FROM users WHERE lower(email) = ?", email), "the check finds the account for this row");
-  assert.equal(await q.count("SELECT COUNT(*) AS n FROM invites WHERE email = ?", email), 0);
+  assert.ok(fn.indexOf("waitlistEmailHasAccount(w.email)") > 0 && fn.indexOf("waitlistEmailHasAccount(w.email)") < fn.indexOf("addPersonalInvite("), "checked before any invite is made");
 });
 
 test("the migration copies what people who already signed up had, and nothing for others", async () => {
@@ -114,6 +113,21 @@ test("the migration copies what people who already signed up had, and nothing fo
   await q.run(backfill);
   assert.deepEqual(await history(id), { waitlist_joined_at: 111, waitlist_invited_at: 222, waitlist_source: "friend" });
   assert.deepEqual(await history(none), { waitlist_joined_at: null, waitlist_invited_at: null, waitlist_source: "" });
+});
+
+test("on deploy the copy runs, then the sweep: the account keeps the history and no waitlist row is left, mixed case too", async () => {
+  const q = await db();
+  const { MIGRATIONS } = await import("../src/lib/db/migrations");
+  const backfill = MIGRATIONS.find((x) => x.id === "0163_users_waitlist_history")!.sql;
+  const email = freshEmail();
+  const joined = Date.now() - 30 * DAY; // milliseconds, as addToWaitlist writes
+  const id = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at) VALUES (?, 'h', 'O', ?, 'free', 'UTC', ?) RETURNING id", email, `order${n}`, Date.now()))!.id;
+  await q.run("INSERT INTO waitlist (email, source, created_at) VALUES (?, 'web', ?)", email.toUpperCase(), joined);
+  await q.run(backfill.slice(backfill.indexOf("update users")));
+  const { cleanupRecords } = await import("../src/lib/retention");
+  await cleanupRecords(Date.now());
+  assert.deepEqual(await history(id), { waitlist_joined_at: joined, waitlist_invited_at: null, waitlist_source: "web" });
+  assert.equal(await q.get("SELECT 1 FROM waitlist WHERE lower(email) = ?", email), undefined);
 });
 
 test("a signed-in person can't read the three fields, even their own (only the server can)", async () => {

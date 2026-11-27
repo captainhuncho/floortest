@@ -2564,6 +2564,6 @@ alter table waitlist_declined enable row level security;`,
 alter table users add column if not exists waitlist_invited_at bigint;
 alter table users add column if not exists waitlist_source text not null default '';
 update users u set waitlist_joined_at = w.created_at, waitlist_invited_at = w.invited_at, waitlist_source = left(w.source, 200)
-  from waitlist w where w.email = lower(u.email) and u.waitlist_joined_at is null;`,
+  from waitlist w where lower(w.email) = lower(u.email) and u.waitlist_joined_at is null;`,
   },
 ];

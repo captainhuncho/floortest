@@ -187,7 +187,7 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
       // it was invited and where it came from move onto the account, for Admin Growth and Metrics; name, role, link,
       // note and handle go with the row. The source was typed by whoever listed the address, so it stays capped text.
       const listed = await db.get<{ created_at: number; invited_at: number | null; source: string }>(
-        "DELETE FROM waitlist WHERE email = ? RETURNING created_at, invited_at, source",
+        "DELETE FROM waitlist WHERE lower(email) = ? RETURNING created_at, invited_at, source",
         normalEmail(a.email),
       );
       if (listed)
