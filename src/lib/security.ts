@@ -34,13 +34,26 @@ export async function finishSignIn(userId: number, how: "password" | "two-factor
   }
 }
 
-async function signInAlert(userId: number, how: string) {
+/**
+ * The app's sign-ins (password or emailed code, with or without two-step) send the same alert as the website, through
+ * the same mail budget. The device is fixed text: the app's own label comes from the request, so it never goes in an
+ * email. A failed email never blocks the sign-in.
+ */
+export async function appSignInAlert(userId: number, how: string) {
+  try {
+    await signInAlert(userId, how, "FloorTest app");
+  } catch (e) {
+    console.error("[security] couldn't send an app sign-in alert", e instanceof Error ? e.message : "unknown error");
+  }
+}
+
+async function signInAlert(userId: number, how: string, fixedDevice?: string) {
   const u = await q.get<{ email: string; name: string; tz: string; signin_alerts: number }>(
     "SELECT email, name, tz, signin_alerts FROM users WHERE id = ?",
     userId,
   );
   if (!u?.signin_alerts) return;
-  const device = deviceLabel((await headers()).get("user-agent") ?? "");
+  const device = fixedDevice ?? deviceLabel((await headers()).get("user-agent") ?? "");
   const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: u.tz || "UTC" }).format(now());
   const ip = await requestIp();
   await sendMail({

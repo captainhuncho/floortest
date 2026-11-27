@@ -6,7 +6,7 @@ import { q } from "@/lib/db";
 import { normalEmail } from "@/lib/email-normal";
 import { appLoginDevice, checkLoginCode, CODE_TOO_LONG, confirmOnFirstCode } from "@/lib/login-code";
 import { requestIp } from "@/lib/ratelimit";
-import { checkSecondFactor } from "@/lib/security";
+import { appSignInAlert, checkSecondFactor } from "@/lib/security";
 import { issueTicket, spendTicket, ticketUser } from "@/lib/two-step-ticket";
 import { guardTwoStep } from "@/lib/two-step-limits";
 
@@ -36,6 +36,7 @@ export async function POST(req: Request) {
     return fail("Enter the code from your authenticator app.", 401, { needsCode: true, ticket: await issueTicket(user.id) });
   const tokens = await issueAppSession(user.id, label(b.device));
   await audit(user.id, "signed_in", "with the app, by email code");
+  await appSignInAlert(user.id, "email code");
   return json(tokens);
 }
 
@@ -49,6 +50,8 @@ async function secondStep(ticket: string, code: string, device: string) {
   if (!(await spendTicket(ticket, userId))) return fail(TICKET_GONE, 401);
   if (await q.get("SELECT 1 FROM users WHERE id = ? AND suspended_at IS NOT NULL", userId)) return fail("This account is suspended.", 403);
   const tokens = await issueAppSession(userId, device);
-  await audit(userId, "signed_in", `with the app, by email code and ${tried.result === "code" ? "two-step" : "recovery code"}`);
+  const how = `email code and ${tried.result === "code" ? "two-step" : "recovery code"}`;
+  await audit(userId, "signed_in", `with the app, by ${how}`);
+  await appSignInAlert(userId, how);
   return json(tokens);
 }
