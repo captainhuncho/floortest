@@ -68,7 +68,7 @@ private struct InviteStartView: View {
                 FieldBox(label: "Invite code") {
                     TextField("", text: $invite.code)
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                        .font(.system(size: 16, design: .monospaced))
+                        .font(.system(.body, design: .monospaced))
                         .focused($focused, equals: .code).submitLabel(.next)
                         .onSubmit { focused = .email }
                         .accessibilityLabel("Invite code")
