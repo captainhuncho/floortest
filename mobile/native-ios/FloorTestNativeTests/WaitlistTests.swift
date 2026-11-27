@@ -26,7 +26,7 @@ final class WaitlistTests: XCTestCase {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
             XCTAssertEqual(try Self.json(request), [
-                "email": "dj@example.com", "name": "DJ Kofi", "role": "Label / A&R", "handle": "dj-kofi_1",
+                "email": "dj@example.com", "name": "DJ Kofi", "role": "Label / A&R", "handle": "djkofi_1",
                 "link": "soundcloud.com/kofi", "deviceId": String(repeating: "a", count: 32),
             ])
             return Self.reply(request, 202, #"{"ok":true,"message":"\#(words)"}"#)
