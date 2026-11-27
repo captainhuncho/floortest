@@ -100,8 +100,8 @@ final class APIClientTests: XCTestCase {
         }
     }
 
-    /// The app has no check of its own to offer, so it says to wait instead of pointing at a check that isn't there.
-    func testLoginLockedForTooManyTriesSaysToWait() async throws {
+    /// After too many tries the app offers its own check; the fallback text never points at a check "below".
+    func testLoginLockedForTooManyTriesThrowsNeedsHuman() async throws {
         MockURLProtocol.handler = { request in
             Self.response(
                 for: request, status: 403,
@@ -110,11 +110,80 @@ final class APIClientTests: XCTestCase {
         }
         do {
             _ = try await client.login(email: "receiver@example.com", password: "nope", code: nil)
-            XCTFail("expected message")
+            XCTFail("expected needsHuman")
         } catch {
-            XCTAssertEqual(error as? FloorTestError, .message(APIClient.tooManyTriesMessage))
+            XCTAssertEqual(error as? FloorTestError, .needsHuman)
+            XCTAssertEqual((error as? FloorTestError)?.errorDescription, APIClient.tooManyTriesMessage)
             XCTAssertFalse(APIClient.tooManyTriesMessage.contains("below"))
         }
+    }
+
+    func testRetryAfterTheCheckSendsTheSolvedCheckOnce() async throws {
+        MockURLProtocol.handler = { request in
+            let body = try XCTUnwrap(Self.bodyData(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertEqual(json["humanToken"], "solved-check")
+            return Self.response(
+                for: request, status: 200,
+                json: #"{"accessToken":"access","refreshToken":"refresh","expiresIn":900}"#
+            )
+        }
+        _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil, humanToken: "solved-check")
+    }
+
+    func testPlainLoginSendsNoHumanToken() async throws {
+        MockURLProtocol.handler = { request in
+            let body = try XCTUnwrap(Self.bodyData(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertNil(json["humanToken"])
+            return Self.response(
+                for: request, status: 200,
+                json: #"{"accessToken":"access","refreshToken":"refresh","expiresIn":900}"#
+            )
+        }
+        _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil)
+    }
+
+    // MARK: Human check rules
+
+    func testCheckPageIsOurHostWithNoQuery() {
+        let url = APIClient(baseURL: URL(string: "https://floortest.app")!).humanCheckURL
+        XCTAssertEqual(url.absoluteString, "https://floortest.app/app/human-check")
+    }
+
+    func testTokenAcceptedOnlyFromOurMainFrame() {
+        let ok = HumanCheck.token(from: "abc", isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app")
+        XCTAssertEqual(ok, "abc")
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: false, originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originHost: "evil.example", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originHost: "challenges.cloudflare.com", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originHost: nil, apiHost: nil))
+    }
+
+    func testTokenMustBeAShortPlainString() {
+        XCTAssertNil(HumanCheck.token(from: ["token": "abc"], isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "", isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app"))
+        let long = String(repeating: "a", count: HumanCheck.maxTokenLength + 1)
+        XCTAssertNil(HumanCheck.token(from: long, isMainFrame: true, originHost: "floortest.app", apiHost: "floortest.app"))
+    }
+
+    func testSheetLoadsOnlyOurPageAndTheCheck() {
+        let host = "floortest.app"
+        XCTAssertTrue(HumanCheck.allowsNavigation(to: URL(string: "https://floortest.app/app/human-check"), apiHost: host))
+        XCTAssertTrue(HumanCheck.allowsNavigation(to: URL(string: "https://challenges.cloudflare.com/x"), apiHost: host))
+        XCTAssertTrue(HumanCheck.allowsNavigation(to: URL(string: "about:blank"), apiHost: host))
+        XCTAssertFalse(HumanCheck.allowsNavigation(to: URL(string: "http://floortest.app/app/human-check"), apiHost: host))
+        XCTAssertFalse(HumanCheck.allowsNavigation(to: URL(string: "https://evil.example/"), apiHost: host))
+        XCTAssertFalse(HumanCheck.allowsNavigation(to: URL(string: "https://floortest.app.evil.example/"), apiHost: host))
+        XCTAssertFalse(HumanCheck.allowsNavigation(to: nil, apiHost: host))
+    }
+
+    func testCheckIsOfferedOncePerLogInTap() {
+        var gate = HumanCheckGate()
+        XCTAssertTrue(gate.offer())
+        XCTAssertFalse(gate.offer(), "still asked after the retry: wait message, no second sheet")
+        gate.reset()
+        XCTAssertTrue(gate.offer(), "a fresh Log in tap may offer it again")
     }
 
     func testQueueUsesBearerTokenAndDecodesTrack() async throws {

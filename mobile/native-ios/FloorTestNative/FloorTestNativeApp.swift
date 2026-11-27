@@ -25,6 +25,9 @@ final class SessionStore: ObservableObject {
     @Published var needsCode = false
     @Published var error: String?
     @Published var working = false
+    /// Log in answered needsHuman: the human check sheet shows (once per Log in tap).
+    @Published var humanCheckShown = false
+    private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
 
     func restore() async {
@@ -32,17 +35,27 @@ final class SessionStore: ObservableObject {
         await sync()
     }
 
-    func signIn(email: String, password: String, code: String?) async {
+    /// `humanToken` is passed only on the one retry after the check; it is used for this call and not kept.
+    func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async {
         working = true; error = nil
         defer { working = false }
+        if humanToken == nil { humanGate.reset() }
         do {
-            try await core.signIn(email: email, password: password, code: code)
+            try await core.signIn(email: email, password: password, code: code, humanToken: humanToken)
             needsCode = false
         } catch FloorTestError.needsCode(let message) {
             needsCode = true
             self.error = message
+        } catch FloorTestError.needsHuman {
+            if humanGate.offer() { humanCheckShown = true } else { self.error = APIClient.tooManyTriesMessage }
         } catch { self.error = error.localizedDescription }
         await sync()
+    }
+
+    /// The sheet closed without a solved check: no retry, just the wait message.
+    func humanCheckCancelled() {
+        humanCheckShown = false
+        error = APIClient.tooManyTriesMessage
     }
 
     func access<T: Sendable>(_ operation: @Sendable (String) async throws -> T) async throws -> T {
