@@ -100,6 +100,112 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    /// After too many tries the app offers its own check; the fallback text never points at a check "below".
+    func testLoginLockedForTooManyTriesThrowsNeedsHuman() async throws {
+        MockURLProtocol.handler = { request in
+            Self.response(
+                for: request, status: 403,
+                json: #"{"error":"Too many wrong tries. Confirm you're human below, then try again.","needsHuman":true}"#
+            )
+        }
+        do {
+            _ = try await client.login(email: "receiver@example.com", password: "nope", code: nil)
+            XCTFail("expected needsHuman")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .needsHuman)
+            XCTAssertEqual((error as? FloorTestError)?.errorDescription, APIClient.tooManyTriesMessage)
+            XCTAssertFalse(APIClient.tooManyTriesMessage.contains("below"))
+        }
+    }
+
+    func testRetryAfterTheCheckSendsTheSolvedCheckOnce() async throws {
+        MockURLProtocol.handler = { request in
+            let body = try XCTUnwrap(Self.bodyData(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertEqual(json["humanToken"], "solved-check")
+            return Self.response(
+                for: request, status: 200,
+                json: #"{"accessToken":"access","refreshToken":"refresh","expiresIn":900}"#
+            )
+        }
+        _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil, humanToken: "solved-check")
+    }
+
+    func testPlainLoginSendsNoHumanToken() async throws {
+        MockURLProtocol.handler = { request in
+            let body = try XCTUnwrap(Self.bodyData(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertNil(json["humanToken"])
+            return Self.response(
+                for: request, status: 200,
+                json: #"{"accessToken":"access","refreshToken":"refresh","expiresIn":900}"#
+            )
+        }
+        _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil)
+    }
+
+    // MARK: Human check rules
+
+    func testCheckPageIsOurHostWithNoQuery() {
+        let url = APIClient(baseURL: URL(string: "https://floortest.app")!).humanCheckURL
+        XCTAssertEqual(url.absoluteString, "https://floortest.app/app/human-check")
+    }
+
+    func testTokenAcceptedOnlyFromOurMainFrame() {
+        let ok = HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app")
+        XCTAssertEqual(ok, "abc")
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: false, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: "evil.example", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: "challenges.cloudflare.com", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "https", originHost: nil, apiHost: nil))
+    }
+
+    func testTokenRefusedFromAPlainHTTPPage() {
+        XCTAssertNil(HumanCheck.token(from: "abc", isMainFrame: true, originProtocol: "http", originHost: "floortest.app", apiHost: "floortest.app"))
+    }
+
+    func testTokenMustBeAShortPlainString() {
+        XCTAssertNil(HumanCheck.token(from: ["token": "abc"], isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
+        XCTAssertNil(HumanCheck.token(from: "", isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
+        let long = String(repeating: "a", count: HumanCheck.maxTokenLength + 1)
+        XCTAssertNil(HumanCheck.token(from: long, isMainFrame: true, originProtocol: "https", originHost: "floortest.app", apiHost: "floortest.app"))
+    }
+
+    func testSheetLoadsOnlyOurPageAndTheCheck() {
+        let host = "floortest.app"
+        func page(_ s: String?) -> Bool { HumanCheck.allowsNavigation(to: s.flatMap(URL.init(string:)), isMainFrame: true, apiHost: host) }
+        XCTAssertTrue(page("https://floortest.app/app/human-check"))
+        XCTAssertTrue(page("https://challenges.cloudflare.com/x"))
+        XCTAssertTrue(page("about:blank"))
+        XCTAssertFalse(page("http://floortest.app/app/human-check"))
+        XCTAssertFalse(page("https://evil.example/"))
+        XCTAssertFalse(page("https://floortest.app.evil.example/"))
+        XCTAssertFalse(page(nil))
+    }
+
+    /// Turnstile in a web view needs its frames to load about:blank and about:srcdoc; the page itself never may.
+    func testCheckFramesMayLoadBlankAndSrcdocButThePageMayNot() {
+        let host = "floortest.app"
+        func frame(_ s: String) -> Bool { HumanCheck.allowsNavigation(to: URL(string: s), isMainFrame: false, apiHost: host) }
+        func page(_ s: String) -> Bool { HumanCheck.allowsNavigation(to: URL(string: s), isMainFrame: true, apiHost: host) }
+        for ok in ["about:srcdoc", "about:blank", "about:blank#top", "about:srcdoc?x=1", "https://challenges.cloudflare.com/cdn-cgi/x"] {
+            XCTAssertTrue(frame(ok), ok)
+        }
+        for no in ["about:srcdoc", "about:blank#top", "about:srcdoc?x=1"] { XCTAssertFalse(page(no), no) }
+        for no in ["about:srcdocs", "about:blankx", "about:config", "data:text/html,x", "javascript:alert(1)",
+                   "blob:https://floortest.app/1", "http://challenges.cloudflare.com/x", "https://evil.example/"] {
+            XCTAssertFalse(frame(no), no)
+        }
+    }
+
+    func testCheckIsOfferedOncePerLogInTap() {
+        var gate = HumanCheckGate()
+        XCTAssertTrue(gate.offer())
+        XCTAssertFalse(gate.offer(), "still asked after the retry: wait message, no second sheet")
+        gate.reset()
+        XCTAssertTrue(gate.offer(), "a fresh Log in tap may offer it again")
+    }
+
     func testQueueUsesBearerTokenAndDecodesTrack() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/queue")

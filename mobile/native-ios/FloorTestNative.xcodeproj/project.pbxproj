@@ -9,6 +9,7 @@
 		A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* FloorTestNativeApp.swift */; };
 		A10000000000000000000002 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* APIClient.swift */; };
 		A10000000000000000000004 /* TermsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* TermsView.swift */; };
+		A10000000000000000000012 /* HumanCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* HumanCheckView.swift */; };
 		A1000000000000000000000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* Assets.xcassets */; };
 		A1000000000000000000000C /* SentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* SentView.swift */; };
 		A1000000000000000000000D /* ReceiptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* ReceiptView.swift */; };
@@ -33,6 +34,7 @@
 		A20000000000000000000008 /* PlayerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* FloorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorView.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* TermsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TermsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000012 /* HumanCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanCheckView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* FloorTest Native.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "FloorTest Native.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -55,6 +57,7 @@
 				A20000000000000000000001 /* FloorTestNativeApp.swift */,
 				A20000000000000000000002 /* APIClient.swift */,
 				A20000000000000000000004 /* TermsView.swift */,
+				A20000000000000000000012 /* HumanCheckView.swift */,
 				A20000000000000000000005 /* Theme.swift */,
 				A2000000000000000000000C /* SentView.swift */,
 				A2000000000000000000000D /* ReceiptView.swift */,
@@ -128,6 +131,7 @@
 				A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */,
 				A10000000000000000000002 /* APIClient.swift in Sources */,
 				A10000000000000000000004 /* TermsView.swift in Sources */,
+				A10000000000000000000012 /* HumanCheckView.swift in Sources */,
 				A10000000000000000000005 /* Theme.swift in Sources */,
 				A1000000000000000000000C /* SentView.swift in Sources */,
 				A1000000000000000000000D /* ReceiptView.swift in Sources */,
