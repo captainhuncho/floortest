@@ -12,7 +12,7 @@ let package = Package(
             name: "FloorTestNativeCore",
             path: "FloorTestNative",
             exclude: ["FloorTestNativeApp.swift", "Info.plist"],
-            sources: ["APIClient.swift", "WelcomeBack.swift"]
+            sources: ["APIClient.swift", "WelcomeBack.swift", "AppMenu.swift", "Collections.swift"]
         ),
         .testTarget(
             name: "FloorTestNativeCoreTests",
