@@ -1,115 +1,111 @@
 import SwiftUI
 
-/// "Create an account" on the start screen (owner, 27 Nov, 1a; "invite sign-up: 1"): an invite signs up inside the app
-/// (the website only when the server gives no words), and
-/// the waitlist is a form inside the app (#168 slice 2). While the server says sign-up is open, "Create your account"
-/// comes first and the waitlist is hidden (owner, 27 Nov: "Sign-up: 1a 2a…").
-struct CreateAccountSheet: View {
-    /// "Sign in instead" from a sign-up code screen: the sheet closes and sign-in opens with that email.
-    var onSignIn: (String) -> Void = { _ in }
-    @Environment(\.dismiss) private var dismiss
+/// The forms behind "Create an account", held by the signed-out screens rather than the page, so typed details survive
+/// going back to the start screen and coming in again.
+@MainActor
+final class CreateAccountDrafts: ObservableObject {
+    let waitlist = WaitlistFlow()
+    let signup = SignUpFlow()
+    let invite = InviteFlow()
+    let invited = SignUpFlow()
+}
+
+/// "Create an account" as a full page (owner, 28 Nov: "Full page, not a sheet"): back, the crest, a heading and one
+/// line, then the ways in as buttons at the bottom. An invite signs up inside the app (the website only when the server
+/// gives no words) and the waitlist is a form inside the app. While the server says sign-up is open, "Create your
+/// account" comes first and the waitlist is hidden (owner, 27 Nov: "Sign-up: 1a 2a…").
+struct CreateAccountPage: View {
+    @ObservedObject var drafts: CreateAccountDrafts
+    let onBack: () -> Void
+    /// "Sign in instead" from a sign-up code screen: sign-in opens with that email.
+    let onSignIn: (String) -> Void
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var titleFocused: Bool
-    @StateObject private var waitlist = WaitlistFlow()
-    @StateObject private var signup = SignUpFlow()
-    @StateObject private var invite = InviteFlow()
-    @StateObject private var invited = SignUpFlow()
-    @State private var showInvite = false
-    @State private var showWaitlist = false
-    @State private var showSignUp = false
-    /// The start screen's answer, read once when the sheet opens, so the rows never move while it shows.
+    @State private var step = CreateAccountStep.choices
+    /// The start screen's answer, read once when the page opens, so the buttons never move while it shows.
     @State private var signupOpen = SignupOpen.last
-    @State private var detent = PresentationDetent.medium
 
     var body: some View {
         Group {
-            if showInvite {
-                InviteSignUp(invite: invite, signup: invited, onBack: { showInvite = false },
-                             onWebsite: { openURL(APIClient.shared.websiteURL(.signup)); dismiss() }, onSignIn: signIn)
-            } else if showSignUp {
-                SignUpView(flow: signup, onBack: { showSignUp = false },
-                           onChoices: { showSignUp = false; signupOpen = false; SignupOpen.last = false }, onSignIn: signIn)
-            } else if showWaitlist {
-                WaitlistView(flow: waitlist, onBack: { showWaitlist = false }, onFinished: { dismiss() })
-            } else {
+            switch step {
+            case .invite:
+                InviteSignUp(invite: drafts.invite, signup: drafts.invited, onBack: back,
+                             onWebsite: { openURL(APIClient.shared.websiteURL(.signup)) }, onSignIn: onSignIn)
+            case .signUp:
+                SignUpView(flow: drafts.signup, onBack: back,
+                           onChoices: { back(); signupOpen = false; SignupOpen.last = false }, onSignIn: onSignIn)
+            case .waitlist:
+                WaitlistView(flow: drafts.waitlist, onBack: back, onFinished: onBack)
+            case .choices:
                 choices
             }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
-        .onChange(of: showWaitlist) { shown in
-            detent = shown ? .large : .medium
-            if !shown { titleFocused = true }
-        }
-        .onChange(of: showInvite) { shown in
-            detent = shown ? .large : .medium
-            if !shown { titleFocused = true }
-        }
-        .onChange(of: showSignUp) { shown in
-            detent = shown ? .large : .medium
-            if !shown { titleFocused = true }
-        }
-
+        .edgeSwipeBack(back)
+        .onChange(of: step) { step in if step == .choices { titleFocused = true } }
     }
 
-    private func signIn(_ email: String) {
-        dismiss()
-        onSignIn(email)
+    /// Back one level: from a form to the choices, from the choices to the start screen.
+    private func back() {
+        if let previous = step.back {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { step = previous }
+        } else {
+            onBack()
+        }
     }
 
     private var choices: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Create an account")
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.bone)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityFocused($titleFocused)
-                Spacer(minLength: 8)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    BackHeader(onBack: onBack, showsLogo: false)
+                    Image("Crest").resizable().frame(width: 64, height: 64).accessibilityHidden(true)
+                    Text("Create an account").font(.headline28).foregroundStyle(Color.bone)
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityFocused($titleFocused)
+                    Text(signupOpen ? WelcomeStory.end.line : "FloorTest is invite-only during the beta.")
+                        .foregroundStyle(Color.mute)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(Color.mute)
-                .accessibilityLabel("Close")
+                .padding(.top, 24)
             }
-            if signupOpen {
-                row("Create your account", icon: "person.crop.circle.badge.plus", trailing: "chevron.right", hint: nil) {
-                    showSignUp = true
-                }
-            }
-            row("I have an invite", icon: "envelope.open", trailing: "chevron.right", hint: nil) {
-                showInvite = true
-            }
-            if !signupOpen {
-                row("Join the waitlist", icon: "list.bullet", trailing: "chevron.right", hint: nil) {
-                    showWaitlist = true
+            VStack(spacing: 12) {
+                if signupOpen {
+                    choice("Create your account", icon: "person.crop.circle.badge.plus", prominent: true) { step = .signUp }
+                    choice("I have an invite", icon: "envelope.open", prominent: false) { step = .invite }
+                } else {
+                    choice("I have an invite", icon: "envelope.open", prominent: true) { step = .invite }
+                    choice("Join the waitlist", icon: "list.bullet", prominent: false) { step = .waitlist }
                 }
             }
-            Spacer(minLength: 0)
+            .padding(.top, 12)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 24)
         .frame(maxWidth: 440)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.boothPanel.ignoresSafeArea())
+        .frame(maxWidth: .infinity)
+        .background(Color.boothBlack.ignoresSafeArea())
         .onAppear { titleFocused = true }
     }
 
-    private func row(_ title: String, icon: String, trailing: String, hint: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).foregroundStyle(Color.mute).frame(width: 24)
-                Text(title).foregroundStyle(Color.bone)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: trailing).font(.footnote).foregroundStyle(Color.faint)
-                    .accessibilityHidden(true)
+    private func choice(_ title: String, icon: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: icon) }
+            .buttonStyle(FloorButtonStyle(prominent: prominent))
+    }
+}
+
+extension View {
+    /// Back by swiping in from the left edge, as iOS pages do. Only a mostly sideways drag that starts at the edge
+    /// counts, so scrolling, text selection and the fields' own gestures are left alone.
+    func edgeSwipeBack(_ back: @escaping () -> Void) -> some View {
+        simultaneousGesture(
+            DragGesture(minimumDistance: 20, coordinateSpace: .global).onEnded { drag in
+                let fromEdge = drag.startLocation.x < 24
+                let sideways = drag.translation.width > 80 && abs(drag.translation.height) < 60
+                if fromEdge && sideways { back() }
             }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 56)
-            .background(Color.boothCard, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.boothLine, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint(hint ?? "")
+        )
     }
 }

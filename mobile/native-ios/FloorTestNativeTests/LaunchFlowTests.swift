@@ -27,7 +27,7 @@ final class LaunchFlowTests: XCTestCase {
     }
 
     func testIHaveAnAccountGoesStraightToTheChoices() {
-        let start = SignedOutStep.start(sheet: false)
+        let start = SignedOutStep.start
         XCTAssertEqual(start.after(.haveAccount), .choices)
         XCTAssertEqual(SignedOutStep.choices.after(.password), .password)
         XCTAssertEqual(SignedOutStep.choices.after(.emailCode), .emailCode)
@@ -37,16 +37,22 @@ final class LaunchFlowTests: XCTestCase {
     }
 
     func testSignInInsteadFromSignUpOpensTheChoices() {
-        XCTAssertEqual(SignedOutStep.start(sheet: true).after(.signInInstead), .choices)
-        XCTAssertEqual(SignedOutStep.start(sheet: false).after(.signInInstead), .choices)
+        XCTAssertEqual(SignedOutStep.create.after(.signInInstead), .choices)
+        XCTAssertEqual(SignedOutStep.start.after(.signInInstead), .start)
         XCTAssertEqual(SignedOutStep.intro.after(.signInInstead), .intro)
         XCTAssertEqual(SignedOutStep.password.after(.signInInstead), .password)
     }
 
-    func testCreateAnAccountPlaysTheStoryThenOpensHowToCreate() {
-        let intro = SignedOutStep.start(sheet: false).after(.createAccount)
+    func testCreateAnAccountPlaysTheStoryThenOpensTheCreatePage() {
+        let intro = SignedOutStep.start.after(.createAccount)
         XCTAssertEqual(intro, .intro)
-        XCTAssertEqual(intro.after(.introDone), .start(sheet: true))
+        XCTAssertEqual(intro.after(.introDone), .create)
+        XCTAssertEqual(SignedOutStep.create.after(.back), .start)
+    }
+
+    func testBackFromAFormReturnsToTheChoicesThenLeaves() {
+        for form in [CreateAccountStep.signUp, .invite, .waitlist] { XCTAssertEqual(form.back, .choices) }
+        XCTAssertNil(CreateAccountStep.choices.back)
     }
 
     func testStepsIgnoreActionsThatDoNotBelongToThem() {

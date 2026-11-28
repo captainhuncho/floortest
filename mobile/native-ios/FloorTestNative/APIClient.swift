@@ -860,32 +860,42 @@ enum AppScreen: Equatable {
     }
 }
 
-/// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
-/// account" plays the story, then the start screen opens its sheet to choose how to create the account (invite
-/// sign-up or the waitlist, on the website). Back walks the same way home.
 /// What "Send a new code" got back: a new code is on its way (the server's words), or the email was already confirmed.
 enum SignUpResend: Equatable {
     case sent(String)
     case signedIn(AppTokens)
 }
 
+/// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
+/// account" plays the story, then a full page to choose how to create the account (owner, 28 Nov: "Full page, not a
+/// sheet"). Back walks the same way home.
 enum SignedOutStep: Equatable {
-    case start(sheet: Bool), intro, choices, password, emailCode
+    case start, intro, create, choices, password, emailCode
 
     enum Action { case haveAccount, createAccount, introDone, password, emailCode, back, signInInstead }
 
     func after(_ action: Action) -> SignedOutStep {
         switch (self, action) {
-        case (.start, .haveAccount), (.start, .signInInstead): .choices
+        case (.start, .haveAccount), (.create, .signInInstead): .choices
         case (.start, .createAccount): .intro
-        case (.intro, .introDone): .start(sheet: true)
+        case (.intro, .introDone): .create
+        case (.create, .back): .start
         case (.choices, .password): .password
         case (.choices, .emailCode): .emailCode
-        case (.choices, .back): .start(sheet: false)
+        case (.choices, .back): .start
         case (.password, .back), (.emailCode, .back): .choices
         default: self
         }
     }
+}
+
+/// Where the Create-an-account page is: its choices, or one of the forms behind them. Back from a form returns to
+/// the choices; back from the choices leaves the page (nil). The forms' typed details live above the page, so neither
+/// back loses them.
+enum CreateAccountStep: Equatable {
+    case choices, signUp, invite, waitlist
+
+    var back: CreateAccountStep? { self == .choices ? nil : .choices }
 }
 
 /// The app's waitlist form (#168 slice 2): when the button may be pressed, and the words for each way it can end.
