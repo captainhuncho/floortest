@@ -817,7 +817,11 @@ enum AppScreen: Equatable {
 enum SignedOutStep: Equatable {
     case start, intro, create, choices, password, emailCode
 
-    enum Action { case haveAccount, createAccount, introDone, password, emailCode, back }
+    enum Action {
+        case haveAccount, createAccount, introDone, password, emailCode, back
+        /// Going to sign in drops any sign-up password typed earlier, so it never sits in memory while unused.
+        var dropsTypedPasswords: Bool { self == .haveAccount }
+    }
 
     func after(_ action: Action) -> SignedOutStep {
         switch (self, action) {

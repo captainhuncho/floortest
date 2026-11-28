@@ -8,6 +8,12 @@ final class CreateAccountDrafts: ObservableObject {
     let signup = SignUpFlow()
     let invite = InviteFlow()
     let invited = SignUpFlow()
+
+    /// Clears both sign-up passwords; the other typed details stay.
+    func forgetPasswords() {
+        signup.form.password = ""
+        invited.form.password = ""
+    }
 }
 
 /// "Create an account" as a full page (owner, 28 Nov: "Full page, not a sheet"): back, the crest, a heading and one

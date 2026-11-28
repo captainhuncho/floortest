@@ -44,7 +44,10 @@ struct SignedOutView: View {
         }
     }
 
-    private func go(_ action: SignedOutStep.Action) { step = step.after(action) }
+    private func go(_ action: SignedOutStep.Action) {
+        if action.dropsTypedPasswords { drafts.forgetPasswords() }
+        step = step.after(action)
+    }
 }
 
 /// `.start`: the start screen alone (Create an account, I have an account, the legal sentence). `.intro`: the story's

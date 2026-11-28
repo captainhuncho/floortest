@@ -48,6 +48,13 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertNil(CreateAccountStep.choices.back)
     }
 
+    func testOnlyGoingToSignInDropsTypedSignUpPasswords() {
+        XCTAssertTrue(SignedOutStep.Action.haveAccount.dropsTypedPasswords)
+        for action in [SignedOutStep.Action.createAccount, .introDone, .password, .emailCode, .back] {
+            XCTAssertFalse(action.dropsTypedPasswords)
+        }
+    }
+
     func testStepsIgnoreActionsThatDoNotBelongToThem() {
         XCTAssertEqual(SignedOutStep.intro.after(.haveAccount), .intro)
         XCTAssertEqual(SignedOutStep.password.after(.introDone), .password)
