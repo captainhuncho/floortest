@@ -18,7 +18,13 @@ export function waitlistEmail(raw: unknown): string | null {
 export type WaitlistEntry = { email: string; name?: string; role?: string; link?: string; note?: string; handle?: string; source?: string };
 
 const cleanHandle = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9-_]/g, "").slice(0, 30);
-const cut = (v: string | undefined, max: number) => String(v ?? "").trim().slice(0, max);
+/** Trimmed and cut to `max` characters, counted by code point so an emoji or accent is never split in half. */
+const cut = (v: string | undefined, max: number) => Array.from(String(v ?? "").trim()).slice(0, max).join("");
+/** Control and text-direction characters, which could hide or reorder what Ops reads (Safety, board #186). */
+const HIDDEN = /[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
+/** A name as the waitlist stores it: hidden characters taken out, then trimmed and cut to 100 characters. */
+export const waitlistName = (raw: unknown) => cut(String(raw ?? "").replace(HIDDEN, ""), 100);
 
 /**
  * Adds the entry; an email already on the list is left as it was, so callers answer the same either way. An address
@@ -29,7 +35,7 @@ export async function addToWaitlist(e: WaitlistEntry) {
   await q.run(
     "INSERT INTO waitlist (email, name, role, link, note, handle, source, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (email) DO NOTHING",
     e.email,
-    cut(e.name, 100),
+    waitlistName(e.name),
     cut(e.role, 40),
     cut(e.link, 200),
     cut(e.note, 500),
