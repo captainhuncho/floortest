@@ -8,6 +8,7 @@ struct CollectionDetailView: View {
     @State private var tracks: [CollectionDetail.Track]?
     @State private var failed = false
     @State private var playError: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -52,14 +53,16 @@ struct CollectionDetailView: View {
 
     private func row(_ t: CollectionDetail.Track) -> some View {
         let isPlaying = player.trackID == t.id && player.playing
+        // One line each, except at the largest text sizes, where a cut line would leave only a word or two.
+        let lines = typeSize.isAccessibilitySize ? nil : 1
         return HStack(spacing: 12) {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .foregroundStyle(Color.cueLimeText)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 4) {
-                Text(t.title).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
-                Text(t.artist).font(.subheadline).foregroundStyle(Color.mute).lineLimit(1)
-                Text("\(t.decisionLabel) · from \(t.sender)").font(.footnote).foregroundStyle(Color.faint).lineLimit(1)
+                Text(t.title).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
+                Text(t.artist).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
+                Text("\(t.decisionLabel) · from \(t.sender)").font(.footnote).foregroundStyle(Color.faint).lineLimit(lines)
             }
         }
         .padding(.vertical, 4)

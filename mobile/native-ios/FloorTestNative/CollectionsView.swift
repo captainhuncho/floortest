@@ -53,9 +53,12 @@ struct CollectionsView: View {
 
 private struct CollectionRow: View {
     let collection: CollectionSummary
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(collection.name).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(2)
+            // At the largest text sizes the whole name shows, so it isn't cut to a word or two.
+            Text(collection.name).font(.body.weight(.semibold)).foregroundStyle(Color.bone)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             Text(collection.summary).font(.footnote).foregroundStyle(Color.mute)
             if let closesAt = collection.closesAt, !collection.closed {
                 Text("Closes \(ReceiptDate.day(closesAt))").font(.readout(.caption)).foregroundStyle(Color.faint)
