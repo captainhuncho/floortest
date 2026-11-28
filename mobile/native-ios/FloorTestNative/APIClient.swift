@@ -770,6 +770,10 @@ enum SignUpEntry {
     /// The sign-up code lives 10 minutes (lib/sign-in-code CODE_MS) and no new one is sent while it does, so "Send a new
     /// code" waits that long after each send rather than claim one went.
     static let newCodeWait: TimeInterval = 10 * 60
+    /// While "Send a new code" waits: an emailed sign-in code isn't held by that wait (lib/login-code), so it's the way out.
+    static let noEmailHint = "No email? Choose Sign in instead, then Email me a code. It comes straight away."
+    /// The hint shows only while the countdown runs.
+    static func showsNoEmailHint(secondsLeft: Int) -> Bool { secondsLeft > 0 }
     /// Two-step is on: the email already has an account, so the code screen points to signing in.
     static let alreadyHasAccount = "This email already has an account. Sign in instead."
 

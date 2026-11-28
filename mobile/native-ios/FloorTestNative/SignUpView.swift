@@ -424,6 +424,10 @@ private struct SignUpCodeView: View {
             .foregroundStyle(left > 0 ? Color.faint : Color.cueLimeText)
             .frame(minHeight: 44)
             .disabled(left > 0 || flow.working)
+            if SignUpEntry.showsNoEmailHint(secondsLeft: left) {
+                Text(SignUpEntry.noEmailHint).font(.footnote).foregroundStyle(Color.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

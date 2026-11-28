@@ -241,8 +241,19 @@ final class SignUpTests: XCTestCase {
     }
 
     func testAlreadyHasAccountWordsFollowTheBrandVoice() {
-        XCTAssertFalse(SignUpEntry.alreadyHasAccount.contains("!"))
-        XCTAssertFalse(SignUpEntry.alreadyHasAccount.contains("["))
+        for line in [SignUpEntry.alreadyHasAccount, SignUpEntry.noEmailHint] {
+            XCTAssertFalse(line.contains("!"), line)
+            XCTAssertFalse(line.contains("["), line)
+        }
+    }
+
+    func testTheNoEmailHintShowsOnlyWhileTheCountdownRuns() {
+        let sent = Date(timeIntervalSince1970: 1_000)
+        let during = SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent.addingTimeInterval(30))
+        let after = SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent.addingTimeInterval(600))
+        XCTAssertTrue(SignUpEntry.showsNoEmailHint(secondsLeft: during))
+        XCTAssertFalse(SignUpEntry.showsNoEmailHint(secondsLeft: after))
+        XCTAssertFalse(SignUpEntry.showsNoEmailHint(secondsLeft: 0))
     }
 
     func testWrongCodeKeepsTheServersWordingAndIsNotASignOut() async throws {
