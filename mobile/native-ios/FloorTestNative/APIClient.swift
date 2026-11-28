@@ -872,7 +872,11 @@ enum SignUpResend: Equatable {
 enum SignedOutStep: Equatable {
     case start, intro, create, choices, password, emailCode
 
-    enum Action { case haveAccount, createAccount, introDone, password, emailCode, back, signInInstead }
+    enum Action {
+        case haveAccount, createAccount, introDone, password, emailCode, back, signInInstead
+        /// Going to sign in drops any sign-up password typed earlier, so it never sits in memory while unused.
+        var dropsTypedPasswords: Bool { self == .haveAccount || self == .signInInstead }
+    }
 
     func after(_ action: Action) -> SignedOutStep {
         switch (self, action) {
