@@ -5,6 +5,8 @@ import SwiftUI
 /// the waitlist is a form inside the app (#168 slice 2). While the server says sign-up is open, "Create your account"
 /// comes first and the waitlist is hidden (owner, 27 Nov: "Sign-up: 1a 2a…").
 struct CreateAccountSheet: View {
+    /// "Sign in instead" from a sign-up code screen: the sheet closes and sign-in opens with that email.
+    var onSignIn: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @AccessibilityFocusState private var titleFocused: Bool
@@ -23,10 +25,10 @@ struct CreateAccountSheet: View {
         Group {
             if showInvite {
                 InviteSignUp(invite: invite, signup: invited, onBack: { showInvite = false },
-                             onWebsite: { openURL(APIClient.shared.websiteURL(.signup)); dismiss() })
+                             onWebsite: { openURL(APIClient.shared.websiteURL(.signup)); dismiss() }, onSignIn: signIn)
             } else if showSignUp {
                 SignUpView(flow: signup, onBack: { showSignUp = false },
-                           onChoices: { showSignUp = false; signupOpen = false; SignupOpen.last = false })
+                           onChoices: { showSignUp = false; signupOpen = false; SignupOpen.last = false }, onSignIn: signIn)
             } else if showWaitlist {
                 WaitlistView(flow: waitlist, onBack: { showWaitlist = false }, onFinished: { dismiss() })
             } else {
@@ -48,6 +50,11 @@ struct CreateAccountSheet: View {
             if !shown { titleFocused = true }
         }
 
+    }
+
+    private func signIn(_ email: String) {
+        dismiss()
+        onSignIn(email)
     }
 
     private var choices: some View {

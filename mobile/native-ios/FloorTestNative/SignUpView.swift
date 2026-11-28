@@ -29,6 +29,10 @@ final class SignUpFlow: ObservableObject {
     @Published var sent = ""
     @Published var code = ""
     @Published var codeError: String?
+    /// When the last code was asked for: "Send a new code" waits SignUpEntry.newCodeWait after it.
+    @Published var sentAt: Date?
+    /// The server's words after a new code was asked for.
+    @Published var notice: String?
 
     func issue(_ field: SignUpField) -> String? {
         serverIssues[field] ?? (touched.contains(field) ? form.issues[field] : nil)
@@ -45,7 +49,8 @@ final class SignUpFlow: ObservableObject {
         sending.deviceId = InstallID.current()
         do {
             sent = try await APIClient.shared.signUp(sending)
-            code = ""; codeError = nil
+            code = ""; codeError = nil; notice = nil
+            sentAt = Date()
             step = .code
             return nil
         } catch {
@@ -72,8 +77,25 @@ final class SignUpFlow: ObservableObject {
         }
     }
 
+    /// "Send a new code" (board #207): asks again with the details just typed; the server's words either way.
+    func resend(into session: SessionStore) async {
+        working = true; codeError = nil; notice = nil
+        defer { working = false }
+        let c = form.cleaned
+        do {
+            switch try await APIClient.shared.resendSignUpCode(email: c.email, password: form.password, deviceId: InstallID.current()) {
+            case .sent(let words):
+                code = ""; sentAt = Date(); notice = words
+            case .signedIn(let tokens):
+                await session.adopt(tokens)
+            }
+        } catch {
+            codeError = WaitlistEntry.message(for: error)
+        }
+    }
+
     func useDifferentEmail() {
-        code = ""; codeError = nil
+        code = ""; codeError = nil; notice = nil
         step = .form
     }
 }
@@ -85,11 +107,13 @@ struct SignUpView: View {
     let onBack: () -> Void
     /// The switch went off while the form was open: back to the sheet's choices.
     let onChoices: () -> Void
+    /// "Sign in instead" on the code screen, with the email typed.
+    let onSignIn: (String) -> Void
 
     var body: some View {
         switch flow.step {
         case .form: SignUpForm_(flow: flow, onBack: onBack, onChoices: onChoices)
-        case .code: SignUpCodeView(flow: flow)
+        case .code: SignUpCodeView(flow: flow, onSignIn: { onSignIn(flow.form.cleaned.email) })
         }
     }
 }
@@ -322,6 +346,7 @@ private struct SignUpForm_: View {
 private struct SignUpCodeView: View {
     @EnvironmentObject var session: SessionStore
     @ObservedObject var flow: SignUpFlow
+    let onSignIn: () -> Void
     @FocusState private var fieldFocused: Bool
     @AccessibilityFocusState private var titleFocused: Bool
 
@@ -351,10 +376,17 @@ private struct SignUpCodeView: View {
                 }
                 if let error = flow.codeError {
                     Text(error).font(.footnote).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true)
+                } else if let notice = flow.notice {
+                    Text(notice).font(.footnote).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true)
                 }
                 Button(flow.working ? "Confirming…" : "Confirm email") { Task { await flow.confirm(into: session) } }
                     .buttonStyle(FloorButtonStyle(prominent: true))
                     .disabled(flow.working || !AuthenticatorCode.isComplete(flow.code))
+                resend
+                Button("Sign in instead", action: onSignIn)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.cueLimeText)
+                    .frame(minHeight: 44)
                 Button("Use a different email") { flow.useDifferentEmail() }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.mute)
@@ -375,6 +407,23 @@ private struct SignUpCodeView: View {
             guard let error else { return }
             UIAccessibility.post(notification: .announcement, argument: error)
             fieldFocused = true
+        }
+        .onChange(of: flow.notice) { notice in
+            if let notice { UIAccessibility.post(notification: .announcement, argument: notice) }
+        }
+    }
+
+    /// Counts down once a second; the button wakes when the last code has run out, as no new one is sent before.
+    private var resend: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = flow.sentAt.map { SignUpEntry.newCodeSecondsLeft(sentAt: $0, now: context.date) } ?? 0
+            Button(left > 0 ? "Send a new code in \(SignUpEntry.clock(left))" : "Send a new code") {
+                Task { await flow.resend(into: session) }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(left > 0 ? Color.faint : Color.cueLimeText)
+            .frame(minHeight: 44)
+            .disabled(left > 0 || flow.working)
         }
     }
 }

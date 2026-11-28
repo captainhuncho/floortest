@@ -27,17 +27,20 @@ enum WelcomeStory {
 /// Safari (no sign-in token in a link). Back walks the same way home (SignedOutStep).
 struct SignedOutView: View {
     @State private var step = SignedOutStep.start(sheet: false)
+    /// The email from "Sign in instead" on a sign-up code screen; both sign-in ways start with it.
+    @State private var signInEmail = ""
     var body: some View {
         switch step {
         case .start(let sheet):
             WelcomeView(mode: .start, opensSheet: sheet,
-                        onLogIn: { go(.haveAccount) }, onCreate: { go(.createAccount) })
+                        onLogIn: { signInEmail = ""; go(.haveAccount) }, onCreate: { go(.createAccount) },
+                        onSignInInstead: { email in signInEmail = email; go(.signInInstead) })
         case .intro:
             WelcomeView(mode: .intro, onDone: { go(.introDone) })
         case .choices:
             SignInChoicesView(onBack: { go(.back) }, onPassword: { go(.password) }, onEmailCode: { go(.emailCode) })
-        case .password: SignInView(onBack: { go(.back) })
-        case .emailCode: EmailCodeSignIn(onBack: { go(.back) })
+        case .password: SignInView(onBack: { go(.back) }, email: signInEmail)
+        case .emailCode: EmailCodeSignIn(onBack: { go(.back) }, email: signInEmail)
         }
     }
 
@@ -53,6 +56,7 @@ struct WelcomeView: View {
     var onLogIn: () -> Void = {}
     var onCreate: () -> Void = {}
     var onDone: () -> Void = {}
+    var onSignInInstead: (String) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     /// VoiceOver moves to the new chapter's words after Next or Skip, so it reads on instead of staying on the button.
@@ -70,12 +74,13 @@ struct WelcomeView: View {
     private var chapter: StoryChapter { end ? WelcomeStory.end : WelcomeStory.chapters[at] }
 
     init(mode: Mode, opensSheet: Bool = false, onLogIn: @escaping () -> Void = {}, onCreate: @escaping () -> Void = {},
-         onDone: @escaping () -> Void = {}) {
+         onDone: @escaping () -> Void = {}, onSignInInstead: @escaping (String) -> Void = { _ in }) {
         self.mode = mode
         self.opensSheet = opensSheet
         self.onLogIn = onLogIn
         self.onCreate = onCreate
         self.onDone = onDone
+        self.onSignInInstead = onSignInInstead
         _at = State(initialValue: mode == .start ? WelcomeStory.chapters.count : 0)
     }
 
@@ -144,7 +149,7 @@ struct WelcomeView: View {
         .background(Color.boothBlack.ignoresSafeArea())
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: at)
         .onReceive(tick) { _ in advanceClock() }
-        .sheet(isPresented: $creating) { CreateAccountSheet() }
+        .sheet(isPresented: $creating) { CreateAccountSheet(onSignIn: onSignInInstead) }
         .onAppear { if opensSheet { creating = true } }
         // Asked here, so the Create-an-account sheet already knows when it opens and its rows never move.
         .task { if mode == .start { await SignupOpen.refresh() } }

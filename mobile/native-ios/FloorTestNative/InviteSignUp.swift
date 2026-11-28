@@ -39,10 +39,11 @@ struct InviteSignUp: View {
     @ObservedObject var signup: SignUpFlow
     let onBack: () -> Void
     let onWebsite: () -> Void
+    let onSignIn: (String) -> Void
 
     var body: some View {
         if invite.accepted {
-            SignUpView(flow: signup, onBack: { invite.accepted = false }, onChoices: onBack)
+            SignUpView(flow: signup, onBack: { invite.accepted = false }, onChoices: onBack, onSignIn: onSignIn)
         } else {
             InviteStartView(invite: invite, signup: signup, onBack: onBack, onWebsite: onWebsite)
         }
