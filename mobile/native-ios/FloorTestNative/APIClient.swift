@@ -327,9 +327,9 @@ actor APIClient {
     }
 
     func unblock(senderID: Int, token: String) async throws {
-        struct Body: Encodable { let id: Int }
+        struct Body: Encodable { let senderId: Int }
         struct OK: Decodable { let ok: Bool }
-        let _: OK = try await send("/api/v1/settings/receiving/unblock", method: "POST", body: Body(id: senderID), token: token, timeout: 15)
+        let _: OK = try await send("/api/v1/settings/receiving/unblock", method: "POST", body: Body(senderId: senderID), token: token, timeout: 15)
     }
 
     /// Pauses the link. `until` is a calendar day ("YYYY-MM-DD") or nil for no end date.

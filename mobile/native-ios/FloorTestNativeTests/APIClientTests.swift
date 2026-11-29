@@ -401,7 +401,7 @@ final class APIClientTests: XCTestCase {
                 return Self.response(for: request, status: 200, json: #"{"id":7,"subject":"Your code","body":"HIDDEN","status":"sent","sentAt":1}"#)
             case "/api/v1/settings/receiving/unblock":
                 let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: Int])
-                XCTAssertEqual(json, ["id": 4])
+                XCTAssertEqual(json, ["senderId": 4], "the route reads body.senderId")
                 return Self.response(for: request, status: 200, json: #"{"ok":true}"#)
             default:
                 XCTFail("unexpected \(request.url?.path ?? "")")
