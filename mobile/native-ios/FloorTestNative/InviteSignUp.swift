@@ -94,7 +94,7 @@ private struct InviteStartView: View {
                 }
                 Button { Task { await invite.check(into: signup) } } label: {
                     HStack(spacing: 8) {
-                        if invite.working { ProgressView().tint(Color.onLime) }
+                        if invite.working { ProgressView().tint(Color.onPrimary) }
                         Text(invite.working ? "Checking…" : "Continue")
                     }
                 }

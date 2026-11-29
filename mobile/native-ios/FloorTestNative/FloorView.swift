@@ -25,7 +25,7 @@ struct FloorView: View {
                         VStack(spacing: 12) {
                             Image(systemName: error == nil ? "checkmark.circle" : "wifi.exclamationmark")
                                 .font(.largeTitle)
-                                .foregroundStyle(error == nil ? Color.cueLimeText : Color.danger)
+                                .foregroundStyle(error == nil ? Color.bone : Color.danger)
                                 .accessibilityHidden(true)
                             Text(error == nil ? "Floor clear" : "Could not refresh")
                                 .font(.title2.bold()).foregroundStyle(Color.bone)
@@ -143,7 +143,7 @@ struct FloorView: View {
         let duration = player.trackID == track.id ? (player.duration ?? track.duration) : track.duration
         VStack(spacing: 6) {
             ProgressView(value: duration.flatMap { $0 > 0 ? min(elapsed / $0, 1) : nil } ?? 0)
-                .tint(Color.cueLimeText)
+                .tint(Color.bone)
             HStack {
                 Text(playbackTime(elapsed))
                 Spacer()

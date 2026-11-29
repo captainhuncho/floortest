@@ -160,7 +160,7 @@ private struct SignUpForm_: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            if flow.working { ProgressView().tint(Color.onLime) }
+                            if flow.working { ProgressView().tint(Color.onPrimary) }
                             Text(flow.working ? "Creating…" : "Create account")
                         }
                     }
