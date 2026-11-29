@@ -1,11 +1,11 @@
 import { audit } from "@/lib/audit";
 import { discardFiles } from "@/lib/deletion";
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { atLeast } from "@/lib/account-members";
 import { currentDeskForChange, viewingAs } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { storage } from "@/lib/storage";
+import { newCoverKey } from "@/lib/cover-url";
 import { imageKind, IMAGE_TYPES as TYPES } from "@/lib/images";
 import { optimizeImage } from "@/lib/image-optimize";
 import { readFormUpTo } from "@/lib/bounded-form";
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   const opt = await optimizeImage(buf, 1600).catch(() => null);
   if (!opt) return NextResponse.json({ error: "We couldn't read that image. Try another JPG, PNG or WebP." }, { status: 415 });
   const store = await storage();
-  const key = `covers/${user.id}-${crypto.randomBytes(6).toString("hex")}.webp`;
+  const key = newCoverKey();
   // Written down first, so a crash before the database points to it can't leave a file nobody knows about.
   await reserveFile(key, "cover");
   await store.put(key, opt, TYPES.webp);
