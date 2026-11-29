@@ -24,7 +24,9 @@ export async function GET(req: Request) {
   if (!u) return unauthorized();
   if (!(await allow("app_prepare", String(u.id), 600, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const rows = await loadRows(u.id, { inSet: true, actor: u.actor_id });
-  const { status, senders, artKeys } = await crateExtras(u.id, rows);
+  const { status, senders, arts: covers } = await crateExtras(u.id, rows);
+  // The website's cover links carry the storage key as ?v=<key>; the phone gets signed links to those same files.
+  const artKeys = covers.map((src) => new URL(src, "http://local").searchParams.get("v")).filter((k): k is string => !!k);
   const store = await storage();
   const arts: string[] = [];
   for (const key of artKeys) {
