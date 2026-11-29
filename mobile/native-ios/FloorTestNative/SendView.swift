@@ -15,6 +15,9 @@ struct SendView: View {
     @State private var progress: Double?
     @State private var outcome: SendOutcome?
     @State private var messageOpen = false
+    /// Your own sends for "Sent to before" and "Your latest sends" (nil while loading).
+    @State private var sends: [SentTrack]?
+    @State private var sendsFailed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ready: Receiver? { receiver.flatMap { $0.found && $0.accepting ? $0 : nil } }
@@ -31,6 +34,7 @@ struct SendView: View {
                 } else {
                     to
                     if let ready { details(ready) }
+                    if progress == nil { history }
                 }
             }
             .padding(.horizontal, 16)
@@ -44,6 +48,7 @@ struct SendView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task(id: handle) { await lookUp() }
+        .task { if sends == nil { await loadSends() } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
         .onChange(of: problem) { p in if let p { UIAccessibility.post(notification: .announcement, argument: p) } }
         .onDisappear { forgetFile() }
@@ -255,6 +260,79 @@ struct SendView: View {
         }
     }
 
+    // MARK: Sent to before, Your latest sends
+
+    /// The website's two lists under the form (option 58 A): up to three people you've sent to, then your three latest
+    /// sends. A person only fills the link field; nothing sends until Send is tapped.
+    @ViewBuilder private var history: some View {
+        if let sends {
+            let before = SendLists.before(sends)
+            if !before.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Sent to before").font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: 0) {
+                        ForEach(before) { s in
+                            Button { handle = s.handle } label: { BeforeRow(send: s) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Fills in their link")
+                            if s.id != before.last?.id { Divider().overlay(Color.boothLine) }
+                        }
+                    }
+                    .background(Color.boothCard, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Your latest sends").font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if !sends.isEmpty {
+                        NavigationLink { SentView() } label: {
+                            Text("All \(sends.count)").font(.footnote.weight(.semibold)).foregroundStyle(Color.mute)
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityLabel("All \(sends.count) sends")
+                    }
+                }
+                let latest = SendLists.latest(sends)
+                if latest.isEmpty {
+                    Text("Nothing sent yet. Each track gets a private receipt.")
+                        .font(.footnote).foregroundStyle(Color.mute)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(latest) { s in
+                            NavigationLink { ReceiptView(send: s) } label: { LatestRow(send: s) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens its receipt")
+                            if s.id != latest.last?.id { Divider().overlay(Color.boothLine) }
+                        }
+                    }
+                    .background(Color.boothCard, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                }
+            }
+        } else if sendsFailed {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your sends couldn't load.").font(.footnote).foregroundStyle(Color.mute)
+                Button("Try again") { Task { await loadSends() } }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
+            }
+        } else {
+            VStack(spacing: 0) { ForEach(0..<3, id: \.self) { _ in HistorySkeleton() } }
+                .background(Color.boothCard, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .accessibilityLabel("Loading your sends")
+        }
+    }
+
+    private func loadSends() async {
+        do {
+            sends = try await session.access { try await APIClient.shared.sends(token: $0) }
+            sendsFailed = false
+        } catch {
+            if sends == nil { sendsFailed = true }
+        }
+    }
+
     // MARK: Done
 
     private func finished(_ outcome: SendOutcome) -> some View {
@@ -323,5 +401,83 @@ private struct SendChoice: View {
             }
             .accessibilityAddTraits(on ? .isSelected : [])
         }
+    }
+}
+
+/// A person in "Sent to before": initials, name, /handle and the latest step of your last send to them.
+private struct BeforeRow: View {
+    let send: SentTrack
+    var body: some View {
+        let step = Receipt.latest(send)
+        HStack(spacing: 12) {
+            Text(SendLists.initials(send.receiver))
+                .font(.caption.weight(.bold)).foregroundStyle(Color.mute)
+                .frame(width: 36, height: 36)
+                .background(Color.boothRaised, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(send.receiver).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
+                Text("/\(send.handle)").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.mute).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            StepLabel(label: step.label, lit: step.lit, when: nil)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One of your latest sends: title, to whom, and the latest step with how long ago.
+private struct LatestRow: View {
+    let send: SentTrack
+    var body: some View {
+        let step = Receipt.latest(send)
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(send.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
+                Text("to \(send.receiver)").font(.caption).foregroundStyle(Color.mute).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            StepLabel(label: step.label, lit: step.lit, when: step.lit ? SendLists.ago(step.at) : nil)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The step a row ends on, as the website's Step: a lit dot from Delivered on, dim for a track unheard all window.
+private struct StepLabel: View {
+    let label: String
+    let lit: Bool
+    let when: String?
+    var body: some View {
+        HStack(spacing: 6) {
+            StepDot(lit: lit)
+            Text(label).font(.caption.weight(lit ? .semibold : .regular)).foregroundStyle(lit ? Color.bone : Color.faint)
+            if let when { Text("· \(when)").font(.caption).foregroundStyle(Color.mute) }
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
+/// A loading row shaped like the lists' rows.
+private struct HistorySkeleton: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle().fill(Color.boothRaised).frame(width: 36, height: 36)
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 4).fill(Color.boothRaised).frame(width: 140, height: 12)
+                RoundedRectangle(cornerRadius: 4).fill(Color.boothRaised).frame(width: 90, height: 10)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 60)
+        .accessibilityHidden(true)
     }
 }

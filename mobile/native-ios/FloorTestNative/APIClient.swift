@@ -944,3 +944,58 @@ final class UploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
         report(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
     }
 }
+
+/// The two lists' rules, as the website's Send page (src/app/dashboard/send/page.tsx): newest first, three each,
+/// one row per person in "Sent to before", and the same latest-step words as the receipt (Receipt.latest).
+enum SendLists {
+    static let max = 3
+    /// The day for anything 30 days or older, as the website's fmtDay ("21 Nov 2026").
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.setLocalizedDateFormatFromTemplate("d MMM yyyy")
+        return f
+    }()
+
+    /// Up to three people you've sent to, newest first, once each, from your last send to them.
+    static func before(_ sends: [SentTrack]) -> [SentTrack] {
+        var seen = Set<String>()
+        var out: [SentTrack] = []
+        for s in sends.sorted(by: { $0.sentAt > $1.sentAt }) where out.count < max && seen.insert(s.handle).inserted {
+            out.append(s)
+        }
+        return out
+    }
+
+    /// Your three latest sends, newest first.
+    static func latest(_ sends: [SentTrack]) -> [SentTrack] {
+        Array(sends.sorted(by: { $0.sentAt > $1.sentAt }).prefix(max))
+    }
+
+    /// "just now", "5m ago", "3h ago", "3d ago", then the day, as the website's ago().
+    static func ago(_ ms: Double, now: Date = Date()) -> String {
+        let s = Int(((now.timeIntervalSince1970 * 1000 - ms) / 1000).rounded())
+        if s < 60 { return "just now" }
+        let m = Int((Double(s) / 60).rounded())
+        if m < 60 { return "\(m)m ago" }
+        let h = Int((Double(m) / 60).rounded())
+        if h < 24 { return "\(h)h ago" }
+        let d = Int((Double(h) / 24).rounded())
+        if d < 30 { return "\(d)d ago" }
+        return day.string(from: Date(timeIntervalSince1970: ms / 1000))
+    }
+
+    /// Two letters for a name, as the website's initials().
+    static func initials(_ name: String) -> String {
+        var cleaned = ""
+        for scalar in name.unicodeScalars {
+            let keep = CharacterSet.letters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar)
+            cleaned.unicodeScalars.append(keep ? scalar : " ")
+        }
+        let words: [String] = cleaned.split(separator: " ").map { String($0) }
+        guard let first = words.first, let a = first.first else { return "?" }
+        let b: String
+        if words.count > 1, let c = words[1].first { b = String(c) } else { b = String(first.dropFirst().prefix(1)) }
+        return (String(a) + b).uppercased()
+    }
+}
