@@ -145,7 +145,17 @@ test("Settings saves the owner's own alerts and profile through the person's rul
   assert.doesNotMatch(body("updateNotifications"), /UPDATE users/, "no write of its own outside the person's rules");
   assert.match(body("updateSettings"), /saveProfile\(u\.actor_id, u\.id,/);
   assert.match(body("updateSettings"), /if \(unsaved\) return \{ error: unsaved \}/);
-  for (const name of ["updatePublicPage", "setRerouteClosed"]) assert.match(body(name), /asSystem\(\(\) => q\.run\("UPDATE users SET/, `${name} is the app's on purpose`);
+  // The app's on purpose: both go through one fixed statement in src/lib/settings-save.ts (shared with the app's Settings),
+  // with the desk id from the session.
+  assert.match(body("updatePublicPage"), /savePublicPage\(u\.id, u\.links,/, "updatePublicPage saves the session's desk");
+  assert.match(body("setRerouteClosed"), /setReroute\(u\.id, on\)/, "setRerouteClosed saves the session's desk");
+  const save = fs.readFileSync("src/lib/settings-save.ts", "utf8");
+  for (const name of ["savePublicPage", "setReroute"]) {
+    const start = save.indexOf(`export async function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    const next = save.indexOf("\nexport ", start + 1);
+    assert.match(save.slice(start, next < 0 ? undefined : next), /asSystem\(\(\) =>\s*q\.run\("UPDATE users SET/, `${name} is the app's on purpose`);
+  }
 });
 
 test("consent times at sign-up are the database's too", async () => {
