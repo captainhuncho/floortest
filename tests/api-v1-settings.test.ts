@@ -76,7 +76,7 @@ test("profile: reads and saves only the caller's own, with exactly the named fie
   const a = await person();
   const b = await person();
   const got = await run(() => r.profile.GET(req(a.token, "profile")));
-  assert.deepEqual(await keys(got), ["firstName", "handle", "kind", "kindNote", "lastName", "links", "name", "pageStyle", "roleLine", "verified"]);
+  assert.deepEqual(await keys(got), ["firstName", "handle", "imageUrl", "kind", "kindNote", "lastName", "links", "name", "pageStyle", "roleLine", "verified"]);
   const saved = await run(() =>
     r.profile.POST(req(a.token, "profile", { method: "POST", body: { name: "Ada M", roleLine: " Selector ", pageStyle: "stage", links: [{ platform: "website", url: "https://ada.example.test" }], handle: "stolen", id: b.id } })),
   );
