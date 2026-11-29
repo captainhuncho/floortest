@@ -108,6 +108,7 @@ struct SettingsView: View {
         switch row {
         case .notifications: NotificationsView()
         case .receiving: ReceivingView()
+        case .emails: EmailsView()
         default: PlaceholderView(title: row.title, icon: row.icon)
         }
     }
