@@ -62,7 +62,7 @@ export const AREAS: readonly AreaDef[] = [
     key: "l",
     sections: [
       { title: "Health", pages: [{ href: "/admin/incidents", label: "Incidents", icon: "alert" }, { href: "/admin/jobs", label: "Jobs", icon: "list" }, { href: "/admin/speed", label: "Speed", icon: "chart" }] },
-      { title: "Resources", pages: [{ href: "/admin/storage", label: "Storage", icon: "grid" }] },
+      { title: "Resources", pages: [{ href: "/admin/database", label: "Database", icon: "pulse" }, { href: "/admin/storage", label: "Storage", icon: "grid" }] },
     ],
   },
   {
@@ -80,12 +80,16 @@ export const ALL_PAGES = AREAS.flatMap((a) => a.sections.flatMap((s) => s.pages.
 /** The page each waiting kind is handled on, so its count shows there (ops-waiting's own links, by kind). */
 export const KIND_PAGE: Record<WaitingKind, string> = {
   inbox: "/admin/inbox",
+  feedback: "/admin/feedback",
   privacy: "/admin/privacy",
   verification: "/admin/verification",
   verification_proposal: "/admin/verification",
   takedown: "/admin/takedowns",
+  moderation: "/admin/moderation",
   plan_request: "/admin/plan-requests",
+  waitlist: "/admin/waitlist",
   incident: "/admin/incidents",
+  upload_rejected: "/admin/incidents",
   job_failed: "/admin/jobs",
 };
 

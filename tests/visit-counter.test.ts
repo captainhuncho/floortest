@@ -207,11 +207,12 @@ test("a page that shadows a handle is never credited to whoever holds that handl
   await send({ kind: "visit", path: "/cookies" });
   assert.deepEqual((await rows()).map((r) => [r.page, r.link_owner]), [["/cookies", null]]);
   const fs = await import("node:fs");
-  // Every top-level folder, looking inside route groups like (auth) at any depth of grouping.
+  // Every top-level folder, looking inside route groups like (auth) at any depth of grouping. Dot folders (.well-known)
+  // are left out: a link name starts with a letter or number, so it can never be one.
   const walk = (dir: string): string[] =>
     fs
       .readdirSync(dir, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && !/^[[_]/.test(d.name))
+      .filter((d) => d.isDirectory() && !/^[[_.]/.test(d.name))
       .flatMap((d) => (d.name.startsWith("(") ? walk(`${dir}/${d.name}`) : [d.name]));
   const top = walk("src/app");
   for (const name of top) assert.ok(RESERVED_HANDLES.has(name) || name === "fonts", `/${name} is a page, so its handle must be reserved`);
@@ -372,4 +373,29 @@ test("only a live receiver's page marks its handle for the counter", async () =>
   assert.ok(mark > 0, "the receiver page marks its handle");
   assert.ok(page.indexOf("notFound();") > 0 && page.indexOf("notFound();") < mark, "after the not-found and suspended check");
   assert.equal(fs.readFileSync("src/components/Visits.tsx", "utf8").includes('querySelector("[data-visit-handle]")'), true);
+});
+
+test("one visit takes at most four queries, whatever the page (Sentry N+1, 25 Nov)", async () => {
+  const { mock } = await import("node:test");
+  const { q } = await import("../src/lib/db");
+  await reset();
+  await q.run("TRUNCATE rate_events");
+  const counted = () => {
+    const calls = (["all", "get", "run"] as const).map((m) => mock.method(q, m));
+    return () => {
+      const n = calls.reduce((sum, c) => sum + c.mock.callCount(), 0);
+      calls.forEach((c) => c.mock.restore());
+      return n;
+    };
+  };
+  for (const v of [
+    { kind: "visit", path: "/pricing", ref: "google.com", device: "phone" },
+    { kind: "view", path: "/nobody-here" },
+  ]) {
+    const done = counted();
+    await send(v);
+    assert.ok(done() <= 4, `${v.path}: at most 4 queries`);
+  }
+  assert.equal((await rows()).length, 2, "both still counted");
+  await q.run("TRUNCATE rate_events");
 });

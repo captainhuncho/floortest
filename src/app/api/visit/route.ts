@@ -3,7 +3,7 @@ import { isOpsHost } from "@/lib/consent";
 import { q } from "@/lib/db";
 import { env } from "@/lib/env";
 import { knownPage, pageOf } from "@/lib/page-of";
-import { allow, ipFrom } from "@/lib/ratelimit";
+import { allowAll, ipFrom } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -103,9 +103,13 @@ export async function POST(req: Request) {
   if (typeof body?.path !== "string" || !body.path.startsWith("/")) return done();
   // Only well-formed beacons from our pages reach the limits, so junk can't spend them.
   const ip = connectionKey(ipFrom(req.headers));
-  if (!(await allow("visit", ip, 30, 60_000))) return done();
-  if (!(await allow("visit_ip_day", ip, VIEWS_PER_IP_A_DAY, 86_400_000))) return done();
-  if (!(await allow("visit_all", "all", VIEWS_A_DAY, 86_400_000))) return done();
+  // All three limits in two queries, not two each (Sentry N+1, 25 Nov); same order and outcome as checking one by one.
+  const within = await allowAll([
+    { bucket: "visit", key: ip, limit: 30, windowMs: 60_000 },
+    { bucket: "visit_ip_day", key: ip, limit: VIEWS_PER_IP_A_DAY, windowMs: 86_400_000 },
+    { bucket: "visit_all", key: "all", limit: VIEWS_A_DAY, windowMs: 86_400_000 },
+  ]);
+  if (!within) return done();
   const kind = body.kind === "visit" ? "visit" : "view";
   // The browser already sends pages reduced (src/lib/visit-beacon.ts); /other is one of them, never someone's link.
   let page = body.path.toLowerCase() === "/other" ? "/other" : knownPage(pageOf(body.path));
@@ -116,16 +120,18 @@ export async function POST(req: Request) {
   // A receiving link (/handle) is counted against its receiver, so Ops can see whose link gets visits.
   const named = page === "/:link" ? (body.path.split(/[/?#]/)[1]?.toLowerCase() ?? "") : "";
   const handle = /^[a-z0-9][a-z0-9-_]{1,29}$/.test(named) ? named : "";
-  const owner = handle ? ((await q.get<{ id: number }>("SELECT id FROM users WHERE handle = ? AND suspended_at IS NULL", handle))?.id ?? null) : null;
   const day = new Date().toISOString().slice(0, 10);
   // A day's list of pages and sources can't grow without end: once full, new values join /other and other.
-  const seen = await q.get<{ pages: number; has_page: boolean; sources: number; has_source: boolean }>(
-    `SELECT (SELECT COUNT(DISTINCT page) FROM visit_counts WHERE day = ?)::int AS pages,
+  // The receiver's id comes in the same query (null when there's no handle, or it's unknown or suspended).
+  const seen = await q.get<{ owner: number | null; pages: number; has_page: boolean; sources: number; has_source: boolean }>(
+    `SELECT (SELECT id FROM users WHERE handle = ? AND suspended_at IS NULL) AS owner,
+            (SELECT COUNT(DISTINCT page) FROM visit_counts WHERE day = ?)::int AS pages,
             EXISTS (SELECT 1 FROM visit_counts WHERE day = ? AND page = ?) AS has_page,
             (SELECT COUNT(DISTINCT source) FROM visit_counts WHERE day = ?)::int AS sources,
             EXISTS (SELECT 1 FROM visit_counts WHERE day = ? AND source = ?) AS has_source`,
-    day, day, page, day, day, source,
+    handle || null, day, day, page, day, day, source,
   );
+  const owner = seen?.owner ?? null;
   if (seen && !seen.has_page && seen.pages >= PAGES_A_DAY) page = "/other";
   if (seen && source && !seen.has_source && seen.sources >= SOURCES_A_DAY) source = "other";
   await q.run(

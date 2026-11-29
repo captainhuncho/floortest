@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { currentStep, totpCode } from "../src/lib/totp";
-import { expect, hydrated, logIn, preparePage, submitLogin, TEST_PASSWORD, test } from "./fixtures";
+import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD } from "./fixtures";
 
 /**
  * Account teams, end to end (switched on only in the test copy: SEED_TEAMS). Its own owner, Tia (teams@), has 3 seats
@@ -111,20 +111,22 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await expect(page.getByRole("link", { name: /^Send music$/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Hide this" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Getting started" })).toHaveCount(0);
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review");
   // Members can't delete tracks. (Deleting their own Review Together comment, left by an earlier go, is theirs to do.)
   const trackDelete = page.getByRole("button", { name: "Delete", exact: true }).and(page.locator(':not([aria-label="Review together"] *)'));
   await expect(trackDelete).toHaveCount(0);
+  await page.setViewportSize(DESKTOP_SIZE);
 
-  // Callouts are for members the owner or an A&R / Admin has ticked: an unticked member gets no "New folder" on Collections.
+  // Callouts are for members the owner or an A&R / Admin has ticked: an unticked member gets no + Add on Collections.
   await page.goto("/dashboard/collections");
   await expect(page.getByRole("heading", { name: "Collections", level: 1 })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^New/ })).toHaveCount(0);
-  // Nor on Projects: uploading, projects and groups are the owner's and A&R / Admins'.
+  await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
+  // Nor on Projects: importing, projects and folders are the owner's and A&R / Admins'.
   await page.goto("/dashboard/projects");
+  await expect(page).toHaveURL(/\/dashboard\/collections\?tab=projects/);
   await expect(page.getByRole("heading", { name: "Collections", level: 1 })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^New/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Upload audio" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
 
   // Owner-only and admin-only pages send members to the Team page instead.
   await page.goto("/dashboard/settings/security");
@@ -138,11 +140,15 @@ test("a member switches to the team's desk, can't open owner settings, and their
   expect((await page.request.delete("/api/cover")).status()).toBe(403);
 
   // Review Together is part of the team desk: comment on a track for the team.
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review");
+  // Review together sits in the folded Details under the compact card (owner, 19 Nov).
+  await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   const together = page.getByRole("region", { name: "Review together" }).first();
   await together.getByRole("textbox", { name: "Comment for the team" }).fill("Strong groove, check the mixdown");
   await together.getByRole("button", { name: "Comment" }).click();
   await expect(together.getByText("Strong groove, check the mixdown").first()).toBeVisible();
+  await page.setViewportSize(DESKTOP_SIZE);
 
   // The team's contacts are here; a reply from a member is held. Each go sends its own words: the same reply to the same
   // person within 10 minutes is refused as already sent.
@@ -177,8 +183,12 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await page.getByRole("button", { name: "Approve and send" }).click();
   await expect(page.getByRole("heading", { name: "Waiting for approval (0)" })).toBeVisible();
   // The member's comment is on the owner's desk, signed by them.
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review");
+  // Review together sits in the folded Details under the compact card (owner, 19 Nov).
+  await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   await expect(page.getByRole("region", { name: "Review together" }).first().getByText("Lena Listener").first()).toBeVisible();
+  await page.setViewportSize(DESKTOP_SIZE);
   // The account log names who did each thing: the held reply was the member's.
   await page.goto("/dashboard/activity");
   await expect(page.getByText("by Lena Listener").first()).toBeVisible();
@@ -210,12 +220,11 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
     await lena.getByRole("button", { name: /Tia Teams/ }).click();
     await expect(lena.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
     await lena.goto("/dashboard/collections");
-    // The New folder sheet offers a ticked member a callout and nothing else: no project, no group of either.
-    await lena.getByRole("button", { name: "New folder" }).click();
-    const sheet = lena.getByRole("dialog", { name: "New folder" });
-    await expect(sheet.getByRole("radio", { name: /^Callout/ })).toBeVisible();
-    await expect(sheet.getByRole("radio")).toHaveCount(1);
-    await expect(sheet.getByRole("radio", { name: /Project|Group/ })).toHaveCount(0);
+    // + Add offers a ticked member a callout and nothing else: no folder.
+    await lena.getByRole("button", { name: "Add", exact: true }).click();
+    const sheet = lena.getByRole("menu", { name: "Add to Callouts" });
+    await expect(sheet.getByRole("menuitem", { name: /^Callout/ })).toBeVisible();
+    await expect(sheet.getByRole("menuitem")).toHaveCount(1);
     await lena.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
     // A callout's own menu offers Edit to a ticked member, but never Move to folder or Delete; folder tiles have no menu.
@@ -224,10 +233,9 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
     await expect(lena.getByRole("menuitem", { name: /Move to folder|Delete|Rename/ })).toHaveCount(0);
     await lena.keyboard.press("Escape");
     // Projects stay the owner's and A&R / Admins': the tick adds nothing there.
-    await lena.goto("/dashboard/projects");
+    await lena.goto("/dashboard/collections?tab=projects");
     await expect(lena.getByRole("heading", { name: "Collections", level: 1 })).toBeVisible();
-    await expect(lena.getByRole("button", { name: /^New/ })).toHaveCount(0);
-    await expect(lena.getByRole("button", { name: "Upload audio" })).toHaveCount(0);
+    await expect(lena.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
   } finally {
     await member.close();
   }

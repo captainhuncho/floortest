@@ -1,3 +1,4 @@
+import { coverUrl } from "@/lib/cover-url";
 import { ProfileBar } from "./ProfileBar";
 import { briefItems } from "@/lib/brief";
 import { Logo } from "@/components/Logo";
@@ -39,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!u) return { title: "FloorTest" };
   const title = `Send music to ${u.name}`;
   const description = `Upload your WAV or MP3 straight to ${u.name}${u.role_line ? ` (${u.role_line})` : ""}. No account needed, and you'll hear when it's played.`;
-  const images = u.cover_key ? [{ url: `/api/cover/${u.handle}?v=${encodeURIComponent(u.cover_key)}` }] : undefined;
+  const images = u.cover_key ? [{ url: coverUrl(u.handle, u.cover_key)! }] : undefined;
   return {
     title: `${title} — FloorTest`,
     description,
@@ -93,7 +94,7 @@ export default async function ReceiverPage({ params }: Props) {
   const bullets = ([team ? "bullet_private_team" : "bullet_private", "bullet_retention", "bullet_receipt", "bullet_no_account"] as const).map((k) => [k, fill(c[k], vars)] as const).filter(([, b]) => b);
 
   const verified = receiver.identity_status === "verified";
-  const cover = receiver.cover_key ? `/api/cover/${receiver.handle}?v=${encodeURIComponent(receiver.cover_key)}` : null;
+  const cover = coverUrl(receiver.handle, receiver.cover_key);
   const bulletIcon = { bullet_private: "lock", bullet_private_team: "lock", bullet_retention: "clock", bullet_receipt: "mail", bullet_no_account: "check" } as const;
   const open = collection && !closedReason ? collection : null;
 

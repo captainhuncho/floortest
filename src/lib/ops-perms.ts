@@ -96,6 +96,7 @@ export const PAGE_NEEDS: Record<string, Need> = {
   "/admin/visits": "metrics",
   "/admin/usage": "usage",
   "/admin/revenue": "revenue",
+  "/admin/database": "storage",
   "/admin/storage": "storage",
   "/admin/speed": "speed",
   "/admin/jobs": "jobs",

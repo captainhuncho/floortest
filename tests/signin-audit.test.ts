@@ -99,7 +99,8 @@ test("M5: the website, the app and ops all go through the same two-step holds", 
 // heads-up goes after the answer.
 test("M2 and M4: the old code table isn't written, and the sign-up heads-up goes after the answer", () => {
   assert.doesNotMatch(body("requestLoginCode"), /login_codes/, "the old one-per-account table isn't written");
-  assert.match(ACTIONS, /if \(owner\) \{\s*afterResponse\(/);
+  // createAccount lives in src/lib/create-account.ts since board #122 (shared by the website and the app).
+  assert.match(fs.readFileSync("src/lib/create-account.ts", "utf8"), /if \(owner\) \{\s*afterResponse\(/);
 });
 
 test("M4: requests for one address sent all at once from many connections can't all slip under the per-address stop", async () => {

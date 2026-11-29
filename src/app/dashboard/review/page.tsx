@@ -8,14 +8,18 @@ import { asPerson, q, likeContains, type Sender, type Track } from "@/lib/db";
 import { APP_URL } from "@/lib/mail";
 import { ReviewPanel } from "../ReviewPanel";
 import { LIST_COLUMNS, type ListTrack } from "../rows";
+import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
 import { toPlayer } from "@/lib/player-track";
 import { SubmissionsList } from "../list/SubmissionsList";
 import type { Row } from "../TrackList";
 import { UpNext } from "./UpNext";
+import { DesktopList } from "./DesktopList";
+import Loading from "./loading";
 import { ViewToggle } from "../ViewToggle";
 import { FilterMenu } from "../list/FilterMenu";
 import { StatusTabs } from "./StatusTabs";
 import { QueueState, ShownPanel } from "./QueueState";
+import { QueueToasts, UndoLast } from "./HeroCard";
 import { VIEW_COOKIE } from "../view-cookie";
 import { CARD, Icon, SectionHead } from "@/components/Kit";
 
@@ -27,7 +31,7 @@ const LIST_LIMIT = 500;
 const STATUSES = TRACK_STATUSES;
 type StatusKey = TrackStatus;
 
-type Search = { c?: string; s?: string; t?: string; q?: string; welcome?: string; view?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string };
+type Search = { c?: string; s?: string; t?: string; q?: string; welcome?: string; view?: string; /** "1": the full review of one track, kept in the Queue on desktop too (the List row's "Open full review"). */ full?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string };
 
 export default async function Submissions({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
@@ -54,7 +58,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     base.push("(t.title ILIKE ? OR t.artist ILIKE ? OR s.name ILIKE ? OR s.email ILIKE ? OR t.genre ILIKE ?)");
     args.push(...Array(5).fill(likeContains(search)));
   }
-  const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id LEFT JOIN collections c ON c.id = t.collection_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";
+  const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";
   const cond = STATUSES.find(([k]) => k === status)![2];
   // Needs review plays oldest-first like a queue; decided views show the latest decisions first.
   const order = status === "review" ? "t.created_at ASC" : status === "all" ? "t.created_at DESC" : "t.decided_at DESC";
@@ -80,8 +84,8 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
       ),
     ).then((r) => r!),
     asMe(() =>
-      q.all<ListTrack & { sender_name: string; collection_name: string | null; release_title: string | null }>(
-        `SELECT ${LIST_COLUMNS}, s.name AS sender_name, c.name AS collection_name, r.title AS release_title ${from}
+      q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; collection_name: string | null; release_title: string | null }>(
+        `SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, c.name AS collection_name, r.title AS release_title ${from}
          WHERE ${base.join(" AND ")} AND ${cond} ORDER BY ${order} LIMIT 500`,
         ...args,
       ),
@@ -110,12 +114,14 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     downloaded: !!t.downloaded_at,
     decision: t.decision,
     hasMessage: !!t.message,
+    cover: playerCover(t),
     createdAt: t.created_at,
     release: t.release_id ? { id: t.release_id, title: t.release_title ?? "Folder", count: tracks.filter((x) => x.release_id === t.release_id).length } : null,
   }));
 
+  const full = sp.full === "1";
   const href = (patch: Partial<Search>) => {
-    const merged: Search = { view: sp.view === "queue" ? "queue" : undefined, c: sp.c, s: status === "review" ? undefined : status, q: search || undefined, t: sp.t, ...patch };
+    const merged: Search = { view: sp.view === "queue" ? "queue" : undefined, c: sp.c, s: status === "review" ? undefined : status, q: search || undefined, t: sp.t, full: full ? "1" : undefined, ...patch };
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     const s = p.toString();
@@ -132,83 +138,109 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
   const prevRow = idx > 0 ? rows[idx - 1] : undefined;
   const totalActive = collections.reduce((n, c) => n + c.count, 0);
 
+  // Desktop shows the List only (see DesktopList): the same collection, status, search and open track, in the List.
+  // An empty desk stays here at every width: there is no queue to park, and this page has the first steps.
+  const listParams = new URLSearchParams({ view: "list" });
+  for (const [k, v] of Object.entries({ c: sp.c, s: sp.s && sp.s !== "all" ? status : undefined, q: search || undefined, t: sp.t })) if (v) listParams.set(k, v);
+  // The one way into the Queue on desktop (owner, 25 Nov, option 1): a List row's "Open full review" asks for it by name.
+  const desktopList = !full && (totalActive > 0 || !!search);
+
   const tabLabel = STATUSES.find(([k]) => k === status)![1];
   // Says how the list is sorted, matching the query's ORDER BY above.
   const orderWords = status === "review" ? "Oldest first" : status === "all" ? "Newest first" : "Latest decisions first";
 
+  // The open track's hero block leads the page when there is one; with nothing to decide, "Queue is clear" takes its place.
+  const hero = !!(selected && sender);
+  const clear = !hero && status === "review" && rows.length === 0 && !search && totalActive > 0;
+  // The page's heading: the first thing in the page. Under a hero block it is read out but not drawn (the menu and
+  // the top bar already say Review Queue), and the same words lower down are a plain line.
+  const Title = hero || clear ? "p" : "h1";
+  // The head, tabs, collection filter and search: above the list, so under the hero block when there is one.
+  const head = (
+    <section className="flex min-w-0 flex-col gap-3" aria-labelledby="submissions-h">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11.5px] text-mute">
+            {counts.review
+              ? `${counts.review} waiting${status === "review" ? " · oldest first" : ""}`
+              : "You're all caught up"}
+            {collection ? ` · ${collection.name}` : ""}
+          </p>
+          <Title id="submissions-h" className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">
+            Review Queue
+          </Title>
+        </div>
+        <ViewToggle view="queue" />
+      </header>
+
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+        <StatusTabs
+          active={status}
+          tabs={STATUSES.map(([k, label]) => ({ key: k, label, count: counts[k], href: href({ s: k === "review" ? undefined : k, t: undefined }) }))}
+        />
+        <div className="flex min-w-0 items-center gap-2 lg:max-w-[520px] lg:flex-1">
+          {collections.length > 1 && (
+            <FilterMenu
+              label="Collection"
+              icon
+              options={[
+                { label: "All collections", href: href({ c: undefined, t: undefined }), active: !collection },
+                ...collections.map((c) => ({
+                  label: c.needs_review > 0 ? `${c.name} · ${c.needs_review} new` : c.name,
+                  href: href({ c: String(c.id), t: undefined }),
+                  active: c.id === collection?.id,
+                })),
+              ]}
+            />
+          )}
+          <form action="/dashboard/review" className="relative min-w-0 flex-1" role="search">
+            {sp.c && <input type="hidden" name="c" value={sp.c} />}
+            {status !== "review" && <input type="hidden" name="s" value={status} />}
+            <label htmlFor="q" className="sr-only">
+              Search tracks
+            </label>
+            <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-mute">
+              <Icon name="search" className="size-4" />
+            </span>
+            <input
+              id="q"
+              name="q"
+              defaultValue={search}
+              placeholder="Search title, artist or sender"
+              className="input min-h-11 rounded-xl! bg-well! pl-9 max-sm:text-base sm:text-[13px]"
+            />
+          </form>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
-    // Queue, final (Design option 42, 17 Nov): the head, tabs and filters run across the top; below them the open
-    // track (Now reviewing), then the playlist (Up next) across the full width. One order at every width.
-    // QueueState shows a tapped or next track at once, before the server's page arrives.
+    // Queue, direction D (owner, 20 Nov): the open track's hero block first (place in the view, More, the card, the
+    // hint, Keep and Not for me), then the head, tabs and filters, then the playlist (Up next). One order at every
+    // width. QueueState shows a tapped or next track at once, before the server's page arrives.
     <QueueState servedId={selected?.id ?? null} status={status}>
-      <div className="page-gutter py-4 sm:py-6">
+      {desktopList && (
+        <>
+          <DesktopList href={`/dashboard/review?${listParams}`} />
+          {/* A wide window sees the loading shape for the moment before the List arrives, never the Queue. */}
+          <div className="hidden lg:block">
+            <Loading />
+          </div>
+        </>
+      )}
+      <div className={`page-gutter py-4 sm:py-6 ${desktopList ? "lg:hidden" : ""}`}>
         <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3.5 xl:max-w-[1360px]">
-          <section className="flex min-w-0 flex-col gap-3" aria-labelledby="submissions-h">
-            <header className="flex flex-wrap items-end justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11.5px] text-mute">
-                  {counts.review
-                    ? `${counts.review} waiting${status === "review" ? " · oldest first" : ""}`
-                    : "You're all caught up"}
-                  {collection ? ` · ${collection.name}` : ""}
-                </p>
-                <h1 id="submissions-h" className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">
-                  Review Queue
-                </h1>
-              </div>
-              <ViewToggle view="queue" />
-            </header>
-
-            <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-              <StatusTabs
-                active={status}
-                tabs={STATUSES.map(([k, label]) => ({ key: k, label, count: counts[k], href: href({ s: k === "review" ? undefined : k, t: undefined }) }))}
-              />
-              <div className="flex min-w-0 items-center gap-2 lg:max-w-[520px] lg:flex-1">
-                {collections.length > 1 && (
-                  <FilterMenu
-                    label="Collection"
-                    icon
-                    options={[
-                      { label: "All collections", href: href({ c: undefined, t: undefined }), active: !collection },
-                      ...collections.map((c) => ({
-                        label: c.needs_review > 0 ? `${c.name} · ${c.needs_review} new` : c.name,
-                        href: href({ c: String(c.id), t: undefined }),
-                        active: c.id === collection?.id,
-                      })),
-                    ]}
-                  />
-                )}
-                <form action="/dashboard/review" className="relative min-w-0 flex-1" role="search">
-                  {sp.c && <input type="hidden" name="c" value={sp.c} />}
-                  {status !== "review" && <input type="hidden" name="s" value={status} />}
-                  <label htmlFor="q" className="sr-only">
-                    Search tracks
-                  </label>
-                  <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-mute">
-                    <Icon name="search" className="size-4" />
-                  </span>
-                  <input
-                    id="q"
-                    name="q"
-                    defaultValue={search}
-                    placeholder="Search title, artist or sender"
-                    className="input min-h-11 rounded-xl! bg-well! pl-9 max-sm:text-base sm:text-[13px]"
-                  />
-                </form>
-              </div>
-            </div>
-          </section>
-
+          {full && (
+            <Link href={`/dashboard/review?${listParams}`} className="hidden min-h-11 items-center self-start text-[13px] text-mute underline underline-offset-4 hover:text-bone lg:inline-flex">
+              ← Back to the List
+            </Link>
+          )}
+          {(hero || clear) && <h1 className="sr-only">Review Queue</h1>}
+          {!hero && !clear && head}
           <div className="grid min-w-0 gap-4">
             {selected && sender && (
-              <aside
-                id="review-card"
-                aria-label="Review"
-                // The whole column turns like a page on a swipe (DecisionRail); it stays mounted while tracks change.
-                data-swipe-zone
-                className="min-w-0"
-              >
+              <aside id="review-card" aria-label="Review" className="min-w-0">
                 <ShownPanel servedId={selected.id}>
                   <ReviewPanel
                     key={selected.id}
@@ -223,11 +255,33 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
                 </ShownPanel>
               </aside>
             )}
+            {clear && (
+              <section aria-labelledby="queue-clear-h" className="mx-auto flex w-full min-w-0 flex-col gap-3 md:max-w-[520px]">
+                <div className="queue-hero-card flex flex-col justify-end gap-1.5 rounded-2xl border-2 border-line bg-card p-5">
+                  <h2 id="queue-clear-h" className="text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-bone md:text-[32px]">
+                    Queue is clear
+                  </h2>
+                  <p className="text-[16px] leading-snug text-mute">
+                    {collection ? `Nothing is waiting in ${collection.name}.` : "New ones show up here as they arrive."}
+                  </p>
+                </div>
+                <QueueToasts />
+                <div className={`grid gap-3 ${counts.kept > 0 ? "grid-cols-2" : ""}`}>
+                  <UndoLast />
+                  {counts.kept > 0 && (
+                    <Link href="/dashboard/prepare" className="inline-flex min-h-12 items-center justify-center rounded-lg bg-lime px-3 text-[15px] font-semibold text-ink hover:bg-[#e2ff7a]">
+                      Go to Prepare
+                    </Link>
+                  )}
+                </div>
+              </section>
+            )}
+            {(hero || clear) && head}
             {/* Fades while a tab change loads (see StatusTabs and globals.css). */}
             <section aria-label="Tracks in this view" className="review-list min-w-0">
               {totalActive === 0 && !search ? (
                 <EmptyDesk link={`${APP_URL}/${user.handle}`} welcome={!!sp.welcome} />
-              ) : rows.length === 0 ? (
+              ) : clear ? null : rows.length === 0 ? (
                 <div className={`${CARD} px-4 py-14 text-center`}>
                   <p className="text-[13px] font-semibold text-bone">
                     {search ? `Nothing matches “${search}”.` : status === "review" ? "Nothing waiting. You're all caught up." : "Nothing here yet."}

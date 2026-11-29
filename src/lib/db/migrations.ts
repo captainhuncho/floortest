@@ -2503,4 +2503,67 @@ create index if not exists tracks_artist_trgm on tracks using gin (lower(artist)
 create index if not exists tracks_genre_trgm on tracks using gin (lower(coalesce(genre, '')) gin_trgm_ops);
 create index if not exists senders_name_trgm on senders using gin (lower(name) gin_trgm_ops);`,
   },
+  {
+    // A cover the owner chooses for a project or a folder (owner, 19 Nov: "Change cover"). Additive: one nullable column
+    // on each table and one more kind of reserved upload. The cover route writes it as the app (like collections.art_key),
+    // so ft_person gets no new update grant; its existing select grant lets the desk read it under row-level security.
+    id: "0156_folder_art",
+    sql: `alter table library_folders add column if not exists art_key text;
+alter table desk_folders add column if not exists art_key text;
+alter table file_reservations drop constraint if exists file_reservations_kind_check;
+alter table file_reservations add constraint file_reservations_kind_check check (kind in ('cover', 'collection_art', 'site_image', 'verification_proof', 'folder_art'));`,
+  },
+  {
+    // Queues a project's or folder's old cover for deletion in the same transaction that replaces, removes or deletes
+    // it (Safety, 19 Nov), so a crash before the route deletes the file can't orphan it; the caller then drains the
+    // queue. Only keys under folder-art/ are queued: the function runs as its owner, and must not let a person-role
+    // session queue any other file. Idempotent, and 0156 stays as applied.
+    id: "0157_folder_art_queue",
+    sql: `create or replace function ft_queue_folder_art() returns trigger language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$ begin if old.art_key like 'folder-art/%' and (tg_op = 'DELETE' or new.art_key is distinct from old.art_key) then insert into public.storage_deletions (file_key, reason, created_at) values (old.art_key, tg_table_name || ' cover ' || lower(tg_op), (extract(epoch from clock_timestamp()) * 1000)::bigint) on conflict (file_key) do nothing; end if; return null; end $$;
+revoke execute on function ft_queue_folder_art() from public;
+drop trigger if exists library_folders_art_gone on library_folders;
+create trigger library_folders_art_gone after update of art_key or delete on library_folders for each row execute function ft_queue_folder_art();
+drop trigger if exists desk_folders_art_gone on desk_folders;
+create trigger desk_folders_art_gone after update of art_key or delete on desk_folders for each row execute function ft_queue_folder_art();`,
+  },
+  {
+    // Owner, 20 Nov (board #25): folders are the owner's and A&R / Admins' to change, as the app already says; a Member
+    // reads them. 0151 let anyone on the desk write them as the person. Brings the 16 Nov 0153 narrowing (branch
+    // backend/folder-art, never on main) under a new id. Every name is dropped first, so it runs the same on a database
+    // that already has 0153's policies (the shared preview) and on one that has only 0151's.
+    id: "0158_desk_folders_admin_writes",
+    sql: `drop policy if exists person_desk_folders on desk_folders;
+drop policy if exists person_desk_folders_read on desk_folders;
+drop policy if exists person_desk_folders_insert on desk_folders;
+drop policy if exists person_desk_folders_update on desk_folders;
+drop policy if exists person_desk_folders_delete on desk_folders;
+create policy person_desk_folders_read on desk_folders for select to ft_person using (ft_desk(user_id));
+create policy person_desk_folders_insert on desk_folders for insert to ft_person with check (ft_desk_admin(user_id));
+create policy person_desk_folders_update on desk_folders for update to ft_person using (ft_desk_admin(user_id)) with check (ft_desk_admin(user_id));
+create policy person_desk_folders_delete on desk_folders for delete to ft_person using (ft_desk_admin(user_id));`,
+  },
+  {
+    // Board #176 (Safety): "No thanks" on a waitlist invite keeps that address off the waitlist, so nobody can list it
+    // again and get it invited twice. Only the waitlist reads it: account and sign-in email are never affected. Holds a
+    // keyed HMAC of the normalised email (APP_SECRET), never the address. Additive; 0159–0161 are held by other branches.
+    id: "0162_waitlist_declined",
+    sql: `create table if not exists waitlist_declined (
+  email_hash text primary key check (length(email_hash) = 64),
+  created_at bigint not null
+);
+alter table waitlist_declined enable row level security;`,
+  },
+  {
+    // Board #169 (owner, 27 Nov: "waitlist retention: delete on account creation, otherwise 12 months after joining";
+    // "waitlist numbers: 1"). A waitlist row is deleted when that email signs up, so the account keeps only when it
+    // joined, when it was invited and where it came from, for Admin Growth and Metrics. Not granted to ft_person:
+    // only the server reads them (Safety). Additive; the update copies what people who already signed up had, before
+    // the nightly sweep removes their waitlist rows.
+    id: "0163_users_waitlist_history",
+    sql: `alter table users add column if not exists waitlist_joined_at bigint;
+alter table users add column if not exists waitlist_invited_at bigint;
+alter table users add column if not exists waitlist_source text not null default '';
+update users u set waitlist_joined_at = w.created_at, waitlist_invited_at = w.invited_at, waitlist_source = left(w.source, 200)
+  from waitlist w where lower(w.email) = lower(u.email) and u.waitlist_joined_at is null;`,
+  },
 ];

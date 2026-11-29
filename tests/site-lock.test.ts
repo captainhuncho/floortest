@@ -17,7 +17,7 @@ const SITE = "https://floortest.app";
 
 async function gate() {
   // Open the throwaway database first: its first read builds every table (seconds on a busy machine), and the gate
-  // counts any read over 1.5 s as unreadable. Production reads an open database, so only the test needs this.
+  // counts any read over LOCK_READ_TIMEOUT_MS as unreadable. Production reads an open database, so only the test needs this.
   const { q } = await import("../src/lib/db");
   await q.get("SELECT 1 AS warm");
   const g = await import("../src/lib/site-gate");
@@ -130,6 +130,25 @@ test("a slow read times out and keeps the site locked", async () => {
   }
 });
 
+test("a database waking from sleep (a 3 s read) still answers, so an open site isn't shown as locked", async () => {
+  // 20 Nov: production logged 76 "site_lock read timed out" in a day, mostly fresh servers meeting a sleeping database;
+  // with no earlier read to fall back on, each visitor got the coming-soon page.
+  const g = await gate();
+  await flip(false);
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  try {
+    q.get = ((...args: Parameters<typeof real>) =>
+      new Promise((r) => setTimeout(() => r(real(...args)), 3_000))) as typeof q.get;
+    g.forgetGateLock();
+    assert.equal(await g.gateLock(), null, "open once the database answers");
+  } finally {
+    q.get = real;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
 test("the proxy reads the switch at most once per cache window", async () => {
   const g = await gate();
   const { q } = await import("../src/lib/db");
@@ -182,4 +201,79 @@ test("every gate caller asks site-gate, and nothing reads SITE_PASSWORD on its o
   assert.deepEqual(readers, ["src/lib/site-gate.ts"]);
   const raw = sources("src").filter((f) => !f.endsWith("lib/site-gate.ts") && /gatePassword\(\)|gateToken\(/.test(fs.readFileSync(f, "utf8")));
   assert.deepEqual(raw, [], "callers use gateLock / gatePass / passFor, which include the switch");
+});
+
+/** True when the proxy shows a signed-out visitor the coming-soon page at this address, with the lock on. */
+async function gatedAt(path: string) {
+  const { proxy } = await import("../src/proxy");
+  const res = await proxy(new NextRequest(`${SITE}${path}`));
+  return /\/coming-soon/.test(res.headers.get("x-middleware-rewrite") ?? "");
+}
+
+test("the waitlist 'no thanks' page opens while locked, and nothing beside or above it does (board #176)", async () => {
+  const g = await gate();
+  await flip(true);
+  g.forgetGateLock();
+  assert.equal(await gatedAt("/dashboard"), true, "the lock is on");
+  for (const open of ["/waitlist/no-thanks", "/waitlist/no-thanks/", "/waitlist/no-thanks?t=abc.def"]) assert.equal(await gatedAt(open), false, `${open} opens`);
+  for (const shut of ["/waitlist", "/waitlist/", "/waitlist/no-thanksx", "/waitlist/no", "/waitlist/no-thanks/%2e%2e/%2e%2e/dashboard", "/waitlist/no-thanks/../../dashboard", "//waitlist/no-thanks", "/waitlist/no-thanks.", "/waitlist/no-thanks%2F"])
+    assert.equal(await gatedAt(shut), true, `${shut} stays locked`);
+  // An encoded slash isn't a dot segment: the path stays under the page, and no route lives under it (next test), so it
+  // reaches no gated page.
+  const { proxy } = await import("../src/proxy");
+  const res = await proxy(new NextRequest(`${SITE}/waitlist/no-thanks/..%2Fdashboard`));
+  assert.ok(!/\/dashboard/.test(res.headers.get("x-middleware-rewrite") ?? ""), "never rewritten to the desk");
+  assert.equal(new NextRequest(`${SITE}/waitlist/no-thanks/..%2Fdashboard`).nextUrl.pathname.startsWith("/waitlist/no-thanks/"), true);
+  g.forgetGateLock();
+});
+
+test("account-email and newsletter unsubscribe links open while locked, and nothing beside or above them does (board #176)", async () => {
+  const g = await gate();
+  await flip(true);
+  g.forgetGateLock();
+  assert.equal(await gatedAt("/dashboard"), true, "the lock is on");
+  for (const open of ["/unsubscribe/abc.def", "/unsubscribe/abc.def/", "/unsubscribe/abc.def?done=1", "/newsletter/unsubscribe/abc", "/newsletter/unsubscribe/abc/"])
+    assert.equal(await gatedAt(open), false, `${open} opens`);
+  for (const shut of [
+    "/unsubscribex/abc",
+    "/unsubscribe.",
+    "/unsubscribe%2Fabc",
+    "//unsubscribe/abc",
+    "/unsubscribe/%2e%2e/dashboard",
+    "/unsubscribe/../dashboard",
+    "/newsletter",
+    "/newsletter/",
+    "/newsletter/unsubscribex",
+    "/newsletter/confirm/abc",
+    "/newsletter/unsubscribe/%2e%2e/%2e%2e/dashboard",
+    "/newsletter/unsubscribe/../../dashboard",
+    "//newsletter/unsubscribe/abc",
+  ])
+    assert.equal(await gatedAt(shut), true, `${shut} stays locked`);
+  // A one-part name such as /unsubscribex is a receiving link, open whatever the gate says; /unsubscribe and /newsletter
+  // themselves are reserved names, so they never are.
+  const { proxy, receivingLinkPath } = await import("../src/proxy");
+  assert.equal(receivingLinkPath("/unsubscribex"), true);
+  for (const reserved of ["/unsubscribe", "/newsletter", "/waitlist"]) assert.equal(receivingLinkPath(reserved), false, `${reserved} is reserved`);
+  for (const enc of ["/unsubscribe/..%2Fadmin", "/newsletter/unsubscribe/..%2F..%2Fadmin"]) {
+    const res = await proxy(new NextRequest(`${SITE}${enc}`));
+    assert.ok(!/\/admin/.test(res.headers.get("x-middleware-rewrite") ?? ""), `${enc} is never rewritten to admin`);
+  }
+  g.forgetGateLock();
+});
+
+test("the email-link open paths are exactly these three: a fourth needs its own review", () => {
+  const src = fs.readFileSync("src/proxy.ts", "utf8");
+  const m = /^const GATE_OPEN = (\[[^\]]*\]);$/m.exec(src);
+  assert.ok(m, "GATE_OPEN is one literal line");
+  const list: string[] = JSON.parse(m[1]);
+  const base = ["/coming-soon", "/login", "/forgot", "/reset", "/restore", "/signed-out", "/c", "/join", "/manifest.webmanifest", "/invite", "/.well-known", "/sent", "/receipt"];
+  assert.deepEqual(list.filter((p) => !base.includes(p)), ["/waitlist/no-thanks", "/unsubscribe", "/newsletter/unsubscribe"]);
+  assert.deepEqual(list.slice(0, base.length), base, "the older entries are unchanged");
+});
+
+test("only the asking pages and their actions live under the email-link paths: anything new there would be public while locked", () => {
+  assert.deepEqual(sources("src/app/waitlist/no-thanks").sort(), ["src/app/waitlist/no-thanks/actions.ts", "src/app/waitlist/no-thanks/page.tsx"]);
+  assert.deepEqual(sources("src/app/unsubscribe").sort(), ["src/app/unsubscribe/[token]/page.tsx"]);
+  assert.deepEqual(sources("src/app/newsletter/unsubscribe").sort(), ["src/app/newsletter/unsubscribe/[token]/actions.ts", "src/app/newsletter/unsubscribe/[token]/page.tsx"]);
 });

@@ -1,4 +1,4 @@
-import { expect, logIn, test } from "./fixtures";
+import { expect, logIn, QUEUE_SIZE, test } from "./fixtures";
 
 /**
  * The player's time lives outside its main context (src/components/Player.tsx, speed fixes phase 1, 2 Nov): while a
@@ -14,6 +14,7 @@ test("while a track plays, components that don't show time don't re-render", asy
     window.__ftRenders = {};
   });
   await logIn(page, "demo@floortest.test");
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review");
   // A row of the Queue's playlist plays its track.
   await page.getByRole("table", { name: "Up next" }).getByRole("link", { name: /^Play / }).first().click();

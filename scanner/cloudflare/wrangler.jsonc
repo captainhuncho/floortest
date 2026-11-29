@@ -8,8 +8,9 @@
   "preview_urls": false,
   "observability": { "enabled": true },
   // No wake-up cron (owner, 26 Oct): the container sleeps after 10 idle minutes (index.js) and an upload wakes it.
-  // An empty list, not a missing key, so the deploy also removes the old every-5-minutes trigger.
-  "triggers": { "crons": [] },
+  // The one cron only stops it (board #132): every 15 minutes, a container idle 10+ minutes is stopped, a backup to the
+  // sleep alarm. It never starts the container.
+  "triggers": { "crons": ["*/15 * * * *"] },
   "containers": [
     {
       "class_name": "Scanner",

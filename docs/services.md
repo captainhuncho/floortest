@@ -21,7 +21,7 @@ Last updated 13 Oct 2026.
 
 | Service | What it does | Details |
 | --- | --- | --- |
-| **Hosting.com** | Registrar and DNS (cPanel) for `floortest.app`, and DNS for the old `imullar.com`. | A records point `floortest.app` to Vercel (`216.198.79.1`, `64.29.17.1`); `www`, the old `floortest.imullar.com` and `floortest.vercel.app` redirect to it. The Resend and Google Workspace mail records live here too. |
+| **Hosting.com** | Registrar and DNS (cPanel) for `floortest.app`, and DNS for the old `imullar.com`. | A records point `floortest.app` to Vercel (`216.198.79.1`, `64.29.17.1`); `www` and `floortest.vercel.app` redirect to it. The old `floortest.imullar.com` was removed on 25 Nov 2026. The Resend and Google Workspace mail records live here too. |
 
 ## Monitoring
 
@@ -41,7 +41,7 @@ Last updated 13 Oct 2026.
 ## Contacts used on the site
 
 - **support@floortest.app**: help and the contact form (Vercel `SUPPORT_EMAIL`).
-- **legal@**, **privacy@**, **copyright@**, **security@floortest.app**: legal notices, data requests, takedown notices, security reports. Created 13 Oct and shown on the legal pages (`LEGAL` in `src/lib/legal.ts`: legal@ for the Terms, content rules and law enforcement; privacy@ for Privacy, Cookies, privacy choices and Sub-processors; copyright@ for takedowns; security@ for the Security page). The lawyer confirms the mapping (brief question 30).
+- **legal@**, **privacy@**, **copyright@**, **security@floortest.app**: legal notices, data requests, takedown notices, security reports. Created 13 Oct and shown on the legal pages (`LEGAL` in `src/lib/legal.ts`: legal@ for the Terms, content rules and law enforcement; privacy@ for Privacy, Cookies and privacy choices (the Sub-processors page was removed, owner 25 Nov); copyright@ for takedowns; security@ for the Security page). The lawyer confirms the mapping (brief question 30).
 - FloorTest's own emails come from **team@floortest.app**, and replies go there (`MAIL_FROM`; `MAIL_REPLY_TO` is unset on purpose).
 - Operator named in Terms and Privacy: **FloorTest Labs LTD**, registered in Ghana on 1 Nov 2026 (No. CS231621126), registered office in Madina, Accra. Change it in `src/lib/legal.ts`.
 

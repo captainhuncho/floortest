@@ -81,10 +81,11 @@ function unseal(sealed: string) {
  * any failure incident show them as HIDDEN, so reading the Email log never hands anyone a way into an account or receipt.
  */
 export async function queueMail(opts: MailOpts, db: Queryable = q, { holdMs = 0 }: { holdMs?: number } = {}): Promise<number> {
-  const secrets = (opts.secrets ?? []).filter((s): s is string => !!s && s.length >= 4);
-  const hide = (s: string) => secrets.reduce((out, x) => out.split(x).join(HIDDEN), s);
-  // Optional emails carry a one-click unsubscribe (header for Gmail/Yahoo, plus a link in the text).
+  // Optional emails carry a one-click unsubscribe (header for Gmail/Yahoo, plus a link in the text). Its token is a
+  // private link too: the sent email carries it (from the sealed payload), the stored copy shows it HIDDEN.
   const unsub = opts.unsubscribe && opts.userId ? unsubToken(opts.userId, opts.unsubscribe, opts.to) : null;
+  const secrets = [...(opts.secrets ?? []), unsub].filter((s): s is string => !!s && s.length >= 4);
+  const hide = (s: string) => secrets.reduce((out, x) => out.split(x).join(HIDDEN), s);
   const body = unsub ? `${opts.body}\n\n—\nStop these emails: ${APP_URL}/unsubscribe/${unsub}` : opts.body;
   const payload: Payload = { to: opts.to, subject: opts.subject, body, unsub, ...(opts.expires ? { expires: true } : {}), ...(opts.details?.length ? { details: opts.details } : {}), ...(opts.termsPdf ? { termsPdf: opts.termsPdf } : {}) };
   const at = now();

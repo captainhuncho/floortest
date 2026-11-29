@@ -6,6 +6,8 @@ What happens when someone clicks, and which page comes next. Change a route or r
 ```
 floortest.app ──(no gate pass)──► /coming-soon ──password──► the page they wanted
                                      ├─ Join the waitlist ──► same glass panel (desktop) or a full screen (phones): email, name, role, link wanted ──► waitlist (Ops → Waitlist)
+Ops → Waitlist → Invite ──► "Your place in the FloorTest beta" (Site content: Waitlist invite): says someone, probably them, listed the address, and carries a "no thanks" link
+  /waitlist/no-thanks?t=… ──open──► asks first (a GET changes nothing) ──Take me off──► waitlist entry removed, unused invite revoked, address kept off the waitlist; same answer for every link (board #176)
                                      └─ Log in (top right) ──► /login (open while locked)
 beta invite email ──► /signup?invite=CODE ──► /invite/CODE ──live personal invite──► gate pass + /signup (invite shown)
                                                           └─ wrong, used, revoked, shared code, or 20 tries in 10 min ──► /coming-soon
@@ -13,7 +15,7 @@ Before launch the gate shows only "Coming soon" for the rest of the site (home, 
 the password since 10 Nov (owner): receiving links (floortest.app/<link name>; any one-part path shaped like a link name
 that isn't one of the site's own pages, `receivingLinkPath` in `src/proxy.ts`), so anyone with a link can send, plus
 receipts (`/receipt/…`) and sender history (`/sent`, `/sent/…`), the cover and QR images of a link, and the legal
-pages and Contact (`/terms`, `/privacy`, `/cookies`, `/contact`, `/privacy-choices`, `/subprocessors`, `/content-rules`,
+pages and Contact (`/terms`, `/privacy`, `/cookies`, `/contact`, `/privacy-choices`, `/content-rules`,
 `/takedown`, `/law-enforcement`, `/security`) so a sender can read what they agree to and report a link (wording unchanged). A personal
 invite stops opening it once its email has an account (owner, 29 Oct); team invites open it the same way via /join.
 The invite's pass lasts one day (signing up or in gives the usual 30), and only codes made since 29 Oct (FLOOR- plus 10
@@ -73,20 +75,27 @@ The ticket between the password (or email code, reset link, Google) and /login/v
 Any dashboard page while a notice is live (show from ≤ now < hide after, not ended; the soonest if several; never in admin View as):
    thin strip under the top bar, role="status": "<title> Sun 15 Nov, 02:00–02:20. <detail> More" in the person's own time zone
    ─► × (44 px) closes it at once ─► saved for the person (notice_dismissals, their own row) ─► never rendered for them again, any device
-Floor (Waiting crate ─► Review; Kept crate ─► Play all or Open the kept list; Your week ─► Analytics) ─► Queue (phones: the open track as a card above the list, ‹ › or a sideways swipe to the next one) ─► play ─► Keep (K) ──► Prepare ─► Download crate ─► sheet: name folder, pick Tracks + playlist / Rekordbox XML / Files only ─► Download N tracks ─► ZIP
+Floor (Waiting crate ─► Review; Kept crate ─► Play all or Open the kept list; Your week ─► Analytics) ─► Queue (the open track as one hero card: tap or click it to play or pause, drag it right to Keep or left for Not for me; ··· or the arrow keys for the next one) ─► play ─► Keep (K) ──► Prepare ─► Download crate ─► sheet: name folder, pick Tracks + playlist / Rekordbox XML / Files only ─► Download N tracks ─► ZIP
                               ├─ Not for me (X)    └─ Files only · Start a new batch (confirm) · Played it out (any day)
                               └─ Reply (R) ──► sender email
-Review panel: title · one meta line · tags (sets / release / AI / duplicate / deleting soon) ─► waveform (1–4 jump) ─► Keep · Not for me · Reply ─► next track plays
+Review panel: hero card (title · artist and collection · BPM, key, length; plays in the mini and full players, 1–4 jump) ─► hint or Undo message ─► Not for me · Keep ─► next track ─► info line · tags (sets / release / AI / duplicate / deleting soon) · note ─► Reply in ···
    While a track is open, the next and previous tracks load in full in the background (DecisionRail), so moving to them shows their details at once; a decision refreshes them. Keep / Not for me move to the next track's page first and save after, so the save's answer carries that page (one trip to the server, not two); the decided track stays out of the list until the save answers
    Details (closed, remembered) ─► format & size · dates · Download · Move · Delete (confirm) · sender email, links, stats, note, last 3 events · Full history →
+Review List (from 768px): click a row ─► it plays and takes the head (cover, Keep, Not for me, Reply, Download, More); Keep / Not for me ─► saved, next track takes the head; More ─► pop-up with everything the sender added.
+Desktop, opened List row ─► "Open full review" ─► that track in the Queue (`full=1`) ─► "Back to the List" ─► its row in the List.
+Desktop (from 1024px): any Queue address ─► the List (the Queue is parked there, owner 25 Nov); a link to one track ─► its row, open and scrolled to. Phones and tablets: Queue and List, with the switch.
 Queue (List) ─► Select ─► tick tracks / Select all ─► bar: Keep · Not for me · Needs review · Move to… · Download · Delete ─► confirm ─► done (toast)
    Esc or Done leaves select mode; in select mode a tap on a row ticks it (never plays or opens it)
-Floor ─► Collections (folders with covers; search · All / Callouts / Projects) ─► New folder (name · Callout / Project / a group of either ─► Create folder; Callout and Edit collection: owner, A&R / Admin, or a ticked Member; Project and groups: owner and A&R / Admin; owner 16 Nov) / open a folder
+Floor ─► Collections (two tabs, Callouts / Projects, in `?tab=`; `/dashboard/projects` and old `?kind=callouts` links land on the right tab; option 66, owner 20 Nov) ─► + Add (phones: floating lime pill above the player; from 768px: in the tab header) ─► Callouts: Callout (name sheet ─► Create callout) / Folder (name sheet ─► Create folder); Projects: Import (file picker) / Project (name sheet ─► Create project ─► the project's page) / Folder. Inside a folder: no Folder item, and what you make lands in that folder (Callout there: owner and A&R / Admin). Callout: owner, A&R / Admin, or a ticked Member; Project, Import and folders: owner and A&R / Admin. Right-click or Shift+F10 on empty space opens the same menu. / open a folder
    A callout's folder ─► shuffle · play ─► Review N new (the Queue, that callout) ─► tracks, numbered, with their status ─► link button (while it receives) · ··· (Send new tracks here · Edit collection · Download) ─► share links · details · delete
    A project's folder ─► shuffle · play ─► Add tracks (owner and A&R / Admins: choose WAV/MP3s, edit titles, rights tick, upload) ─► tracks, numbered ─► ··· (Rename · Delete project)
-   Projects filter ─► Upload audio ─► Not in a project (tracks in none)
+   Projects filter ─► bar: filter · "N of M tracks in Projects" · New folder · Upload audio (owner and A&R / Admins) ─► tiles ─► Not in a project (rows: tap plays · length · ···)
+   Projects, nothing yet ─► one sentence ─► Upload audio (lime) · New folder (Members: the sentence only)
 Nightly, only if Settings → Receiving → "When a callout closes" is on ─► a link on a collection past its close date ─► moves to the newest open collection ─► email to the receiver · bell: "Your link now goes to …" · activity: "Link moved on its own to"
-Floor ─► Send ─► their-link ─► upload ─► Sent list (≤10 days open, older folded) ─► Track → /receipt/<token>
+Floor ─► Send (option 58 A) ─► Who's it for? (type a link name, or tap someone in Sent to before) ─► who it is (card, "Add tracks for <name>")
+   ─► slim header (Change ─► back to the field) + the link page's form ─► upload ─► Sent to <name> ─► Open your receipt → /receipt/<token>
+   Your latest sends (3) ─► a row → /receipt/<token> · All N ─► /dashboard/send?all=1 (grouped This week, then by month)
+   /dashboard/send?to=<handle> ─► straight to the form once the lookup says yes · wrong name ─► reason under the field · paused ─► their note, no form
    /receipt/<token> and /sent/<link> show the sender's email masked (m•••@g•••.com); End this link now still works
    /receipt/<token> ─┬─ sent from this browser (ft_receipt) or signed in as the sending account ─► the whole receipt
                      └─ link only ─► status and dates, "The receiver …" ─► Show my details ─► "We sent a 6-digit code to m•••@g•••.com"

@@ -1,0 +1,293 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* FloorTestNativeApp.swift */; };
+		A10000000000000000000002 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* APIClient.swift */; };
+		A10000000000000000000004 /* TermsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* TermsView.swift */; };
+		A10000000000000000000012 /* HumanCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* HumanCheckView.swift */; };
+		A100000000000000000000B1 /* WelcomeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000B1 /* WelcomeBack.swift */; };
+		A100000000000000000000B2 /* WelcomeBackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000B2 /* WelcomeBackView.swift */; };
+		A1000000000000000000001A /* CreateAccountSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001A /* CreateAccountSheet.swift */; };
+		A1000000000000000000F001 /* WaitlistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000F001 /* WaitlistView.swift */; };
+		A1000000000000000000F002 /* SignUpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000F002 /* SignUpView.swift */; };
+		A1000000000000000000F003 /* InviteSignUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000F003 /* InviteSignUp.swift */; };
+		A100000000000000000000C1 /* SignInChoicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C1 /* SignInChoicesView.swift */; };
+		A100000000000000000000C2 /* AuthenticatorCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C2 /* AuthenticatorCodeView.swift */; };
+		A100000000000000000000C3 /* EmailCodeEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C3 /* EmailCodeEntryView.swift */; };
+		A100000000000000000000C4 /* EnterCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C4 /* EnterCodeView.swift */; };
+		A1000000000000000000000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* Assets.xcassets */; };
+		A1000000000000000000000C /* SentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* SentView.swift */; };
+		A1000000000000000000000D /* ReceiptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* ReceiptView.swift */; };
+		A1000000000000000000000B /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* WelcomeView.swift */; };
+		A10000000000000000000005 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* Theme.swift */; };
+		A10000000000000000000006 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* KeychainStore.swift */; };
+		A10000000000000000000007 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* SignInView.swift */; };
+		A10000000000000000000008 /* PlayerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* PlayerStore.swift */; };
+		A10000000000000000000009 /* FloorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* FloorView.swift */; };
+		A1000000000000000000000E /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* MainTabView.swift */; };
+		A10000000000000000000010 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* SettingsView.swift */; };
+		A10000000000000000000013 /* AppMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* AppMenu.swift */; };
+		A10000000000000000000014 /* PlaceholderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* PlaceholderView.swift */; };
+		A10000000000000000000015 /* PrepareSendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* PrepareSendView.swift */; };
+		A10000000000000000000017 /* Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* Collections.swift */; };
+		A10000000000000000000018 /* CollectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* CollectionsView.swift */; };
+		A10000000000000000000019 /* CollectionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* CollectionDetailView.swift */; };
+		A1000000000000000000000F /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* QueueView.swift */; };
+		A10000000000000000000011 /* QueueDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* QueueDeck.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A20000000000000000000001 /* FloorTestNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorTestNativeApp.swift; sourceTree = "<group>"; };
+		A20000000000000000000002 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		A2000000000000000000000A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A2000000000000000000000C /* SentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000D /* ReceiptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000B /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
+		A20000000000000000000005 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		A20000000000000000000006 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		A20000000000000000000007 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		A20000000000000000000008 /* PlayerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerStore.swift; sourceTree = "<group>"; };
+		A20000000000000000000009 /* FloorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorView.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* TermsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TermsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000012 /* HumanCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanCheckView.swift; sourceTree = "<group>"; };
+		A200000000000000000000B1 /* WelcomeBack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeBack.swift; sourceTree = "<group>"; };
+		A200000000000000000000B2 /* WelcomeBackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeBackView.swift; sourceTree = "<group>"; };
+		A2000000000000000000001A /* CreateAccountSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateAccountSheet.swift; sourceTree = "<group>"; };
+		A2000000000000000000F001 /* WaitlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaitlistView.swift; sourceTree = "<group>"; };
+		A2000000000000000000F002 /* SignUpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignUpView.swift; sourceTree = "<group>"; };
+		A2000000000000000000F003 /* InviteSignUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteSignUp.swift; sourceTree = "<group>"; };
+		A200000000000000000000C1 /* SignInChoicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInChoicesView.swift; sourceTree = "<group>"; };
+		A200000000000000000000C2 /* AuthenticatorCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticatorCodeView.swift; sourceTree = "<group>"; };
+		A200000000000000000000C3 /* EmailCodeEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailCodeEntryView.swift; sourceTree = "<group>"; };
+		A200000000000000000000C4 /* EnterCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnterCodeView.swift; sourceTree = "<group>"; };
+		A20000000000000000000003 /* FloorTest Native.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "FloorTest Native.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000000E /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
+		A20000000000000000000010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000013 /* AppMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMenu.swift; sourceTree = "<group>"; };
+		A20000000000000000000014 /* PlaceholderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceholderView.swift; sourceTree = "<group>"; };
+		A20000000000000000000015 /* PrepareSendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrepareSendView.swift; sourceTree = "<group>"; };
+		A20000000000000000000017 /* Collections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Collections.swift; sourceTree = "<group>"; };
+		A20000000000000000000018 /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000019 /* CollectionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionDetailView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000F /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
+		A20000000000000000000011 /* QueueDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueDeck.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A30000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A40000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A40000000000000000000002 /* FloorTestNative */,
+				A40000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A40000000000000000000002 /* FloorTestNative */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000001 /* FloorTestNativeApp.swift */,
+				A20000000000000000000002 /* APIClient.swift */,
+				A20000000000000000000004 /* TermsView.swift */,
+				A20000000000000000000012 /* HumanCheckView.swift */,
+				A200000000000000000000B1 /* WelcomeBack.swift */,
+				A200000000000000000000B2 /* WelcomeBackView.swift */,
+				A2000000000000000000001A /* CreateAccountSheet.swift */,
+				A2000000000000000000F001 /* WaitlistView.swift */,
+				A2000000000000000000F002 /* SignUpView.swift */,
+				A2000000000000000000F003 /* InviteSignUp.swift */,
+				A200000000000000000000C1 /* SignInChoicesView.swift */,
+				A200000000000000000000C2 /* AuthenticatorCodeView.swift */,
+				A200000000000000000000C3 /* EmailCodeEntryView.swift */,
+				A200000000000000000000C4 /* EnterCodeView.swift */,
+				A20000000000000000000005 /* Theme.swift */,
+				A2000000000000000000000C /* SentView.swift */,
+				A2000000000000000000000D /* ReceiptView.swift */,
+				A2000000000000000000000B /* WelcomeView.swift */,
+				A2000000000000000000000A /* Assets.xcassets */,
+				A20000000000000000000006 /* KeychainStore.swift */,
+				A20000000000000000000007 /* SignInView.swift */,
+				A20000000000000000000008 /* PlayerStore.swift */,
+				A20000000000000000000009 /* FloorView.swift */,
+				A2000000000000000000000E /* MainTabView.swift */,
+				A20000000000000000000010 /* SettingsView.swift */,
+				A20000000000000000000013 /* AppMenu.swift */,
+				A20000000000000000000014 /* PlaceholderView.swift */,
+				A20000000000000000000015 /* PrepareSendView.swift */,
+				A20000000000000000000017 /* Collections.swift */,
+				A20000000000000000000018 /* CollectionsView.swift */,
+				A20000000000000000000019 /* CollectionDetailView.swift */,
+				A2000000000000000000000F /* QueueView.swift */,
+				A20000000000000000000011 /* QueueDeck.swift */,
+			);
+			path = FloorTestNative;
+			sourceTree = "<group>";
+		};
+		A40000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (A20000000000000000000003 /* FloorTest Native.app */);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A50000000000000000000001 /* FloorTest Native */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A90000000000000000000002 /* Build configuration list for PBXNativeTarget "FloorTest Native" */;
+			buildPhases = (
+				A60000000000000000000001 /* Sources */,
+				A30000000000000000000001 /* Frameworks */,
+				A70000000000000000000001 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = "FloorTest Native";
+			productName = FloorTestNative;
+			productReference = A20000000000000000000003 /* FloorTest Native.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A80000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = { A50000000000000000000001 = { CreatedOnToolsVersion = 27.2; DevelopmentTeam = 2TD2SFUJGR; }; };
+			};
+			buildConfigurationList = A90000000000000000000001 /* Build configuration list for PBXProject "FloorTestNative" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = A40000000000000000000001;
+			productRefGroup = A40000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A50000000000000000000001 /* FloorTest Native */);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A70000000000000000000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A1000000000000000000000A /* Assets.xcassets in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A60000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */,
+				A10000000000000000000002 /* APIClient.swift in Sources */,
+				A10000000000000000000004 /* TermsView.swift in Sources */,
+				A10000000000000000000012 /* HumanCheckView.swift in Sources */,
+				A100000000000000000000B1 /* WelcomeBack.swift in Sources */,
+				A100000000000000000000B2 /* WelcomeBackView.swift in Sources */,
+				A1000000000000000000001A /* CreateAccountSheet.swift in Sources */,
+				A1000000000000000000F001 /* WaitlistView.swift in Sources */,
+				A1000000000000000000F002 /* SignUpView.swift in Sources */,
+				A1000000000000000000F003 /* InviteSignUp.swift in Sources */,
+				A100000000000000000000C1 /* SignInChoicesView.swift in Sources */,
+				A100000000000000000000C2 /* AuthenticatorCodeView.swift in Sources */,
+				A100000000000000000000C3 /* EmailCodeEntryView.swift in Sources */,
+				A100000000000000000000C4 /* EnterCodeView.swift in Sources */,
+				A10000000000000000000005 /* Theme.swift in Sources */,
+				A1000000000000000000000C /* SentView.swift in Sources */,
+				A1000000000000000000000D /* ReceiptView.swift in Sources */,
+				A1000000000000000000000B /* WelcomeView.swift in Sources */,
+				A10000000000000000000006 /* KeychainStore.swift in Sources */,
+				A10000000000000000000007 /* SignInView.swift in Sources */,
+				A10000000000000000000008 /* PlayerStore.swift in Sources */,
+				A10000000000000000000009 /* FloorView.swift in Sources */,
+				A1000000000000000000000E /* MainTabView.swift in Sources */,
+				A10000000000000000000010 /* SettingsView.swift in Sources */,
+				A10000000000000000000013 /* AppMenu.swift in Sources */,
+				A10000000000000000000014 /* PlaceholderView.swift in Sources */,
+				A10000000000000000000015 /* PrepareSendView.swift in Sources */,
+				A10000000000000000000017 /* Collections.swift in Sources */,
+				A10000000000000000000018 /* CollectionsView.swift in Sources */,
+				A10000000000000000000019 /* CollectionDetailView.swift in Sources */,
+				A1000000000000000000000F /* QueueView.swift in Sources */,
+				A10000000000000000000011 /* QueueDeck.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		B10000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
+		B10000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_VERSION = 5.0; VALIDATE_PRODUCT = YES; }; name = Release; };
+		B20000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2TD2SFUJGR;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FloorTestNative/Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_CFBundleDisplayName = FloorTest;
+				INFOPLIST_KEY_FLOORTEST_API_BASE = "https://floortest.app";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIBackgroundModes = (
+					audio,
+				);
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.floortest.native;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		B20000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2TD2SFUJGR;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FloorTestNative/Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_CFBundleDisplayName = FloorTest;
+				INFOPLIST_KEY_FLOORTEST_API_BASE = "https://floortest.app";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIBackgroundModes = (
+					audio,
+				);
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.floortest.native;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A90000000000000000000001 /* Build configuration list for PBXProject "FloorTestNative" */ = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000001 /* Debug */, B10000000000000000000002 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A90000000000000000000002 /* Build configuration list for PBXNativeTarget "FloorTest Native" */ = {isa = XCConfigurationList; buildConfigurations = (B20000000000000000000001 /* Debug */, B20000000000000000000002 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = A80000000000000000000001 /* Project object */;
+}

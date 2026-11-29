@@ -11,7 +11,8 @@ test("laptop: the bar's title and chevron open the expanded player; Up next play
   await page.goto("/dashboard/review");
   // Nothing playing: no bar, so no way in.
   await expect(page.locator("[data-player-bar]")).toHaveCount(0);
-  const play = page.locator('a[aria-label^="Play "], button[aria-label^="Play "]').locator("visible=true").first();
+  // A row of the List (a laptop's Review Queue), so the tracks after it are queued.
+  const play = page.locator('[data-row] button[aria-label^="Play "]').locator("visible=true").first();
   await hydrated(play);
   await play.click();
   const bar = page.locator("[data-player-bar]");
@@ -51,12 +52,18 @@ test("laptop: the bar's title and chevron open the expanded player; Up next play
     }),
   ).toBeLessThanOrEqual(200);
   expect(await player.getByRole("group", { name: "More playback" }).getByRole("button").evaluateAll((els) => els.slice(0, 2).map((el) => el.getAttribute("aria-label")))).toEqual(["Back 15 seconds", "Forward 15 seconds"]);
-  // Volume is on show with its level, with no pointer near it.
+  // Volume: only the speaker until the pointer is on it or the keyboard reaches it; then the slider and level slide out.
   await page.mouse.move(5, 5);
   const volume = player.getByRole("slider", { name: "Volume" });
-  await expect(volume).toBeVisible();
-  // Below Keep and Not for me, the slider runs on across the row.
-  expect(await volume.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBeGreaterThan(200);
+  const slide = () => player.locator("[data-volume-slide]").evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  await expect.poll(slide).toBe(0);
+  await player.getByRole("button", { name: "Mute" }).hover();
+  await expect.poll(slide).toBe(208);
+  await page.mouse.move(5, 5);
+  await expect.poll(slide).toBe(0);
+  await volume.focus();
+  await expect.poll(slide).toBe(208);
+  await page.keyboard.press("ArrowLeft");
   await expect(volume).toHaveAttribute("aria-valuetext", /^\d+%$/);
   // Tab stays inside.
   for (let i = 0; i < 14; i++) {
@@ -133,6 +140,10 @@ test("phone: the mini player's title opens the player full window; Keep and Not 
       };
     }),
   ).toEqual({ space: 56, wave: 124, cover: 56 });
+  // The cover is the link the server picked (the small copy) or the placeholder, and it is a picture that loaded.
+  const cover = player.locator("[data-player-cover]");
+  await expect(cover).toHaveAttribute("src", /(\/icons\/mini-art\.svg|^\/api\/(track|collection)-art\/\d+\?v=[^&]+&size=thumb)$/);
+  await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
   // Phones keep one row: Previous, Back 15, play or pause in the middle, Forward 15, Next.
   expect(await player.getByRole("group", { name: "Playback", exact: true }).getByRole("button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")!.replace(/^(Play|Pause) .*/, "Play or pause")))).toEqual(["Previous track", "Back 15 seconds", "Play or pause", "Forward 15 seconds", "Next track"]);
   await expect(player.getByRole("group", { name: "More playback" })).toBeHidden();

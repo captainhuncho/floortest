@@ -1,8 +1,9 @@
-import { expect, hydrated, logIn, test } from "./fixtures";
+import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
 /** Settings → Account's shortcut switch: off, K does nothing in the Queue; on again, K keeps (and Undo puts it back). */
 test("the shortcut switch turns the Queue's letter keys off and on", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
+  await page.setViewportSize(QUEUE_SIZE);
 
   const kept = page.getByText(/added to Prepare for set/);
   const keep = page.getByRole("complementary", { name: "Review" }).getByRole("button", { name: /^Keep/ }).locator("visible=true").first();
@@ -49,6 +50,7 @@ test("the desk player takes the media keys, and Shift+↑/↓ and M set its volu
     };
   });
   await logIn(page, "demo@floortest.test");
+  await page.setViewportSize(QUEUE_SIZE);
   await page.evaluate(() => {
     localStorage.removeItem("ft:volume");
     localStorage.removeItem("ft:muted");

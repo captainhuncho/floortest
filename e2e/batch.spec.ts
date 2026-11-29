@@ -1,4 +1,4 @@
-import { expect, test, wav } from "./fixtures";
+import { expect, QUEUE_SIZE, test, wav } from "./fixtures";
 
 /** Batch actions in the List view, on the seeded receiver's own tracks: decide, move and delete several at once. */
 test("select tracks in the list and act on them together", async ({ page }) => {
@@ -56,6 +56,7 @@ test("the review panel keeps the decision in view and folds the rest into Detail
   await page.getByRole("textbox", { name: "Password" }).fill("floortest-demo");
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL(/\/dashboard\//);
+  await page.setViewportSize(QUEUE_SIZE);
   await page.goto("/dashboard/review?view=queue"); // Needs review: the panel offers Keep (a kept track shows "Kept")
 
   const panel = page.getByRole("complementary", { name: "Review" });
@@ -89,12 +90,14 @@ test("the owner adds a WAV on Projects, not from a callout page; strangers and o
   // A callout page has no Add tracks (owner, 16 Nov: Projects only); your own files are added on Projects.
   await page.goto("/dashboard/collections/2");
   await expect(page.getByRole("button", { name: "Add tracks" })).toHaveCount(0);
-  await page.goto("/dashboard/projects");
-  // Upload audio opens the file picker from a React handler, so a click before the page has hydrated does nothing (the
-  // 17 Nov #596 run timed out that way under load). Click until the picker really opens, then hand it the file once.
+  await page.goto("/dashboard/collections?tab=projects");
+  // + Add → Import opens the file picker from a React handler, so a click before the page has hydrated does nothing (the
+  // 17 Nov #596 run timed out that way under load). Try until the picker really opens, then hand it the file once.
   await expect(async () => {
     const chooser = page.waitForEvent("filechooser", { timeout: 3_000 });
-    await page.getByRole("button", { name: "Upload audio" }).click();
+    const add = page.getByRole("button", { name: "Add", exact: true });
+    if ((await add.getAttribute("aria-expanded")) !== "true") await add.click();
+    await page.getByRole("menuitem", { name: /^Import/ }).click();
     await (await chooser).setFiles({ name: "Owner Promo.wav", mimeType: "audio/wav", buffer: wav(4) });
   }).toPass({ timeout: 30_000 });
   await page.getByLabel(/own these recordings/).check();

@@ -52,15 +52,20 @@ test("Customer Care sees Support and Trust & safety pages it may open, and no Pl
 
 test("Waiting on me's counts land on their pages and add up per area; quiet counts never add to the badge", async () => {
   const { shellAreas, everyone } = await load();
-  const areas = shellAreas(everyone, { inbox: 3, privacy: 1, verification: 2, verification_proposal: 1, takedown: 1, plan_request: 4, incident: 2, job_failed: 1 }, { "/admin/feedback": 7, "/admin/waitlist": 12 });
+  const areas = shellAreas(
+    everyone,
+    { inbox: 3, feedback: 7, privacy: 1, verification: 2, verification_proposal: 1, takedown: 1, moderation: 2, plan_request: 4, waitlist: 12, incident: 2, upload_rejected: 5, job_failed: 1 },
+    { "/admin/emails": 9 },
+  );
   const page = (href: string) => areas.flatMap((a) => a.sections.flatMap((s) => s.items)).find((i) => i.href === href)!;
   const area = (id: string) => areas.find((a) => a.id === id)!.waiting;
   assert.deepEqual(page("/admin/verification"), { href: "/admin/verification", label: "Verification", icon: "shield", count: 3, hot: true }, "requests and proposals together");
-  assert.equal(area("support"), 3, "inbox only; feedback is a quiet count");
-  assert.deepEqual([page("/admin/feedback").count, page("/admin/feedback").hot], [7, false]);
-  assert.equal(area("trust"), 5, "privacy 1 + verification 3 + takedown 1");
-  assert.equal(area("growth"), 4, "plan requests; the waitlist is quiet");
-  assert.equal(area("platform"), 3, "incidents 2 + failed job 1");
+  assert.equal(area("support"), 10, "inbox 3 + new feedback 7 (owner, 25 Nov)");
+  assert.deepEqual([page("/admin/emails").count, page("/admin/emails").hot], [9, false], "a quiet count shows but never adds to the badge");
+  assert.equal(area("trust"), 7, "privacy 1 + verification 3 + takedown 1 + moderation 2");
+  assert.equal(area("growth"), 16, "plan requests 4 + waitlist 12");
+  assert.deepEqual([page("/admin/incidents").count, page("/admin/incidents").hot], [7, true], "incidents 2 + refused uploads 5");
+  assert.equal(area("platform"), 8, "incidents 7 + failed job 1");
   assert.equal(area("product") + area("admin") + area("overview"), 0);
 });
 

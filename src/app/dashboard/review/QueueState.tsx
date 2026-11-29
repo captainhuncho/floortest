@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { usePlayer, type PlayerTrack } from "@/components/Player";
 import { fmtTime } from "@/lib/format";
-import { CARD, Cover, initials } from "@/components/Kit";
+import { HeroFace, QueueToasts } from "./HeroCard";
 
 /**
  * The Review Queue answers a tap at once (owner, 28 Oct: "slow to respond to clicks"). Opening a track or deciding
@@ -38,7 +38,7 @@ export const useQueue = () => useContext(QueueCtx);
 export type Step = { href: string; track: Glimpse } | null;
 
 /**
- * Moves to the previous or next track (buttons, swipe, arrow keys): shows it at once, keeps the music going if the
+ * Moves to the previous or next track (the arrows, More, the arrow keys): shows it at once, keeps the music going if the
  * track being left was playing, and asks the server for its page.
  */
 export function useStep(fromId: number) {
@@ -98,6 +98,7 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
  */
 export function ShownPanel({ servedId, children }: { servedId: number; children: React.ReactNode }) {
   const shown = useQueue()?.shown;
+  const player = usePlayer();
   const box = useRef<HTMLDivElement>(null);
   const height = useRef(0);
   const standIn = !!shown && shown.id !== servedId;
@@ -117,23 +118,22 @@ export function ShownPanel({ servedId, children }: { servedId: number; children:
     return () => watch.disconnect();
   }, [standIn]);
   if (!standIn) return <div ref={box}>{children}</div>;
-  const meta = [shown.bpm && `${Math.round(shown.bpm)} BPM`, shown.duration && fmtTime(shown.duration), shown.genre].filter(Boolean).join(" · ");
-  const btn = "inline-flex min-h-13 items-center justify-center rounded-[15px] border text-[14.5px] font-semibold opacity-40";
+  const meta = [shown.bpm && `${Math.round(shown.bpm)} BPM`, shown.duration && fmtTime(shown.duration)].filter(Boolean).join(" · ") || null;
+  const isCurrent = player.current?.id === shown.id;
+  const btn = "inline-flex min-h-12 items-center justify-center rounded-lg border text-[15px] font-semibold opacity-40";
+  // The same column, card and lines as the server's panel (DecisionRail), so nothing moves when it arrives a moment
+  // later. The card already plays and pauses; the two buttons wait for the track's own page.
   return (
-    <div ref={box} className={`${CARD} flex flex-col gap-3 p-3.5 sm:p-4`} aria-busy="true">
-      <div className="flex items-center gap-3">
-        <Cover text={initials(shown.title)} size="size-[46px]" />
-        <div className="min-w-0 flex-1">
-          <h2 className="line-clamp-2 text-[18px] font-semibold leading-tight tracking-[-0.02em] text-bone">{shown.title}</h2>
-          <p className="mt-0.5 truncate text-[11.5px] text-mute">{shown.artist}</p>
+    <div ref={box} aria-busy="true">
+      <section aria-label={shown.title} className="mx-auto flex w-full flex-col gap-3 md:max-w-[520px]">
+        <div className="min-h-11" />
+        <HeroFace title={shown.title} sub={shown.artist || null} meta={meta} playing={isCurrent && player.playing} onToggle={() => (isCurrent ? player.toggle() : player.play(shown))} />
+        <QueueToasts />
+        <div className="grid grid-cols-2 gap-3" aria-hidden="true">
+          <span className={`${btn} border-line-2 text-bone`}>Not for me</span>
+          <span className={`${btn} border-transparent bg-lime text-ink`}>Keep</span>
         </div>
-      </div>
-      {meta && <p className="font-mono text-[11.5px] text-mute tnum">{meta}</p>}
-      {/* Same place and size as the real buttons, so nothing moves when they arrive a moment later. */}
-      <div className="grid grid-cols-2 gap-2" aria-hidden="true">
-        <span className={`${btn} border-transparent bg-lime text-ink`}>Keep</span>
-        <span className={`${btn} border-line-2 bg-well text-bone`}>Not for me</span>
-      </div>
+      </section>
     </div>
   );
 }

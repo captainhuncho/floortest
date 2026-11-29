@@ -7,6 +7,7 @@ import { readLinks } from "@/lib/socials";
 import Link from "next/link";
 import type { PlayerTrack } from "@/components/Player";
 import { deletesAt } from "@/lib/plans";
+import { playerCover } from "@/lib/covers";
 import { asPerson, q, type Collection, type EventRow, type Sender, type Track, now } from "@/lib/db";
 import { ago, fmtBytes, fmtDate, fmtDay } from "@/lib/format";
 import { MIX_STATUS, AI_USE, RELEASE_STATUS } from "@/lib/plans";
@@ -25,12 +26,11 @@ import { History } from "./History";
 import { PanelDetails } from "./PanelDetails";
 import { commentsFor, shortlistOf, teamSize } from "@/lib/team";
 import { ReviewTogether } from "./ReviewTogether";
-import { TrackStepper } from "./review/TrackStepper";
 import type { Step } from "./review/QueueState";
-import { CardControls, CoverSteps, PanelCalls, StoryBars } from "./review/NowReviewing";
+import { PanelCalls } from "./review/NowReviewing";
 import { MoveToProjects } from "./projects/MoveToProjects";
 import { listFolders } from "@/lib/library";
-import { CARD, Chip, Icon, IconBox, initials } from "@/components/Kit";
+import { CARD, Chip, Icon } from "@/components/Kit";
 
 export async function ReviewPanel({
   track: t,
@@ -97,6 +97,8 @@ export async function ReviewPanel({
     played: !!t.played_at,
     // So the floating player's heart shows for a track started from this card.
     decision: t.decision,
+    // The track's own artwork or its release's (as this card shows), else the cover of the callout it came in on.
+    cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: t.collection_id, callout_art_key: collections.find((c) => c.id === t.collection_id)?.art_key ?? null }, artFrom),
   };
   const removal = deletesAt(t);
   // A track the desk added itself (sent from its own account) can move to Projects; a sender's never can (owner, 13 Nov).
@@ -143,12 +145,12 @@ export async function ReviewPanel({
 
   // What the decision needs, in one line: tempo, key, length, genre, mix.
   const length = t.duration ? `${Math.floor(t.duration / 60)}:${String(Math.round(t.duration % 60)).padStart(2, "0")}` : null;
-  // One line: genre, tempo, the key only when the sender typed one, length, mix, who sent it and how long it has waited.
+  // On the hero card: who made it and the collection it came in on, then tempo, key (only when the sender typed one), length.
+  const heroSub = [t.artist, collectionName && `for ${collectionName}`].filter(Boolean).join(" · ") || null;
+  const heroMeta = [t.bpm && `${Math.round(t.bpm)} BPM`, t.musical_key, length].filter(Boolean).join(" · ") || null;
+  // Under the card, one line: genre, mix, who sent it and how long it has waited.
   const info = [
     t.genre,
-    t.bpm && `${Math.round(t.bpm)} BPM`,
-    t.musical_key,
-    length,
     t.mix_status && MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS],
     `sent by ${sender.name}${collectionName ? ` via ${collectionName}` : ""}`,
     t.decision ? `arrived ${ago(t.created_at)}` : `waiting ${ago(t.created_at).replace(/ ago$/, "")}`,
@@ -162,7 +164,6 @@ export async function ReviewPanel({
     before > 0 && `${sender.name} has sent ${before} before`,
     keptBefore > 0 && `You kept ${keptBefore} of them`,
   ].filter((f): f is string => !!f);
-  const [at, total] = position ? position.split(" of ").map(Number) : [0, 0];
   // The auto-delete date matters at decision time only when it's close.
   const soon = removal && removal - now() < 7 * 86_400_000 ? Math.max(0, Math.ceil((removal - now()) / 86_400_000)) : null;
   // Signals that change the decision stay visible: may it be played out, is it out already, made with AI, a duplicate, going soon.
@@ -176,7 +177,7 @@ export async function ReviewPanel({
   // Small chips (redesign, 30 Oct): flat for facts, green for good news, amber for what needs attention before deciding,
   // red for a likely mistake.
   const tags = (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="contents">
       {caller && (
         <Chip>
           {t.decision === "kept" ? "Kept" : "Not for me"} by {caller}
@@ -205,113 +206,105 @@ export async function ReviewPanel({
 
   const art = artFrom ? `/api/track-art/${artFrom.id}?v=${encodeURIComponent(artFrom.art_key)}` : null;
 
-  const senderLink = (
-    <Link href={`/dashboard/contacts/${sender.id}`} className="text-bone underline-offset-4 hover:underline">
-      {sender.name}
-    </Link>
-  );
   const card = `${CARD} p-3.5 sm:p-4`;
+  const commentCount = comments.length;
+  const fileLine = [`${t.mime === "audio/wav" ? "WAV" : "MP3"} · ${fmtBytes(t.size)}`, removal ? `kept until ${fmtDay(removal)}` : null, commentCount ? `${commentCount} comment${commentCount === 1 ? "" : "s"}` : null]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    // Redesign (owner, 30 Oct): the open track is a stack of cards. The player card holds what the decision needs
-    // (rendered with the page, so the buttons are there before any JavaScript runs); under it the sender's note and
-    // the reply on one side and the folded Details on the other, side by side when there's room.
-    <div className="flex flex-col gap-4">
-      <section aria-labelledby={`track-h-${t.id}`} className={`${card} flex flex-col gap-3.5 md:flex-row md:items-start md:gap-5`}>
-        <div className="mx-auto w-full max-w-[200px] shrink-0 md:mx-0 md:max-[1179px]:w-28 min-[1180px]:w-[168px]">
-          {at && total > 1 && <StoryBars at={at} total={total} />}
-          <div className="relative">
-            {art ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={art} alt={`Artwork for ${t.title}`} className="aspect-square w-full rounded-[14px] border border-line object-cover" />
-            ) : (
-              <div aria-hidden className="grid aspect-square w-full place-items-center rounded-[14px] border border-line bg-well text-[28px] font-semibold tracking-[-0.02em] text-mute">
-                {initials(t.title)}
-              </div>
-            )}
-            <CoverSteps fromId={t.id} prev={prev} next={next} />
-          </div>
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <div className="hidden items-center justify-between gap-3 md:flex">
-            <p className="text-[11.5px] font-semibold text-mute tnum">Now reviewing{position ? ` · ${position}` : ""}</p>
-            <TrackStepper fromId={t.id} prev={prev} next={next} position={null} />
-          </div>
-          <div className="min-w-0 max-md:text-center">
-            <h2 id={`track-h-${t.id}`} className="line-clamp-2 text-[20px] font-semibold leading-tight tracking-[-0.02em] text-bone">
-              {t.title}
-            </h2>
-            <p className="mt-0.5 truncate text-[13px] text-mute">{t.artist}</p>
-            <p className="mt-1.5 text-[11.5px] text-mute tnum">{info}</p>
-          </div>
-          {facts.length > 0 && (
-            <ul className="flex flex-col gap-0.5 text-[12px] text-mute max-md:items-center">
-              {facts.map((f) => (
-                <li key={f}>{f}</li>
-              ))}
-            </ul>
-          )}
-          {tags}
-          {releaseBlock}
-          <CardControls track={player} prev={prev} next={next} />
-          <DecisionRail track={{ ...player, decision: t.decision }} senderName={sender.name} selfHref={selfHref} next={next} prev={prev}>
-            <PanelCalls trackId={t.id} href={selfHref} senderName={sender.name} onReply={replyToSender.bind(null, sender.id, t.id)} />
-          </DecisionRail>
-        </div>
+    // Hero card (direction D, owner 20 Nov): the first screen is the track's place in the view, More, the card, the
+    // hint and the two buttons, in a centred column. What else the decision may need (the facts line, the chips, the
+    // sender's note, its folder) sits in one quiet card under it; file facts, the sender's record, the team's comments,
+    // move, report and delete stay in the folded Details.
+    <div className="flex flex-col gap-3">
+      <section aria-labelledby={`track-h-${t.id}`} className="mx-auto w-full md:max-w-[520px]">
+        <DecisionRail
+          track={{ ...player, decision: t.decision }}
+          senderName={sender.name}
+          selfHref={selfHref}
+          next={next}
+          prev={prev}
+          position={position}
+          sub={heroSub}
+          meta={heroMeta}
+          art={art}
+          headingId={`track-h-${t.id}`}
+        >
+          <PanelCalls trackId={t.id} href={selfHref} senderName={sender.name} onReply={replyToSender.bind(null, sender.id, t.id)} prev={prev} next={next} />
+        </DecisionRail>
       </section>
 
-      <div className="grid min-w-0 gap-4 md:grid-cols-2 md:items-start">
-        <div className="flex min-w-0 flex-col gap-4">
-          {/* The sender's note, a quote with a hairline edge, under a head that says who sent it and whether their email is checked. */}
-          <section aria-labelledby={`from-h-${t.id}`} className={`${card} flex flex-col gap-2.5`}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <IconBox name="mail" small />
-                <h3 id={`from-h-${t.id}`} className="truncate text-[15px] font-semibold tracking-[-0.015em] text-bone">
-                  From {senderLink}
-                </h3>
-              </div>
-              {sender.verified_at ? (
-                <Chip tone="up">
-                  <Icon name="check" className="size-3" /> Verified email
-                </Chip>
-              ) : (
-                <Chip tone="warn">Unverified email</Chip>
-              )}
-            </div>
-            {t.message ? (
-              <blockquote className="border-l-2 border-line-2 py-px pl-3 text-[13px] leading-relaxed whitespace-pre-wrap text-bone">{t.message}</blockquote>
-            ) : (
-              <p className="text-[12px] text-mute">No message with this track.</p>
-            )}
-          </section>
-
-          {t.decision === "kept" && (
-            <>
-              {desk && canMarkPlayedOut(desk) && (
-                <div className={card}>
-                  <PlayedOut trackId={t.id} senderName={sender.name} at={t.played_out_at} note={t.played_out_note} />
-                </div>
-              )}
-              <PrepBox track={player} energy={t.energy} cues={parseCues(t.cues, t.duration)} />
-            </>
+      <section aria-label="About this track" className={`${card} flex flex-col gap-3`}>
+        <p className="text-[11.5px] text-mute tnum">{info}</p>
+        {/* One line of facts: the chips, whether the email is checked, and what this desk did with the sender before. */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {tags}
+          {sender.verified_at ? (
+            <Chip tone="up">
+              <Icon name="check" className="size-3" /> Verified email
+            </Chip>
+          ) : (
+            <Chip tone="warn">Unverified email</Chip>
           )}
+          {facts.length > 0 && (
+            <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-mute underline decoration-line-2 underline-offset-4 hover:text-bone">
+              {facts.join(" · ")}
+            </Link>
+          )}
+        </div>
+        {t.message && (
+          <blockquote aria-label={`${sender.name}'s note`} className="border-l-2 border-line-2 py-px pl-3 text-[13px] leading-relaxed whitespace-pre-wrap text-bone">
+            {t.message}
+          </blockquote>
+        )}
+        {releaseBlock}
+      </section>
 
-          {team > 0 && <ReviewTogether trackId={t.id} meId={desk?.actor_id ?? t.user_id} canModerate={desk?.role === "owner" || desk?.role === "admin"} comments={comments} shortlistedBy={shortlist?.name ?? null} />}
+      {t.decision === "kept" && (
+        <>
+          {desk && canMarkPlayedOut(desk) && (
+            <div className={card}>
+              <PlayedOut trackId={t.id} senderName={sender.name} at={t.played_out_at} note={t.played_out_note} />
+            </div>
+          )}
+          <PrepBox track={player} energy={t.energy} cues={parseCues(t.cues, t.duration)} />
+        </>
+      )}
 
-          {stemsOn && <StemsBox track={t} senderName={sender.name} />}
+      {stemsOn && <StemsBox track={t} senderName={sender.name} />}
 
-          <section className={card} aria-labelledby="sender-h">
+      <PanelDetails
+        summary={
+          <span className="flex min-w-0 items-center justify-between gap-3">
+            <span className="text-[14px] font-semibold tracking-[-0.015em] text-bone">Details</span>
+            <span className="truncate text-[12px] text-mute tnum">{fileLine}</span>
+          </span>
+        }
+      >
+        <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
+          {/* Compact facts (owner, 18 Nov): one plain line each. */}
+          <dl className="divide-y divide-line border-t border-line text-[12px]">
+            <Fact label="Format">{`${t.mime === "audio/wav" ? "WAV" : "MP3"} · ${fmtBytes(t.size)}`}</Fact>
+            <Fact label="Received">{fmtDate(t.created_at)}</Fact>
+            <Fact label="Listened">{t.played_at ? fmtDate(t.played_at) : "Not yet"}</Fact>
+            <Fact label="Downloaded">{t.downloaded_at ? fmtDate(t.downloaded_at) : "Not yet"}</Fact>
+            <Fact label="Kept until" hint={removal ? "Then deleted unless you keep it" : undefined}>
+              {removal ? fmtDay(removal) : "You delete it"}
+            </Fact>
+            {t.isrc && <Fact label="ISRC">{t.isrc}</Fact>}
+          </dl>
+
+          <section aria-labelledby={`sender-h-${t.id}`} className="border-t border-line pt-2 text-[12px]">
             <div className="flex items-center justify-between gap-2">
-              <h3 id="sender-h" className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-bone">
-                <IconBox name="user" small />
-                Sender
+              <h3 id={`sender-h-${t.id}`} className="truncate text-[13px] font-semibold text-bone">
+                {sender.name}
               </h3>
-              <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-9 items-center text-[12px] text-mute underline-offset-4 hover:text-bone hover:underline">
+              <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-9 shrink-0 items-center text-[12px] text-mute underline-offset-4 hover:text-bone hover:underline">
                 Full history →
               </Link>
             </div>
-            <p className="mt-1 text-[12px] break-all text-mute">{sender.email}</p>
+            <p className="break-all text-mute">{sender.email}</p>
             {readLinks(sender.links).length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <ProfileLinks links={readLinks(sender.links)} size={18} />
@@ -321,7 +314,7 @@ export async function ReviewPanel({
               </div>
             )}
             {senderAccount && (
-              <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
+              <p className="mt-2 flex flex-wrap items-center gap-1.5">
                 <Chip tone="acc">FloorTest user</Chip>
                 <a href={`/${senderAccount.handle}`} target="_blank" rel="noreferrer" className="font-mono text-mute underline-offset-4 hover:text-bone hover:underline">
                   /{senderAccount.handle}
@@ -336,74 +329,52 @@ export async function ReviewPanel({
           </section>
         </div>
 
-        <PanelDetails
-          summary={
-            <span className="flex items-center gap-2">
-              <IconBox name="music" small />
-              <span className="text-[15px] font-semibold tracking-[-0.015em] text-bone">Details</span>
-            </span>
-          }
-        >
-          {/* Compact facts (owner, 18 Nov): one plain line each. The collection shows in the Move picker below. */}
-          <dl className="divide-y divide-line text-[12px]">
-            <Fact label="Format">{`${t.mime === "audio/wav" ? "WAV" : "MP3"} · ${fmtBytes(t.size)}`}</Fact>
-            <Fact label="Received">{fmtDate(t.created_at)}</Fact>
-            <Fact label="Listened">{t.played_at ? fmtDate(t.played_at) : "Not yet"}</Fact>
-            <Fact label="Downloaded">{t.downloaded_at ? fmtDate(t.downloaded_at) : "Not yet"}</Fact>
-            <Fact label="Kept until" hint={removal ? "Then deleted unless you keep it" : undefined}>
-              {removal ? fmtDay(removal) : "You delete it"}
-            </Fact>
-            {t.isrc && <Fact label="ISRC">{t.isrc}</Fact>}
-          </dl>
+        {team > 0 && (
+          <div className="mt-4">
+            <ReviewTogether trackId={t.id} meId={desk?.actor_id ?? t.user_id} canModerate={desk?.role === "owner" || desk?.role === "admin"} comments={comments} shortlistedBy={shortlist?.name ?? null} />
+          </div>
+        )}
 
-          <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
-            <a
-              href={`/api/tracks/${t.id}/download`}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-well px-3 text-[13px] font-semibold text-bone hover:border-line-2"
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <form action={moveTrack.bind(null, t.id)} className="flex min-h-11 min-w-0 flex-1 sm:max-w-sm">
+            <label className="sr-only" htmlFor={`move-${t.id}`}>
+              Collection
+            </label>
+            <select
+              id={`move-${t.id}`}
+              name="collection"
+              defaultValue={t.collection_id ?? ""}
+              className="min-w-0 flex-1 rounded-l-xl border border-line bg-well px-2.5 text-[13px] text-bone max-sm:text-base"
             >
-              <Icon name="dl" className="size-4" />
-              Download original
-            </a>
-            <form action={moveTrack.bind(null, t.id)} className="flex min-h-11 min-w-0">
-              <label className="sr-only" htmlFor={`move-${t.id}`}>
-                Collection
-              </label>
-              <select
-                id={`move-${t.id}`}
-                name="collection"
-                defaultValue={t.collection_id ?? ""}
-                className="min-w-0 flex-1 rounded-l-xl border border-line bg-well px-2.5 text-[13px] text-bone max-sm:text-base"
-              >
-                {t.collection_id == null && <option value="">Unsorted</option>}
-                {collections.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <button className="inline-flex items-center gap-1.5 rounded-r-xl border border-l-0 border-line bg-well px-3 text-[13px] font-semibold text-bone hover:border-line-2">
-                <Icon name="folder" className="size-4" />
-                Move
-              </button>
-            </form>
-            {ownUpload && <MoveToProjects trackId={t.id} title={t.title} folders={projects.map((f) => ({ id: f.id, name: f.name }))} after={next?.href ?? "/dashboard/projects"} />}
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-start justify-between gap-x-2">
-            <ReportTrack action={reportTrack.bind(null, t.id)} senderName={sender.name} canBlock={!!desk && atLeast(desk.role, "admin") && !sender.blocked_at} />
-            {desk?.role !== "member" && (
-              <ConfirmButton
-                action={deleteTrack.bind(null, t.id, next?.href ?? "/dashboard/review")}
-                message="Delete this file now? It's removed for good and its slot comes back. The sender's history stays on this desk."
-                confirmLabel="Delete file"
-                className="btn btn-sm text-danger hover:bg-danger/10"
-              >
-                Delete
-              </ConfirmButton>
-            )}
-          </div>
-
-        </PanelDetails>
-      </div>
+              {t.collection_id == null && <option value="">Unsorted</option>}
+              {collections.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <button className="inline-flex items-center gap-1.5 rounded-r-xl border border-l-0 border-line bg-well px-3 text-[13px] font-semibold text-bone hover:border-line-2">
+              <Icon name="folder" className="size-4" />
+              Move
+            </button>
+          </form>
+          {ownUpload && <MoveToProjects trackId={t.id} title={t.title} folders={projects.map((f) => ({ id: f.id, name: f.name }))} after={next?.href ?? "/dashboard/projects"} />}
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-start justify-between gap-x-2">
+          <ReportTrack action={reportTrack.bind(null, t.id)} senderName={sender.name} canBlock={!!desk && atLeast(desk.role, "admin") && !sender.blocked_at} />
+          {desk?.role !== "member" && (
+            <ConfirmButton
+              action={deleteTrack.bind(null, t.id, next?.href ?? "/dashboard/review")}
+              message="Delete this file now? It's removed for good and its slot comes back. The sender's history stays on this desk."
+              confirmLabel="Delete file"
+              more="delete"
+              className="btn btn-sm text-danger hover:bg-danger/10"
+            >
+              Delete
+            </ConfirmButton>
+          )}
+        </div>
+      </PanelDetails>
     </div>
   );
 }

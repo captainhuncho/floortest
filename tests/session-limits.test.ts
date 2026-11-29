@@ -47,13 +47,13 @@ test("an app sign-in carries its first sign-in time through every refresh and st
   assert.equal(Number((await row()).created_at), signedIn, "the first sign-in time is carried, not reset");
   // 85 days in: still refreshes, but the new token can't outlive day 90.
   await q.run("UPDATE sessions SET created_at = ? WHERE user_id = ? AND kind = 'app'", Date.now() - 85 * DAY, me);
-  const third = await refreshAppSession(second!.refreshToken);
+  const third = await refreshAppSession((second as { refreshToken: string }).refreshToken);
   assert.ok(third, "inside 90 days it refreshes");
   const r = await row();
   assert.ok(Number(r.expires_at) <= Number(r.created_at) + 90 * DAY, "the refreshed token ends at the 90-day mark, not 60 days on");
   // Past 90 days: refused, and the row is gone.
   await q.run("UPDATE sessions SET created_at = ?, expires_at = ? WHERE user_id = ? AND kind = 'app'", Date.now() - 91 * DAY, Date.now() + 30 * DAY, me);
-  assert.equal(await refreshAppSession(third!.refreshToken), null, "refused past 90 days, even with time left on the token");
+  assert.equal(await refreshAppSession((third as { refreshToken: string }).refreshToken), null, "refused past 90 days, even with time left on the token");
   assert.equal(await count("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?", me), 0);
 });
 

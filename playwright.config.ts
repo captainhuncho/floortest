@@ -11,6 +11,10 @@ const PORT = Number(process.env.E2E_PORT || 3210);
 const SCANNER_PORT = Number(process.env.E2E_SCANNER_PORT || 3211);
 const MAIL_PORT = Number(process.env.E2E_MAIL_PORT || 3212);
 const SITE_LOCK_PASS = !!process.env.E2E_SITE_LOCK;
+// The invite-only pass (npm run e2e:invite-only) leaves sign-up closed, as the live beta is: the main run opens it.
+const INVITE_ONLY_PASS = !!process.env.E2E_INVITE_ONLY;
+// Each extra pass runs only its own spec; the main run skips them.
+const PASS_SPEC = SITE_LOCK_PASS ? /site-lock\.spec\.ts$/ : INVITE_ONLY_PASS ? /invite-only\.spec\.ts$/ : null;
 const env = {
   DATA_DIR: ".e2e/data",
   DATABASE_URL: "",
@@ -29,7 +33,7 @@ const env = {
   OPS_URL: "",
   // Sign-up is invite-only in the beta (switch open_signup; the invite rules are tests/invites.test.ts). The test copy
   // opens it so each test can make fresh accounts (scripts/seed.ts).
-  SEED_OPEN_SIGNUP: "1",
+  SEED_OPEN_SIGNUP: INVITE_ONLY_PASS ? "" : "1",
   // Collection share links are tested here, so the test copy has sharing switched on (scripts/seed.ts).
   SEED_SHARING: "1",
   // Account teams are tested too: teams switched on and a seeded team member (scripts/seed.ts).
@@ -63,8 +67,8 @@ const env = {
 
 export default defineConfig({
   testDir: "e2e",
-  // The site-lock pass runs only its own spec; the main run skips it (it needs SITE_PASSWORD set).
-  ...(SITE_LOCK_PASS ? { testMatch: /site-lock\.spec\.ts$/ } : { testIgnore: /site-lock\.spec\.ts$/ }),
+  // The site-lock pass (needs SITE_PASSWORD set) and the invite-only pass (needs sign-up closed) run only their own spec.
+  ...(PASS_SPEC ? { testMatch: PASS_SPEC } : { testIgnore: [/site-lock\.spec\.ts$/, /invite-only\.spec\.ts$/] }),
   timeout: 90_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
