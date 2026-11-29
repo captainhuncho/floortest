@@ -1077,6 +1077,12 @@ struct SettingsProfile: Decodable, Equatable, Sendable {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return n.isEmpty ? handle : n
     }
+    /// Up to two letters from the card's name, for the avatar until profile pictures work in the app.
+    var initials: String {
+        let words = displayName.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" }).prefix(2)
+        let letters = words.compactMap(\.first).map { String($0).uppercased() }.joined()
+        return letters.isEmpty ? "?" : letters
+    }
 }
 
 struct SettingsAlerts: Decodable, Equatable, Sendable {
