@@ -65,9 +65,11 @@ const coverOf = async (id: number) => {
   const { q } = await import("../src/lib/db");
   return (await q.get<{ cover_key: string | null }>("SELECT cover_key FROM users WHERE id = ?", id))!.cover_key;
 };
-const queuedForDeletion = async (key: string) => {
+/** Through the deletion queue (discardFiles): queued, deleted straight away, and the queue row cleared on success. */
+const deleted = async (key: string) => {
   const { q } = await import("../src/lib/db");
-  return !!(await q.get("SELECT 1 FROM storage_deletions WHERE file_key = ?", key));
+  const { storage } = await import("../src/lib/storage");
+  return (await (await storage()).head(key)) === null && !(await q.get("SELECT 1 FROM storage_deletions WHERE file_key = ?", key));
 };
 
 test("signed out gets 401", async () => {
@@ -85,7 +87,7 @@ test("an upload is stored as WebP without metadata, under a random key, and show
   assert.match(imageUrl, new RegExp(`^/api/cover/${a.handle}\\?v=[\\w-]{12}$`));
   const key = (await coverOf(a.id))!;
   assert.match(key, /^covers\/[a-f0-9]{24}\.webp$/, "random key, no account id");
-  assert.ok(!imageUrl.includes(key) && !imageUrl.includes(String(a.id)));
+  assert.ok(!imageUrl.includes(key) && !imageUrl.includes("covers"), imageUrl);
   const store = await storage();
   const size = (await store.head(key))!.size;
   const meta = await sharp(Buffer.from(await store.read(key, 0, size - 1))).metadata();
@@ -97,7 +99,7 @@ test("an upload is stored as WebP without metadata, under a random key, and show
   assert.equal((await got.json()).imageUrl, imageUrl);
 });
 
-test("replace and remove send the old file through the deletion queue; B is untouched", async () => {
+test("replace and remove delete the old file through the deletion queue; B is untouched", async () => {
   const a = await person();
   const b = await person();
   await app(b.token, "POST", await phonePhoto());
@@ -107,11 +109,11 @@ test("replace and remove send the old file through the deletion queue; B is unto
   await app(a.token, "POST", await phonePhoto());
   const second = (await coverOf(a.id))!;
   assert.notEqual(first, second);
-  assert.ok(await queuedForDeletion(first), "the replaced file is queued");
+  assert.ok(await deleted(first), "the replaced file is gone");
   const del = await app(a.token, "DELETE");
   assert.deepEqual(await del.json(), { imageUrl: null });
   assert.equal(await coverOf(a.id), null);
-  assert.ok(await queuedForDeletion(second), "the removed file is queued");
+  assert.ok(await deleted(second), "the removed file is gone");
   assert.equal(await coverOf(b.id), bKey, "B's photo is untouched");
 });
 
