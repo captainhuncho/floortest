@@ -105,8 +105,8 @@ export function FirstVisitTour({ tip }: { tip: string | null }) {
       open={open}
       tip={tip}
       onClose={() => {
-        closedThisVisit = true;
         setOpen(false);
+        closedThisVisit = true;
         // If saving fails (offline, a server error), the only effect is that the tour opens once more next visit, so the
         // close itself never waits on it or shows an error. A signed-out session is sent to /login by requirePerson.
         markTourSeen().catch(() => undefined);
