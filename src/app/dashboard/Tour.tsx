@@ -93,14 +93,19 @@ function TourDialog({ open, onClose, tip, finishHref }: { open: boolean; onClose
   );
 }
 
+/** Set when the tour is closed, so it stays closed on the next pages of this visit even while the save is still on its
+ * way (board #55: skip, then navigate fast, and the server could still render it as unseen). */
+let closedThisVisit = false;
+
 /** Opens by itself on the first visit to the Floor; closing it at any step marks it seen for this person. */
 export function FirstVisitTour({ tip }: { tip: string | null }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => !closedThisVisit);
   return (
     <TourDialog
       open={open}
       tip={tip}
       onClose={() => {
+        closedThisVisit = true;
         setOpen(false);
         // If saving fails (offline, a server error), the only effect is that the tour opens once more next visit, so the
         // close itself never waits on it or shows an error. A signed-out session is sent to /login by requirePerson.
