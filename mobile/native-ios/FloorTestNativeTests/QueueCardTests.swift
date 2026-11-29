@@ -25,7 +25,7 @@ final class QueueCardTests: XCTestCase {
     }
 
     func testArtSizeIsAlwaysThumb() {
-        XCTAssertEqual(api.artURL("/a?size=full")?.absoluteString, "https://floortest.app/a?size=thumb")
+        XCTAssertEqual(api.artURL("/api/v1/tracks/5/art?size=full")?.absoluteString, "https://floortest.app/api/v1/tracks/5/art?size=thumb")
     }
 
     func testArtRefusesOtherHostsAndOddPaths() {
@@ -33,6 +33,7 @@ final class QueueCardTests: XCTestCase {
             nil, "", "api/v1/tracks/1/art", "//evil.example/x", "https://evil.example/x", "http://floortest.app/x",
             "/\\evil.example", "\\\\evil.example", "/a%5Cb", "/a b", "javascript:alert(1)", "data:image/png;base64,AA",
             " /api/v1/tracks/1/art", "/api/v1/tracks/1/art\n",
+            "/x", "/api/v2/tracks/1/art", "/apiv1/x", "/api/v1/../dashboard", "/api/v1/%2e%2e/dashboard",
         ] {
             XCTAssertNil(api.artURL(bad), "should refuse \(String(describing: bad))")
         }
@@ -45,7 +46,7 @@ final class QueueCardTests: XCTestCase {
 
     func testArtKeepsServerPort() {
         let staging = APIClient(baseURL: URL(string: "https://floortest.test:8443")!)
-        XCTAssertEqual(staging.artURL("/x")?.absoluteString, "https://floortest.test:8443/x?size=thumb")
+        XCTAssertEqual(staging.artURL("/api/v1/tracks/9/art")?.absoluteString, "https://floortest.test:8443/api/v1/tracks/9/art?size=thumb")
     }
 
     func testQueueDecodesWithAndWithoutArt() throws {

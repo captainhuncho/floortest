@@ -243,7 +243,8 @@ actor APIClient {
     /// A queue track's artwork as a small image link: only a path on our own server over https, never another host.
     /// The path must start with a single "/" (no scheme, host, "//" or backslash); `size=thumb` is added. Nil otherwise.
     nonisolated func artURL(_ path: String?) -> URL? {
-        guard let path, path.hasPrefix("/"), !path.hasPrefix("//"),
+        // API routes only, so the bearer never goes anywhere else on the host (Safety, 29 Nov).
+        guard let path, path.hasPrefix("/api/v1/"), !path.contains(".."), !path.lowercased().contains("%2e"),
               !path.contains("\\"), !path.lowercased().contains("%5c"),
               !path.contains(where: \.isWhitespace),
               baseURL.scheme == "https", let host = baseURL.host,
@@ -255,7 +256,7 @@ actor APIClient {
         c.port = baseURL.port
         c.percentEncodedPath = given.percentEncodedPath
         c.queryItems = (given.queryItems ?? []).filter { $0.name != "size" } + [URLQueryItem(name: "size", value: "thumb")]
-        guard let url = c.url, url.scheme == "https", url.host == host else { return nil }
+        guard let url = c.url, url.scheme == "https", url.host == host, url.path.hasPrefix("/api/v1/") else { return nil }
         return url
     }
     /// The website's sign-up, opened in Safari from the welcome story. Built from the server address only: nothing
