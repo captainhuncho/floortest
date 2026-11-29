@@ -154,7 +154,7 @@ test("Settings saves the owner's own alerts and profile through the person's rul
     const start = save.indexOf(`export async function ${name}(`);
     assert.ok(start >= 0, `${name} exists`);
     const next = save.indexOf("\nexport ", start + 1);
-    assert.match(save.slice(start, next < 0 ? undefined : next), /asSystem\(\(\) =>\s*q\.run\("UPDATE users SET/, `${name} is the app's on purpose`);
+    assert.match(save.slice(start, next < 0 ? undefined : next), /asSystem\(\(\) =>\s*q\.run\("UPDATE users SET [^"]* WHERE id = \?"/, `${name} is the app's on purpose, one row`);
   }
 });
 
