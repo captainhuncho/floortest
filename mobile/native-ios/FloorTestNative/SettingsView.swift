@@ -220,7 +220,7 @@ struct SettingsView: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(spacing: 14))
                 layout {
-                    Avatar(initials: profile.initials)
+                    ProfilePictureView(url: APIClient.shared.profilePictureURL(profile.imageUrl), initials: profile.initials)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(profile.displayName).font(.headline).foregroundStyle(Color.bone)
                         Text("floortest.app/\(profile.handle)").font(.footnote).foregroundStyle(Color.mute)
@@ -262,17 +262,6 @@ struct SettingsView: View {
         // The card and Edit profile read as one block: no divider between them.
         .listRowSeparator(.hidden, edges: .bottom)
         .listRowBackground(Color.boothCard)
-    }
-
-    private struct Avatar: View {
-        let initials: String
-        @ScaledMetric private var size: CGFloat = 56
-        var body: some View {
-            Circle().fill(Color.boothRaised)
-                .overlay(Text(initials).font(.headline).foregroundStyle(Color.bone))
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        }
     }
 
     // MARK: Rows

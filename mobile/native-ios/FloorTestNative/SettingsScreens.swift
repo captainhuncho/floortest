@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 /// The Pause your link sheet: the message senders see and an optional "Back on" day (settings-spec.md).
 struct PauseSheet: View {
@@ -486,6 +488,10 @@ struct EditProfileSheet: View {
     @State private var askingVerified = false
     @State private var askingDiscard = false
     @FocusState private var field: Field?
+    @State private var imageUrl: String?
+    @State private var pick: PhotosPickerItem?
+    @State private var picturing = false
+    @State private var askingRemove = false
 
     private enum Field { case first, last, name }
 
@@ -495,6 +501,7 @@ struct EditProfileSheet: View {
         _first = State(initialValue: profile.firstName)
         _last = State(initialValue: profile.lastName)
         _name = State(initialValue: profile.name)
+        _imageUrl = State(initialValue: profile.imageUrl)
     }
 
     private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -506,6 +513,7 @@ struct EditProfileSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                pictureSection
                 Section {
                     nameField("First name", text: $first, max: 60, focus: .first, next: .last)
                     nameField("Surname", text: $last, max: 60, focus: .last, next: .name)
@@ -558,6 +566,76 @@ struct EditProfileSheet: View {
         .interactiveDismissDisabled(changed || saving)
     }
 
+    // MARK: Profile picture (PR 10)
+
+    /// The picture, Choose profile picture and Remove profile picture. A new one uploads as soon as it's picked; the
+    /// old one stays until the server has the new one.
+    private var pictureSection: some View {
+        Section {
+            HStack(spacing: 16) {
+                ProfilePictureView(url: APIClient.shared.profilePictureURL(imageUrl), initials: profile.initials, size: 72)
+                    .overlay { if picturing { ProgressView().tint(Color.bone) } }
+                VStack(alignment: .leading, spacing: 4) {
+                    PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
+                        Text("Choose profile picture").font(.body.weight(.semibold)).foregroundStyle(Color.bone)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .disabled(picturing)
+                    if imageUrl != nil {
+                        Button("Remove profile picture", role: .destructive) { askingRemove = true }
+                            .foregroundStyle(Color.danger)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .buttonStyle(.borderless)
+                            .disabled(picturing)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        } footer: {
+            Text("Shown on your link. JPG, PNG or WebP, under 8 MB.").foregroundStyle(Color.faint)
+        }
+        .listRowBackground(Color.boothCard)
+        .onChange(of: pick) { item in
+            guard let item else { return }
+            Task { await upload(item) }
+        }
+        .confirmationDialog("Remove your profile picture?", isPresented: $askingRemove, titleVisibility: .visible) {
+            Button("Remove profile picture", role: .destructive) { Task { await removePicture() } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func upload(_ item: PhotosPickerItem) async {
+        picturing = true
+        defer { picturing = false; pick = nil }
+        error = nil
+        guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = ProfilePictureImage.jpeg(from: data) else {
+            error = ProfilePicture.unreadable
+            return
+        }
+        guard jpeg.count < ProfilePicture.maxBytes else { error = ProfilePicture.tooBig; return }
+        do {
+            let url = try await session.access { try await APIClient.shared.uploadProfilePicture(jpeg: jpeg, token: $0) }
+            imageUrl = url
+            saved(profile.withImage(url))
+        } catch {
+            self.error = Settings.failureMessage(error)
+        }
+    }
+
+    private func removePicture() async {
+        picturing = true
+        defer { picturing = false }
+        error = nil
+        do {
+            try await session.access { try await APIClient.shared.removeProfilePicture(token: $0) }
+            imageUrl = nil
+            saved(profile.withImage(nil))
+        } catch {
+            self.error = Settings.failureMessage(error)
+        }
+    }
+
     private func nameField(_ title: String, text: Binding<String>, max: Int, focus: Field, next: Field?) -> some View {
         TextField(title, text: text)
             .font(.system(size: 17))
@@ -589,116 +667,10 @@ struct EditProfileSheet: View {
             let result = try await session.access {
                 try await APIClient.shared.saveProfileNames(firstName: clean(first), lastName: clean(last), name: clean(name), token: $0)
             }
-            saved(result)
+            saved(result.withImage(imageUrl))
             dismiss()
         } catch {
             self.error = Settings.failureMessage(error)
-        }
-    }
-}
-
-/// The second step of Delete account (settings-spec.md, PR 9): the person types DELETE FLOORTEST themselves (never
-/// filled in), and the danger button works only once it matches. The two-step code field shows only after the server
-/// asks for it. Any failure says nothing has been deleted.
-struct DeleteAccountSheet: View {
-    let deleted: () async -> Void
-    @EnvironmentObject var session: SessionStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var typed = ""
-    @State private var code = ""
-    @State private var needsCode = false
-    @State private var working = false
-    @State private var error: String?
-    @FocusState private var focus: Field?
-
-    private enum Field { case phrase, code }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text(DeleteAccount.firstMessage).font(.subheadline).foregroundStyle(Color.mute)
-                        .listRowBackground(Color.clear)
-                }
-                Section {
-                    TextField(DeleteAccount.phrase, text: $typed)
-                        .font(.system(size: 17, design: .monospaced))
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .phrase)
-                        .submitLabel(.done)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Type DELETE FLOORTEST")
-                } header: {
-                    Text(DeleteAccount.secondMessage)
-                }
-                .listRowBackground(Color.boothCard)
-                if needsCode {
-                    Section {
-                        TextField("Two-step code", text: $code)
-                            .font(.system(size: 17))
-                            .keyboardType(.numberPad)
-                            .textContentType(.oneTimeCode)
-                            .focused($focus, equals: .code)
-                            .frame(minHeight: 44)
-                    } header: {
-                        Text("Two-step code")
-                    }
-                    .listRowBackground(Color.boothCard)
-                }
-                Section {
-                    if let error {
-                        Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger)
-                            .listRowBackground(Color.clear)
-                    }
-                    Button(role: .destructive) { Task { await delete() } } label: {
-                        Text(working ? "Deleting…" : DeleteAccount.button)
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .foregroundStyle(canDelete ? Color.danger : Color.faint)
-                    .disabled(!canDelete)
-                    .listRowBackground(Color.boothCard)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .background(Color.boothBlack)
-            .navigationTitle(DeleteAccount.secondTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
-            }
-        }
-        .interactiveDismissDisabled(working)
-    }
-
-    private var canDelete: Bool {
-        DeleteAccount.matches(typed) && !working && (!needsCode || !code.trimmingCharacters(in: .whitespaces).isEmpty)
-    }
-
-    private func delete() async {
-        guard canDelete else { return }
-        working = true
-        error = nil
-        let sentCode = needsCode ? code.trimmingCharacters(in: .whitespaces) : nil
-        let phrase = typed
-        do {
-            try await session.access {
-                try await APIClient.shared.deleteAccount(confirm: phrase, code: sentCode, token: $0)
-            }
-            working = false
-            dismiss()
-            await deleted()
-        } catch FloorTestError.needsCode(let m) {
-            working = false
-            // The first ask carries no code, so the server's "didn't work" would mislead: show the plain prompt.
-            error = sentCode == nil ? DeleteAccount.codePrompt : DeleteAccount.failureMessage(FloorTestError.needsCode(m))
-            needsCode = true
-            focus = .code
-        } catch {
-            working = false
-            self.error = DeleteAccount.failureMessage(error)
         }
     }
 }
