@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var receiving: SettingsReceiving?
     @State private var pauseSheet = false
     @State private var toast: SettingsToast?
+    @State private var editingProfile = false
 
     /// Rows that open their own screen in later PRs; for now each opens the placeholder page.
     private enum Row: String, CaseIterable, Identifiable {
@@ -44,7 +45,15 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section { profileCard }
+            Section {
+                profileCard
+                if profile != nil {
+                    Button { editingProfile = true } label: {
+                        Text("Edit profile").font(.body.weight(.semibold)).foregroundStyle(Color.bone).frame(minHeight: 44)
+                    }
+                    .listRowBackground(Color.boothCard)
+                }
+            }
             Section {
                 ForEach(Row.allCases) { row in
                     NavigationLink { destination(row) } label: {
@@ -94,6 +103,14 @@ struct SettingsView: View {
         .refreshable { await load() }
         .task { if profile == nil { await load() } }
         .settingsToast($toast)
+        .sheet(isPresented: $editingProfile) {
+            if let profile {
+                EditProfileSheet(profile: profile) { saved in
+                    self.profile = saved
+                    toast = SettingsToast(text: "Profile saved")
+                }
+            }
+        }
         .sheet(isPresented: $pauseSheet) {
             if let receiving {
                 PauseSheet(editing: receiving.paused, message: receiving.pauseMessage,
@@ -169,7 +186,7 @@ struct SettingsView: View {
 
     // MARK: Profile card
 
-    /// Read-only until the Edit profile sheet (PR 8): no chevron and no "Edit", so nothing on it looks tappable.
+    /// The card itself only shows; "Edit profile" below it opens the sheet.
     @ViewBuilder private var profileCard: some View {
         Group {
             if let profile {
