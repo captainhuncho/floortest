@@ -11,6 +11,9 @@ struct SettingsView: View {
     @State private var askingToSignOut = false
     @State private var profile: SettingsProfile?
     @State private var loadFailed = false
+    @State private var receiving: SettingsReceiving?
+    @State private var pauseSheet = false
+    @State private var toast: SettingsToast?
 
     /// Rows that open their own screen in later PRs; for now each opens the placeholder page.
     private enum Row: String, CaseIterable, Identifiable {
@@ -49,6 +52,7 @@ struct SettingsView: View {
                     }
                     .listRowBackground(Color.boothCard)
                 }
+                if let receiving { pauseRow(receiving) }
             }
             Section {
                 ForEach(SettingsItem.allCases.filter { !$0.hasNativeScreen }) { item in
@@ -89,6 +93,67 @@ struct SettingsView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .refreshable { await load() }
         .task { if profile == nil { await load() } }
+        .settingsToast($toast)
+        .sheet(isPresented: $pauseSheet) {
+            if let receiving {
+                PauseSheet(editing: receiving.paused, message: receiving.pauseMessage,
+                           until: receiving.pauseUntil.map { Date(timeIntervalSince1970: $0 / 1000) }) { message, until in
+                    await pause(message: message, until: until, editing: receiving.paused)
+                }
+            }
+        }
+    }
+
+    // MARK: Pause your link (PR 4)
+
+    private func pauseRow(_ r: SettingsReceiving) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { r.paused }, set: { on in
+                // Turning on asks for the message and date first; the switch flips only once it's saved.
+                if on { pauseSheet = true } else { Task { await resume() } }
+            })) {
+                rowLabel("Pause your link", icon: "pause.circle", sub: Settings.pauseLine(r))
+            }
+            .toggleStyle(SettingsSwitchStyle())
+            if r.paused {
+                Button("Edit message or date") { pauseSheet = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.bone)
+                    .frame(minHeight: 44)
+                    .padding(.leading, 40)
+            }
+        }
+        .listRowBackground(Color.boothCard)
+    }
+
+    /// Pause, or save new words or a new date while paused. Returns whether it saved, so the sheet knows to close.
+    private func pause(message: String, until: Date?, editing: Bool) async -> Bool {
+        do {
+            receiving = try await session.access {
+                try await APIClient.shared.pauseLink(message: message, until: until.map { Settings.day($0) }, token: $0)
+            }
+            toast = SettingsToast(text: editing ? "Saved. Your link shows your message." : "Link paused")
+            return true
+        } catch {
+            toast = SettingsToast(text: Settings.linkDidntChange, isError: true)
+            return false
+        }
+    }
+
+    /// Resume flips at once and puts the switch back if the server says no.
+    private func resume() async {
+        guard let before = receiving else { return }
+        var open = before
+        open.paused = false
+        open.pauseUntil = nil
+        receiving = open
+        do {
+            receiving = try await session.access { try await APIClient.shared.resumeLink(token: $0) }
+            toast = SettingsToast(text: "Link open again")
+        } catch {
+            receiving = before
+            toast = SettingsToast(text: Settings.linkDidntChange, isError: true)
+        }
     }
 
     private var confirm: Confirmation { SettingsItem.signOut.confirmation! }
@@ -179,11 +244,95 @@ struct SettingsView: View {
     }
 
     private func load() async {
-        do {
-            profile = try await session.access { try await APIClient.shared.settingsProfile(token: $0) }
-            loadFailed = false
-        } catch {
-            if profile == nil { loadFailed = true }
+        async let p = try? session.access { try await APIClient.shared.settingsProfile(token: $0) }
+        async let r = try? session.access { try await APIClient.shared.settingsReceiving(token: $0) }
+        let (newProfile, newReceiving) = await (p, r)
+        if let newProfile { profile = newProfile }
+        if let newReceiving { receiving = newReceiving }
+        loadFailed = profile == nil
+    }
+}
+
+/// The Pause your link sheet: the message senders see and an optional "Back on" day (settings-spec.md).
+struct PauseSheet: View {
+    let editing: Bool
+    @State var message: String
+    @State var until: Date?
+    let save: (String, Date?) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var saving = false
+    @FocusState private var typing: Bool
+
+    init(editing: Bool, message: String, until: Date?, save: @escaping (String, Date?) async -> Bool) {
+        self.editing = editing
+        _message = State(initialValue: message)
+        _until = State(initialValue: until)
+        self.save = save
+    }
+
+    private var tomorrow: Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Senders see you're away and can't send until you're back.")
+                        .font(.subheadline).foregroundStyle(Color.mute)
+                        .listRowBackground(Color.clear)
+                }
+                Section {
+                    TextField("On tour until mid-October. Send the new stuff then.", text: $message, axis: .vertical)
+                        .lineLimit(3...6)
+                        .font(.system(size: 17))
+                        .focused($typing)
+                        .onChange(of: message) { new in
+                            if new.count > Settings.pauseMessageMax { message = String(new.prefix(Settings.pauseMessageMax)) }
+                        }
+                } header: {
+                    Text("Message on your link")
+                } footer: {
+                    Text("\(message.count) / \(Settings.pauseMessageMax)").monospacedDigit()
+                }
+                .listRowBackground(Color.boothCard)
+                Section {
+                    Toggle("No end date", isOn: Binding(get: { until == nil }, set: { until = $0 ? nil : tomorrow }))
+                        .toggleStyle(SettingsSwitchStyle())
+                    if let day = until {
+                        DatePicker("Back on", selection: Binding(get: { day }, set: { until = $0 }),
+                                   in: tomorrow..., displayedComponents: .date)
+                            .frame(minHeight: 44)
+                    }
+                } header: {
+                    Text("Back on (optional)")
+                }
+                .listRowBackground(Color.boothCard)
+                Section {
+                    Button {
+                        saving = true
+                        Task {
+                            let ok = await save(message.trimmingCharacters(in: .whitespacesAndNewlines), until)
+                            saving = false
+                            if ok { dismiss() }
+                        }
+                    } label: {
+                        Text(editing ? "Save" : "Pause link").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(FloorButtonStyle(prominent: true))
+                    .disabled(saving)
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.boothBlack)
+            .navigationTitle(editing ? "Your pause" : "Pause your link?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
         }
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(saving)
     }
 }
