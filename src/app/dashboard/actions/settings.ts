@@ -5,17 +5,17 @@ import { revalidatePath } from "next/cache";
 import { codeStepUp, stepUp } from "@/lib/step-up";
 import { allow } from "@/lib/ratelimit";
 import { sendMail } from "@/lib/mail";
-import { LINK_FIELD_CHARS, MAX_LINKS, profileKey, requestLink, slotLink, type ProfileLink } from "@/lib/socials";
+import { LINK_FIELD_CHARS, requestLink } from "@/lib/socials";
 import { isAccountType, TOOL_IDS, toolOverrides, type Tool } from "@/lib/account-types";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { destroySession, requireOwnAccount, requireRole } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { requestDeletion } from "@/lib/account-deletion";
-import { cancelEmailChange, changeHandle, requestEmailChange, resetIfProfilesChanged, resetVerified } from "@/lib/accounts";
+import { cancelEmailChange, changeHandle, requestEmailChange, resetVerified } from "@/lib/accounts";
 import { capacity } from "@/lib/desk";
-import { asPerson, asSystem, now, q } from "@/lib/db";
-import { saveAlerts, saveProfile } from "@/lib/settings-save";
+import { asPerson, now, q } from "@/lib/db";
+import { readProfileLinks, saveAlerts, saveProfile, savePublicPage, setReroute } from "@/lib/settings-save";
 import { sendDigest } from "@/lib/notify";
 import { offeredPlan, planOf } from "@/lib/plan-store";
 import { switchOn } from "@/lib/switches";
@@ -104,24 +104,13 @@ export async function updateSettings(_: SettingsState, form: FormData): Promise<
 export async function updatePublicPage(_: SettingsState, form: FormData): Promise<SettingsState> {
   const u = await requireRole("admin");
   const style = form.get("page_style") === "stage" ? "stage" : "classic";
-  const role = String(form.get("role_line") || "").trim().slice(0, 60);
+  const role = String(form.get("role_line") || "");
   // One slot per profile: the platform picked, and its link.
-  const platforms = form.getAll("platform").map(String);
-  const urls = form.getAll("url").map((v) => String(v).slice(0, LINK_FIELD_CHARS));
-  const links: ProfileLink[] = [];
-  for (const [i, raw] of urls.entries()) {
-    if (!raw.trim()) continue;
-    const r = slotLink(platforms[i] ?? "website", raw);
-    if ("error" in r) return { error: r.error };
-    if (!links.some((l) => profileKey(l) === profileKey(r))) links.push(r);
-  }
-  if (links.length > MAX_LINKS) return { error: `Up to ${MAX_LINKS} profiles.` };
-  // The app's on purpose (B8, Safety 5 Nov): a team admin edits the desk owner's row, and a database rule for that can't be
-  // limited to these columns. requireRole("admin") gates it; a narrow database function per admin action comes next.
-  await asSystem(() => q.run("UPDATE users SET page_style = ?, role_line = ?, links = ? WHERE id = ?", style, role, JSON.stringify(links), u.id));
-  // Only a different profile takes the Verified mark away, not the same one written another way (owner, 11 Nov: re-typing
-  // instagram.com/imssrecords as https://www.instagram.com/imssrecords/ removed a mark).
-  await resetIfProfilesChanged(u.id, u.links, links);
+  const links = readProfileLinks(form.getAll("platform").map(String), form.getAll("url").map(String));
+  if ("error" in links) return { error: links.error };
+  // One fixed statement on the desk owner's row (src/lib/settings-save.ts); only a different profile takes Verified away
+  // (owner, 11 Nov: re-typing instagram.com/imssrecords as https://www.instagram.com/imssrecords/ removed a mark).
+  await savePublicPage(u.id, u.links, { style, roleLine: role, links });
   await audit(u.id, "page_updated", style === "stage" ? "Stage style" : "Classic style");
   done();
   revalidatePath(`/${u.handle}`);
@@ -288,7 +277,7 @@ export async function withdrawPlanRequest() {
 export async function setRerouteClosed(on: boolean) {
   const u = await requireRole("admin");
   // The app's on purpose, like updatePublicPage: an admin writes the desk owner's row (B8, Safety 5 Nov).
-  await asSystem(() => q.run("UPDATE users SET reroute_closed = ? WHERE id = ?", on ? 1 : 0, u.id));
+  await setReroute(u.id, on);
   await audit(u.id, "settings_updated", on ? "link moves to an open collection when a callout closes" : "link stays put when a callout closes");
   done();
 }

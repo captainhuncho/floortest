@@ -70,6 +70,10 @@ Production moved to Neon Launch on 23 Nov 2026. The $20 organization spending no
 
 **Daily send limit:** Resend's free plan stops at 100 emails a day (`MAIL_DAILY_LIMIT`, default 100). Once 80% of it is used, optional emails (digests, nudges, alerts: the ones with an unsubscribe link) wait in the queue until just after midnight UTC, so sign-in codes, resets and senders' receipts still go. The first deferral each day raises one `email_failed` incident ("Optional emails are waiting until tomorrow"). Set `MAIL_DAILY_LIMIT` in Vercel after upgrading the Resend plan.
 
+**Stored copies hide private links (29 Nov, board #212):** the outbox copy shows sign-in codes, tokens, private links and the one-click unsubscribe link as hidden; the email itself goes out with them. What that means for Resend is in the next line.
+
+**Resend from Admin (29 Nov, board #221):** Admin → Emails sent → Resend sends ordinary emails again (receipts, notices). Optional emails (digests, nudges, news: the ones with an unsubscribe link) are refused by design; they go out again on their own next run. Emails that held a sign-in code or private link are refused too: ask the person to request a new one.
+
 To send the queue by hand: `curl -H "Authorization: Bearer $CRON_SECRET" https://floortest.app/api/cron/mail`.
 
 Normal page visits also run light cleanup (sessions, rate limits, abandoned uploads, emails waiting to be retried), at most every 10 minutes per server. Track retention only runs in the nightly job, after a good backup.

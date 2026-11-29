@@ -112,4 +112,18 @@ final class SendEntryTests: XCTestCase {
         XCTAssertTrue(r.found && r.accepting && r.asksPlay && r.verified)
         XCTAssertEqual(r.genres, ["House"])
     }
+
+    func testUploadRefusesAnyTargetThatIsNotHttpsEvenOnTheApiHost() async {
+        let client = APIClient(session: URLSession(configuration: .ephemeral), baseURL: URL(string: "http://example.test")!)
+        let file = URL(fileURLWithPath: "/dev/null")
+        for target in ["/upload/1", "http://example.test/upload/1", "http://storage.example/upload/1"] {
+            do {
+                try await client.upload(file, to: UploadStart.Target(url: target, headers: [:])) { _ in }
+                XCTFail("\(target) should be refused")
+            } catch {
+                XCTAssertEqual(error as? FloorTestError, .unsupportedResponse, target)
+            }
+        }
+    }
 }
+

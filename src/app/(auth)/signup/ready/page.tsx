@@ -1,3 +1,4 @@
+import { coverUrl } from "@/lib/cover-url";
 import { redirect } from "next/navigation";
 import { currentPerson } from "@/lib/auth";
 import { env } from "@/lib/env";
@@ -24,7 +25,7 @@ export default async function SignupReady() {
       email={u.email}
       verified={!!u.email_verified_at}
       role={ACCOUNT_TYPES[u.kind as keyof typeof ACCOUNT_TYPES]}
-      cover={u.cover_key ? `/api/cover/${encodeURIComponent(u.handle)}?v=${encodeURIComponent(u.cover_key)}` : null}
+      cover={coverUrl(u.handle, u.cover_key)}
     />
   );
 }

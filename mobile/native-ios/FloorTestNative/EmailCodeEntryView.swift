@@ -81,6 +81,8 @@ struct EmailCodeSignIn: View {
     @EnvironmentObject var session: SessionStore
     @StateObject private var flow = EmailCodeFlow()
     let onBack: () -> Void
+    /// Starts filled in after "Sign in instead" on a sign-up code screen.
+    var email = ""
     @State private var solvedToken: String?
 
     var body: some View {
@@ -105,6 +107,7 @@ struct EmailCodeSignIn: View {
                 flow.humanCheckShown = false
             }
         }
+        .onAppear { if flow.email.isEmpty { flow.email = email } }
     }
 
     /// The solved check goes on the one retry and is dropped.

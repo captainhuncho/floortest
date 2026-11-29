@@ -1,5 +1,7 @@
 import "server-only";
-import { asPerson, q } from "@/lib/db";
+import { asPerson, asSystem, q } from "@/lib/db";
+import { resetIfProfilesChanged } from "@/lib/accounts";
+import { LINK_FIELD_CHARS, MAX_LINKS, profileKey, slotLink, type ProfileLink } from "@/lib/socials";
 import { recordIncident } from "@/lib/incidents";
 
 /**
@@ -57,6 +59,41 @@ export type Profile = { name: string; firstName: string; lastName: string; kind:
 /** Saves the profile fields; null when saved, else the message to show. */
 export async function saveProfile(person: number, desk: number, p: Profile): Promise<string | null> {
   return guarded("profile", () => asPerson(person, () => q.run(PROFILE_SQL, p.name, p.firstName, p.lastName, p.kind, p.kindNote, p.tools, desk)));
+}
+
+export const ROLE_LINE_MAX = 60;
+export type PublicPage = { style: "classic" | "stage"; roleLine: string; links: ProfileLink[] };
+
+/**
+ * The public page's profile slots, from parallel platform and url lists (Settings on the web, the app's
+ * POST /api/v1/settings/profile): one slot per profile, de-duplicated, up to MAX_LINKS. An error to show, or the links.
+ */
+export function readProfileLinks(platforms: string[], urls: string[]): ProfileLink[] | { error: string } {
+  const links: ProfileLink[] = [];
+  for (const [i, raw] of urls.map((u) => String(u).slice(0, LINK_FIELD_CHARS)).entries()) {
+    if (!raw.trim()) continue;
+    const r = slotLink(platforms[i] ?? "website", raw);
+    if ("error" in r) return { error: r.error };
+    if (!links.some((l) => profileKey(l) === profileKey(r))) links.push(r);
+  }
+  return links.length > MAX_LINKS ? { error: `Up to ${MAX_LINKS} profiles.` } : links;
+}
+
+/**
+ * Saves the page style, role line and profile links of the signed-in person's own desk. The app's on purpose (B8, Safety
+ * 5 Nov): a team admin edits the desk owner's row, and a database rule for that can't be limited to these columns; one
+ * fixed statement, these columns, the desk id from the session only. Only a different profile takes Verified away.
+ */
+export async function savePublicPage(deskId: number, savedLinks: string | null, page: PublicPage) {
+  await asSystem(() =>
+    q.run("UPDATE users SET page_style = ?, role_line = ?, links = ? WHERE id = ?", page.style, page.roleLine.trim().slice(0, ROLE_LINE_MAX), JSON.stringify(page.links), deskId),
+  );
+  await resetIfProfilesChanged(deskId, savedLinks, page.links);
+}
+
+/** Settings → Receiving: move the link to the newest open collection when a callout closes. Same rule as savePublicPage. */
+export async function setReroute(deskId: number, on: boolean) {
+  await asSystem(() => q.run("UPDATE users SET reroute_closed = ? WHERE id = ?", on ? 1 : 0, deskId));
 }
 
 /** For tests only: the same guard the saves use. */
