@@ -206,11 +206,13 @@ export async function confirmEmailChange(token: string, personId: number | null)
   if (!p || !personId || p.id !== personId) return null;
   // Checked again on the click, the same normalised way: an address taken since the request (or a variant of a taken
   // one stored before this check existed) never becomes a second identity for the same inbox.
-  if (await emailTaken(normalEmail(p.pending_email), p.id)) return null;
+  const next = normalEmail(p.pending_email);
+  if (await emailTaken(next, p.id)) return null;
   try {
+    // The canonical form is written, so a pending value stored before normalising lands the same as a new one.
     const r = await q.run(
-      "UPDATE users SET email = pending_email, email_verified_at = ?, email_verify_token = NULL, pending_email = NULL, pending_email_token = NULL, pending_email_at = NULL WHERE id = ? AND pending_email_token = ?",
-      now(), p.id, hashToken(token),
+      "UPDATE users SET email = ?, email_verified_at = ?, email_verify_token = NULL, pending_email = NULL, pending_email_token = NULL, pending_email_at = NULL WHERE id = ? AND pending_email_token = ?",
+      next, now(), p.id, hashToken(token),
     );
     if (!r.changes) return null;
   } catch (e) {
@@ -219,7 +221,7 @@ export async function confirmEmailChange(token: string, personId: number | null)
   }
   // Every browser, app and ops session ends, and reset links sent to the old address stop working.
   await revokeAllSessions(p.id);
-  return { id: p.id, from: p.email, to: p.pending_email };
+  return { id: p.id, from: p.email, to: next };
 }
 
 /** Another account already has this address (both sides normalised: stored emails are written with `normalEmail`). */

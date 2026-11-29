@@ -5,6 +5,8 @@ import { testDataDir } from "./test-db";
 // Changing your email gives the same answer whether or not another account has the new address, so the form can't be
 // used to find out who has an account. A taken address (any variant: case, trailing dot, full-width) stores nothing
 // and gets no link; the confirm click checks again. Ops still sees the real reason.
+// Accepted risk (Safety, 29 Nov): the taken path skips one UPDATE and one email, so it can answer slightly faster.
+// The form sits behind the password step (stepUp) and its counters, which keep timing probes slow and few.
 process.env.DATA_DIR = testDataDir("ft-email-change-same-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
@@ -89,4 +91,16 @@ test("the confirm click refuses an address another account took since the reques
   const row = (await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", a))!;
   assert.notEqual(row.email, "race@x.io.");
   assert.notEqual(row.email, "race@x.io");
+});
+
+test("the confirm click writes the canonical email, even from a pending value stored before normalising", async () => {
+  const { q } = await import("../src/lib/db");
+  const { confirmEmailChange } = await import("../src/lib/accounts");
+  const { hashToken } = await import("../src/lib/token-hash");
+  const a = await make();
+  const token = "c".repeat(32);
+  await q.run("UPDATE users SET pending_email = ?, pending_email_token = ?, pending_email_at = ? WHERE id = ?", "Canon.Me@X.io.", hashToken(token), Date.now(), a);
+  const r = await confirmEmailChange(token, a);
+  assert.equal(r?.to, "canon.me@x.io");
+  assert.equal((await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", a))!.email, "canon.me@x.io");
 });
