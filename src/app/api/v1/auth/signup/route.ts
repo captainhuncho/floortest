@@ -14,15 +14,27 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** The app has no bot check (owner, B1), so its own caps sit in front of the website's: per connection, per email, and in all. */
 export const APP_SIGNUP_CAPS = { ipDay: 5, emailDay: 3, allDay: 50 } as const;
+/** Longest invite code read from the app; longer input is cut, never logged. */
+export const APP_INVITE_MAX = 100;
 /** One reply for a new account and for an email that already has one, so sign-up never says who has an account. */
 const CHECK_EMAIL = { verify: true, message: "Check your email for a 6-digit code to finish signing up." };
 
 const text = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 
 /**
- * App sign-up: { firstName, lastName, email, password, handle, name?, agree, tz?, kind?, updates?, offers?, deviceId }
- * → 202 { verify: true }. The website's createAccount does every check and makes the account (one path); no tokens
- * come back. The emailed code, through /api/v1/auth/verify on this install, is what signs the person in.
+ * Whether the app may offer sign-up without an invite (board #179): { open }. The same for everyone; a failed read
+ * says closed, as the app assumes.
+ */
+export async function GET() {
+  const open = await switchOn("open_signup").catch(() => false);
+  return json({ open });
+}
+
+/**
+ * App sign-up: { firstName, lastName, email, password, handle, name?, agree, tz?, kind?, updates?, offers?, invite?,
+ * deviceId } → 202 { verify: true }. The website's createAccount does every check and makes the account (one path),
+ * the invite included; no tokens come back, even when the invite confirms the email. The emailed code, through
+ * /api/v1/auth/verify on this install, is what signs the person in.
  */
 export async function POST(req: Request) {
   const b = await body(req);
@@ -33,8 +45,11 @@ export async function POST(req: Request) {
   // Before any check that touches an account, a row or an email.
   if (!(await allow("app_signup_ip", ip, APP_SIGNUP_CAPS.ipDay, DAY))) return fail("Too many sign-ups from this connection. Try again tomorrow.", 429);
   if (!(await allow("app_signup_email", email, APP_SIGNUP_CAPS.emailDay, DAY))) return fail("Too many tries with this email. Try again tomorrow.", 429);
-  // The app has no invite link, so while sign-up is invite-only it answers here, the same words as the website.
-  if (!(await switchOn("open_signup"))) return fail(INVITE_ONLY, 400);
+  // While sign-up is invite-only, a try with no invite answers here, the same words as the website; one with an
+  // invite goes to createAccount, which counts a wrong one and applies the lockout (board #179). Only the personal
+  // invite field is passed: never "team" or a proven email, so team invites finish on the website.
+  const invite = typeof b.invite === "string" ? b.invite.trim().slice(0, APP_INVITE_MAX) : "";
+  if (!invite && !(await switchOn("open_signup").catch(() => false))) return fail(INVITE_ONLY, 400);
   const firstName = text(b.firstName, 60);
   const lastName = text(b.lastName, 60);
   const handle = String(b.handle ?? "").trim().toLowerCase();
@@ -50,6 +65,7 @@ export async function POST(req: Request) {
   form.set("agree", "on");
   form.set("tz", text(b.tz, 64));
   form.set("source", "app");
+  if (invite) form.set("invite", invite);
   if (typeof b.kind === "string") form.set("kind", b.kind);
   if (b.updates === true) form.set("updates", "on");
   if (b.offers === true) form.set("offers", "on");
