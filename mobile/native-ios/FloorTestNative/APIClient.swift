@@ -18,9 +18,11 @@ struct FloorTrack: Decodable, Identifiable, Equatable {
     let sender: String
     let collection: String?
     let audio: String
+    /// The artwork's path on our server (PR #850), or nil. Absent on servers without it, so it decodes as nil.
+    var art: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, title, artist, genre, bpm, duration, sender, collection, audio, setsOk
+        case id, title, artist, genre, bpm, duration, sender, collection, audio, setsOk, art
         case createdAt = "created_at"
     }
 }
@@ -237,6 +239,25 @@ actor APIClient {
 
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
+
+    /// A queue track's artwork as a small image link: only a path on our own server over https, never another host.
+    /// The path must start with a single "/" (no scheme, host, "//" or backslash); `size=thumb` is added. Nil otherwise.
+    nonisolated func artURL(_ path: String?) -> URL? {
+        guard let path, path.hasPrefix("/"), !path.hasPrefix("//"),
+              !path.contains("\\"), !path.lowercased().contains("%5c"),
+              !path.contains(where: \.isWhitespace),
+              baseURL.scheme == "https", let host = baseURL.host,
+              let given = URLComponents(string: path), given.scheme == nil, given.host == nil
+        else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host
+        c.port = baseURL.port
+        c.percentEncodedPath = given.percentEncodedPath
+        c.queryItems = (given.queryItems ?? []).filter { $0.name != "size" } + [URLQueryItem(name: "size", value: "thumb")]
+        guard let url = c.url, url.scheme == "https", url.host == host else { return nil }
+        return url
+    }
     /// The website's sign-up, opened in Safari from the welcome story. Built from the server address only: nothing
     /// from the person or their sign-in goes in it.
     nonisolated var signupURL: URL { websiteURL(.signup) }

@@ -1,16 +1,20 @@
 import SwiftUI
 import UIKit
 
-/// Queue direction D (owner, 20 Nov): one hero card per track. Tap the card to play or pause (no autoplay); swipe
-/// right to Keep, left for Not for me; the slim buttons under the card do the same. A decision waits a few seconds
-/// for Undo before it is sent, so Undo never needs the server.
+/// Queue (floor-queue-spec.md, Queue, with nothing-hidden-changes.md 3): one card per track. Tap the artwork to play
+/// or pause (no autoplay); swipe right to Keep, left for Not for me, or use the pinned bar. The last decision is held,
+/// not sent, until the next one (or until the screen goes away), so the bar's Undo never needs the server.
 struct QueueView: View {
-    static let undoSeconds: UInt64 = 5
+    static let toastSeconds: UInt64 = 5
 
     @EnvironmentObject var session: SessionStore
     @ObservedObject var player: PlayerStore
+    /// Opens the Floor tab, where the share link is. Nil hides "Share your link".
+    var openFloor: (() -> Void)? = nil
     @AppStorage("queueSwipeHintSeen") private var hintSeen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
     @State private var deck = QueueDeck()
     @State private var loaded = false
@@ -18,112 +22,100 @@ struct QueueView: View {
     @State private var error: String?
     @State private var drag: CGFloat = 0
     @State private var exitEdge: Edge = .trailing
-    @State private var undoTask: Task<Void, Never>?
+    @State private var toast: String?
+    @State private var toastTask: Task<Void, Never>?
+    @State private var art: [Int: UIImage] = [:]
+    @State private var artTried: Set<Int> = []
+    @State private var artSide: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if !loaded {
-                    skeleton
-                } else if let track = deck.current {
-                    if !hintSeen {
-                        Text("Swipe right to keep, left for not for me. Tap the card to play.")
-                            .font(.footnote).foregroundStyle(Color.mute)
-                    }
-                    hero(track)
-                        .id(track.id)
-                        .transition(.asymmetric(insertion: .opacity, removal: reduceMotion ? .opacity : .move(edge: exitEdge)))
-                } else {
-                    empty
+        GeometryReader { geo in
+            let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let inScroll = QueueLayout.buttonsInScroll(
+                barHeight: barHeight, screenHeight: screen, accessibilitySize: typeSize.isAccessibilitySize
+            )
+            let side = CGFloat(QueueLayout.artSide(
+                cardWidth: min(geo.size.width, 560) - 32,
+                containerHeight: geo.size.height,
+                accessibilitySize: typeSize.isAccessibilitySize
+            ))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    content(side: side)
+                    if showBar, inScroll { barContent }
                 }
-                if let pending = deck.pending { undoToast(pending) }
-                if loaded, deck.current != nil { decisionButtons }
-                if let error, loaded, deck.current != nil {
-                    Text(error).font(.footnote).foregroundStyle(Color.danger)
-                }
+                .padding(16)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-            .padding(16)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            .safeAreaInset(edge: .bottom) {
+                if showBar, !inScroll { pinnedBar }
+            }
+            .onAppear { artSide = side }
+            .onChange(of: side) { artSide = $0 }
         }
+        .onPreferenceChange(QueueBarHeight.self) { barHeight = $0 }
         .refreshable { Task { await load() } }
         .background(Color.boothBlack)
         .navigationTitle("Queue")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task { if !loaded { await load() } }
+        .task(id: deck.tracks.prefix(2).map(\.id)) { await loadArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
     }
 
-    // MARK: Card
-
-    private func hero(_ track: FloorTrack) -> some View {
-        let playing = player.trackID == track.id && player.playing
-        return VStack(alignment: .leading, spacing: 14) {
-            Eyebrow(track.artist)
-            Text(track.title)
-                .font(.title.weight(.bold))
-                .foregroundStyle(Color.bone)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                Text([track.genre, track.sender].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .foregroundStyle(Color.faint)
-                if let bpm = track.bpm {
-                    Text("\(Int(bpm)) BPM").font(.readout()).foregroundStyle(Color.mute)
-                }
+    @ViewBuilder private func content(side: CGFloat) -> some View {
+        if !loaded {
+            skeleton(side: side)
+        } else if let track = deck.current {
+            if !hintSeen {
+                Text("Swipe right to keep, left for not for me. Tap the artwork to play.")
+                    .font(.footnote).foregroundStyle(Color.mute)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.footnote)
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 24)
-            if playing {
-                Text("Playing")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.onPrimary)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Color.primary, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            } else {
-                Label(player.trackID == track.id ? "Paused. Tap to play" : "Tap to play", systemImage: "play.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.mute)
+            card(track, side: side)
+                .id(track.id)
+                .transition(.asymmetric(insertion: .opacity, removal: reduceMotion ? .opacity : .move(edge: exitEdge)))
+            if let waiting = QueueCopy.waiting(deck.tracks.count) {
+                Text(verbatim: waiting).font(.footnote).foregroundStyle(Color.faint).frame(maxWidth: .infinity)
             }
-            if player.trackID == track.id { progress(track) }
+            if let error {
+                Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            empty
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
-        .background(Color.boothCard)
-        .overlay(alignment: .topTrailing) { stamp }
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .stroke(playing ? Color.bone : Color.boothLine, lineWidth: playing ? 2 : 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .contentShape(Rectangle())
-        .offset(x: drag)
-        .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag) / 25), anchor: .bottom)
-        .onTapGesture { Task { await play(track) } }
-        .gesture(swipe)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint(playing ? "Pauses this track" : "Plays this track")
-        .accessibilityAction(named: "Keep") { decide("kept") }
-        .accessibilityAction(named: "Not for me") { decide("passed") }
     }
 
-    /// Shows which way the card will go while it is dragged.
-    @ViewBuilder private var stamp: some View {
-        if drag != 0 {
-            Text(drag > 0 ? "Keep" : "Not for me")
-                .font(.headline)
-                .foregroundStyle(drag > 0 ? Color.bone : Color.mute)
-                .padding(16)
-                .opacity(min(Double(abs(drag)) / QueueSwipe.commitDistance, 1))
-                .accessibilityHidden(true)
-        }
+    // MARK: Card
+
+    private func card(_ track: FloorTrack, side: CGFloat) -> some View {
+        let loadedHere = player.trackID == track.id
+        return QueueCard(
+            track: track,
+            art: art[track.id],
+            artSide: side,
+            loaded: loadedHere,
+            playing: loadedHere && player.playing,
+            elapsed: loadedHere ? player.elapsed : 0,
+            duration: loadedHere ? (player.duration ?? track.duration) : track.duration,
+            drag: drag,
+            onSeek: nil, // PlayerStore has no seek yet: the bar shows progress until it does.
+            onPlay: { Task { await play(track) } },
+            onDecide: decide
+        )
+        .offset(x: drag)
+        .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag) / 25), anchor: .bottom)
+        .gesture(swipe)
     }
 
     /// Horizontal only, so a vertical drag still scrolls and pulls to refresh.
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 20)
+        DragGesture(minimumDistance: 20, coordinateSpace: .global)
             .onChanged { value in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 drag = value.translation.width
@@ -141,42 +133,68 @@ struct QueueView: View {
             }
     }
 
-    private func progress(_ track: FloorTrack) -> some View {
-        let duration = player.duration ?? track.duration
-        return ProgressView(value: duration.flatMap { $0 > 0 ? min(player.elapsed / $0, 1) : nil } ?? 0)
-            .tint(Color.bone)
-            .accessibilityLabel("Playback progress")
+    // MARK: Decision bar
+
+    private var showBar: Bool { loaded && (deck.current != nil || deck.pending != nil) }
+
+    /// Pinned above the tab bar: Booth Black with a top hairline.
+    private var pinnedBar: some View {
+        barContent
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(Color.boothBlack)
+            .overlay(alignment: .top) { Rectangle().fill(Color.boothLine).frame(height: 1) }
+    }
+
+    private var barContent: some View {
+        VStack(spacing: 8) {
+            if let toast { toastView(toast) }
+            buttons.background(GeometryReader { Color.clear.preference(key: QueueBarHeight.self, value: $0.size.height) })
+        }
+    }
+
+    /// The announcement after a decision. Undo itself stays in the bar until the next decision.
+    private func toastView(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.footnote)
+            .foregroundStyle(Color.bone)
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 14)
+            .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .transition(.opacity)
+            .accessibilityHidden(true) // VoiceOver hears the same words as an announcement.
+    }
+
+    /// Side by side; stacked at accessibility sizes.
+    private var buttons: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            if let held = deck.pending {
+                Button { undo() } label: {
+                    Text("Undo")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.cueLimeText)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 44, minHeight: 48)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint(Text(verbatim: "Puts \(held.track.title) back on top"))
+            }
+            if deck.current != nil {
+                Button("Not for me") { decide("passed") }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
+                    .accessibilityHint("Removes this track from the Queue")
+                Button("Keep") { decide("kept") }
+                    .buttonStyle(FloorButtonStyle(prominent: true))
+                    .accessibilityHint("Keeps this track and shows the next one")
+            }
+        }
     }
 
     // MARK: Decisions
-
-    private var decisionButtons: some View {
-        HStack(spacing: 12) {
-            Button { decide("passed") } label: { Label("Not for me", systemImage: "xmark") }
-                .buttonStyle(FloorButtonStyle(prominent: false))
-                .accessibilityHint("Removes this track from the Queue")
-            Button { decide("kept") } label: { Label("Keep", systemImage: "checkmark") }
-                .buttonStyle(FloorButtonStyle(prominent: true))
-                .accessibilityHint("Keeps this track and shows the next one")
-        }
-    }
-
-    private func undoToast(_ pending: QueueDeck.Pending) -> some View {
-        HStack(spacing: 12) {
-            Text("\(pending.decision == "kept" ? "Kept" : "Not for me"): \(pending.track.title)")
-                .font(.footnote)
-                .foregroundStyle(Color.bone)
-                .lineLimit(2)
-            Spacer(minLength: 8)
-            Button("Undo") { undo() }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.bone)
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .padding(.horizontal, 14)
-        .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-        .accessibilityElement(children: .contain)
-    }
 
     private func decide(_ decision: String) {
         guard let track = deck.current else { return }
@@ -191,22 +209,36 @@ struct QueueView: View {
             drag = 0
         }
         if let earlier { Task { await send(earlier) } }
-        undoTask?.cancel()
-        undoTask = Task {
-            try? await Task.sleep(nanoseconds: Self.undoSeconds * 1_000_000_000)
+        guard let held = deck.pending else { return }
+        showToast(QueueCopy.toast(held))
+        let words = QueueCopy.announcement(after: held, next: deck.current)
+        Task {
+            // After the card swap, so moving focus doesn't cut it off.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            UIAccessibility.post(notification: .announcement, argument: words)
+        }
+    }
+
+    private func showToast(_ text: String) {
+        toastTask?.cancel()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { toast = text }
+        toastTask = Task {
+            try? await Task.sleep(nanoseconds: Self.toastSeconds * 1_000_000_000)
             guard !Task.isCancelled else { return }
-            if let due = deck.commit() { await send(due) }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { toast = nil }
         }
     }
 
     private func undo() {
-        undoTask?.cancel()
-        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 1)) { deck.undo() }
+        toastTask?.cancel()
+        toast = nil
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 1)) { deck.undo() }
     }
 
     /// Sends the held decision now: when the screen goes away or the app leaves the foreground.
     private func flush() {
-        undoTask?.cancel()
+        toastTask?.cancel()
+        toast = nil
         if let due = deck.commit() { Task { await send(due) } }
     }
 
@@ -217,7 +249,7 @@ struct QueueView: View {
             }
         } catch {
             deck.restore(pending)
-            self.error = "That decision didn't save, so the track is back on top. \(error.localizedDescription)"
+            self.error = QueueCopy.saveFailed(error)
         }
     }
 
@@ -235,6 +267,21 @@ struct QueueView: View {
         }
     }
 
+    /// Artwork for the current and next track only; the rest is let go. A failure keeps the placeholder, silently.
+    private func loadArt() async {
+        let wanted = Array(deck.tracks.prefix(2))
+        let ids = Set(wanted.map(\.id))
+        art = art.filter { ids.contains($0.key) }
+        for track in wanted where art[track.id] == nil && !artTried.contains(track.id) {
+            guard let url = APIClient.shared.artURL(track.art) else { continue }
+            artTried.insert(track.id)
+            guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
+                  !Task.isCancelled
+            else { continue }
+            art[track.id] = QueueArtLoader.image(data, side: artSide, scale: displayScale)
+        }
+    }
+
     private func play(_ track: FloorTrack) async {
         do {
             let url = try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
@@ -246,31 +293,56 @@ struct QueueView: View {
 
     // MARK: States
 
-    private var skeleton: some View {
-        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-            .fill(Color.boothCard)
-            .frame(height: 300)
-            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
-            .accessibilityLabel("Loading the Queue")
+    /// Still shapes of the card: art and three bars. No movement, so nothing to turn off for Reduce Motion.
+    private func skeleton(side: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.boothRaised.frame(width: side, height: side).frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach([0.35, 0.8, 0.55], id: \.self) { share in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.boothRaised)
+                        .frame(height: 14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .scaleEffect(x: share, y: 1, anchor: .leading)
+                }
+            }
+            .padding(16)
+        }
+        .background(Color.boothCard)
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading the Queue")
     }
 
     private var empty: some View {
         VStack(spacing: 12) {
             Image(systemName: error == nil ? "checkmark.circle" : "wifi.exclamationmark")
                 .font(.largeTitle)
-                .foregroundStyle(error == nil ? Color.bone : Color.danger)
+                .foregroundStyle(error == nil ? Color.faint : Color.danger)
                 .accessibilityHidden(true)
             Text(error == nil ? "All caught up" : "Could not refresh")
                 .font(.title2.bold()).foregroundStyle(Color.bone)
-            Text(error ?? "There are no tracks waiting for a decision.")
-                .foregroundStyle(Color.mute)
-                .multilineTextAlignment(.center)
+            Group {
+                if let error { Text(verbatim: error) } else { Text("There are no tracks waiting for a decision.") }
+            }
+            .foregroundStyle(Color.mute)
+            .multilineTextAlignment(.center)
             if error != nil {
                 Button("Try again") { Task { await load() } }
                     .buttonStyle(FloorButtonStyle(prominent: false))
                     .disabled(refreshing)
+            } else if let openFloor {
+                Button("Share your link", action: openFloor)
+                    .buttonStyle(FloorButtonStyle(prominent: false))
             }
         }
         .frame(maxWidth: .infinity, minHeight: 360)
     }
+}
+
+/// The decision buttons' height, for the 40% rule at accessibility sizes.
+private struct QueueBarHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
