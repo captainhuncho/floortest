@@ -217,6 +217,13 @@ actor APIClient {
         return c.url!
     }
 
+    /// Prepare for set (GET /api/v1/prepare): every kept track still in your crate, most recently kept first.
+    func prepare(token: String) async throws -> [CrateTrack] {
+        struct Crate: Decodable { let tracks: [CrateTrack] }
+        let crate: Crate = try await send("/api/v1/prepare", method: "GET", body: Optional<String>.none, token: token)
+        return crate.tracks
+    }
+
     /// The getting-started card (GET /api/v1/getting-started): the web card's five steps, or nil once the card is
     /// done, hidden or past its 30 days.
     func gettingStarted(token: String) async throws -> [StartStep]? {
@@ -732,4 +739,46 @@ enum PublicLink {
 
     /// The link as people read it, without https://.
     static func display(_ url: URL) -> String { (url.host ?? "") + url.path }
+}
+
+/// A kept track in your crate (Prepare), with only the fields the app shows.
+struct CrateTrack: Decodable, Identifiable, Equatable, Sendable {
+    let id: Int
+    let title: String
+    let artist: String
+    let sender: String
+    let genre: String
+    let duration: Double?
+    let bpm: Double?
+    let downloaded: Bool
+
+    /// The shared player plays FloorTracks; a crate track is one already kept.
+    var floorTrack: FloorTrack {
+        FloorTrack(id: id, title: title, artist: artist, genre: genre, bpm: bpm, duration: duration, setsOk: false,
+                   createdAt: 0, sender: sender, collection: nil, audio: "/api/v1/tracks/\(id)/audio")
+    }
+}
+
+enum Crate {
+    /// The crate's lines, as the website's: "3 kept tracks · 18 min", then "1 downloaded" when any are.
+    static func lines(_ tracks: [CrateTrack]) -> [String] {
+        let n = tracks.count
+        guard n > 0 else { return ["Nothing kept yet"] }
+        var first = "\(n) kept \(n == 1 ? "track" : "tracks")"
+        // The total length only when every track has one.
+        if tracks.allSatisfy({ ($0.duration ?? 0) > 0 }) {
+            first += " · " + length(tracks.reduce(0) { $0 + ($1.duration ?? 0) })
+        }
+        let downloaded = tracks.filter(\.downloaded).count
+        return downloaded > 0 ? [first, "\(downloaded) downloaded"] : [first]
+    }
+
+    /// As the website's fmtLength: "48 min", "1 h 05 min" from an hour, "0:40" under half a minute.
+    static func length(_ seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        if minutes >= 60 { return "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min" }
+        if minutes > 0 { return "\(minutes) min" }
+        let whole = Int(seconds.rounded(.down))
+        return "\(whole / 60):\(String(format: "%02d", whole % 60))"
+    }
 }
