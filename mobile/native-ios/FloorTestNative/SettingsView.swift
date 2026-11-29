@@ -107,6 +107,7 @@ struct SettingsView: View {
     @ViewBuilder private func destination(_ row: Row) -> some View {
         switch row {
         case .notifications: NotificationsView()
+        case .receiving: ReceivingView()
         default: PlaceholderView(title: row.title, icon: row.icon)
         }
     }
