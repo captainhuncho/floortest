@@ -252,7 +252,8 @@ private struct LegalLineText: View {
     private var line: AttributedString {
         var line = LegalLine.attributed(terms: terms, privacy: privacy)
         for run in line.runs where run.link != nil {
-            line[run.range].foregroundColor = .mute
+            // Text links are green and underlined (owner, 29 Nov: "keep linked text as green").
+            line[run.range].foregroundColor = .cueLimeText
             line[run.range].underlineStyle = .single
             line[run.range].font = .footnote.weight(.semibold)
         }
@@ -263,7 +264,7 @@ private struct LegalLineText: View {
         Text(line)
             .font(.footnote)
             .foregroundStyle(Color.mute)
-            .tint(.mute)
+            .tint(.cueLimeText)
             .multilineTextAlignment(.center)
             .lineSpacing(6)
             .fixedSize(horizontal: false, vertical: true)

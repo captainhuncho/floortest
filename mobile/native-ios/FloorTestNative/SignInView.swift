@@ -73,8 +73,8 @@ struct SignInView: View {
                 .buttonStyle(FloorButtonStyle(prominent: true))
                 .disabled(session.working || email.isEmpty || password.isEmpty)
                 HStack(spacing: 16) {
-                    link("Terms", .terms, color: .mute)
-                    link("Privacy", .privacy, color: .mute)
+                    link("Terms", .terms)
+                    link("Privacy", .privacy)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
@@ -113,11 +113,12 @@ struct SignInView: View {
         )
     }
 
-    /// A text link to a website page, opened in Safari; 44 pt tall to tap.
-    private func link(_ title: String, _ page: APIClient.WebsitePage, color: Color = .cueLimeText) -> some View {
-        Button(title) { openURL(APIClient.shared.websiteURL(page)) }
+    /// A text link to a website page, opened in Safari; green and underlined like every text link (owner, 29 Nov),
+    /// 44 pt tall to tap.
+    private func link(_ title: String, _ page: APIClient.WebsitePage) -> some View {
+        Button { openURL(APIClient.shared.websiteURL(page)) } label: { Text(title).underline() }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(color)
+            .foregroundStyle(Color.cueLimeText)
             .frame(minHeight: 44)
     }
 }
