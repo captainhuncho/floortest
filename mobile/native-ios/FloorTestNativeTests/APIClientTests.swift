@@ -384,6 +384,16 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(p.displayName, "ama")
     }
 
+    func testProfileInitialsComeFromTheCardName() {
+        func p(_ name: String, _ handle: String) -> SettingsProfile {
+            SettingsProfile(firstName: "", lastName: "", name: name, handle: handle, verified: false, imageUrl: nil)
+        }
+        XCTAssertEqual(p("Kwame Mensah", "km").initials, "KM")
+        XCTAssertEqual(p("DJ Ama Gold", "x").initials, "DA")
+        XCTAssertEqual(p("  ", "ama_beats").initials, "AB")
+        XCTAssertEqual(p("", "").initials, "?")
+    }
+
     func testEmailDetailAndUnblockUseTheirRoutes() async throws {
         MockURLProtocol.handler = { request in
             switch request.url?.path {
