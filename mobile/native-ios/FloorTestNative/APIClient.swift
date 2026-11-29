@@ -1070,6 +1070,35 @@ struct CrateTrack: Identifiable, Equatable, Sendable {
     }
 }
 
+/// The confirm step before Played out (owner, 29 Nov: "Yes, add confirm"). Marking emails the sender and can't be
+/// undone, so every path (row check, swipe, Mark what I played) asks first and nothing is called until confirmed.
+struct PlayedOutConfirm: Equatable {
+    private(set) var tracks: [CrateTrack]
+
+    init(_ tracks: [CrateTrack]) { self.tracks = tracks }
+
+    var title: String { "Mark as played out?" }
+
+    var message: String {
+        if tracks.count == 1 {
+            let name = tracks[0].sender.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "We'll email \(name.isEmpty ? "the sender" : name) that you played their track. This can't be undone."
+        }
+        return "We'll email the senders of these \(tracks.count) tracks that you played them. This can't be undone."
+    }
+
+    var action: String { "Mark played out" }
+
+    /// Hands back the tracks to mark, once: a second confirm (a double tap on the button) returns nothing.
+    mutating func confirm() -> [CrateTrack] {
+        defer { tracks = [] }
+        return tracks
+    }
+
+    /// Cancel: nothing to mark.
+    mutating func cancel() { tracks = [] }
+}
+
 enum Crate {
     /// The crate's lines, as the website's: "3 kept tracks · 18 min", then "1 downloaded" when any are.
     static func lines(_ tracks: [CrateTrack]) -> [String] {

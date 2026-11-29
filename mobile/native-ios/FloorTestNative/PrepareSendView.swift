@@ -14,6 +14,7 @@ struct PrepareView: View {
     @State private var playOrder: [Int] = []
     @State private var sheet: PrepareSheet?
     @State private var confirmClear = false
+    @State private var playedOutAsk: PlayedOutConfirm?
     @State private var saving: CrateSave?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -54,6 +55,24 @@ struct PrepareView: View {
             Text(Self.clearLine(tracks.count))
         }
         .overlay { if let saving { SavingOverlay(save: saving) } }
+        .alert(playedOutAsk?.title ?? "", isPresented: Binding(get: { playedOutAsk != nil }, set: { if !$0 { playedOutAsk = nil } })) {
+            Button(playedOutAsk?.action ?? "Mark played out") {
+                guard var ask = playedOutAsk else { return }
+                let picked = ask.confirm()
+                playedOutAsk = nil
+                if !picked.isEmpty { Task { await markPlayedOut(picked) } }
+            }
+            .keyboardShortcut(.defaultAction)
+            Button("Cancel", role: .cancel) { playedOutAsk = nil }
+        } message: {
+            Text(playedOutAsk?.message ?? "")
+        }
+    }
+
+    /// Every Played out path asks first; nothing reaches the server until the person confirms.
+    private func askPlayedOut(_ picked: [CrateTrack]) {
+        guard !picked.isEmpty else { return }
+        playedOutAsk = PlayedOutConfirm(picked)
     }
 
     // MARK: Header
@@ -125,7 +144,7 @@ struct PrepareView: View {
                     }
                     .swipeActions(edge: .trailing) {
                         if crate.canMark, t.setsOk, !t.playedOut {
-                            Button { Task { await markPlayedOut([t]) } } label: { Label("Played it out", systemImage: "checkmark") }
+                            Button { askPlayedOut([t]) } label: { Label("Played it out", systemImage: "checkmark") }
                                 .tint(Color.boothRaised)
                         }
                     }
@@ -170,7 +189,7 @@ struct PrepareView: View {
             .accessibilityElement(children: .combine)
             .accessibilityHint(on && player.playing ? "Pauses this track" : "Plays this track")
             if crate.canMark, t.setsOk || t.playedOut {
-                PlayedOutButton(title: t.title, done: t.playedOut) { Task { await markPlayedOut([t]) } }
+                PlayedOutButton(title: t.title, done: t.playedOut) { askPlayedOut([t]) }
             }
             Menu {
                 trackMenu(t, crate: crate)
@@ -250,7 +269,8 @@ struct PrepareView: View {
         case .markPlayed:
             MarkPlayedSheet(tracks: tracks.filter { $0.setsOk && !$0.playedOut }) { picked in
                 sheet = nil
-                Task { await markPlayedOut(picked) }
+                // Let the sheet finish closing before the confirm opens over the page.
+                Task { try? await Task.sleep(nanoseconds: 400_000_000); askPlayedOut(picked) }
             }
         case .export(let target, let ids):
             ExportPicker(url: target) { saved in
@@ -490,7 +510,6 @@ struct CrateCover: View {
     }
 }
 
-/// Played out (lime), Downloaded (with a tick) or Kept.
 /// The visible played-out check on each Prepare row (nothing-hidden rule, 29 Nov). Marking emails the sender and the
 /// server has no undo, so a marked track shows a filled check that does nothing when tapped.
 struct PlayedOutButton: View {
@@ -526,6 +545,7 @@ struct PlayedOutButton: View {
     }
 }
 
+/// Played out (lime), Downloaded (with a tick) or Kept.
 struct StatusTag: View {
     let track: CrateTrack
     var body: some View {

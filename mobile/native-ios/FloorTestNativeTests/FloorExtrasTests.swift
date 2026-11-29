@@ -137,6 +137,27 @@ final class PreparePageTests: XCTestCase {
         return t
     }
 
+    func testPlayedOutCancelMarksNothingAndConfirmMarksExactlyOnce() {
+        var cancelled = PlayedOutConfirm([track(1)])
+        cancelled.cancel()
+        XCTAssertEqual(cancelled.confirm(), [])
+
+        var ask = PlayedOutConfirm([track(1)])
+        XCTAssertEqual(ask.confirm().map(\.id), [1])
+        XCTAssertEqual(ask.confirm(), [], "a second tap on the button must not mark it again")
+    }
+
+    func testPlayedOutConfirmNamesTheSenderOrSaysTheSender() {
+        let named = PlayedOutConfirm([track(1)])
+        XCTAssertEqual(named.title, "Mark as played out?")
+        XCTAssertEqual(named.action, "Mark played out")
+        XCTAssertEqual(named.message, "We'll email S that you played their track. This can't be undone.")
+        let blank = CrateTrack(id: 2, title: "T2", artist: "A", sender: "  ", genre: "House", duration: 1, bpm: 1, downloaded: false)
+        XCTAssertEqual(PlayedOutConfirm([blank]).message, "We'll email the sender that you played their track. This can't be undone.")
+        XCTAssertEqual(PlayedOutConfirm([track(1), track(3)]).message,
+                       "We'll email the senders of these 2 tracks that you played them. This can't be undone.")
+    }
+
     func testLinesCountDownloadedAndPlayedOutAsTheWebsite() {
         let tracks = [track(1, downloaded: true), track(2, playedOut: true), track(3)]
         XCTAssertEqual(Crate.lines(tracks), ["3 kept tracks · 21 min", "1 downloaded · 1 played out"])
