@@ -258,7 +258,9 @@ private struct LegalLineText: View {
     private var line: AttributedString {
         var line = LegalLine.attributed(terms: terms, privacy: privacy)
         for run in line.runs where run.link != nil {
+            // Text links are green and underlined (owner, 29 Nov: "keep linked text as green").
             line[run.range].foregroundColor = .cueLimeText
+            line[run.range].underlineStyle = .single
             line[run.range].font = .footnote.weight(.semibold)
         }
         return line
@@ -384,9 +386,9 @@ private struct StoryScene: View {
                         Text(t.1).font(.readout(.caption)).foregroundStyle(Color.faint)
                     }
                 }
-                Text("Download kept").font(.subheadline.weight(.semibold)).foregroundStyle(Color.onLime)
+                Text("Download kept").font(.subheadline.weight(.semibold)).foregroundStyle(Color.onPrimary)
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Color.cueLime, in: RoundedRectangle(cornerRadius: Radius.control))
+                    .background(Color.primary, in: RoundedRectangle(cornerRadius: Radius.control))
                 ReceiptLine(text: "Friday set folder · playlist · Rekordbox XML")
             }
             .accessibilityHidden(true)
@@ -431,7 +433,7 @@ private struct SceneCard<Content: View>: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.boothCard, in: RoundedRectangle(cornerRadius: Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(highlighted ? Color.cueLimeText : Color.boothLine))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(highlighted ? Color.bone : Color.boothLine))
     }
 }
 
@@ -466,7 +468,7 @@ private struct Wave: View {
     var body: some View {
         HStack(alignment: .center, spacing: 3) {
             ForEach(Array(heights.enumerated()), id: \.offset) { _, h in
-                Capsule().fill(Color.cueLimeText).frame(width: 3, height: h)
+                Capsule().fill(Color.bone).frame(width: 3, height: h)
             }
         }
         .frame(height: 30)
@@ -477,7 +479,7 @@ private struct ReceiptLine: View {
     let text: String
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(Color.cueLimeText).frame(width: 6, height: 6)
+            Circle().fill(Color.bone).frame(width: 6, height: 6)
             Text(text).font(.caption).foregroundStyle(Color.mute)
         }
     }
@@ -489,7 +491,7 @@ private struct Steps: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows, id: \.0) { r in
                 HStack(spacing: 8) {
-                    Circle().fill(r.2 ? Color.cueLimeText : Color.boothLine).frame(width: 8, height: 8)
+                    Circle().fill(r.2 ? Color.bone : Color.boothLine).frame(width: 8, height: 8)
                     Text(r.0).font(.subheadline).foregroundStyle(r.2 ? Color.bone : Color.faint)
                     Spacer()
                     if let when = r.1 { Text(when).font(.readout(.caption)).foregroundStyle(Color.faint) }

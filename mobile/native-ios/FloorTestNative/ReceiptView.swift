@@ -62,13 +62,13 @@ private struct StepRow: View {
         let reached = step.at != nil
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle()
-                .fill(newest ? Color.cueLimeText : reached ? Color.bone : Color.clear)
+                .fill(newest ? Color.bone : reached ? Color.mute : Color.clear)
                 .overlay(Circle().stroke(reached ? Color.clear : Color.boothField, lineWidth: 1.5))
                 .frame(width: 10, height: 10)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.label).font(.subheadline.weight(reached ? .semibold : .regular))
-                    .foregroundStyle(newest ? Color.cueLimeText : reached ? Color.bone : Color.faint)
+                    .foregroundStyle(reached ? Color.bone : Color.faint)
                 if reached, let note { Text(note).font(.caption).foregroundStyle(Color.faint) }
             }
             Spacer()
