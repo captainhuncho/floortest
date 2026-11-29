@@ -1,19 +1,22 @@
 import SwiftUI
 
-/// The menu, as the website's phone menu (owner, 27 Nov): Floor, Collections, Queue and Prepare & send at the
-/// bottom; Search, Notifications and Settings at the top right of every tab. The Floor tab's content is passed in, so
+/// The menu, as the website's phone menu (owner, 27 Nov): Floor, Collections, Queue, Prepare and Send at the
+/// bottom (Send only while the send switch is on); Search, Notifications and Settings at the top right of every tab. The Floor tab's content is passed in, so
 /// the app root decides what it shows. Every tab shares one player, so only one track plays and signing out stops it.
 struct MainTabView<Floor: View>: View {
     @EnvironmentObject var session: SessionStore
     @StateObject private var player = PlayerStore()
     @State private var tab: AppTab = .floor
+    @Environment(\.scenePhase) private var scenePhase
+    // Read from the server when the menu opens; "off" until then, so Send never shows by mistake.
+    @State private var sendOn = false
     private let floor: Floor
 
     init(@ViewBuilder floor: () -> Floor) { self.floor = floor() }
 
     var body: some View {
         TabView(selection: $tab) {
-            ForEach(AppTab.allCases) { item in
+            ForEach(AppTab.shown(sendOn: sendOn)) { item in
                 content(item)
                     // Green belongs to the selected tab only (owner, 29 Nov); the pages and their toolbars stay neutral.
                     .tint(Color.bone)
@@ -27,6 +30,11 @@ struct MainTabView<Floor: View>: View {
         .toolbarBackground(.visible, for: .tabBar)
         // Leaving the menu (signed out, or a refused refresh) stops the sound and clears the lock screen.
         .onDisappear { player.stop() }
+        .task { await refreshSendOn() }
+        // The send switch lives on the website too, so it's read again each time the app comes back to the front.
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { Task { await refreshSendOn() } }
+        }
         .task {
             player.listenReporter = { trackID, event in
                 _ = try? await session.access {
@@ -36,13 +44,21 @@ struct MainTabView<Floor: View>: View {
         }
     }
 
+    private func refreshSendOn() async {
+        guard let me = try? await session.access({ try await APIClient.shared.me(token: $0) }) else { return }
+        sendOn = me.sendMusic
+        // Switched off while open on Send: go back to the Floor rather than show a tab that's gone.
+        if !sendOn && tab == .send { tab = .floor }
+    }
+
     @ViewBuilder private func content(_ item: AppTab) -> some View {
         switch item {
         case .floor: floor
         case .collections: NavigationStack { CollectionsView().toolbar { TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
         case .queue: NavigationStack { QueueView(player: player).toolbar { TopRightButtons() } }
-        case .prepare: NavigationStack { PrepareSendView().toolbar { TopRightButtons() } }
+        case .prepare: NavigationStack { PrepareView().toolbar { TopRightButtons() } }
+        case .send: NavigationStack { SendView().toolbar { TopRightButtons() } }
         }
     }
 }

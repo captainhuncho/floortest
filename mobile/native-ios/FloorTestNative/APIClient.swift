@@ -272,6 +272,106 @@ actor APIClient {
         return c.url!
     }
 
+    /// Prepare (GET /api/v1/prepare): your crate, as the website's page: the kept tracks, most recently kept first,
+    /// the covers for the crate and what you may do with it.
+    func prepare(token: String) async throws -> CrateInfo {
+        try await send("/api/v1/prepare", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Start a new batch (POST /api/v1/prepare/clear): Prepare empties; the tracks stay Kept.
+    func clearCrate(token: String) async throws {
+        // The website asks first; the app sends that yes with the request.
+        struct Confirm: Encodable { let confirm = true }
+        let _: OK = try await send("/api/v1/prepare/clear", method: "POST", body: Confirm(), token: token)
+    }
+
+    /// Played it out (POST /api/v1/tracks/<id>/played-out): tells the sender their kept track was played in a set.
+    func playedOut(trackID: Int, note: String = "", token: String) async throws {
+        struct Note: Encodable { let note: String }
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/played-out", method: "POST", body: Note(note: note), token: token)
+    }
+
+    /// Reply to the sender of a track (POST /api/v1/tracks/<id>/reply), by email, with the website's limits.
+    func reply(trackID: Int, body text: String, token: String) async throws -> ReplyOutcome {
+        struct Reply: Encodable { let body: String }
+        return try await send("/api/v1/tracks/\(trackID)/reply", method: "POST", body: Reply(body: text), token: token)
+    }
+
+    /// A short-lived link to a track's original file (GET /api/v1/tracks/<id>/download). Nothing is marked yet.
+    func downloadLink(trackID: Int, token: String) async throws -> DownloadLink {
+        try await send("/api/v1/tracks/\(trackID)/download", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Called once the original is saved on the phone (POST /api/v1/tracks/<id>/downloaded): marks it Downloaded and
+    /// tells the sender, as a download on the website does.
+    func markDownloaded(trackID: Int, token: String) async throws {
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/downloaded", method: "POST", body: Optional<String>.none, token: token)
+    }
+
+    /// Who is floortest.app/<handle>, and are they taking music (GET /api/v1/receivers/<handle>)? The Send page's
+    /// answer as you type. The handle is cleaned first, so only a plain link name ever reaches the path.
+    func receiver(_ raw: String, token: String) async throws -> Receiver {
+        let handle = SendEntry.cleanHandle(raw)
+        guard !handle.isEmpty else { return Receiver(found: false, reason: "") }
+        return try await send("/api/v1/receivers/\(handle)", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Step 1 of a send (POST /api/v1/sends): the details are checked as on the website; the answer says where to put
+    /// the file.
+    func startSend(_ form: SendForm, token: String) async throws -> UploadStart {
+        try await send("/api/v1/sends", method: "POST", body: form, token: token)
+    }
+
+    /// Step 2: the file straight to storage, with the target's own headers and never the sign-in. The target must be
+    /// https, even on the API's own host, so the file never travels in the clear.
+    func upload(_ file: URL, to target: UploadStart.Target, progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard let url = URL(string: target.url, relativeTo: baseURL)?.absoluteURL,
+              url.scheme == "https" else { throw FloorTestError.unsupportedResponse }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 600
+        for (name, value) in target.headers where name.lowercased() != "authorization" {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let (_, response) = try await session.upload(for: request, fromFile: file, delegate: UploadProgress(progress))
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw FloorTestError.message(SendEntry.uploadFailed)
+        }
+    }
+
+    /// Step 3 (POST /api/v1/sends/complete): the server checks the file and puts the track on the desk. A sleeping
+    /// virus scanner holds it instead (202): it arrives within about 20 minutes, nothing more to do.
+    func completeSend(to handle: String, uploadId: String, token: String) async throws -> SendOutcome {
+        struct Done: Encodable { let to: String; let uploadId: String }
+        struct Answer: Decodable { let token: String?; let held: Bool?; let message: String? }
+        let answer: Answer = try await send("/api/v1/sends/complete", method: "POST", body: Done(to: handle, uploadId: uploadId),
+                                            token: token, timeout: 100)
+        if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
+        guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
+        return .sent(receipt: receipt)
+    }
+
+    /// The getting-started card (GET /api/v1/getting-started): the web card's five steps, or nil once the card is
+    /// done, hidden or past its 30 days.
+    func gettingStarted(token: String) async throws -> [StartStep]? {
+        struct Card: Decodable { let steps: [StartStep]? }
+        let card: Card = try await send("/api/v1/getting-started", method: "GET", body: Optional<String>.none, token: token)
+        return card.steps
+    }
+
+    /// The person copied or shared their link (POST /api/v1/link-shared): ticks "Share your link". Repeats are harmless.
+    func noteLinkShared(token: String) async throws {
+        struct Done: Decodable { let done: Bool }
+        let _: Done = try await send("/api/v1/link-shared", method: "POST", body: Optional<String>.none, token: token)
+    }
+
+    /// The signed-in person's handle (GET /api/v1/me), for their public link.
+    func myHandle(token: String) async throws -> String {
+        struct Mine: Decodable { let handle: String }
+        let mine: Mine = try await send("/api/v1/me", method: "GET", body: Optional<String>.none, token: token)
+        return mine.handle
+    }
+
     /// Who's signed in (GET /api/v1/me). A short wait: the Welcome back screen is skipped rather than held up.
     func me(token: String) async throws -> Me {
         try await send("/api/v1/me", method: "GET", body: Optional<String>.none, token: token, timeout: 8)
@@ -902,6 +1002,420 @@ enum SignedOutStep: Equatable {
         case (.password, .back), (.emailCode, .back): .choices
         default: self
         }
+    }
+}
+
+/// One step of the getting-started card, as the server sends it: only what the app shows.
+struct StartStep: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let done: Bool
+    let label: String
+    let hint: String
+}
+
+enum StartCard {
+    /// "2 of 5 done", for the card's heading and VoiceOver.
+    static func progress(_ steps: [StartStep]) -> String {
+        "\(steps.filter(\.done).count) of \(steps.count) done"
+    }
+}
+
+/// floortest.app/<handle>: the person's public link. Built only from a handle the server gave, and only if it is a
+/// plain handle (lowercase letters, digits, - and _), so nothing else can become part of the link.
+enum PublicLink {
+    static func url(host: String?, handle: String) -> URL? {
+        guard (1...30).contains(handle.count),
+              handle.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" })
+        else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host ?? "floortest.app"
+        c.path = "/" + handle
+        return c.url
+    }
+
+    /// The link as people read it, without https://.
+    static func display(_ url: URL) -> String { (url.host ?? "") + url.path }
+}
+
+/// A kept track in your crate (Prepare), with only the fields the app shows.
+struct CrateTrack: Identifiable, Equatable, Sendable {
+    let id: Int
+    let title: String
+    let artist: String
+    let sender: String
+    let genre: String
+    let duration: Double?
+    let bpm: Double?
+    var downloaded: Bool
+    var collection: String? = nil
+    /// When it arrived, in milliseconds (the website's createdAt).
+    var createdAt: Double = 0
+    var played: Bool = false
+    var energy: Int? = nil
+    var cueCount: Int = 0
+    var playedOut: Bool = false
+    var playedOutNote: String = ""
+    /// The sender cleared it for sets; evaluation-only tracks can't be marked played out.
+    var setsOk: Bool = false
+    var canReply: Bool = false
+
+    /// Where it stands, as the website's status: Played out, Downloaded or Kept.
+    var status: String { playedOut ? "Played out" : downloaded ? "Downloaded" : "Kept" }
+
+    /// The shared player plays FloorTracks; a crate track is one already kept.
+    var floorTrack: FloorTrack {
+        FloorTrack(id: id, title: title, artist: artist, genre: genre, bpm: bpm, duration: duration, setsOk: false,
+                   createdAt: 0, sender: sender, collection: nil, audio: "/api/v1/tracks/\(id)/audio")
+    }
+}
+
+/// The confirm step before Played out (owner, 29 Nov: "Yes, add confirm"). Marking emails the sender and can't be
+/// undone, so every path (row check, swipe, Mark what I played) asks first and nothing is called until confirmed.
+struct PlayedOutConfirm: Equatable {
+    private(set) var tracks: [CrateTrack]
+
+    init(_ tracks: [CrateTrack]) { self.tracks = tracks }
+
+    var title: String { "Mark as played out?" }
+
+    var message: String {
+        if tracks.count == 1 {
+            let name = tracks[0].sender.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "We'll email \(name.isEmpty ? "the sender" : name) that you played their track. This can't be undone."
+        }
+        return "We'll email the senders of these \(tracks.count) tracks that you played them. This can't be undone."
+    }
+
+    var action: String { "Mark played out" }
+
+    /// Hands back the tracks to mark, once: a second confirm (a double tap on the button) returns nothing.
+    mutating func confirm() -> [CrateTrack] {
+        defer { tracks = [] }
+        return tracks
+    }
+
+    /// Cancel: nothing to mark.
+    mutating func cancel() { tracks = [] }
+}
+
+enum Crate {
+    /// The crate's lines, as the website's: "3 kept tracks · 18 min", then "1 downloaded" when any are.
+    static func lines(_ tracks: [CrateTrack]) -> [String] {
+        let n = tracks.count
+        guard n > 0 else { return ["Nothing kept yet"] }
+        var first = "\(n) kept \(n == 1 ? "track" : "tracks")"
+        // The total length only when every track has one.
+        if tracks.allSatisfy({ ($0.duration ?? 0) > 0 }) {
+            first += " · " + length(tracks.reduce(0) { $0 + ($1.duration ?? 0) })
+        }
+        let downloaded = tracks.filter(\.downloaded).count
+        let playedOut = tracks.filter(\.playedOut).count
+        let counts = [downloaded > 0 ? "\(downloaded) downloaded" : nil, playedOut > 0 ? "\(playedOut) played out" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+        return counts.isEmpty ? [first] : [first, counts]
+    }
+
+    /// "Ogbon · 122 BPM · 6:18", as a row's second line on the website's phone page.
+    static func detail(_ t: CrateTrack) -> String {
+        [t.artist, t.bpm.map { "\(Int($0.rounded())) BPM" }, t.duration.map(clock)].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    /// As the website's fmtTime: "6:53".
+    static func clock(_ seconds: Double) -> String {
+        let whole = max(0, Int(seconds.rounded(.down)))
+        return "\(whole / 60):\(String(format: "%02d", whole % 60))"
+    }
+
+    /// A track's facts for Details, in the website's order, leaving out the empty ones.
+    static func facts(_ t: CrateTrack) -> [(String, String)] {
+        let arrived = t.createdAt > 0
+            ? Date(timeIntervalSince1970: t.createdAt / 1000).formatted(.dateTime.day().month(.abbreviated).year()) : nil
+        let status = [t.playedOut ? "Played out" : "Kept", t.downloaded ? "Downloaded" : t.played ? "Listened" : "Not played"]
+        let all: [(String, String?)] = [
+            ("Sent by", t.sender), ("Callout", t.collection), ("Genre", t.genre),
+            ("BPM", t.bpm.map { "\(Int($0.rounded()))" }), ("Length", t.duration.map(clock)), ("Arrived", arrived),
+            ("Status", status.joined(separator: " · ")), ("Played out note", t.playedOut ? t.playedOutNote : nil),
+            ("Energy", t.energy.map { "E\($0)" }), ("Cues", t.cueCount > 0 ? "\(t.cueCount)" : nil),
+        ]
+        return all.compactMap { k, v in v.flatMap { $0.isEmpty ? nil : (k, $0) } }
+    }
+
+    /// The M3U8 playlist for a saved crate: one #EXTINF line and one file line per track. Artist and title come from
+    /// senders, so every control character (CR, LF, U+2028, U+2029 included) goes and each is capped, so no sender
+    /// can add a line of their own (a URL or a path) that DJ software would load.
+    static func playlist(_ files: [(track: CrateTrack, file: String)]) -> String {
+        let lines = files.flatMap { t, file in
+            ["#EXTINF:\(Int(t.duration ?? -1)),\(playlistText(t.artist)) - \(playlistText(t.title))", playlistText(file)]
+        }
+        return (["#EXTM3U"] + lines).joined(separator: "\n") + "\n"
+    }
+
+    static func playlistText(_ raw: String) -> String {
+        let banned = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\u{2028}\u{2029}"))
+        let flat = String(raw.unicodeScalars.map { banned.contains($0) ? " " : Character($0) })
+        return String(flat.trimmingCharacters(in: .whitespaces).prefix(200))
+    }
+
+    /// The file name a saved original gets: only letters, digits, spaces and a few safe marks, never a path.
+    static func safeFileName(_ raw: String, fallback: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " -_.()&'"))
+        var cleaned = String(raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+        while cleaned.contains("..") { cleaned = cleaned.replacingOccurrences(of: "..", with: ".") }
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        return cleaned.isEmpty ? fallback : String(cleaned.prefix(120))
+    }
+
+    /// As the website's fmtLength: "48 min", "1 h 05 min" from an hour, "0:40" under half a minute.
+    static func length(_ seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        if minutes >= 60 { return "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min" }
+        if minutes > 0 { return "\(minutes) min" }
+        let whole = Int(seconds.rounded(.down))
+        return "\(whole / 60):\(String(format: "%02d", whole % 60))"
+    }
+}
+
+
+extension CrateTrack: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, sender, genre, duration, bpm, downloaded, collection, createdAt, played, energy, cueCount,
+             playedOut, playedOutNote, setsOk, canReply
+    }
+
+    /// The fields added for the full Prepare page are optional, so an older server still loads the crate.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        artist = try c.decode(String.self, forKey: .artist)
+        sender = try c.decode(String.self, forKey: .sender)
+        genre = try c.decodeIfPresent(String.self, forKey: .genre) ?? ""
+        duration = try c.decodeIfPresent(Double.self, forKey: .duration)
+        bpm = try c.decodeIfPresent(Double.self, forKey: .bpm)
+        downloaded = try c.decodeIfPresent(Bool.self, forKey: .downloaded) ?? false
+        collection = try c.decodeIfPresent(String.self, forKey: .collection)
+        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0
+        played = try c.decodeIfPresent(Bool.self, forKey: .played) ?? false
+        energy = try c.decodeIfPresent(Int.self, forKey: .energy)
+        cueCount = try c.decodeIfPresent(Int.self, forKey: .cueCount) ?? 0
+        playedOut = try c.decodeIfPresent(Bool.self, forKey: .playedOut) ?? false
+        playedOutNote = try c.decodeIfPresent(String.self, forKey: .playedOutNote) ?? ""
+        setsOk = try c.decodeIfPresent(Bool.self, forKey: .setsOk) ?? false
+        canReply = try c.decodeIfPresent(Bool.self, forKey: .canReply) ?? false
+    }
+}
+
+/// Prepare's whole page: the tracks, up to four short-lived cover links, and what you may do.
+struct CrateInfo: Decodable, Equatable, Sendable {
+    var tracks: [CrateTrack]
+    var arts: [String] = []
+    var canMark = false
+    var canClear = false
+
+    enum CodingKeys: String, CodingKey { case tracks, arts, canMark, canClear }
+
+    init(tracks: [CrateTrack], arts: [String] = [], canMark: Bool = false, canClear: Bool = false) {
+        self.tracks = tracks; self.arts = arts; self.canMark = canMark; self.canClear = canClear
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tracks = try c.decode([CrateTrack].self, forKey: .tracks)
+        arts = try c.decodeIfPresent([String].self, forKey: .arts) ?? []
+        canMark = try c.decodeIfPresent(Bool.self, forKey: .canMark) ?? false
+        canClear = try c.decodeIfPresent(Bool.self, forKey: .canClear) ?? false
+    }
+
+    /// The cover links that are https, so nothing loads in the clear.
+    var coverURLs: [URL] { arts.compactMap { URL(string: $0) }.filter { $0.scheme == "https" }.prefix(4).map { $0 } }
+}
+
+/// What a reply did, as the website says it: sent, held for approval, a repeat, or refused (a limit).
+struct ReplyOutcome: Decodable, Equatable, Sendable {
+    let status: String
+    let message: String
+}
+
+/// A short-lived link to an original file, and the name to save it under.
+struct DownloadLink: Decodable, Equatable, Sendable {
+    let url: String
+    let fileName: String
+}
+
+private struct OK: Decodable {}
+
+/// The receiver behind a link, as the Send page shows it (src/lib/receiver-lookup.ts). Only what the app shows.
+struct Receiver: Decodable, Equatable, Sendable {
+    let found: Bool
+    let reason: String?
+    var handle: String = ""
+    var name: String = ""
+    var roleLine: String = ""
+    var verified: Bool = false
+    var accepting: Bool = false
+    var genres: [String] = []
+    var note: String = ""
+    var asksPlay: Bool = false
+
+    init(found: Bool, reason: String?) { self.found = found; self.reason = reason }
+
+    private enum CodingKeys: String, CodingKey { case found, reason, handle, name, roleLine, verified, accepting, genres, note, asksPlay }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        found = try c.decode(Bool.self, forKey: .found)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        handle = try c.decodeIfPresent(String.self, forKey: .handle) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        roleLine = try c.decodeIfPresent(String.self, forKey: .roleLine) ?? ""
+        verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? false
+        accepting = try c.decodeIfPresent(Bool.self, forKey: .accepting) ?? false
+        genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        asksPlay = try c.decodeIfPresent(Bool.self, forKey: .asksPlay) ?? false
+    }
+}
+
+/// A send from your account: the website's fields (src/lib/submission.ts). Name and email come from the account.
+struct SendForm: Encodable, Equatable, Sendable {
+    var to = ""
+    var fileName = ""
+    var size = 0
+    var title = ""
+    var artist = ""
+    var genre = ""
+    var mix_status = ""
+    var release_status = ""
+    var ai_use = ""
+    /// Only for a label or A&R desk: "evaluation" or "ok_to_play".
+    var play: String?
+    var message = ""
+}
+
+struct UploadStart: Decodable, Sendable {
+    struct Target: Decodable, Sendable { let url: String; let headers: [String: String] }
+    let uploadId: String
+    let target: Target
+}
+
+enum SendOutcome: Equatable, Sendable {
+    case sent(receipt: String)
+    case held(String)
+}
+
+/// The Send page's words and choices, in the website's words (src/app/[handle]/Choice.tsx).
+enum SendEntry {
+    /// The largest file the desk takes (MAX_UPLOAD_BYTES).
+    static let maxBytes = 250 * 1024 * 1024
+    static let tooBig = "That file is over 250 MB. Send an MP3 or a smaller WAV."
+    static let wrongType = "Only WAV and MP3 files are accepted."
+    static let uploadFailed = "The upload stopped, so nothing was sent. Check your connection and send it again."
+    static let heldFallback = "Your track is in. It's being checked and arrives within about 20 minutes."
+
+    static let mix: [(value: String, label: String)] = [("raw", "Work in progress"), ("mixed", "Mixed"), ("mastered", "Mastered")]
+    static let release: [(value: String, label: String)] = [("unsigned", "Unreleased"), ("signed", "Signed"), ("released", "Released")]
+    static let ai: [(value: String, label: String)] = [("none", "None"), ("partial", "Partly"), ("full", "Fully AI")]
+    static let aiHelp = "Partly means AI vocals, stems or mastering."
+    static let play: [(value: String, label: String)] = [("evaluation", "Evaluation only"), ("ok_to_play", "OK to play")]
+    static func playHelp(_ play: String, name: String) -> String {
+        play == "ok_to_play" ? "\(name) can listen, download and play it out."
+            : "\(name) can listen and download to evaluate it, not play it out."
+    }
+
+    /// As the server reads a link: lower case, anything before the last "/" dropped, only a-z, 0-9, - and _, 30 at most.
+    static func cleanHandle(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let slash = s.lastIndex(of: "/") { s = String(s[s.index(after: slash)...]) }
+        return String(s.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
+    }
+
+    /// The title a file suggests: its name without the extension, underscores as spaces.
+    static func title(fromFileName name: String) -> String {
+        let base = (name as NSString).deletingPathExtension
+        return base.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Why a chosen file can't go, or nil when it can.
+    static func fileProblem(name: String, size: Int) -> String? {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard ext == "wav" || ext == "mp3" else { return wrongType }
+        guard size > 0 else { return "Choose a WAV or MP3 file." }
+        return size > maxBytes ? tooBig : nil
+    }
+
+    /// Every answer the server needs, so Send only lights up when it can go.
+    static func isComplete(_ f: SendForm, asksPlay: Bool) -> Bool {
+        !f.to.isEmpty && fileProblem(name: f.fileName, size: f.size) == nil
+            && !f.title.trimmingCharacters(in: .whitespaces).isEmpty && !f.artist.trimmingCharacters(in: .whitespaces).isEmpty
+            && !f.genre.isEmpty && !f.mix_status.isEmpty && !f.release_status.isEmpty && !f.ai_use.isEmpty
+            && (!asksPlay || f.play != nil)
+    }
+}
+
+/// Upload progress for one PUT, from 0 to 1.
+final class UploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
+    private let report: @Sendable (Double) -> Void
+    init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        report(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
+    }
+}
+
+/// The two lists' rules, as the website's Send page (src/app/dashboard/send/page.tsx): newest first, three each,
+/// one row per person in "Sent to before", and the same latest-step words as the receipt (Receipt.latest).
+enum SendLists {
+    static let max = 3
+    /// The day for anything 30 days or older, as the website's fmtDay ("21 Nov 2026").
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.setLocalizedDateFormatFromTemplate("d MMM yyyy")
+        return f
+    }()
+
+    /// Up to three people you've sent to, newest first, once each, from your last send to them.
+    static func before(_ sends: [SentTrack]) -> [SentTrack] {
+        var seen = Set<String>()
+        var out: [SentTrack] = []
+        for s in sends.sorted(by: { $0.sentAt > $1.sentAt }) where out.count < max && seen.insert(s.handle).inserted {
+            out.append(s)
+        }
+        return out
+    }
+
+    /// Your three latest sends, newest first.
+    static func latest(_ sends: [SentTrack]) -> [SentTrack] {
+        Array(sends.sorted(by: { $0.sentAt > $1.sentAt }).prefix(max))
+    }
+
+    /// "just now", "5m ago", "3h ago", "3d ago", then the day, as the website's ago().
+    static func ago(_ ms: Double, now: Date = Date()) -> String {
+        let s = Int(((now.timeIntervalSince1970 * 1000 - ms) / 1000).rounded())
+        if s < 60 { return "just now" }
+        let m = Int((Double(s) / 60).rounded())
+        if m < 60 { return "\(m)m ago" }
+        let h = Int((Double(m) / 60).rounded())
+        if h < 24 { return "\(h)h ago" }
+        let d = Int((Double(h) / 24).rounded())
+        if d < 30 { return "\(d)d ago" }
+        return day.string(from: Date(timeIntervalSince1970: ms / 1000))
+    }
+
+    /// Two letters for a name, as the website's initials().
+    static func initials(_ name: String) -> String {
+        var cleaned = ""
+        for scalar in name.unicodeScalars {
+            let keep = CharacterSet.letters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar)
+            cleaned.unicodeScalars.append(keep ? scalar : " ")
+        }
+        let words: [String] = cleaned.split(separator: " ").map { String($0) }
+        guard let first = words.first, let a = first.first else { return "?" }
+        let b: String
+        if words.count > 1, let c = words[1].first { b = String(c) } else { b = String(first.dropFirst().prefix(1)) }
+        return (String(a) + b).uppercased()
     }
 }
 

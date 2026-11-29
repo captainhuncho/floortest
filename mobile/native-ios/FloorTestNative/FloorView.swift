@@ -7,6 +7,10 @@ struct FloorView: View {
     @State var tracks: [FloorTrack] = []; @State var error: String?; @State var loading = true; @State var refreshing = false
     /// Set only when loading takes longer than `skeletonDelay`, so a fast load never flashes the skeleton.
     @State var showSkeleton = false
+    /// The getting-started card's steps, or nil when the server says the card is gone (or it couldn't be read).
+    @State var steps: [StartStep]?
+    /// The person's public link, shown with Copy and Share.
+    @State var link: URL?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         // Signing out stops the sound in MainTabView, which holds the player for every tab; switching tabs keeps it.
@@ -16,6 +20,9 @@ struct FloorView: View {
     private var floor: some View {
         NavigationStack {
             ScrollView {
+                VStack(spacing: 16) {
+                if let steps { GettingStartedCard(steps: steps) }
+                if let link { YourLink(url: link, onShared: noteShared) }
                 Group {
                     if loading {
                         if showSkeleton { skeleton } else { Color.clear.accessibilityHidden(true) }
@@ -40,6 +47,7 @@ struct FloorView: View {
                             }
                         }
                     }
+                }
                 }
                 .padding(16)
                 .frame(maxWidth: 560)
@@ -167,6 +175,8 @@ struct FloorView: View {
         if showLoading { loading = true }
         error = nil
         defer { refreshing = false; loading = false }
+        // The card and the link are extras: if they can't be read the Floor still loads, without them.
+        Task { await loadExtras() }
         do {
             tracks = try await session.access { try await APIClient.shared.queue(token: $0) }
         } catch is CancellationError {
@@ -175,6 +185,19 @@ struct FloorView: View {
             self.error = "The refresh was interrupted. Try again."
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+    func loadExtras() async {
+        steps = try? await session.access { try await APIClient.shared.gettingStarted(token: $0) }
+        if let handle = try? await session.access({ try await APIClient.shared.myHandle(token: $0) }) {
+            link = PublicLink.url(host: APIClient.shared.host, handle: handle)
+        }
+    }
+    /// Copy or Share ticks "Share your link" on the server, then the card is read again so the tick shows.
+    func noteShared() {
+        Task {
+            _ = try? await session.access { try await APIClient.shared.noteLinkShared(token: $0) }
+            steps = try? await session.access { try await APIClient.shared.gettingStarted(token: $0) }
         }
     }
     func beginPullRefresh() {
@@ -205,5 +228,86 @@ private struct Pulse: ViewModifier {
                 guard !still else { return }
                 withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
             }
+    }
+}
+
+
+/// Getting started (web card, board #122): the five steps, ticked from what the person has really done. The server
+/// decides when it shows; the app only lists the steps.
+struct GettingStartedCard: View {
+    let steps: [StartStep]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Getting started").font(.headline).foregroundStyle(Color.bone)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(StartCard.progress(steps)).font(.footnote).foregroundStyle(Color.mute)
+            }
+            ForEach(steps) { step in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(step.done ? Color.bone : Color.faint)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(step.label).font(.subheadline.weight(.semibold))
+                            .foregroundStyle(step.done ? Color.mute : Color.bone)
+                            .strikethrough(step.done, color: Color.mute)
+                        if !step.done {
+                            Text(step.hint).font(.footnote).foregroundStyle(Color.faint)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(step.done ? "Done" : "To do")
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.boothCard)
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+}
+
+/// Your link, as on the website's Floor: the address, Copy and Share. Either one counts as sharing it.
+struct YourLink: View {
+    let url: URL
+    let onShared: () -> Void
+    @State private var copied = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your link").font(.headline).foregroundStyle(Color.bone).accessibilityAddTraits(.isHeader)
+            Text(PublicLink.display(url))
+                .font(.readout())
+                .foregroundStyle(Color.bone)
+                .lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { buttons }
+                VStack(spacing: 12) { buttons }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.boothCard)
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button {
+            UIPasteboard.general.url = url
+            copied = true
+            UIAccessibility.post(notification: .announcement, argument: "Link copied")
+            onShared()
+        } label: {
+            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+        }
+        .buttonStyle(FloorButtonStyle(prominent: false))
+        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+            .buttonStyle(FloorButtonStyle(prominent: true))
+            .simultaneousGesture(TapGesture().onEnded { onShared() })
     }
 }
