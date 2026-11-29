@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
+    @State private var askingToSignOut = false
 
     var body: some View {
         List {
@@ -19,17 +20,23 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Button {
-                    // The music stops first, so nothing keeps playing once signed out.
-                    player.stop()
-                    Task { await session.signOut() }
-                } label: {
+                Button { askingToSignOut = true } label: {
                     Label(SettingsItem.signOut.title, systemImage: SettingsItem.signOut.icon)
                         .foregroundStyle(Color.bone)
                         .frame(minHeight: 44)
                 }
-                .accessibilityHint("Ends this FloorTest session on this iPhone")
+                .accessibilityHint("Asks first, then ends this FloorTest session on this iPhone")
                 .listRowBackground(Color.boothCard)
+                .confirmationDialog(confirm.title, isPresented: $askingToSignOut, titleVisibility: .visible) {
+                    Button(confirm.action, role: .destructive) {
+                        // The music stops first, so nothing keeps playing once signed out.
+                        player.stop()
+                        Task { await session.signOut() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(confirm.message)
+                }
             } header: {
                 Eyebrow("Account")
             } footer: {
@@ -42,4 +49,6 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
     }
+
+    private var confirm: Confirmation { SettingsItem.signOut.confirmation! }
 }

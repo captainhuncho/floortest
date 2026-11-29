@@ -1,4 +1,5 @@
 import "server-only";
+import { coverUrl } from "@/lib/cover-url";
 import { appUserAgreed } from "@/lib/app-auth";
 import { fail, unauthorized } from "@/lib/api-v1";
 import { q, type User } from "@/lib/db";
@@ -22,7 +23,7 @@ export async function settingsUser(req: Request, bucket: string, perHour: number
   return u;
 }
 
-export const profileView = (u: Pick<User, "first_name" | "last_name" | "name" | "handle" | "kind" | "kind_note" | "role_line" | "page_style" | "links" | "identity_status">) => ({
+export const profileView = (u: Pick<User, "first_name" | "last_name" | "name" | "handle" | "kind" | "kind_note" | "role_line" | "page_style" | "links" | "identity_status" | "cover_key">) => ({
   firstName: u.first_name ?? "",
   lastName: u.last_name ?? "",
   name: u.name,
@@ -33,6 +34,8 @@ export const profileView = (u: Pick<User, "first_name" | "last_name" | "name" | 
   pageStyle: u.page_style === "stage" ? "stage" : "classic",
   links: readLinks(u.links).map((l) => ({ platform: l.platform, url: l.url })),
   verified: u.identity_status === "verified",
+  /** The cover photo on the person's link (owner, 29 Nov: the profile image is the cover). */
+  imageUrl: coverUrl(u.handle, u.cover_key),
 });
 
 export async function alertsView(userId: number) {
