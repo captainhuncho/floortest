@@ -349,6 +349,15 @@ actor APIClient {
         return list.emails
     }
 
+    /// Deletes the signed-in person's own account (POST /api/v1/me/delete). A 403 { needsCode } means two-step is on:
+    /// ask for the code and send again. On success the server has already ended every session.
+    func deleteAccount(confirm: String, code: String?, token: String) async throws {
+        struct Body: Encodable { let confirm: String; let code: String? }
+        struct Done: Decodable { let deleted: Bool }
+        let done: Done = try await send("/api/v1/me/delete", method: "POST", body: Body(confirm: confirm, code: code), token: token, timeout: 20)
+        guard done.deleted else { throw FloorTestError.message(DeleteAccount.failed) }
+    }
+
     func settingsEmail(id: Int, token: String) async throws -> SettingsEmailDetail {
         try await send("/api/v1/settings/emails/\(id)", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
     }
@@ -506,6 +515,10 @@ actor SessionCore {
             throw error
         }
     }
+
+    /// Forgets the sign-in on this iPhone without a logout call, for when the server has already ended it (the
+    /// account was deleted).
+    func endLocally() { clearLocal() }
 
     private func clearLocal() {
         generation += 1
@@ -1174,6 +1187,37 @@ struct SettingsEmailDetail: Decodable, Equatable, Sendable {
     let body: String
     let status: String
     let sentAt: Double
+}
+
+/// Delete account (settings-spec.md, PR 9). The person types the phrase exactly (capitals matter, spaces around it
+/// don't), as the server checks (src/lib/delete-phrase.ts). Restoring is only by signing in on the website within
+/// 14 days: an app sign-in answers "suspended" (src/lib/security.ts issues the restore ticket on a website sign-in).
+enum DeleteAccount {
+    static let phrase = "DELETE FLOORTEST"
+    static let firstTitle = "Delete account?"
+    static let firstMessage = "Your desk, link, collections, tracks and receipts will be switched off at once and deleted after 14 days. Sign in on the FloorTest website within 14 days to restore it."
+    static let secondTitle = "Are you sure?"
+    static let secondMessage = "Type DELETE FLOORTEST to confirm."
+    static let button = "Delete my account"
+    static let codePrompt = "Two-step is on. Enter the code from your authenticator app."
+    static let failed = "Nothing has been deleted. Check your connection and try again."
+    /// The connection dropped after sending: the server may have finished, so the app can't say nothing was deleted.
+    static let unconfirmed = "We couldn't confirm it went through. If you're signed out next time, it worked; sign in on the website within 14 days to restore."
+
+    /// The danger button only works once this is true.
+    static func matches(_ typed: String) -> Bool { typed.trimmingCharacters(in: .whitespaces) == phrase }
+
+    /// What the sheet shows after a failed try: fixed copy, or the server's own words when it says why (wrong code,
+    /// too many tries), which always end in nothing having been deleted.
+    static func failureMessage(_ error: Error) -> String {
+        if error is URLError { return unconfirmed }
+        switch error {
+        case FloorTestError.needsCode(let m): return m == FloorTestError.noWords ? codePrompt : m
+        case FloorTestError.message(let m) where m != FloorTestError.noWords:
+            return m.contains("Nothing has been deleted") ? m : "\(m) Nothing has been deleted."
+        default: return failed
+        }
+    }
 }
 
 enum Settings {
