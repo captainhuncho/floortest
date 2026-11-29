@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 /// The Pause your link sheet: the message senders see and an optional "Back on" day (settings-spec.md).
 struct PauseSheet: View {
@@ -486,6 +488,10 @@ struct EditProfileSheet: View {
     @State private var askingVerified = false
     @State private var askingDiscard = false
     @FocusState private var field: Field?
+    @State private var imageUrl: String?
+    @State private var pick: PhotosPickerItem?
+    @State private var picturing = false
+    @State private var askingRemove = false
 
     private enum Field { case first, last, name }
 
@@ -495,6 +501,7 @@ struct EditProfileSheet: View {
         _first = State(initialValue: profile.firstName)
         _last = State(initialValue: profile.lastName)
         _name = State(initialValue: profile.name)
+        _imageUrl = State(initialValue: profile.imageUrl)
     }
 
     private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -506,6 +513,7 @@ struct EditProfileSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                pictureSection
                 Section {
                     nameField("First name", text: $first, max: 60, focus: .first, next: .last)
                     nameField("Surname", text: $last, max: 60, focus: .last, next: .name)
@@ -558,6 +566,76 @@ struct EditProfileSheet: View {
         .interactiveDismissDisabled(changed || saving)
     }
 
+    // MARK: Profile picture (PR 10)
+
+    /// The picture, Choose profile picture and Remove profile picture. A new one uploads as soon as it's picked; the
+    /// old one stays until the server has the new one.
+    private var pictureSection: some View {
+        Section {
+            HStack(spacing: 16) {
+                ProfilePictureView(url: APIClient.shared.profilePictureURL(imageUrl), initials: profile.initials, size: 72)
+                    .overlay { if picturing { ProgressView().tint(Color.bone) } }
+                VStack(alignment: .leading, spacing: 4) {
+                    PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
+                        Text("Choose profile picture").font(.body.weight(.semibold)).foregroundStyle(Color.bone)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .disabled(picturing)
+                    if imageUrl != nil {
+                        Button("Remove profile picture", role: .destructive) { askingRemove = true }
+                            .foregroundStyle(Color.danger)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .buttonStyle(.borderless)
+                            .disabled(picturing)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        } footer: {
+            Text("Shown on your link. JPG, PNG or WebP, under 8 MB.").foregroundStyle(Color.faint)
+        }
+        .listRowBackground(Color.boothCard)
+        .onChange(of: pick) { item in
+            guard let item else { return }
+            Task { await upload(item) }
+        }
+        .confirmationDialog("Remove your profile picture?", isPresented: $askingRemove, titleVisibility: .visible) {
+            Button("Remove profile picture", role: .destructive) { Task { await removePicture() } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func upload(_ item: PhotosPickerItem) async {
+        picturing = true
+        defer { picturing = false; pick = nil }
+        error = nil
+        guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = ProfilePictureImage.jpeg(from: data) else {
+            error = ProfilePicture.unreadable
+            return
+        }
+        guard jpeg.count < ProfilePicture.maxBytes else { error = ProfilePicture.tooBig; return }
+        do {
+            let url = try await session.access { try await APIClient.shared.uploadProfilePicture(jpeg: jpeg, token: $0) }
+            imageUrl = url
+            saved(profile.withImage(url))
+        } catch {
+            self.error = Settings.failureMessage(error)
+        }
+    }
+
+    private func removePicture() async {
+        picturing = true
+        defer { picturing = false }
+        error = nil
+        do {
+            try await session.access { try await APIClient.shared.removeProfilePicture(token: $0) }
+            imageUrl = nil
+            saved(profile.withImage(nil))
+        } catch {
+            self.error = Settings.failureMessage(error)
+        }
+    }
+
     private func nameField(_ title: String, text: Binding<String>, max: Int, focus: Field, next: Field?) -> some View {
         TextField(title, text: text)
             .font(.system(size: 17))
@@ -589,7 +667,7 @@ struct EditProfileSheet: View {
             let result = try await session.access {
                 try await APIClient.shared.saveProfileNames(firstName: clean(first), lastName: clean(last), name: clean(name), token: $0)
             }
-            saved(result)
+            saved(result.withImage(imageUrl))
             dismiss()
         } catch {
             self.error = Settings.failureMessage(error)
@@ -700,5 +778,57 @@ struct DeleteAccountSheet: View {
             working = false
             self.error = DeleteAccount.failureMessage(error)
         }
+    }
+}
+
+
+/// The round profile picture, or the initials until there is one (or while it loads, or if it can't).
+struct ProfilePictureView: View {
+    let url: URL?
+    let initials: String
+    var size: CGFloat = 56
+    /// Grows with the person's text size, as the initials circle did.
+    @ScaledMetric private var scale: CGFloat = 1
+
+    var body: some View {
+        Circle().fill(Color.boothRaised)
+            .overlay {
+                if let url {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() } else { letters }
+                    }
+                } else { letters }
+            }
+            .clipShape(Circle())
+            .frame(width: size * scale, height: size * scale)
+            .accessibilityHidden(true)
+    }
+
+    private var letters: some View { Text(initials).font(.headline).foregroundStyle(Color.bone) }
+}
+
+/// Turns a picked photo into the JPEG the server takes: centred square, at most 1600 px, quality 0.85, upright.
+enum ProfilePictureImage {
+    static func jpeg(from data: Data) -> Data? {
+        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+        let size = image.size
+        let crop = ProfilePicture.squareCrop(width: size.width, height: size.height)
+        let side = ProfilePicture.outputSide(for: crop.side)
+        let scale = side / crop.side
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        let square = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            // Drawing the UIImage (not its CGImage) keeps the photo the right way up.
+            image.draw(in: CGRect(x: -crop.x * scale, y: -crop.y * scale, width: size.width * scale, height: size.height * scale))
+        }
+        return square.jpegData(compressionQuality: ProfilePicture.quality)
+    }
+}
+
+extension SettingsProfile {
+    /// The same profile with a new picture path.
+    func withImage(_ url: String?) -> SettingsProfile {
+        SettingsProfile(firstName: firstName, lastName: lastName, name: name, handle: handle, verified: verified, imageUrl: url)
     }
 }
