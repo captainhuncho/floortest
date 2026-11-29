@@ -26,6 +26,8 @@ struct FloorTrack: Decodable, Identifiable, Equatable {
 }
 
 enum FloorTestError: LocalizedError, Equatable {
+    /// What a failed answer says when the server sent no words of its own.
+    static let noWords = "FloorTest could not complete that request."
     case message(String)
     case signedOut
     case unsupportedResponse
@@ -39,6 +41,8 @@ enum FloorTestError: LocalizedError, Equatable {
     case needsHuman
     /// The emailed code was right and two-step is on: { needsCode: true, ticket } carries on to the authenticator code.
     case needsTicketCode(String, ticket: String)
+    /// Log in answered { needsVerify: true }: the email isn't confirmed yet, and a code went to the inbox for this install.
+    case needsVerify(String)
 
     var errorDescription: String? {
         switch self {
@@ -50,6 +54,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .needsCode(let message): message
         case .needsHuman: APIClient.tooManyTriesMessage
         case .needsTicketCode(let message, _): message
+        case .needsVerify(let message): message
         }
     }
 }
@@ -60,6 +65,7 @@ private struct APIProblem: Decodable {
     let needsCode: Bool?
     let needsHuman: Bool?
     let ticket: String?
+    let needsVerify: Bool?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -93,9 +99,11 @@ actor APIClient {
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
     }
 
-    func login(email: String, password: String, code: String?, humanToken: String? = nil) async throws -> AppTokens {
+    /// `deviceId` lets an unconfirmed email get a code for this install (403 needsVerify) instead of "Update the app".
+    func login(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws -> AppTokens {
         var body = ["email": email, "password": password, "device": "FloorTest native iPhone"]
         if let code, !code.isEmpty { body["code"] = code }
+        if let deviceId, !deviceId.isEmpty { body["deviceId"] = deviceId }
         if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
         return try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
     }
@@ -120,6 +128,53 @@ actor APIClient {
     func verifyLoginTicket(_ ticket: String, code: String) async throws -> AppTokens {
         let body = ["ticket": ticket, "code": code, "device": "FloorTest native iPhone"]
         return try await send("/api/v1/auth/code/verify", method: "POST", body: body, token: nil)
+    }
+
+    /// Whether sign-up in the app is open (GET /api/v1/auth/signup → { open }). Anything but a clear yes, such as a
+    /// missing route, an error or a slow answer, counts as closed, so the app falls back to the website's sign-up.
+    func signupOpen() async -> Bool {
+        struct State: Decodable { let open: Bool }
+        let state: State? = try? await send("/api/v1/auth/signup", method: "GET", body: Optional<String>.none, token: nil, timeout: 4)
+        return state?.open == true
+    }
+
+    /// App sign-up (#168), step 1: 202 with the server's "check your email" words. No tokens: the emailed code does that.
+    func signUp(_ form: SignUpForm) async throws -> String {
+        struct Sent: Decodable { let message: String }
+        let sent: Sent = try await send("/api/v1/auth/signup", method: "POST", body: form, token: nil)
+        return sent.message
+    }
+
+    /// "I have an invite", step 1: does this code belong to this email? 200 { ok: true }, else the server's words.
+    /// Proposed shape (BACKEND #179, not yet cleared by Safety).
+    func checkInvite(_ code: String, email: String, deviceId: String) async throws {
+        struct Check: Encodable { let invite: String; let email: String; let deviceId: String }
+        struct OK: Decodable { let ok: Bool }
+        let body = Check(invite: InviteEntry.cleanCode(code), email: email.trimmingCharacters(in: .whitespacesAndNewlines), deviceId: deviceId)
+        let answer: OK = try await send("/api/v1/auth/invite/check", method: "POST", body: body, token: nil, timeout: 15)
+        guard answer.ok else { throw FloorTestError.unsupportedResponse }
+    }
+
+    /// "Send a new code" on the sign-up code screen (board #207). There is no resend route: a log-in with the email and
+    /// password just typed, from this install, gets a new code for an unconfirmed email (403 needsVerify). The server sends
+    /// nothing while this install's last code is still live (lib/app-email-code sendAppCode), hence SignUpEntry.newCodeWait.
+    /// An email that is already confirmed, with that password, simply signs in.
+    func resendSignUpCode(email: String, password: String, deviceId: String) async throws -> SignUpResend {
+        let body = ["email": email, "password": password, "deviceId": deviceId, "device": "FloorTest native iPhone"]
+        do {
+            let tokens: AppTokens = try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
+            return .signedIn(tokens)
+        } catch FloorTestError.needsVerify(let words) {
+            return .sent(words)
+        } catch FloorTestError.needsCode {
+            throw FloorTestError.message(SignUpEntry.alreadyHasAccount)
+        }
+    }
+
+    /// App sign-up, step 2: the code emailed to this install confirms the email and signs the person in.
+    func confirmSignUp(email: String, code: String, deviceId: String) async throws -> AppTokens {
+        let body = ["email": email, "code": code, "deviceId": deviceId, "device": "FloorTest native iPhone"]
+        return try await send("/api/v1/auth/verify", method: "POST", body: body, token: nil)
     }
 
     /// A 401 here means the sign-in chain is over (expired, revoked or reused): the caller signs out.
@@ -232,6 +287,14 @@ actor APIClient {
         let _: OK = try await send("/api/v1/terms", method: "POST", body: Tick(hash: hash), token: token)
     }
 
+    /// Join the waitlist from the app (POST /api/v1/waitlist): 202 with the server's words, the same for a new email,
+    /// one already listed and one with an account. Errors (400, 413, 429) carry the server's own wording.
+    func joinWaitlist(_ form: WaitlistForm) async throws -> String {
+        struct Listed: Decodable { let message: String }
+        let listed: Listed = try await send("/api/v1/waitlist", method: "POST", body: form.cleaned, token: nil, timeout: 15)
+        return listed.message
+    }
+
     private func send<Response: Decodable, Body: Encodable>(
         _ path: String,
         method: String,
@@ -255,11 +318,12 @@ actor APIClient {
         guard (200..<300).contains(http.statusCode) else {
             let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
-            let message = problem?.error ?? "FloorTest could not complete that request."
+            let message = problem?.error ?? FloorTestError.noWords
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
             if problem?.needsHuman == true { throw FloorTestError.needsHuman }
+            if problem?.needsVerify == true { throw FloorTestError.needsVerify(message) }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
@@ -315,8 +379,8 @@ actor SessionCore {
         _ = try? await refreshOnce(from: current)
     }
 
-    func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async throws {
-        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken))
+    func signIn(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws {
+        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken, deviceId: deviceId))
     }
 
     /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in.
@@ -630,6 +694,156 @@ enum InstallID {
     }
 }
 
+/// What app sign-up sends (POST /api/v1/auth/signup). The server does every check; `problem` only catches what the
+/// app can see before sending, in the server's own words, so the person isn't sent a round trip for an empty field.
+struct SignUpForm: Encodable, Equatable, Sendable {
+    var firstName = ""
+    var lastName = ""
+    var email = ""
+    var password = ""
+    var handle = ""
+    var agree = false
+    var updates = false
+    var offers = false
+    var tz = TimeZone.current.identifier
+    var deviceId = ""
+    /// The code from an invite email (as the website's `invite`), so an invited person can sign up while sign-up is
+    /// closed. Left out of the request when nil.
+    var invite: String?
+
+    static let missing = "Fill in your first name, surname, username and email."
+    static let badEmail = "Enter a valid email."
+    static let badHandle = "Link names use 2–30 letters, numbers, - or _."
+    static let noPassword = "Choose a password."
+    static let notAgreed = "Please confirm you're 18 or over and agree to the Terms to create an account."
+
+    /// The first thing to fix before sending, or nil when it can go.
+    var problem: String? {
+        let c = cleaned
+        if c.firstName.isEmpty || c.lastName.isEmpty || c.email.isEmpty || c.handle.isEmpty { return Self.missing }
+        if c.email.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) == nil { return Self.badEmail }
+        if c.handle.range(of: #"^[a-z0-9][a-z0-9_-]{1,29}$"#, options: .regularExpression) == nil { return Self.badHandle }
+        if password.isEmpty { return Self.noPassword }
+        if !agree { return Self.notAgreed }
+        return nil
+    }
+
+    /// What goes over the wire: trimmed, the handle lower-cased, as the server reads them.
+    var cleaned: SignUpForm {
+        var c = self
+        c.firstName = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.lastName = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.handle = handle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        c.invite = invite.map(InviteEntry.cleanCode)
+        return c
+    }
+}
+
+/// "I have an invite" inside the app (owner, 27 Nov: "invite sign-up: 1"). The server's words win; these are the app's
+/// own few. The check's API is a proposal until BACKEND's #179 design is cleared.
+enum InviteEntry {
+    static let title = "Your invite"
+    static let intro = "Enter the code from your invite email and the email it was sent to."
+    static let serverDown = "We couldn't check your invite here. You can finish signing up on the website."
+    static let openWebsite = "Finish on the website"
+
+    /// As the server reads a code: trimmed, in capitals, at most 32 characters (src/lib/invites.ts cleanInviteCode).
+    static func cleanCode(_ raw: String) -> String {
+        String(raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().prefix(32))
+    }
+
+    /// Enough to send: the shortest code Ops can make is 8 characters (TYPED_CODE_MIN_LENGTH).
+    static func looksValid(_ raw: String) -> Bool { cleanCode(raw).count >= 8 }
+
+    /// The server gave no words of its own (a missing route, a crash, an odd answer): only then is the website offered.
+    /// No connection is not that; the website would fail too, so the app says so and lets the person try again.
+    static func serverFailed(_ error: Error) -> Bool {
+        if error is URLError { return false }
+        switch error as? FloorTestError {
+        case .unsupportedResponse: return true
+        case .message(let text): return text == FloorTestError.noWords
+        default: return false
+        }
+    }
+}
+
+/// The sign-up form's fields, in screen order (Jessy's spec, owner 27 Nov: "1a 2a 3a 4a 5a 6a").
+enum SignUpField: String, CaseIterable, Sendable { case firstName, lastName, handle, email, password, agree }
+
+/// The website's sign-up words (src/lib/signup-flow.ts, GuidedSignup.tsx), word for word.
+enum SignUpEntry {
+    /// Owner, 27 Nov (via the hub): "Yes, free while in beta is true". Must change or go once paid plans or in-app
+    /// purchase are live: App Store 3.1.2 needs the price shown to match what is sold.
+    static let beta = "Free while we're in beta."
+    static let intro = "Kept private: for your account, billing and receipts. Never shown on your page."
+    static let agreement = "I'm 18 or over, and I have read, understood and agree to the Terms, including that music I send may be played by the receiver, and have read the Privacy Policy."
+    static let updates = "The FloorTest newsletter: product news and tips"
+    static let offers = "Offers and promotions from FloorTest"
+    static let minPassword = 8
+    /// The sign-up code lives 10 minutes (lib/sign-in-code CODE_MS) and no new one is sent while it does, so "Send a new
+    /// code" waits that long after each send rather than claim one went.
+    static let newCodeWait: TimeInterval = 10 * 60
+    /// While "Send a new code" waits: an emailed sign-in code isn't held by that wait (lib/login-code), so it's the way out.
+    static let noEmailHint = "No email? Choose Sign in instead, then Email me a code. It comes straight away."
+    /// The hint shows only while the countdown runs.
+    static func showsNoEmailHint(secondsLeft: Int) -> Bool { secondsLeft > 0 }
+    /// Two-step is on: the email already has an account, so the code screen points to signing in.
+    static let alreadyHasAccount = "This email already has an account. Sign in instead."
+
+    /// Whole seconds until a new code may be asked for; 0 means now.
+    static func newCodeSecondsLeft(sentAt: Date, now: Date) -> Int {
+        max(0, Int((newCodeWait - now.timeIntervalSince(sentAt)).rounded(.up)))
+    }
+
+    /// "9:41" style, for the button's wait.
+    static func clock(_ seconds: Int) -> String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
+
+    /// The username as typed, cleaned like the website's sign-up: lower-case, spaces become "-", only a-z 0-9 - _, 30 at most.
+    static func cleanHandle(_ raw: String) -> String {
+        let dashed = raw.lowercased().replacingOccurrences(of: #"\s+"#, with: "-", options: .regularExpression)
+        return String(dashed.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
+    }
+
+    /// The server's password words (sign-up route, password-strength.ts, breached.ts), by how each starts.
+    static let passwordErrorStarts = [
+        "Choose a password", "Choose a stronger password", "Use at least", "Use 200 characters or fewer",
+        "That's one of the most common passwords", "Don't use your name, email or link name", "Avoid sequences",
+        "Make it longer", "Mix in capitals", "This password has turned up in a data breach",
+    ]
+
+    /// Which field a server error belongs beside; nil means the banner above the button.
+    static func field(forServerError text: String) -> SignUpField? {
+        if text.hasPrefix("Link names use") || text.hasPrefix("That link name is reserved") || text.hasPrefix("That name is protected")
+            || text.hasPrefix("That link is taken") { return .handle }
+        if text == SignUpForm.badEmail || text.hasPrefix("Use a permanent email address") { return .email }
+        if passwordErrorStarts.contains(where: text.hasPrefix) { return .password }
+        if text.hasPrefix("Fill in your first name") { return .firstName }
+        return nil
+    }
+
+    /// The switch went off while the form was open: the banner offers the way back to the choices.
+    static func isInviteOnly(_ text: String) -> Bool { text.hasPrefix("FloorTest is invite-only") }
+}
+
+extension SignUpForm {
+    /// Every field's first problem, in the website's words. Empty means the form can go.
+    var issues: [SignUpField: String] {
+        let c = cleaned
+        var out: [SignUpField: String] = [:]
+        if c.firstName.isEmpty { out[.firstName] = "Add your first name." }
+        if c.lastName.isEmpty { out[.lastName] = "Add your surname." }
+        if c.handle.isEmpty { out[.handle] = "Choose a username." }
+        else if c.handle.range(of: #"^[a-z0-9][a-z0-9_-]{1,29}$"#, options: .regularExpression) == nil { out[.handle] = "Use 2–30 letters, numbers, - or _." }
+        if c.email.isEmpty { out[.email] = "Enter your email." }
+        else if c.email.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) == nil { out[.email] = "That doesn't look like an email address." }
+        if password.isEmpty { out[.password] = "Choose a password of 8 characters or more." }
+        else if password.count < SignUpEntry.minPassword { out[.password] = "At least 8 characters." }
+        if !agree { out[.agree] = "Tick this to continue." }
+        return out
+    }
+}
+
 /// "Send a new code" waits 30 seconds after each send, so a slow email isn't answered with a second one.
 enum CodeResend {
     static let wait: TimeInterval = 30
@@ -658,24 +872,133 @@ enum AppScreen: Equatable {
     }
 }
 
-/// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
-/// account" plays the story, then the start screen opens its sheet to choose how to create the account (invite
-/// sign-up or the waitlist, on the website). Back walks the same way home.
-enum SignedOutStep: Equatable {
-    case start(sheet: Bool), intro, choices, password, emailCode
+/// What "Send a new code" got back: a new code is on its way (the server's words), or the email was already confirmed.
+enum SignUpResend: Equatable {
+    case sent(String)
+    case signedIn(AppTokens)
+}
 
-    enum Action { case haveAccount, createAccount, introDone, password, emailCode, back }
+/// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
+/// account" plays the story, then a full page to choose how to create the account (owner, 28 Nov: "Full page, not a
+/// sheet"). Back walks the same way home.
+enum SignedOutStep: Equatable {
+    case start, intro, create, choices, password, emailCode
+
+    enum Action {
+        case haveAccount, createAccount, introDone, password, emailCode, back, signInInstead
+        /// Going to sign in drops any sign-up password typed earlier, so it never sits in memory while unused.
+        var dropsTypedPasswords: Bool { self == .haveAccount || self == .signInInstead }
+    }
 
     func after(_ action: Action) -> SignedOutStep {
         switch (self, action) {
-        case (.start, .haveAccount): .choices
+        case (.start, .haveAccount), (.create, .signInInstead): .choices
         case (.start, .createAccount): .intro
-        case (.intro, .introDone): .start(sheet: true)
+        case (.intro, .introDone): .create
+        case (.create, .back): .start
         case (.choices, .password): .password
         case (.choices, .emailCode): .emailCode
-        case (.choices, .back): .start(sheet: false)
+        case (.choices, .back): .start
         case (.password, .back), (.emailCode, .back): .choices
         default: self
+        }
+    }
+}
+
+/// Where the Create-an-account page is: its choices, or one of the forms behind them. Back from a form returns to
+/// the choices; back from the choices leaves the page (nil). The forms' typed details live above the page, so neither
+/// back loses them.
+enum CreateAccountStep: Equatable {
+    case choices, signUp, invite, waitlist
+
+    var back: CreateAccountStep? { self == .choices ? nil : .choices }
+}
+
+/// The app's waitlist form (#168 slice 2): when the button may be pressed, and the words for each way it can end.
+/// The server's own words win; only a failure to reach it is worded here.
+enum WaitlistEntry {
+    /// The website's waitlist words (content-fields.ts, WaitlistDialog.tsx), word for word (owner, 27 Nov: "1, match the website").
+    static let title = "No invite yet?"
+    static let intro = "Invites go out a few at a time. Leave your details and we'll email yours."
+    static let roles = ["DJ", "Label / A&R", "Curator / radio", "Artist / producer", "Other"]
+    static let offline = "Couldn't reach FloorTest. Check your connection and try again."
+    static let doneTitle = "You're on the list."
+
+    /// An "@" with text either side and a dot after it, no spaces. The server stays the judge.
+    static func looksValid(_ email: String) -> Bool {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasSuffix(".") && !trimmed.contains(" ")
+    }
+
+    /// The link name as typed, cleaned like the website: lower-case, only a-z 0-9 - _, at most 30.
+    static func cleanHandle(_ raw: String) -> String {
+        String(raw.lowercased().filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
+    }
+
+    /// Board #186: the server turns down the whole request, with one fixed line, when a detail doesn't fit. The app
+    /// checks the two a person can get wrong first, so the words land under the field that needs changing.
+    static let handleIssue = "Use 2 to 30 letters or numbers. It can't start with - or _."
+    static let linkIssue = "Enter a web address, like soundcloud.com/yourname."
+
+    /// The server's rule (src/app/api/v1/waitlist/route.ts): a letter or number first, then 1 to 29 more.
+    static func handleFits(_ cleaned: String) -> Bool {
+        cleaned.isEmpty || cleaned.range(of: #"^[a-z0-9][a-z0-9_-]{1,29}$"#, options: .regularExpression) != nil
+    }
+
+    /// An outside web address, as the server reads one (src/lib/safe-links.ts httpsLink): no spaces or backslashes,
+    /// http or https (added when there is no scheme), a host with a dot, no user name or password. The server stays the judge.
+    static func linkFits(_ cleaned: String) -> Bool {
+        if cleaned.isEmpty { return true }
+        if cleaned.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0.value < 0x20 || $0.value == 0x7f || $0 == "\\" }) { return false }
+        let hasScheme = cleaned.range(of: #"^[a-zA-Z][a-zA-Z0-9+.-]*:"#, options: .regularExpression) != nil
+            && cleaned.range(of: #"^[^:/]+:[0-9]+(/|$)"#, options: .regularExpression) == nil
+        guard let url = URLComponents(string: hasScheme ? cleaned : "https://\(cleaned)"),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host, host.contains("."), url.user == nil, url.password == nil else { return false }
+        return true
+    }
+
+    /// The words for each detail that wouldn't be taken, nil when it fits. Checked on the cleaned form, as sent.
+    static func detailIssues(_ form: WaitlistForm) -> (handle: String?, link: String?) {
+        let c = form.cleaned
+        return (handleFits(c.handle) ? nil : handleIssue, linkFits(c.link) ? nil : linkIssue)
+    }
+
+    /// The red line under the field for a failed try.
+    static func message(for error: Error) -> String {
+        if error is URLError { return offline }
+        return (error as? LocalizedError)?.errorDescription ?? offline
+    }
+}
+
+/// What "Request an invite" sends (POST /api/v1/waitlist). Only the email is required; empty answers are left out.
+struct WaitlistForm: Encodable, Equatable, Sendable {
+    var email = ""
+    var name = ""
+    var role = ""
+    var handle = ""
+    var link = ""
+    var deviceId = ""
+
+    /// Trimmed, with the website's lengths (name 100, link 200) and the link name cleaned. Lengths count code points,
+    /// as the server does (Array.from), so an emoji never pushes a name over.
+    var cleaned: WaitlistForm {
+        func trim(_ s: String, _ max: Int) -> String {
+            String(String.UnicodeScalarView(s.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.prefix(max)))
+        }
+        return WaitlistForm(email: trim(email, 200), name: trim(name, 100),
+                            role: WaitlistEntry.roles.contains(role) ? role : "",
+                            handle: WaitlistEntry.cleanHandle(handle), link: trim(link, 200), deviceId: deviceId)
+    }
+
+    private enum CodingKeys: String, CodingKey { case email, name, role, handle, link, deviceId }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(email, forKey: .email)
+        for (key, value) in [(CodingKeys.name, name), (.role, role), (.handle, handle), (.link, link), (.deviceId, deviceId)] where !value.isEmpty {
+            try c.encode(value, forKey: key)
         }
     }
 }

@@ -10,10 +10,15 @@ struct SignInView: View {
     var onBack: (() -> Void)? = nil
     @State var email = ""; @State var password = ""; @State var code = ""
     @State private var showPassword = false
+    /// The confirm-code screen's state when log-in meets an unconfirmed email (#208); filled from the form.
+    @StateObject private var confirm = SignUpFlow()
 
     var body: some View {
         Group {
-            if session.needsCode {
+            if session.confirmSent != nil {
+                SignUpCodeView(flow: confirm, fromSignIn: true, onSignIn: leaveConfirm)
+                    .onChange(of: confirm.step) { step in if step == .form { leaveConfirm() } }
+            } else if session.needsCode {
                 AuthenticatorCodeView(
                     code: $code, error: session.error, working: session.working,
                     onShown: { session.error = nil },
@@ -22,6 +27,17 @@ struct SignInView: View {
             } else {
                 form
             }
+        }
+        .onChange(of: session.confirmSent) { sent in
+            guard let sent else { return }
+            var form = SignUpForm()
+            form.email = email
+            form.password = password
+            confirm.form = form
+            confirm.sent = sent
+            confirm.code = ""; confirm.codeError = nil; confirm.notice = nil
+            confirm.sentAt = Date()
+            confirm.step = .code
         }
         .sheet(isPresented: $session.humanCheckShown, onDismiss: humanCheckDismissed) {
             HumanCheckView(url: APIClient.shared.humanCheckURL, apiHost: APIClient.shared.host) { token in
@@ -42,6 +58,7 @@ struct SignInView: View {
                     TextField("", text: $email)
                         .textContentType(.username).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityLabel("Email")
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     FieldBox(label: "Password") {
@@ -55,6 +72,7 @@ struct SignInView: View {
                                 }
                             }
                             .textContentType(.password)
+                            .accessibilityLabel("Password")
                             Button { showPassword.toggle() } label: {
                                 Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 44, height: 44)
                             }
@@ -94,6 +112,12 @@ struct SignInView: View {
         code = ""
         session.error = nil
         session.needsCode = false
+    }
+
+    /// Back from the confirm-code screen to the form, email and password kept.
+    private func leaveConfirm() {
+        session.confirmSent = nil
+        session.error = nil
     }
 
     /// The solved check waits here only until the sheet has closed, then goes on the one retry and is dropped.

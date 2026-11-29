@@ -131,6 +131,36 @@ final class APIClientTests: XCTestCase {
         _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil, humanToken: "solved-check")
     }
 
+    /// Board #208: log-in sends this install's id, so an unconfirmed email gets a code (403 needsVerify), not "Update the app".
+    func testLoginSendsTheInstallIdAndAnUnconfirmedEmailThrowsNeedsVerify() async throws {
+        MockURLProtocol.handler = { request in
+            let body = try XCTUnwrap(Self.bodyData(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertEqual(json["deviceId"], String(repeating: "a", count: 32))
+            return Self.response(
+                for: request, status: 403,
+                json: #"{"error":"Confirm your email: we've sent you a 6-digit code.","needsVerify":true}"#
+            )
+        }
+        do {
+            _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil,
+                                       deviceId: String(repeating: "a", count: 32))
+            XCTFail("expected needsVerify")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .needsVerify("Confirm your email: we've sent you a 6-digit code."))
+        }
+    }
+
+    func testLoginWithoutAnInstallIdSendsNone() async throws {
+        MockURLProtocol.handler = { request in
+            let body = try XCTUnwrap(Self.bodyData(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertNil(json["deviceId"])
+            return Self.response(for: request, status: 200, json: #"{"accessToken":"a","refreshToken":"r","expiresIn":900}"#)
+        }
+        _ = try await client.login(email: "receiver@example.com", password: "secret", code: nil)
+    }
+
     func testPlainLoginSendsNoHumanToken() async throws {
         MockURLProtocol.handler = { request in
             let body = try XCTUnwrap(Self.bodyData(from: request))

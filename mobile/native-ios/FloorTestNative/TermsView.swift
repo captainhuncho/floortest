@@ -73,25 +73,6 @@ struct TermsView: View {
     }
 }
 
-/// A square tick box with the label beside it; the whole row is one 44 pt target.
-private struct TickStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Button { configuration.isOn.toggle() } label: {
-                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
-                    .font(.title2)
-                    .foregroundStyle(configuration.isOn ? Color.bone : Color.mute)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel(configuration.isOn ? "Ticked" : "Not ticked")
-            configuration.label
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityValue(configuration.isOn ? "Ticked" : "Not ticked")
-    }
-}
-
 /// The Terms page from the server. Links that leave it open in Safari.
 private struct TermsPage: UIViewRepresentable {
     let url: URL

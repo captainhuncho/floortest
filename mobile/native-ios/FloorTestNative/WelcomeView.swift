@@ -23,25 +23,34 @@ enum WelcomeStory {
 }
 
 /// Signed out (owner, 27 Nov): the start screen first. "I have an account" opens the sign-in choices; "Create an
-/// account" plays the intro story, then the start screen opens its sheet with the website's sign-up and waitlist in
-/// Safari (no sign-in token in a link). Back walks the same way home (SignedOutStep).
+/// account" plays the intro story, then the full Create-an-account page (owner, 28 Nov: "Full page, not a sheet").
+/// Back walks the same way home (SignedOutStep).
 struct SignedOutView: View {
-    @State private var step = SignedOutStep.start(sheet: false)
+    @State private var step = SignedOutStep.start
+    /// Typed sign-up and waitlist details, kept while signed out so going back never loses them.
+    @StateObject private var drafts = CreateAccountDrafts()
+    /// The email from "Sign in instead" on a sign-up code screen; both sign-in ways start with it.
+    @State private var signInEmail = ""
     var body: some View {
         switch step {
-        case .start(let sheet):
-            WelcomeView(mode: .start, opensSheet: sheet,
-                        onLogIn: { go(.haveAccount) }, onCreate: { go(.createAccount) })
+        case .start:
+            WelcomeView(mode: .start, onLogIn: { signInEmail = ""; go(.haveAccount) }, onCreate: { go(.createAccount) })
         case .intro:
             WelcomeView(mode: .intro, onDone: { go(.introDone) })
+        case .create:
+            CreateAccountPage(drafts: drafts, onBack: { go(.back) },
+                              onSignIn: { email in signInEmail = email; go(.signInInstead) })
         case .choices:
             SignInChoicesView(onBack: { go(.back) }, onPassword: { go(.password) }, onEmailCode: { go(.emailCode) })
-        case .password: SignInView(onBack: { go(.back) })
-        case .emailCode: EmailCodeSignIn(onBack: { go(.back) })
+        case .password: SignInView(onBack: { go(.back) }, email: signInEmail)
+        case .emailCode: EmailCodeSignIn(onBack: { go(.back) }, email: signInEmail)
         }
     }
 
-    private func go(_ action: SignedOutStep.Action) { step = step.after(action) }
+    private func go(_ action: SignedOutStep.Action) {
+        if action.dropsTypedPasswords { drafts.forgetPasswords() }
+        step = step.after(action)
+    }
 }
 
 /// `.start`: the start screen alone (Create an account, I have an account, the legal sentence). `.intro`: the story's
@@ -49,7 +58,6 @@ struct SignedOutView: View {
 struct WelcomeView: View {
     enum Mode { case start, intro }
     let mode: Mode
-    var opensSheet = false
     var onLogIn: () -> Void = {}
     var onCreate: () -> Void = {}
     var onDone: () -> Void = {}
@@ -63,16 +71,14 @@ struct WelcomeView: View {
     @State private var held = false
     @State private var keep: Bool?
     @State private var pressedAt: Date?
-    @State private var creating = false
     private let tick = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     private var count: Int { WelcomeStory.chapters.count }
     private var end: Bool { at >= count }
     private var chapter: StoryChapter { end ? WelcomeStory.end : WelcomeStory.chapters[at] }
 
-    init(mode: Mode, opensSheet: Bool = false, onLogIn: @escaping () -> Void = {}, onCreate: @escaping () -> Void = {},
+    init(mode: Mode, onLogIn: @escaping () -> Void = {}, onCreate: @escaping () -> Void = {},
          onDone: @escaping () -> Void = {}) {
         self.mode = mode
-        self.opensSheet = opensSheet
         self.onLogIn = onLogIn
         self.onCreate = onCreate
         self.onDone = onDone
@@ -144,8 +150,8 @@ struct WelcomeView: View {
         .background(Color.boothBlack.ignoresSafeArea())
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: at)
         .onReceive(tick) { _ in advanceClock() }
-        .sheet(isPresented: $creating) { CreateAccountSheet() }
-        .onAppear { if opensSheet { creating = true } }
+        // Asked here, so the Create-an-account page already knows when it opens and its buttons never move.
+        .task { if mode == .start { await SignupOpen.refresh() } }
     }
 
     /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).

@@ -142,3 +142,22 @@ struct Logo: View {
         .accessibilityLabel("FloorTest, beta")
     }
 }
+
+/// A square tick, the whole row one 44 pt target (moved from TermsView for sign-up's ticks too).
+struct TickStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button { configuration.isOn.toggle() } label: {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .font(.title2)
+                    .foregroundStyle(configuration.isOn ? Color.bone : Color.mute)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel(configuration.isOn ? "Ticked" : "Not ticked")
+            configuration.label
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(configuration.isOn ? "Ticked" : "Not ticked")
+    }
+}
