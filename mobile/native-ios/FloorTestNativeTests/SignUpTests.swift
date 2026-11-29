@@ -179,6 +179,83 @@ final class SignUpTests: XCTestCase {
         XCTAssertEqual(tokens, AppTokens(accessToken: "a", refreshToken: "r", expiresIn: 900))
     }
 
+    // MARK: send a new code (board #207)
+
+    func testANewCodeIsALogInFromThisInstallAndKeepsTheServersWords() async throws {
+        let words = "Confirm your email: we've sent you a 6-digit code."
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/login")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let json = try Self.object(request)
+            XCTAssertEqual(json["email"] as? String, "dj@example.com")
+            XCTAssertEqual(json["password"] as? String, "long enough pass phrase")
+            XCTAssertEqual(json["deviceId"] as? String, String(repeating: "a", count: 32))
+            return Self.reply(request, 403, #"{"error":"\#(words)","needsVerify":true}"#)
+        }
+        let answer = try await client.resendSignUpCode(email: "dj@example.com", password: "long enough pass phrase", deviceId: device)
+        XCTAssertEqual(answer, .sent(words))
+    }
+
+    func testANewCodeForAnEmailAlreadyConfirmedSignsIn() async throws {
+        MockURLProtocol.handler = { request in Self.reply(request, 200, #"{"accessToken":"a","refreshToken":"r","expiresIn":900}"#) }
+        let answer = try await client.resendSignUpCode(email: "dj@example.com", password: "long enough pass phrase", deviceId: device)
+        XCTAssertEqual(answer, .signedIn(AppTokens(accessToken: "a", refreshToken: "r", expiresIn: 900)))
+    }
+
+    func testANewCodeKeepsTheServersWordsWhenItSaysNo() async {
+        for (status, words) in [(429, "Too many tries from this connection. Try again in a few minutes."),
+                                (401, "Wrong email or password.")] {
+            MockURLProtocol.handler = { request in Self.reply(request, status, #"{"error":"\#(words)"}"#) }
+            do {
+                _ = try await client.resendSignUpCode(email: "dj@example.com", password: "x", deviceId: device)
+                XCTFail("expected an error")
+            } catch {
+                XCTAssertEqual(error as? FloorTestError, .message(words))
+                XCTAssertEqual(WaitlistEntry.message(for: error), words)
+            }
+        }
+    }
+
+    func testANewCodeWithTwoStepOnPointsToSigningIn() async {
+        MockURLProtocol.handler = { request in
+            Self.reply(request, 401, #"{"error":"Enter the code from your authenticator app.","needsCode":true}"#)
+        }
+        do {
+            _ = try await client.resendSignUpCode(email: "dj@example.com", password: "x", deviceId: device)
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual(WaitlistEntry.message(for: error), SignUpEntry.alreadyHasAccount)
+        }
+    }
+
+    func testANewCodeWaitsUntilTheLastOneRunsOut() {
+        let sent = Date(timeIntervalSince1970: 1_000)
+        XCTAssertEqual(SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent), 600)
+        XCTAssertEqual(SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent.addingTimeInterval(599.2)), 1)
+        XCTAssertEqual(SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent.addingTimeInterval(600)), 0)
+        XCTAssertEqual(SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent.addingTimeInterval(4_000)), 0)
+        XCTAssertEqual(SignUpEntry.clock(600), "10:00")
+        XCTAssertEqual(SignUpEntry.clock(61), "1:01")
+        XCTAssertEqual(SignUpEntry.clock(9), "0:09")
+    }
+
+    func testAlreadyHasAccountWordsFollowTheBrandVoice() {
+        for line in [SignUpEntry.alreadyHasAccount, SignUpEntry.noEmailHint] {
+            XCTAssertFalse(line.contains("!"), line)
+            XCTAssertFalse(line.contains("["), line)
+        }
+    }
+
+    func testTheNoEmailHintShowsOnlyWhileTheCountdownRuns() {
+        let sent = Date(timeIntervalSince1970: 1_000)
+        let during = SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent.addingTimeInterval(30))
+        let after = SignUpEntry.newCodeSecondsLeft(sentAt: sent, now: sent.addingTimeInterval(600))
+        XCTAssertTrue(SignUpEntry.showsNoEmailHint(secondsLeft: during))
+        XCTAssertFalse(SignUpEntry.showsNoEmailHint(secondsLeft: after))
+        XCTAssertFalse(SignUpEntry.showsNoEmailHint(secondsLeft: 0))
+    }
+
     func testWrongCodeKeepsTheServersWordingAndIsNotASignOut() async throws {
         let wording = "That code didn't work or has expired. Sign in again for a new code."
         MockURLProtocol.handler = { request in Self.reply(request, 401, #"{"error":"\#(wording)"}"#) }
@@ -321,6 +398,17 @@ final class SignUpEntryTests: XCTestCase {
         XCTAssertEqual(SignUpEntry.field(forServerError: SignUpForm.badEmail), .email)
         XCTAssertEqual(SignUpEntry.field(forServerError: "Use a permanent email address."), .email)
         XCTAssertNil(SignUpEntry.field(forServerError: "Too many tries. Try again later."))
+        // Board #206: the server's password and name words go under their own field.
+        for words in ["Choose a password.", "Choose a stronger password.", "Use at least 8 characters.",
+                      "Use 200 characters or fewer.", "That's one of the most common passwords. Pick something only you would use.",
+                      "Don't use your name, email or link name in your password.", "Avoid sequences and repeats like abcd, 1234 or aaaa.",
+                      "Make it longer. A few unrelated words work well.", "Mix in capitals, numbers or symbols.",
+                      "Make it longer or less predictable.",
+                      "This password has turned up in a data breach on another site, so it's one of the first that attackers try. Choose a different one."] {
+            XCTAssertEqual(SignUpEntry.field(forServerError: words), .password, words)
+        }
+        XCTAssertEqual(SignUpEntry.field(forServerError: "Fill in your first name, surname, username and email."), .firstName)
+        XCTAssertNil(SignUpEntry.field(forServerError: "Please confirm you're 18 or over and agree to the Terms to create an account."))
     }
 
     func testInviteOnlyIsRecognised() {

@@ -36,6 +36,13 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertEqual(SignedOutStep.choices.after(.back), start)
     }
 
+    func testSignInInsteadFromSignUpOpensTheChoices() {
+        XCTAssertEqual(SignedOutStep.create.after(.signInInstead), .choices)
+        XCTAssertEqual(SignedOutStep.start.after(.signInInstead), .start)
+        XCTAssertEqual(SignedOutStep.intro.after(.signInInstead), .intro)
+        XCTAssertEqual(SignedOutStep.password.after(.signInInstead), .password)
+    }
+
     func testCreateAnAccountPlaysTheStoryThenOpensTheCreatePage() {
         let intro = SignedOutStep.start.after(.createAccount)
         XCTAssertEqual(intro, .intro)
@@ -50,6 +57,7 @@ final class LaunchFlowTests: XCTestCase {
 
     func testOnlyGoingToSignInDropsTypedSignUpPasswords() {
         XCTAssertTrue(SignedOutStep.Action.haveAccount.dropsTypedPasswords)
+        XCTAssertTrue(SignedOutStep.Action.signInInstead.dropsTypedPasswords)
         for action in [SignedOutStep.Action.createAccount, .introDone, .password, .emailCode, .back] {
             XCTAssertFalse(action.dropsTypedPasswords)
         }

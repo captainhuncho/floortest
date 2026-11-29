@@ -41,6 +41,8 @@ enum FloorTestError: LocalizedError, Equatable {
     case needsHuman
     /// The emailed code was right and two-step is on: { needsCode: true, ticket } carries on to the authenticator code.
     case needsTicketCode(String, ticket: String)
+    /// Log in answered { needsVerify: true }: the email isn't confirmed yet, and a code went to the inbox for this install.
+    case needsVerify(String)
 
     var errorDescription: String? {
         switch self {
@@ -52,6 +54,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .needsCode(let message): message
         case .needsHuman: APIClient.tooManyTriesMessage
         case .needsTicketCode(let message, _): message
+        case .needsVerify(let message): message
         }
     }
 }
@@ -62,6 +65,7 @@ private struct APIProblem: Decodable {
     let needsCode: Bool?
     let needsHuman: Bool?
     let ticket: String?
+    let needsVerify: Bool?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -95,9 +99,11 @@ actor APIClient {
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
     }
 
-    func login(email: String, password: String, code: String?, humanToken: String? = nil) async throws -> AppTokens {
+    /// `deviceId` lets an unconfirmed email get a code for this install (403 needsVerify) instead of "Update the app".
+    func login(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws -> AppTokens {
         var body = ["email": email, "password": password, "device": "FloorTest native iPhone"]
         if let code, !code.isEmpty { body["code"] = code }
+        if let deviceId, !deviceId.isEmpty { body["deviceId"] = deviceId }
         if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
         return try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
     }
@@ -147,6 +153,22 @@ actor APIClient {
         let body = Check(invite: InviteEntry.cleanCode(code), email: email.trimmingCharacters(in: .whitespacesAndNewlines), deviceId: deviceId)
         let answer: OK = try await send("/api/v1/auth/invite/check", method: "POST", body: body, token: nil, timeout: 15)
         guard answer.ok else { throw FloorTestError.unsupportedResponse }
+    }
+
+    /// "Send a new code" on the sign-up code screen (board #207). There is no resend route: a log-in with the email and
+    /// password just typed, from this install, gets a new code for an unconfirmed email (403 needsVerify). The server sends
+    /// nothing while this install's last code is still live (lib/app-email-code sendAppCode), hence SignUpEntry.newCodeWait.
+    /// An email that is already confirmed, with that password, simply signs in.
+    func resendSignUpCode(email: String, password: String, deviceId: String) async throws -> SignUpResend {
+        let body = ["email": email, "password": password, "deviceId": deviceId, "device": "FloorTest native iPhone"]
+        do {
+            let tokens: AppTokens = try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
+            return .signedIn(tokens)
+        } catch FloorTestError.needsVerify(let words) {
+            return .sent(words)
+        } catch FloorTestError.needsCode {
+            throw FloorTestError.message(SignUpEntry.alreadyHasAccount)
+        }
     }
 
     /// App sign-up, step 2: the code emailed to this install confirms the email and signs the person in.
@@ -289,6 +311,7 @@ actor APIClient {
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
             if problem?.needsHuman == true { throw FloorTestError.needsHuman }
+            if problem?.needsVerify == true { throw FloorTestError.needsVerify(message) }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
@@ -344,8 +367,8 @@ actor SessionCore {
         _ = try? await refreshOnce(from: current)
     }
 
-    func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async throws {
-        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken))
+    func signIn(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws {
+        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken, deviceId: deviceId))
     }
 
     /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in.
@@ -746,6 +769,23 @@ enum SignUpEntry {
     static let updates = "The FloorTest newsletter: product news and tips"
     static let offers = "Offers and promotions from FloorTest"
     static let minPassword = 8
+    /// The sign-up code lives 10 minutes (lib/sign-in-code CODE_MS) and no new one is sent while it does, so "Send a new
+    /// code" waits that long after each send rather than claim one went.
+    static let newCodeWait: TimeInterval = 10 * 60
+    /// While "Send a new code" waits: an emailed sign-in code isn't held by that wait (lib/login-code), so it's the way out.
+    static let noEmailHint = "No email? Choose Sign in instead, then Email me a code. It comes straight away."
+    /// The hint shows only while the countdown runs.
+    static func showsNoEmailHint(secondsLeft: Int) -> Bool { secondsLeft > 0 }
+    /// Two-step is on: the email already has an account, so the code screen points to signing in.
+    static let alreadyHasAccount = "This email already has an account. Sign in instead."
+
+    /// Whole seconds until a new code may be asked for; 0 means now.
+    static func newCodeSecondsLeft(sentAt: Date, now: Date) -> Int {
+        max(0, Int((newCodeWait - now.timeIntervalSince(sentAt)).rounded(.up)))
+    }
+
+    /// "9:41" style, for the button's wait.
+    static func clock(_ seconds: Int) -> String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
 
     /// The username as typed, cleaned like the website's sign-up: lower-case, spaces become "-", only a-z 0-9 - _, 30 at most.
     static func cleanHandle(_ raw: String) -> String {
@@ -753,11 +793,20 @@ enum SignUpEntry {
         return String(dashed.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
     }
 
+    /// The server's password words (sign-up route, password-strength.ts, breached.ts), by how each starts.
+    static let passwordErrorStarts = [
+        "Choose a password", "Choose a stronger password", "Use at least", "Use 200 characters or fewer",
+        "That's one of the most common passwords", "Don't use your name, email or link name", "Avoid sequences",
+        "Make it longer", "Mix in capitals", "This password has turned up in a data breach",
+    ]
+
     /// Which field a server error belongs beside; nil means the banner above the button.
     static func field(forServerError text: String) -> SignUpField? {
         if text.hasPrefix("Link names use") || text.hasPrefix("That link name is reserved") || text.hasPrefix("That name is protected")
             || text.hasPrefix("That link is taken") { return .handle }
         if text == SignUpForm.badEmail || text.hasPrefix("Use a permanent email address") { return .email }
+        if passwordErrorStarts.contains(where: text.hasPrefix) { return .password }
+        if text.hasPrefix("Fill in your first name") { return .firstName }
         return nil
     }
 
@@ -811,6 +860,12 @@ enum AppScreen: Equatable {
     }
 }
 
+/// What "Send a new code" got back: a new code is on its way (the server's words), or the email was already confirmed.
+enum SignUpResend: Equatable {
+    case sent(String)
+    case signedIn(AppTokens)
+}
+
 /// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
 /// account" plays the story, then a full page to choose how to create the account (owner, 28 Nov: "Full page, not a
 /// sheet"). Back walks the same way home.
@@ -818,14 +873,14 @@ enum SignedOutStep: Equatable {
     case start, intro, create, choices, password, emailCode
 
     enum Action {
-        case haveAccount, createAccount, introDone, password, emailCode, back
+        case haveAccount, createAccount, introDone, password, emailCode, back, signInInstead
         /// Going to sign in drops any sign-up password typed earlier, so it never sits in memory while unused.
-        var dropsTypedPasswords: Bool { self == .haveAccount }
+        var dropsTypedPasswords: Bool { self == .haveAccount || self == .signInInstead }
     }
 
     func after(_ action: Action) -> SignedOutStep {
         switch (self, action) {
-        case (.start, .haveAccount): .choices
+        case (.start, .haveAccount), (.create, .signInInstead): .choices
         case (.start, .createAccount): .intro
         case (.intro, .introDone): .create
         case (.create, .back): .start

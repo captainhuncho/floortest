@@ -42,6 +42,9 @@ final class SessionStore: ObservableObject {
     @Published var termsNeeded = false
     /// Log in answered needsCode: the authenticator code field shows.
     @Published var needsCode = false
+    /// Log in answered needsVerify: the email isn't confirmed, a code went to it, and the confirm-code screen shows
+    /// with the server's words (board #208).
+    @Published var confirmSent: String?
     @Published var error: String?
     @Published var working = false
     /// False until the launch has read the Keychain; the launch view shows until then, never the story.
@@ -75,12 +78,14 @@ final class SessionStore: ObservableObject {
         if humanToken == nil { humanGate.reset() }
         welcomeBack = nil
         do {
-            try await core.signIn(email: email, password: password, code: code, humanToken: humanToken)
+            try await core.signIn(email: email, password: password, code: code, humanToken: humanToken, deviceId: InstallID.current())
             needsCode = false
             await greet()
         } catch FloorTestError.needsCode(let message) {
             needsCode = true
             self.error = message
+        } catch FloorTestError.needsVerify(let message) {
+            confirmSent = message
         } catch FloorTestError.needsHuman {
             if humanGate.offer() { humanCheckShown = true } else { self.error = APIClient.tooManyTriesMessage }
         } catch { self.error = error.localizedDescription }
@@ -99,6 +104,7 @@ final class SessionStore: ObservableObject {
         do {
             try await core.adopt(tokens)
             needsCode = false
+            confirmSent = nil
             await greet()
         } catch { self.error = error.localizedDescription }
         await sync()

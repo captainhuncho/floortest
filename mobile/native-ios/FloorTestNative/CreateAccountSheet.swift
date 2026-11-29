@@ -23,6 +23,8 @@ final class CreateAccountDrafts: ObservableObject {
 struct CreateAccountPage: View {
     @ObservedObject var drafts: CreateAccountDrafts
     let onBack: () -> Void
+    /// "Sign in instead" from a sign-up code screen: sign-in opens with that email.
+    let onSignIn: (String) -> Void
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var titleFocused: Bool
@@ -35,10 +37,10 @@ struct CreateAccountPage: View {
             switch step {
             case .invite:
                 InviteSignUp(invite: drafts.invite, signup: drafts.invited, onBack: back,
-                             onWebsite: { openURL(APIClient.shared.websiteURL(.signup)) })
+                             onWebsite: { openURL(APIClient.shared.websiteURL(.signup)) }, onSignIn: onSignIn)
             case .signUp:
                 SignUpView(flow: drafts.signup, onBack: back,
-                           onChoices: { back(); signupOpen = false; SignupOpen.last = false })
+                           onChoices: { back(); signupOpen = false; SignupOpen.last = false }, onSignIn: onSignIn)
             case .waitlist:
                 WaitlistView(flow: drafts.waitlist, onBack: back, onFinished: onBack)
             case .choices:

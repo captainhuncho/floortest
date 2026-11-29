@@ -29,18 +29,21 @@ struct SignedOutView: View {
     @State private var step = SignedOutStep.start
     /// Typed sign-up and waitlist details, kept while signed out so going back never loses them.
     @StateObject private var drafts = CreateAccountDrafts()
+    /// The email from "Sign in instead" on a sign-up code screen; both sign-in ways start with it.
+    @State private var signInEmail = ""
     var body: some View {
         switch step {
         case .start:
-            WelcomeView(mode: .start, onLogIn: { go(.haveAccount) }, onCreate: { go(.createAccount) })
+            WelcomeView(mode: .start, onLogIn: { signInEmail = ""; go(.haveAccount) }, onCreate: { go(.createAccount) })
         case .intro:
             WelcomeView(mode: .intro, onDone: { go(.introDone) })
         case .create:
-            CreateAccountPage(drafts: drafts, onBack: { go(.back) })
+            CreateAccountPage(drafts: drafts, onBack: { go(.back) },
+                              onSignIn: { email in signInEmail = email; go(.signInInstead) })
         case .choices:
             SignInChoicesView(onBack: { go(.back) }, onPassword: { go(.password) }, onEmailCode: { go(.emailCode) })
-        case .password: SignInView(onBack: { go(.back) })
-        case .emailCode: EmailCodeSignIn(onBack: { go(.back) })
+        case .password: SignInView(onBack: { go(.back) }, email: signInEmail)
+        case .emailCode: EmailCodeSignIn(onBack: { go(.back) }, email: signInEmail)
         }
     }
 
