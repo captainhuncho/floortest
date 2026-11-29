@@ -158,6 +158,7 @@ test("the website's cover upload keeps its answers, guard and storage", async ()
   assert.equal(await coverOf(a.id), null);
 });
 
+// PGlite runs one connection, so this checks the outcome, not the lock; on Postgres the single swapCoverKey statement (row lock, READ COMMITTED re-check) guarantees it.
 test("two uploads at once leave one photo and no orphaned file", async () => {
   const { q } = await import("../src/lib/db");
   const { storage } = await import("../src/lib/storage");
