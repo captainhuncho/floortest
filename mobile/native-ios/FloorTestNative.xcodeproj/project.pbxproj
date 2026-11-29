@@ -239,6 +239,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FloorTestNative/Info.plist;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				INFOPLIST_KEY_CFBundleDisplayName = FloorTest;
 				INFOPLIST_KEY_FLOORTEST_API_BASE = "https://floortest.app";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -266,6 +267,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FloorTestNative/Info.plist;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				INFOPLIST_KEY_CFBundleDisplayName = FloorTest;
 				INFOPLIST_KEY_FLOORTEST_API_BASE = "https://floortest.app";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
