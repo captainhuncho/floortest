@@ -74,7 +74,12 @@ final class TabBarTests: XCTestCase {
     }
 
     func testTabsMatchTheWebsiteMenuInOrder() {
-        XCTAssertEqual(AppTab.allCases.map(\.title), ["Floor", "Collections", "Queue", "Prepare & send"])
+        XCTAssertEqual(AppTab.allCases.map(\.title), ["Floor", "Collections", "Queue", "Prepare", "Send"])
+    }
+
+    func testSendTabShowsOnlyWhileTheSendSwitchIsOn() {
+        XCTAssertEqual(AppTab.shown(sendOn: false).map(\.title), ["Floor", "Collections", "Queue", "Prepare"])
+        XCTAssertEqual(AppTab.shown(sendOn: true).last, .send)
     }
 
     func testSettingsHoldsTheRestAndKeepsSignOut() {

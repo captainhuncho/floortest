@@ -4,18 +4,23 @@ import Foundation
 struct Me: Decodable, Equatable, Sendable {
     let firstName: String?
     let joinedAt: Date?
+    /// The website's `send_music` switch for this person (owner, 29 Nov: the app follows it). Missing or anything but
+    /// true keeps Send hidden, as the website does while the switch is off.
+    let sendMusic: Bool
 
-    enum CodingKeys: String, CodingKey { case firstName, joinedAt }
+    enum CodingKeys: String, CodingKey { case firstName, joinedAt, sendMusic }
 
-    init(firstName: String?, joinedAt: Date?) {
+    init(firstName: String?, joinedAt: Date?, sendMusic: Bool = false) {
         self.firstName = firstName
         self.joinedAt = joinedAt
+        self.sendMusic = sendMusic
     }
 
     /// joinedAt is milliseconds, like the API's other dates; an ISO date string is read too. Anything else is nil.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         firstName = try? c.decodeIfPresent(String.self, forKey: .firstName)
+        sendMusic = (try? c.decodeIfPresent(Bool.self, forKey: .sendMusic)) == true
         if let ms = try? c.decodeIfPresent(Double.self, forKey: .joinedAt) {
             joinedAt = Self.date(ms: ms)
         } else if let text = try? c.decodeIfPresent(String.self, forKey: .joinedAt) {
