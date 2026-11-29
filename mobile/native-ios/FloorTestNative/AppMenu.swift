@@ -53,4 +53,22 @@ enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
 
     /// Screens the app doesn't have yet open a plain "not in the app yet" page, never a dead button.
     var hasNativeScreen: Bool { self == .signOut }
+
+    /// Sign out asks first (owner, 29 Nov: "Are you sure?"), in the website's words, so a stray tap never ends the
+    /// session. Nothing else in Settings needs a question.
+    var confirmation: Confirmation? {
+        switch self {
+        case .signOut:
+            Confirmation(title: "Are you sure?", action: "Sign out",
+                         message: "This ends the session on this iPhone. Your tracks, sends and receipts stay on FloorTest.")
+        default: nil
+        }
+    }
+}
+
+/// The words of a "do you really want to" question: its title, the button that goes ahead, and one line on what happens.
+struct Confirmation: Equatable, Sendable {
+    let title: String
+    let action: String
+    let message: String
 }
