@@ -244,6 +244,9 @@ test("fix 2: an unconfirmed account's link shows 'not open yet' and refuses an u
 test("fix 2: the app's send routes refuse an unconfirmed receiver with 403", async () => {
   const { issueAppSession } = await import("../src/lib/app-auth");
   const { NOT_OPEN_YET } = await import("../src/lib/desk");
+  // Sending from an account follows the "Send music between desks" switch (board #231); on here, so this checks the receiver.
+  const { q: db } = await import("../src/lib/db");
+  await db.run("INSERT INTO switches (key, on_, updated_at) VALUES ('send_music', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1, rule = NULL", Date.now());
   const sender = await account("appsender", true);
   const receiver = await receiverWithCollection("notyetapp", false);
   const { accessToken } = await issueAppSession(sender.id, "Phone");
