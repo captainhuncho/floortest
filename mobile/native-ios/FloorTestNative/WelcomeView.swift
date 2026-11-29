@@ -42,6 +42,7 @@ struct SignedOutView: View {
                               onSignIn: { email in signInEmail = email; go(.signInInstead) })
         case .choices:
             SignInChoicesView(onBack: { go(.back) }, onPassword: { go(.password) }, onEmailCode: { go(.emailCode) })
+                .edgeSwipeBack { go(.back) }
         case .password: SignInView(onBack: { go(.back) }, email: signInEmail)
         case .emailCode: EmailCodeSignIn(onBack: { go(.back) }, email: signInEmail)
         }
