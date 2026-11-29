@@ -22,6 +22,7 @@ struct EnterCodeView: View {
                         .textContentType(.oneTimeCode)
                         .font(.system(size: 16, design: .monospaced))
                         .focused($fieldFocused)
+                        .accessibilityLabel("Code")
                         .onChange(of: flow.code) { new in
                             let cleaned = AuthenticatorCode.clean(new)
                             if cleaned != new { flow.code = cleaned }
