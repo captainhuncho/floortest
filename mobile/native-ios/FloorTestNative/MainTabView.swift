@@ -15,6 +15,8 @@ struct MainTabView<Floor: View>: View {
         TabView(selection: $tab) {
             ForEach(AppTab.allCases) { item in
                 content(item)
+                    // Green belongs to the selected tab only (owner, 29 Nov); the pages and their toolbars stay neutral.
+                    .tint(Color.bone)
                     .tabItem { Label(item.title, systemImage: item.icon) }
                     .tag(item)
             }

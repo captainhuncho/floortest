@@ -112,8 +112,8 @@ struct StepDot: View {
     let lit: Bool
     var body: some View {
         Circle()
-            .fill(lit ? Color.cueLimeText : Color.clear)
-            .overlay(Circle().stroke(lit ? Color.cueLimeText : Color.boothField, lineWidth: 1.5))
+            .fill(lit ? Color.bone : Color.clear)
+            .overlay(Circle().stroke(lit ? Color.bone : Color.boothField, lineWidth: 1.5))
             .frame(width: 8, height: 8)
             .accessibilityHidden(true)
     }

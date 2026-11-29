@@ -78,9 +78,9 @@ struct QueueView: View {
             if playing {
                 Text("Playing")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.onLime)
+                    .foregroundStyle(Color.onPrimary)
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Color.cueLime, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                    .background(Color.primary, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             } else {
                 Label(player.trackID == track.id ? "Paused. Tap to play" : "Tap to play", systemImage: "play.fill")
                     .font(.footnote.weight(.semibold))
@@ -94,7 +94,7 @@ struct QueueView: View {
         .overlay(alignment: .topTrailing) { stamp }
         .overlay(
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .stroke(playing ? Color.cueLimeText : Color.boothLine, lineWidth: playing ? 2 : 1)
+                .stroke(playing ? Color.bone : Color.boothLine, lineWidth: playing ? 2 : 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .contentShape(Rectangle())
@@ -114,7 +114,7 @@ struct QueueView: View {
         if drag != 0 {
             Text(drag > 0 ? "Keep" : "Not for me")
                 .font(.headline)
-                .foregroundStyle(drag > 0 ? Color.cueLimeText : Color.mute)
+                .foregroundStyle(drag > 0 ? Color.bone : Color.mute)
                 .padding(16)
                 .opacity(min(Double(abs(drag)) / QueueSwipe.commitDistance, 1))
                 .accessibilityHidden(true)
@@ -144,7 +144,7 @@ struct QueueView: View {
     private func progress(_ track: FloorTrack) -> some View {
         let duration = player.duration ?? track.duration
         return ProgressView(value: duration.flatMap { $0 > 0 ? min(player.elapsed / $0, 1) : nil } ?? 0)
-            .tint(Color.cueLimeText)
+            .tint(Color.bone)
             .accessibilityLabel("Playback progress")
     }
 
@@ -170,7 +170,7 @@ struct QueueView: View {
             Spacer(minLength: 8)
             Button("Undo") { undo() }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.cueLimeText)
+                .foregroundStyle(Color.bone)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .padding(.horizontal, 14)
@@ -258,7 +258,7 @@ struct QueueView: View {
         VStack(spacing: 12) {
             Image(systemName: error == nil ? "checkmark.circle" : "wifi.exclamationmark")
                 .font(.largeTitle)
-                .foregroundStyle(error == nil ? Color.cueLimeText : Color.danger)
+                .foregroundStyle(error == nil ? Color.bone : Color.danger)
                 .accessibilityHidden(true)
             Text(error == nil ? "All caught up" : "Could not refresh")
                 .font(.title2.bold()).foregroundStyle(Color.bone)
