@@ -2,15 +2,15 @@ import SwiftUI
 
 struct FloorView: View {
     @EnvironmentObject var session: SessionStore
-    @StateObject var player = PlayerStore()
+    /// The menu's shared player, so one track plays at a time across tabs.
+    @EnvironmentObject var player: PlayerStore
     @State var tracks: [FloorTrack] = []; @State var error: String?; @State var loading = true; @State var refreshing = false
     /// Set only when loading takes longer than `skeletonDelay`, so a fast load never flashes the skeleton.
     @State var showSkeleton = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        // Leaving the Floor (signed out, or a refused refresh) stops the sound and clears the lock screen. On the whole
-        // stack, so opening a screen inside the Floor doesn't stop it.
-        floor.onDisappear { player.stop() }
+        // Signing out stops the sound in MainTabView, which holds the player for every tab; switching tabs keeps it.
+        floor
     }
 
     private var floor: some View {
@@ -49,33 +49,9 @@ struct FloorView: View {
                 .background(Color.boothBlack)
                 .navigationTitle("The Floor")
                 .toolbarBackground(Color.boothBlack, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink {
-                            SentView()
-                        } label: {
-                            Label("Sent", systemImage: "paperplane")
-                        }
-                        .accessibilityHint("Your sends and their receipts")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            player.stop(); Task { await session.signOut() }
-                        } label: {
-                            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                        }
-                        .accessibilityLabel("Sign out")
-                        .accessibilityHint("Ends this FloorTest session on this iPhone")
-                    }
-                }
-                .task {
-                    player.listenReporter = { trackID, event in
-                        _ = try? await session.access {
-                            try await APIClient.shared.reportListen(trackID: trackID, event: event, token: $0)
-                        }
-                    }
-                    await load(showLoading: true)
-                }
+                // Sent lives in Prepare & send and Sign out in Settings now (owner, 27 Nov).
+                .toolbar { TopRightButtons() }
+                .task { await load(showLoading: true) }
                 .task(id: loading) {
                     guard loading else { showSkeleton = false; return }
                     try? await Task.sleep(for: Self.skeletonDelay)
