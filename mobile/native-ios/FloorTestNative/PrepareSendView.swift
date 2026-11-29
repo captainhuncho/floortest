@@ -169,6 +169,9 @@ struct PrepareView: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityHint(on && player.playing ? "Pauses this track" : "Plays this track")
+            if crate.canMark, t.setsOk || t.playedOut {
+                PlayedOutButton(title: t.title, done: t.playedOut) { Task { await markPlayedOut([t]) } }
+            }
             Menu {
                 trackMenu(t, crate: crate)
             } label: {
@@ -182,12 +185,8 @@ struct PrepareView: View {
     }
 
     @ViewBuilder private func trackMenu(_ t: CrateTrack, crate: CrateInfo) -> some View {
-        if crate.canMark, !t.playedOut {
-            if t.setsOk {
-                Button { Task { await markPlayedOut([t]) } } label: { Label("Played it out", systemImage: "checkmark") }
-            } else {
-                Text("Evaluation only: ask \(t.sender) before playing it out.")
-            }
+        if crate.canMark, !t.playedOut, !t.setsOk {
+            Text("Evaluation only: ask \(t.sender) before playing it out.")
         }
         Button { Task { await save([t], folder: nil) } } label: { Label("Download this track", systemImage: "arrow.down.to.line") }
         if t.canReply {
@@ -492,6 +491,41 @@ struct CrateCover: View {
 }
 
 /// Played out (lime), Downloaded (with a tick) or Kept.
+/// The visible played-out check on each Prepare row (nothing-hidden rule, 29 Nov). Marking emails the sender and the
+/// server has no undo, so a marked track shows a filled check that does nothing when tapped.
+struct PlayedOutButton: View {
+    let title: String
+    let done: Bool
+    let mark: () -> Void
+
+    var body: some View {
+        Button(action: mark) {
+            VStack(spacing: 2) {
+                ZStack {
+                    if done {
+                        Circle().fill(Color.bone)
+                        Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Color.boothBlack)
+                    } else {
+                        Circle().strokeBorder(Color.boothField, lineWidth: 1.5)
+                    }
+                }
+                .frame(width: 24, height: 24)
+                Text(done ? "Played out" : "Mark played")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color.mute)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(done)
+        .accessibilityLabel(done ? "\(title), played out" : "Mark \(title) played out")
+        .accessibilityHint(done ? "" : "Tells the sender you played it out")
+    }
+}
+
 struct StatusTag: View {
     let track: CrateTrack
     var body: some View {
