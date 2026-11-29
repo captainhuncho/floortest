@@ -5,29 +5,23 @@ import { isProtectedHandle } from "@/lib/identity";
 import { RESERVED_HANDLES } from "@/lib/plans";
 import { allow, requestIp } from "@/lib/ratelimit";
 import { BOT_MESSAGE, passedTurnstile } from "@/lib/turnstile";
-import { normalEmail } from "@/lib/email-normal";
+import { addToWaitlist, waitlistEmail } from "@/lib/waitlist";
+import { isWaitlistRole } from "@/lib/waitlist-roles";
 
 export type WaitlistState = { ok?: boolean; error?: string } | undefined;
 
 /** Public "request an invite". Quiet about duplicates so it can't be used to probe who's on the list. */
 export async function joinWaitlist(_: WaitlistState, form: FormData): Promise<WaitlistState> {
   if (String(form.get("website") || "")) return { ok: true }; // bots fill the hidden field
-  const email = normalEmail(String(form.get("email") || "")).slice(0, 200);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email." };
+  const email = waitlistEmail(form.get("email") || "");
+  if (!email) return { error: "Enter a valid email." };
   if (!(await allow("waitlist_ip", await requestIp(), 5, 3_600_000))) return { error: "Too many tries from this connection. Try again in an hour." };
   if (!(await passedTurnstile(form.get("cf-turnstile-response"), await requestIp(), "waitlist"))) return { error: BOT_MESSAGE };
-  const str = (k: string, max: number) => String(form.get(k) || "").trim().slice(0, max);
-  await q.run(
-    "INSERT INTO waitlist (email, name, role, link, note, handle, source, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (email) DO NOTHING",
-    email,
-    str("name", 100),
-    str("role", 40),
-    str("link", 200),
-    str("note", 500),
-    cleanHandle(str("handle", 40)),
-    str("source", 200),
-    Date.now(),
-  );
+  const str = (k: string) => String(form.get(k) || "");
+  // The shared insert (src/lib/waitlist.ts) trims and cuts each field to the same lengths as before.
+  // A role outside the form's choices is stored as none (board #186), the same rule as the app.
+  const role = str("role");
+  await addToWaitlist({ email, name: str("name"), role: isWaitlistRole(role) ? role : "", link: str("link"), note: str("note"), handle: str("handle"), source: str("source") });
   return { ok: true };
 }
 

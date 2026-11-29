@@ -23,6 +23,8 @@ struct MainTabView<Floor: View>: View {
         .tint(Color.cueLimeText)
         .toolbarBackground(Color.boothPanel, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        // Leaving the menu (signed out, or a refused refresh) stops the sound and clears the lock screen.
+        .onDisappear { player.stop() }
         .task {
             player.listenReporter = { trackID, event in
                 _ = try? await session.access {
@@ -35,7 +37,8 @@ struct MainTabView<Floor: View>: View {
     @ViewBuilder private func content(_ item: AppTab) -> some View {
         switch item {
         case .floor: floor
-        case .collections: NavigationStack { PlaceholderView(title: "Collections", icon: "books.vertical").toolbar { TopRightButtons() } }
+        case .collections: NavigationStack { CollectionsView().toolbar { TopRightButtons() } }
+        // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
         case .queue: NavigationStack { QueueView(player: player).toolbar { TopRightButtons() } }
         case .prepare: NavigationStack { PrepareSendView().toolbar { TopRightButtons() } }
         }

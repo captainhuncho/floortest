@@ -9,6 +9,14 @@
 		A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* FloorTestNativeApp.swift */; };
 		A10000000000000000000002 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* APIClient.swift */; };
 		A10000000000000000000004 /* TermsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* TermsView.swift */; };
+		A10000000000000000000012 /* HumanCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* HumanCheckView.swift */; };
+		A100000000000000000000B1 /* WelcomeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000B1 /* WelcomeBack.swift */; };
+		A100000000000000000000B2 /* WelcomeBackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000B2 /* WelcomeBackView.swift */; };
+		A1000000000000000000001A /* CreateAccountSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001A /* CreateAccountSheet.swift */; };
+		A100000000000000000000C1 /* SignInChoicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C1 /* SignInChoicesView.swift */; };
+		A100000000000000000000C2 /* AuthenticatorCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C2 /* AuthenticatorCodeView.swift */; };
+		A100000000000000000000C3 /* EmailCodeEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C3 /* EmailCodeEntryView.swift */; };
+		A100000000000000000000C4 /* EnterCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000C4 /* EnterCodeView.swift */; };
 		A1000000000000000000000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* Assets.xcassets */; };
 		A1000000000000000000000C /* SentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* SentView.swift */; };
 		A1000000000000000000000D /* ReceiptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* ReceiptView.swift */; };
@@ -19,12 +27,15 @@
 		A10000000000000000000008 /* PlayerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* PlayerStore.swift */; };
 		A10000000000000000000009 /* FloorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* FloorView.swift */; };
 		A1000000000000000000000E /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* MainTabView.swift */; };
-		A1000000000000000000000F /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* QueueView.swift */; };
 		A10000000000000000000010 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* SettingsView.swift */; };
-		A10000000000000000000011 /* QueueDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* QueueDeck.swift */; };
 		A10000000000000000000013 /* AppMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* AppMenu.swift */; };
 		A10000000000000000000014 /* PlaceholderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* PlaceholderView.swift */; };
 		A10000000000000000000015 /* PrepareSendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* PrepareSendView.swift */; };
+		A10000000000000000000017 /* Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* Collections.swift */; };
+		A10000000000000000000018 /* CollectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* CollectionsView.swift */; };
+		A10000000000000000000019 /* CollectionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* CollectionDetailView.swift */; };
+		A1000000000000000000000F /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* QueueView.swift */; };
+		A10000000000000000000011 /* QueueDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* QueueDeck.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,14 +51,25 @@
 		A20000000000000000000008 /* PlayerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* FloorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorView.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* TermsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TermsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000012 /* HumanCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanCheckView.swift; sourceTree = "<group>"; };
+		A200000000000000000000B1 /* WelcomeBack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeBack.swift; sourceTree = "<group>"; };
+		A200000000000000000000B2 /* WelcomeBackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeBackView.swift; sourceTree = "<group>"; };
+		A2000000000000000000001A /* CreateAccountSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateAccountSheet.swift; sourceTree = "<group>"; };
+		A200000000000000000000C1 /* SignInChoicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInChoicesView.swift; sourceTree = "<group>"; };
+		A200000000000000000000C2 /* AuthenticatorCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticatorCodeView.swift; sourceTree = "<group>"; };
+		A200000000000000000000C3 /* EmailCodeEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailCodeEntryView.swift; sourceTree = "<group>"; };
+		A200000000000000000000C4 /* EnterCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnterCodeView.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* FloorTest Native.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "FloorTest Native.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000E /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
-		A2000000000000000000000F /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
 		A20000000000000000000010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
-		A20000000000000000000011 /* QueueDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueDeck.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* AppMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMenu.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* PlaceholderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceholderView.swift; sourceTree = "<group>"; };
 		A20000000000000000000015 /* PrepareSendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrepareSendView.swift; sourceTree = "<group>"; };
+		A20000000000000000000017 /* Collections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Collections.swift; sourceTree = "<group>"; };
+		A20000000000000000000018 /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000019 /* CollectionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionDetailView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000F /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
+		A20000000000000000000011 /* QueueDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueDeck.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,6 +91,14 @@
 				A20000000000000000000001 /* FloorTestNativeApp.swift */,
 				A20000000000000000000002 /* APIClient.swift */,
 				A20000000000000000000004 /* TermsView.swift */,
+				A20000000000000000000012 /* HumanCheckView.swift */,
+				A200000000000000000000B1 /* WelcomeBack.swift */,
+				A200000000000000000000B2 /* WelcomeBackView.swift */,
+				A2000000000000000000001A /* CreateAccountSheet.swift */,
+				A200000000000000000000C1 /* SignInChoicesView.swift */,
+				A200000000000000000000C2 /* AuthenticatorCodeView.swift */,
+				A200000000000000000000C3 /* EmailCodeEntryView.swift */,
+				A200000000000000000000C4 /* EnterCodeView.swift */,
 				A20000000000000000000005 /* Theme.swift */,
 				A2000000000000000000000C /* SentView.swift */,
 				A2000000000000000000000D /* ReceiptView.swift */,
@@ -79,12 +109,15 @@
 				A20000000000000000000008 /* PlayerStore.swift */,
 				A20000000000000000000009 /* FloorView.swift */,
 				A2000000000000000000000E /* MainTabView.swift */,
-				A2000000000000000000000F /* QueueView.swift */,
 				A20000000000000000000010 /* SettingsView.swift */,
-				A20000000000000000000011 /* QueueDeck.swift */,
 				A20000000000000000000013 /* AppMenu.swift */,
 				A20000000000000000000014 /* PlaceholderView.swift */,
 				A20000000000000000000015 /* PrepareSendView.swift */,
+				A20000000000000000000017 /* Collections.swift */,
+				A20000000000000000000018 /* CollectionsView.swift */,
+				A20000000000000000000019 /* CollectionDetailView.swift */,
+				A2000000000000000000000F /* QueueView.swift */,
+				A20000000000000000000011 /* QueueDeck.swift */,
 			);
 			path = FloorTestNative;
 			sourceTree = "<group>";
@@ -149,6 +182,14 @@
 				A10000000000000000000001 /* FloorTestNativeApp.swift in Sources */,
 				A10000000000000000000002 /* APIClient.swift in Sources */,
 				A10000000000000000000004 /* TermsView.swift in Sources */,
+				A10000000000000000000012 /* HumanCheckView.swift in Sources */,
+				A100000000000000000000B1 /* WelcomeBack.swift in Sources */,
+				A100000000000000000000B2 /* WelcomeBackView.swift in Sources */,
+				A1000000000000000000001A /* CreateAccountSheet.swift in Sources */,
+				A100000000000000000000C1 /* SignInChoicesView.swift in Sources */,
+				A100000000000000000000C2 /* AuthenticatorCodeView.swift in Sources */,
+				A100000000000000000000C3 /* EmailCodeEntryView.swift in Sources */,
+				A100000000000000000000C4 /* EnterCodeView.swift in Sources */,
 				A10000000000000000000005 /* Theme.swift in Sources */,
 				A1000000000000000000000C /* SentView.swift in Sources */,
 				A1000000000000000000000D /* ReceiptView.swift in Sources */,
@@ -158,12 +199,15 @@
 				A10000000000000000000008 /* PlayerStore.swift in Sources */,
 				A10000000000000000000009 /* FloorView.swift in Sources */,
 				A1000000000000000000000E /* MainTabView.swift in Sources */,
-				A1000000000000000000000F /* QueueView.swift in Sources */,
 				A10000000000000000000010 /* SettingsView.swift in Sources */,
-				A10000000000000000000011 /* QueueDeck.swift in Sources */,
 				A10000000000000000000013 /* AppMenu.swift in Sources */,
 				A10000000000000000000014 /* PlaceholderView.swift in Sources */,
 				A10000000000000000000015 /* PrepareSendView.swift in Sources */,
+				A10000000000000000000017 /* Collections.swift in Sources */,
+				A10000000000000000000018 /* CollectionsView.swift in Sources */,
+				A10000000000000000000019 /* CollectionDetailView.swift in Sources */,
+				A1000000000000000000000F /* QueueView.swift in Sources */,
+				A10000000000000000000011 /* QueueDeck.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

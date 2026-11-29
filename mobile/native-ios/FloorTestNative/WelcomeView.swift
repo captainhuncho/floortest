@@ -22,42 +22,72 @@ enum WelcomeStory {
     static let chapterSeconds: Double = 6
 }
 
-/// Signed out: the story first, then Log in. "Claim your link" opens the website's sign-up in Safari (no sign-in
-/// token in the link) until sign-up works in the app.
+/// Signed out (owner, 27 Nov): the start screen first. "I have an account" opens the sign-in choices; "Create an
+/// account" plays the intro story, then the start screen opens its sheet with the website's sign-up and waitlist in
+/// Safari (no sign-in token in a link). Back walks the same way home (SignedOutStep).
 struct SignedOutView: View {
-    @State private var signingIn = false
+    @State private var step = SignedOutStep.start(sheet: false)
     var body: some View {
-        if signingIn {
-            SignInView(onBack: { signingIn = false })
-        } else {
-            WelcomeView(onLogIn: { signingIn = true })
+        switch step {
+        case .start(let sheet):
+            WelcomeView(mode: .start, opensSheet: sheet,
+                        onLogIn: { go(.haveAccount) }, onCreate: { go(.createAccount) })
+        case .intro:
+            WelcomeView(mode: .intro, onDone: { go(.introDone) })
+        case .choices:
+            SignInChoicesView(onBack: { go(.back) }, onPassword: { go(.password) }, onEmailCode: { go(.emailCode) })
+        case .password: SignInView(onBack: { go(.back) })
+        case .emailCode: EmailCodeSignIn(onBack: { go(.back) })
         }
     }
+
+    private func go(_ action: SignedOutStep.Action) { step = step.after(action) }
 }
 
+/// `.start`: the start screen alone (Create an account, I have an account, the legal sentence). `.intro`: the story's
+/// chapters; reaching the end, or Skip, calls `onDone`.
 struct WelcomeView: View {
-    let onLogIn: () -> Void
+    enum Mode { case start, intro }
+    let mode: Mode
+    var opensSheet = false
+    var onLogIn: () -> Void = {}
+    var onCreate: () -> Void = {}
+    var onDone: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.openURL) private var openURL
+    /// VoiceOver moves to the new chapter's words after Next or Skip, so it reads on instead of staying on the button.
+    @AccessibilityFocusState private var wordsFocused: Bool
     @State private var at = 0
     @State private var progress = 0.0
     @State private var stopped = false
     @State private var held = false
     @State private var keep: Bool?
     @State private var pressedAt: Date?
+    @State private var creating = false
     private let tick = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     private var count: Int { WelcomeStory.chapters.count }
     private var end: Bool { at >= count }
     private var chapter: StoryChapter { end ? WelcomeStory.end : WelcomeStory.chapters[at] }
+
+    init(mode: Mode, opensSheet: Bool = false, onLogIn: @escaping () -> Void = {}, onCreate: @escaping () -> Void = {},
+         onDone: @escaping () -> Void = {}) {
+        self.mode = mode
+        self.opensSheet = opensSheet
+        self.onLogIn = onLogIn
+        self.onCreate = onCreate
+        self.onDone = onDone
+        _at = State(initialValue: mode == .start ? WelcomeStory.chapters.count : 0)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The header and the Example row stop at xxLarge, as they did before, so the story's words get the room.
             header
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            StoryBars(count: count, at: at, progress: progress)
-                .padding(.top, 20)
+            if mode == .intro {
+                StoryBars(count: count, at: at, progress: progress)
+                    .padding(.top, 20)
+            }
             if !end {
                 HStack {
                     Eyebrow("Example")
@@ -84,6 +114,9 @@ struct WelcomeView: View {
                             .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
                             .onTapGesture { if !end, at != 3 { next() } }
+                        // At large text the sentence scrolls with the chapter so it is never cut; only the two
+                        // buttons stay pinned.
+                        if end { LegalLineText().padding(.top, 16) }
                     }
                     .padding(.bottom, 24)
                 }
@@ -111,6 +144,8 @@ struct WelcomeView: View {
         .background(Color.boothBlack.ignoresSafeArea())
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: at)
         .onReceive(tick) { _ in advanceClock() }
+        .sheet(isPresented: $creating) { CreateAccountSheet() }
+        .onAppear { if opensSheet { creating = true } }
     }
 
     /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).
@@ -126,28 +161,16 @@ struct WelcomeView: View {
         .transition(.opacity)
         .padding(.top, 20)
         .accessibilityElement(children: .combine)
+        .accessibilityFocused($wordsFocused)
     }
 
+    /// The logo only: Log in waits on the start screen at the end of the story.
     private var header: some View {
         HStack(spacing: 8) {
             Logo()
             Spacer(minLength: 8)
-            // Narrow phones (320 pt) drop the lead-in so the logo and Log in never overlap.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Text("Already have a link?").font(.footnote).foregroundStyle(Color.faint)
-                    logInButton
-                }
-                logInButton
-            }
         }
-    }
-
-    private var logInButton: some View {
-        Button("Log in", action: onLogIn)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.cueLimeText)
-            .frame(minHeight: 44)
+        .frame(minHeight: 44)
     }
 
     @ViewBuilder private var scene: some View {
@@ -163,14 +186,15 @@ struct WelcomeView: View {
     @ViewBuilder private var buttons: some View {
         VStack(spacing: 12) {
             if end {
-                Button("Claim your link") { openURL(APIClient.shared.signupURL) }
+                Button("Create an account", action: onCreate)
                     .buttonStyle(FloorButtonStyle(prominent: true))
-                Button("I already have one", action: onLogIn)
+                Button("I have an account", action: onLogIn)
                     .buttonStyle(FloorButtonStyle(prominent: false))
+                if !large { LegalLineText() }
             } else {
-                Button("Next", action: next)
+                Button("Next") { next(); focusWords() }
                     .buttonStyle(FloorButtonStyle(prominent: false))
-                Button("Skip to the end") { go(to: count) }
+                Button("Skip to the end") { go(to: count); focusWords() }
                     .font(.subheadline)
                     .foregroundStyle(Color.mute)
                     .frame(minHeight: 44)
@@ -204,9 +228,50 @@ struct WelcomeView: View {
 
     private func next() { go(to: min(at + 1, count)) }
 
+    /// After the new chapter renders (its words get a new identity), hand VoiceOver focus to them.
+    private func focusWords() {
+        Task { @MainActor in wordsFocused = true }
+    }
+
     private func go(to n: Int) {
+        // The intro hands over at its end; only the start screen shows the end state.
+        if mode == .intro, n >= count { onDone(); return }
         at = n
         progress = 0
+    }
+}
+
+/// The owner's acceptance sentence (LegalLine), centred under the start screen's buttons. Terms and Privacy Policy
+/// open in Safari; VoiceOver reads it as one sentence with an action for each page.
+private struct LegalLineText: View {
+    @Environment(\.openURL) private var openURL
+
+    private var terms: URL { APIClient.shared.websiteURL(.terms) }
+    private var privacy: URL { APIClient.shared.websiteURL(.privacy) }
+
+    private var line: AttributedString {
+        var line = LegalLine.attributed(terms: terms, privacy: privacy)
+        for run in line.runs where run.link != nil {
+            line[run.range].foregroundColor = .cueLimeText
+            line[run.range].font = .footnote.weight(.semibold)
+        }
+        return line
+    }
+
+    var body: some View {
+        Text(line)
+            .font(.footnote)
+            .foregroundStyle(Color.mute)
+            .tint(.cueLimeText)
+            .multilineTextAlignment(.center)
+            .lineSpacing(6)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.top, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(LegalLine.text)
+            .accessibilityAction(named: "Open Terms") { openURL(terms) }
+            .accessibilityAction(named: "Open Privacy Policy") { openURL(privacy) }
     }
 }
 

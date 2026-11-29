@@ -69,7 +69,7 @@ export async function dataFor(email: string) {
   );
   const messages = await q.all<Record<string, unknown>>("SELECT topic, message, created_at FROM contact_messages WHERE lower(email) = ? ORDER BY created_at", e);
   const emails = await q.all<Record<string, unknown>>("SELECT subject, status, created_at FROM outbox WHERE lower(to_email) = ? ORDER BY created_at", e);
-  const waitlist = await q.get<Record<string, unknown>>("SELECT email, handle, created_at, invited_at FROM waitlist WHERE lower(email) = ?", e);
+  const waitlist = await q.get<Record<string, unknown>>("SELECT email, name, role, link, handle, created_at, invited_at FROM waitlist WHERE lower(email) = ?", e);
   const reopenAlerts = await q.all<Record<string, unknown>>(
     "SELECT u.handle AS link, r.created_at, r.sent_at FROM reopen_alerts r JOIN users u ON u.id = r.user_id WHERE lower(r.email) = ? ORDER BY r.created_at",
     e,

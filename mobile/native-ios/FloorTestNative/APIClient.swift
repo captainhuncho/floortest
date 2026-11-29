@@ -35,6 +35,10 @@ enum FloorTestError: LocalizedError, Equatable {
     case termsChanged(String)
     /// Log in answered { needsCode: true }: two-step is on, so the authenticator code field shows.
     case needsCode(String)
+    /// Log in answered { needsHuman: true } after too many wrong tries: the app offers the check once.
+    case needsHuman
+    /// The emailed code was right and two-step is on: { needsCode: true, ticket } carries on to the authenticator code.
+    case needsTicketCode(String, ticket: String)
 
     var errorDescription: String? {
         switch self {
@@ -44,6 +48,8 @@ enum FloorTestError: LocalizedError, Equatable {
         case .termsNeeded: "Accept the Terms to keep using FloorTest."
         case .termsChanged(let message): message
         case .needsCode(let message): message
+        case .needsHuman: APIClient.tooManyTriesMessage
+        case .needsTicketCode(let message, _): message
         }
     }
 }
@@ -52,6 +58,8 @@ private struct APIProblem: Decodable {
     let error: String?
     let termsNeeded: Bool?
     let needsCode: Bool?
+    let needsHuman: Bool?
+    let ticket: String?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -68,15 +76,50 @@ actor APIClient {
     private let session: URLSession
     private let baseURL: URL
 
-    init(session: URLSession = .shared, baseURL: URL? = nil) {
+    /// Shown when the check is closed, or still asked for after the one retry.
+    static let tooManyTriesMessage = "Too many wrong tries. Wait 15 minutes, then try again, or reset your password."
+
+    /// The API's session keeps nothing: no URL cache in memory or on disk, so no track list, name or email outlives the
+    /// call. The sign-in itself lives only in the Keychain.
+    static func uncachedSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }
+
+    init(session: URLSession = APIClient.uncachedSession(), baseURL: URL? = nil) {
         self.session = session
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
     }
 
-    func login(email: String, password: String, code: String?) async throws -> AppTokens {
+    func login(email: String, password: String, code: String?, humanToken: String? = nil) async throws -> AppTokens {
         var body = ["email": email, "password": password, "device": "FloorTest native iPhone"]
         if let code, !code.isEmpty { body["code"] = code }
+        if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
         return try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
+    }
+
+    /// Emailed-code sign-in, step 1 (#151): the server emails a code if the email has an account and answers the same
+    /// either way. The pass proves this install asked; it goes back with the code.
+    func requestLoginCode(email: String, deviceId: String, humanToken: String? = nil) async throws -> String {
+        struct Pass: Decodable { let pass: String }
+        var body = ["email": email, "deviceId": deviceId]
+        if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
+        let answer: Pass = try await send("/api/v1/auth/code", method: "POST", body: body, token: nil)
+        return answer.pass
+    }
+
+    /// Emailed-code sign-in, step 2. With two-step on this throws `needsTicketCode`, and `verifyLoginTicket` follows.
+    func verifyLoginCode(email: String, deviceId: String, pass: String, code: String) async throws -> AppTokens {
+        let body = ["email": email, "deviceId": deviceId, "pass": pass, "code": code, "device": "FloorTest native iPhone"]
+        return try await send("/api/v1/auth/code/verify", method: "POST", body: body, token: nil)
+    }
+
+    /// The authenticator code after the emailed one, on the server's short-lived ticket.
+    func verifyLoginTicket(_ ticket: String, code: String) async throws -> AppTokens {
+        let body = ["ticket": ticket, "code": code, "device": "FloorTest native iPhone"]
+        return try await send("/api/v1/auth/code/verify", method: "POST", body: body, token: nil)
     }
 
     /// A 401 here means the sign-in chain is over (expired, revoked or reused): the caller signs out.
@@ -101,6 +144,18 @@ actor APIClient {
         struct Sends: Decodable { let sends: [SentTrack] }
         let sends: Sends = try await send("/api/v1/sends", method: "GET", body: Optional<String>.none, token: token)
         return sends.sends
+    }
+
+    /// Your collections (GET /api/v1/collections). Read-only.
+    func collections(token: String) async throws -> [CollectionSummary] {
+        struct List: Decodable { let collections: [CollectionSummary] }
+        let list: List = try await send("/api/v1/collections", method: "GET", body: Optional<String>.none, token: token)
+        return list.collections
+    }
+
+    /// One of your collections and its tracks (GET /api/v1/collections/[id]). Read-only.
+    func collection(id: Int, token: String) async throws -> CollectionDetail {
+        try await send("/api/v1/collections/\(id)", method: "GET", body: Optional<String>.none, token: token)
     }
 
     func decide(trackID: Int, decision: String, token: String) async throws {
@@ -130,6 +185,14 @@ actor APIClient {
     /// The website's sign-up, opened in Safari from the welcome story. Built from the server address only: nothing
     /// from the person or their sign-in goes in it.
     nonisolated var signupURL: URL { websiteURL(.signup) }
+    /// The page that runs the human check inside the app's sheet. Fixed, with no query.
+    nonisolated var humanCheckURL: URL {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = baseURL.host ?? "floortest.app"
+        c.path = HumanCheck.path
+        return c.url!
+    }
 
     /// Website pages the app opens in Safari. A fixed list, so nothing from the person or their sign-in goes in a link.
     enum WebsitePage: String, CaseIterable, Sendable {
@@ -137,15 +200,26 @@ actor APIClient {
         case forgot = "/forgot"
         case terms = "/terms"
         case privacy = "/privacy"
+        /// The home page's waitlist form.
+        case waitlist = "/"
+
+        /// A fixed part after # for the pages that need one. A constant here, never anything from the person.
+        var fragment: String? { self == .waitlist ? "waitlist" : nil }
     }
 
-    /// https, the server's host, the page's path; no query, no fragment.
+    /// https, the server's host, the page's path and its fixed fragment, if any; no query.
     nonisolated func websiteURL(_ page: WebsitePage) -> URL {
         var c = URLComponents()
         c.scheme = "https"
         c.host = baseURL.host ?? "floortest.app"
         c.path = page.rawValue
+        c.fragment = page.fragment
         return c.url!
+    }
+
+    /// Who's signed in (GET /api/v1/me). A short wait: the Welcome back screen is skipped rather than held up.
+    func me(token: String) async throws -> Me {
+        try await send("/api/v1/me", method: "GET", body: Optional<String>.none, token: token, timeout: 8)
     }
 
     func terms(token: String) async throws -> TermsStatus {
@@ -183,7 +257,9 @@ actor APIClient {
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
             let message = problem?.error ?? "FloorTest could not complete that request."
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
+            if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
+            if problem?.needsHuman == true { throw FloorTestError.needsHuman }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
@@ -217,18 +293,36 @@ actor SessionCore {
 
     /// Picks up the saved sign-in. Offline or a server error keeps it; only a refused refresh signs out.
     func restore() async {
-        guard tokens == nil else { return }
-        let saved: AppTokens?
-        do { saved = try store.load() } catch { store.clear(); return }
-        guard let saved else { return }
-        tokens = saved
-        _ = try? await refreshOnce(from: saved)
+        guard loadSaved() else { return }
+        await refreshSaved()
     }
 
-    func signIn(email: String, password: String, code: String?) async throws {
+    /// The launch's first step, from the Keychain only (no network), so the app knows straight away whether to open
+    /// the Floor or the start screen. True when a saved sign-in was picked up.
+    @discardableResult
+    func loadSaved() -> Bool {
+        guard tokens == nil else { return true }
+        let saved: AppTokens?
+        do { saved = try store.load() } catch { store.clear(); return false }
+        guard let saved else { return false }
+        tokens = saved
+        return true
+    }
+
+    /// The launch's second step, behind the Floor: one refresh. A refused refresh signs out; offline keeps it.
+    func refreshSaved() async {
+        guard let current = tokens else { return }
+        _ = try? await refreshOnce(from: current)
+    }
+
+    func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async throws {
+        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken))
+    }
+
+    /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in.
+    func adopt(_ fresh: AppTokens) throws {
         generation += 1
         refreshing = nil
-        let fresh = try await api.login(email: email, password: password, code: code)
         try store.save(fresh)
         tokens = fresh
     }
@@ -399,5 +493,189 @@ enum Receipt {
         if sends.isEmpty { return "0 tracks sent" }
         let heard = sends.filter { $0.listenedAt != nil }.count
         return "\(sends.count) track\(sends.count == 1 ? "" : "s") sent · \(heard) listened to"
+    }
+}
+
+/// The in-app human check's rules, kept here so tests reach them without a web view.
+enum HumanCheck {
+    static let path = "/app/human-check"
+    /// The name the page posts the solved check to.
+    static let handlerName = "floortestHumanCheck"
+    static let maxTokenLength = 2048
+    /// Cloudflare runs the check itself from this host; every other place stays closed.
+    static let checkHost = "challenges.cloudflare.com"
+
+    /// Only our page (main frame, our host) may hand back a token, and only a short plain string.
+    static func token(
+        from body: Any, isMainFrame: Bool, originProtocol: String, originHost: String?, apiHost: String?
+    ) -> String? {
+        guard isMainFrame, originProtocol == "https", let apiHost, originHost == apiHost,
+              let token = body as? String, !token.isEmpty, token.count <= maxTokenLength else { return nil }
+        return token
+    }
+
+    /// The sheet may load only our page's host and Cloudflare's check, over https. Cloudflare's frames inside the
+    /// page also start as about:blank or about:srcdoc (its docs for web views), so frames, never the page itself,
+    /// may load those, with or without an extra part.
+    static func allowsNavigation(to url: URL?, isMainFrame: Bool, apiHost: String?) -> Bool {
+        guard let url else { return false }
+        if url.scheme == "https", let host = url.host { return host == apiHost || host == checkHost }
+        if url.absoluteString == "about:blank" { return true }
+        return !isMainFrame && isBlankFrame(url)
+    }
+
+    /// about:blank or about:srcdoc, optionally followed by ? or #.
+    private static func isBlankFrame(_ url: URL) -> Bool {
+        guard url.scheme == "about" else { return false }
+        let rest = url.absoluteString.dropFirst("about:".count)
+        return ["blank", "srcdoc"].contains { rest == $0 || rest.hasPrefix($0 + "?") || rest.hasPrefix($0 + "#") }
+    }
+}
+
+/// One check per sign-in: if the server still asks after the retry, the wait message shows instead.
+struct HumanCheckGate: Equatable {
+    private(set) var offered = false
+
+    /// true: open the check now. false: it was already offered for this sign-in, so show the wait message.
+    mutating func offer() -> Bool {
+        defer { offered = true }
+        return !offered
+    }
+
+    /// A new sign-in (the person changed the email or password, or signed in fine) starts fresh.
+    mutating func reset() { offered = false }
+}
+
+/// The sentence under the start screen's buttons (owner, 27 Nov), word for word. Legal wording is the owner's:
+/// change it only on his word. "Terms" and "Privacy Policy" link to the website's pages.
+enum LegalLine {
+    static let text = "By continuing, you acknowledge and confirm that you've read and accepted our Terms and Privacy Policy."
+
+    static func attributed(terms: URL, privacy: URL) -> AttributedString {
+        var line = AttributedString(text)
+        if let r = line.range(of: "Terms") { line[r].link = terms }
+        if let r = line.range(of: "Privacy Policy") { line[r].link = privacy }
+        return line
+    }
+}
+
+/// The ways in behind "I have an account" (owner, 27 Nov), in his order. Apple and Google are placeholders until
+/// his developer setup is done (no SDK, no entitlement, no server work); passkeys wait for phase 2 (#147).
+enum SignInChoice: CaseIterable, Identifiable {
+    // Google is left out of the app (owner, 27 Nov).
+    case apple, password, emailCode, passkey
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .apple: "Sign in with Apple"
+        case .password: "Sign in with Email"
+        case .emailCode: "Sign in with a code"
+        case .passkey: "Sign in with Passkey"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .apple: "apple.logo"
+        case .password: "envelope"
+        case .emailCode: "number"
+        case .passkey: "person.badge.key"
+        }
+    }
+    /// The pill on a row that can't be used yet; nil means the row works.
+    var pill: String? {
+        switch self {
+        case .apple: "Soon"
+        case .passkey: "Phase 2"
+        case .password, .emailCode: nil
+        }
+    }
+    var available: Bool { pill == nil }
+}
+
+/// The second step after the password when two-step is on (#149): the 6-digit code from an authenticator app, or
+/// one of the account's recovery codes (ten letters and digits, issued as "abcde-fghjk"). The server takes either.
+enum AuthenticatorCode {
+    static let length = 6
+    static let recoveryLength = 10
+
+    /// Authenticator code: ASCII digits only, at most six, so a pasted "123 456" still works.
+    /// Recovery code: ASCII letters and digits, lower-cased, at most ten, shown with the dash after five.
+    static func clean(_ raw: String, recovery: Bool = false) -> String {
+        guard recovery else { return String(raw.filter { $0.isASCII && $0.isNumber }.prefix(length)) }
+        let kept = raw.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(recoveryLength)
+        return kept.count > 5 ? "\(kept.prefix(5))-\(kept.dropFirst(5))" : String(kept)
+    }
+
+    static func isComplete(_ code: String, recovery: Bool = false) -> Bool {
+        clean(code, recovery: recovery) == code && code.count == (recovery ? recoveryLength + 1 : length)
+    }
+}
+
+/// This install's id for emailed-code sign-in: 32 letters and digits, made once and kept on this phone. A code can
+/// only be used by the install that asked for it. It names no person and is not used for anything else.
+enum InstallID {
+    static let key = "floortest.installID"
+
+    static func current(_ defaults: UserDefaults = .standard) -> String {
+        if let saved = defaults.string(forKey: key), isValid(saved) { return saved }
+        let fresh = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        defaults.set(fresh, forKey: key)
+        return fresh
+    }
+
+    /// The server's rule: exactly 32 of A–Z, a–z, 0–9, "_" and "-".
+    static func isValid(_ id: String) -> Bool {
+        id.count == 32 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+}
+
+/// "Send a new code" waits 30 seconds after each send, so a slow email isn't answered with a second one.
+enum CodeResend {
+    static let wait: TimeInterval = 30
+
+    /// Whole seconds until a new code may be asked for; 0 means now.
+    static func secondsLeft(sentAt: Date, now: Date) -> Int {
+        max(0, Int((wait - now.timeIntervalSince(sentAt)).rounded(.up)))
+    }
+}
+
+/// Which screen the app shows (owner, 27 Nov). Signed out: the start screen and its flow. Signed in: Terms when the
+/// server asks, Welcome back on a cold launch with a saved sign-in, the intro once after a first sign-in on this
+/// phone, then the Floor. Welcome back and the intro never meet: one is a cold launch, the other a fresh sign-in.
+/// Which screen the app shows (owner, 27 Nov). Until the Keychain has been read: the launch view, matching the iOS
+/// launch screen. A saved sign-in opens the Floor straight away, with no story and no greeting. Terms come before
+/// anything signed in; Welcome back shows once, only after a sign-in made on this screen.
+enum AppScreen: Equatable {
+    case launching, signedOut, terms, welcomeBack, floor
+
+    static func pick(launched: Bool, signedIn: Bool, termsNeeded: Bool, welcomeBack: Bool) -> AppScreen {
+        if !launched { return .launching }
+        if !signedIn { return .signedOut }
+        if termsNeeded { return .terms }
+        if welcomeBack { return .welcomeBack }
+        return .floor
+    }
+}
+
+/// Signed out (owner, 27 Nov): the start screen first. "I have an account" goes to the sign-in choices; "Create an
+/// account" plays the story, then the start screen opens its sheet to choose how to create the account (invite
+/// sign-up or the waitlist, on the website). Back walks the same way home.
+enum SignedOutStep: Equatable {
+    case start(sheet: Bool), intro, choices, password, emailCode
+
+    enum Action { case haveAccount, createAccount, introDone, password, emailCode, back }
+
+    func after(_ action: Action) -> SignedOutStep {
+        switch (self, action) {
+        case (.start, .haveAccount): .choices
+        case (.start, .createAccount): .intro
+        case (.intro, .introDone): .start(sheet: true)
+        case (.choices, .password): .password
+        case (.choices, .emailCode): .emailCode
+        case (.choices, .back): .start(sheet: false)
+        case (.password, .back), (.emailCode, .back): .choices
+        default: self
+        }
     }
 }

@@ -1,33 +1,22 @@
 "use server";
 
-import { acceptInvite, acceptInviteForEmail, inviteBySecret, inviteForEmail } from "@/lib/account-members";
+import { acceptInvite, acceptInviteForEmail } from "@/lib/account-members";
 import { passwordStrength } from "@/lib/password-strength";
-import { isAccountType } from "@/lib/account-types";
 
-import { switchOn } from "@/lib/switches";
-import { handleHeld } from "@/lib/accounts";
 import { BOT_MESSAGE, turnstileVerdict } from "@/lib/turnstile";
-import { recordIncident } from "@/lib/incidents";
-import { isThrowawayEmail, SIGNUP_CAPS } from "@/lib/signup-guard";
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NEXT_COOKIE, safeNext, TEAM_INVITE_COOKIE } from "@/lib/next-path";
-import { termsVersion } from "@/lib/legal-sharing";
-import { currentTerms, recordAcceptance } from "@/lib/terms-record";
-import { termsPdfMail } from "@/lib/terms-mail";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { createPasswordReset, createSession, currentPerson, destroySession, hashPassword, setDesk, verifyPassword, upgradePasswordHash } from "@/lib/auth";
 import { now, q } from "@/lib/db";
 import { env } from "@/lib/env";
 import { afterResponse, APP_URL, sendMail } from "@/lib/mail";
-import { RESERVED_HANDLES } from "@/lib/plans";
-import { allow, claim, handBack, recentCount, record, requestIp } from "@/lib/ratelimit";
+import { allow, recentCount, record, requestIp } from "@/lib/ratelimit";
 import { afterRightPassword, claimTry, holdAnswer, loginLocked, passwordHold, recordLoginFailure } from "@/lib/login-limits";
 import { alertGuessedAccount } from "@/lib/login-alert";
 import { normalEmail } from "@/lib/email-normal";
-import { maskEmail } from "@/lib/mask-email";
-import { isProtectedHandle } from "@/lib/identity";
 import { sendWelcome } from "@/lib/onboarding";
 import { checkSecondFactor, finishSignIn, sendEmailVerification } from "@/lib/security";
 import { issueTicket, TICKET_MS, ticketUser, spendTicket } from "@/lib/two-step-ticket";
@@ -37,12 +26,13 @@ import { accountEmailAllowed } from "@/lib/email-budget";
 import { HUMAN_CHECK_AFTER, HUMAN_MESSAGE, humanCheck, recentFailures } from "@/lib/human-check";
 import { breachedError } from "@/lib/breached";
 import { resetWithLink } from "@/lib/password-reset";
-import { claimPersonalInvite, resolveInvite } from "@/lib/invites";
-import { revokeAllSessions } from "@/lib/sessions";
 import { checkPasskey, hasPasskey, secondStepOptions, signInOptions } from "@/lib/passkeys";
 import { guardTwoStep } from "@/lib/two-step-limits";
-import { restorable, signInAccountByEmail } from "@/lib/account-deletion";
-import { EMAIL_CEILING, emailRequestBlocked } from "@/lib/email-request-limits";
+import { restorable } from "@/lib/account-deletion";
+import { emailRequestBlocked } from "@/lib/email-request-limits";
+import { createAccount } from "@/lib/create-account";
+import { CODE_MS, DEVICE } from "@/lib/sign-in-code";
+import { checkLoginCode, CODE_TOO_LONG, confirmOnFirstCode, emailLoginCode, makePass } from "@/lib/login-code";
 
 const CHALLENGE = "floortest_2fa";
 /** Set by a share link: where to land after signing in or up (see `safeNext`). */
@@ -74,190 +64,11 @@ async function afterPassword(userId: number, how: "password" | "reset" | "email 
 export type FormState = { error?: string; ok?: boolean; challenge?: boolean; holdLeft?: number; holdFinal?: boolean } | undefined;
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-const SIGNUP_BUSY = "Sign-up is busy right now. Try again later.";
-const INVITE_TRIES_EMAIL = 5;
-const INVITE_TRIES_IP = 20;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Keeps "no such account" and "wrong password" equally slow, so timing doesn't reveal which emails exist.
 const DUMMY_HASH = hashPassword("timing-equaliser"); // a promise, made once; awaited where a missing account is checked
 
-const validTz = (tz: string) => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return tz;
-  } catch {
-    return "UTC";
-  }
-};
-
-/** The same answer whether the email or the link name is the problem, so sign-up never confirms who has an account. */
-const TAKEN = "We couldn't create an account with those details. If you already have one, log in or reset your password. Otherwise, try a different link name.";
-
-type NewAccount = { email: string; firstName: string; lastName: string; handle: string; name: string; passwordHash: string; verified: boolean };
-
-/**
- * Everything both sign-ups (password and Google) check and do once the person is known: the invite (unless sign-up
- * is open), terms, the link name, the rate limit, and creating the account with its Inbox. Returns the new id or an error.
- */
-async function createAccount(form: FormData, a: NewAccount, opts: { googleEmail?: boolean; unchecked?: boolean } = {}): Promise<{ id: number; teamAccount?: number } | { error: string }> {
-  if (form.get("agree") !== "on") return { error: "Please confirm you're 18 or over and agree to the Terms to create an account." };
-  const open = await switchOn("open_signup");
-  // The invite code is what proves the email while sign-up is closed, so wrong guesses are counted (per email and per
-  // connection) and stop well before a code could be found by trying.
-  const ip = await requestIp();
-  // A team invite link counts too: its masked address must not be guessable by trying emails (owner, 2 Nov).
-  if ((!open || form.get("team")) && ((await recentCount("invite_fail_email", a.email, HOUR)) >= INVITE_TRIES_EMAIL || (await recentCount("invite_fail_ip", ip, HOUR)) >= INVITE_TRIES_IP))
-    return { error: "Too many tries. Wait an hour, then use the sign-up link in your invite email." };
-  // Closed: only a personal Ops invite to this exact email, with its emailed code, opens an account (src/lib/invites.ts).
-  const invite = await resolveInvite(String(form.get("ref") || form.get("invite") || ""), a.email, open, { emailProven: opts.googleEmail });
-  // The code only ever went to that inbox, so using it proves the email.
-  if (!open && invite.valid) a.verified = true;
-  // A team invite sent to this email also opens sign-up during the beta (and proves the email: it came from the link).
-  // With Google the email is already proven, so a live invite sent to it counts even without the invite link here.
-  const team = (await teamInviteFor(form, a.email)) ?? (opts.googleEmail ? await inviteForEmail(a.email) : undefined);
-  if (team) a.verified = true;
-  // A live team invite typed with a different email: say which address it went to (masked), rather than creating an
-  // account that silently doesn't join the team.
-  const teamMiss = !team ? await liveTeamInvite(form) : undefined;
-  // Counted like a wrong invite code, so the masked hint can't be used to guess the full address.
-  if (teamMiss) {
-    await record("invite_fail_email", a.email);
-    await record("invite_fail_ip", ip);
-    return { error: `This invite went to ${maskEmail(teamMiss.email)}. Sign up with that email to join ${teamMiss.account_name}.` };
-  }
-  if (!open && !invite.valid && !team) {
-    await record("invite_fail_email", a.email);
-    await record("invite_fail_ip", ip);
-    return { error: "FloorTest is invite-only during the beta. Use the sign-up link in your invite email, with the email it went to." };
-  }
-  if (!a.firstName || !a.lastName || !a.email || !a.handle) return { error: "Fill in your first name, surname, username and email." };
-  if (!EMAIL.test(a.email)) return { error: "Enter a valid email." };
-  if (isThrowawayEmail(a.email)) return { error: "Use a permanent email address." };
-  if (!/^[a-z0-9][a-z0-9-_]{1,29}$/.test(a.handle)) return { error: "Link names use 2–30 letters, numbers, - or _." };
-  if (RESERVED_HANDLES.has(a.handle)) return { error: "That link name is reserved." };
-  if (await isProtectedHandle(a.handle)) return { error: "That name is protected for a well-known artist. If it's you, contact us and we'll set it up." };
-  if (!(await allow("signup_ip", ip, SIGNUP_CAPS.ipHour, HOUR))) return { error: "Too many sign-ups from this connection. Try again later." };
-  if (!(await allow("signup_ip_day", ip, SIGNUP_CAPS.ipDay, DAY))) return { error: "Too many sign-ups from this connection. Try again tomorrow." };
-  if (!(await allow("signup_all", "all", SIGNUP_CAPS.allHour, HOUR))) return { error: SIGNUP_BUSY };
-  // Never say whether an email has an account: the real owner gets a quiet heads-up instead (at most once a day), sent
-  // after the answer has gone back so how long it takes never shows the email has an account (sign-in audit M2).
-  const owner = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ?", a.email);
-  if (owner) {
-    afterResponse(async () => {
-      if (!(await allow("signup_exists_notice", a.email, 1, 24 * HOUR)) || !(await accountEmailAllowed())) return;
-      await sendMail({
-        userId: owner.id,
-        audience: "receiver",
-        to: a.email,
-        reserved: true,
-        subject: "Someone tried to sign up with your email",
-        body: `Hi ${owner.name.split(/\s+/)[0]},\n\nSomeone just tried to create a FloorTest account with this email address. You already have one, so nothing was created.\n\nIf it was you, log in here: ${APP_URL}/login (forgot your password? ${APP_URL}/forgot)\n\nIf it wasn't you, you don't need to do anything.\n\n— FloorTest`,
-      });
-    }, "[signup] existing-account notice failed");
-    return { error: TAKEN };
-  }
-  if ((await q.get("SELECT 1 FROM users WHERE handle = ?", a.handle)) || (await handleHeld(a.handle))) return { error: "That link is taken." };
-  // Read before the transaction: a second query inside it would wait on the transaction's own connection.
-  const terms = await termsVersion();
-  // The exact Terms text they tick, archived by its hash (Research brief, owner 15 Nov).
-  const accepted = await currentTerms();
-  // Taken last, just before the account is made, so junk attempts that fail any check above never use up the day's
-  // unchecked slots; and handed back below unless the account is made (Safety review of #535).
-  const slots = opts.unchecked ? await claimUncheckedSlots(ip) : [];
-  if (!slots) return { error: SIGNUP_BUSY };
-  let made = false;
-  try {
-    const created = await q.tx(async (db) => {
-      const u = (await db.get<{ id: number }>(
-        "INSERT INTO users (email, password_hash, name, first_name, last_name, handle, referred_by, invite_code, tz, signup_source, kind, terms_accepted_at, terms_version, notify_product, product_consent_at, notify_marketing, marketing_consent_at, email_verified_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
-        a.email,
-        a.passwordHash,
-        a.name,
-        a.firstName,
-        a.lastName,
-        a.handle,
-        invite.referrerId,
-        invite.valid ? invite.code : null,
-        validTz(String(form.get("tz") || "UTC")),
-        String(form.get("source") || "").trim().slice(0, 200),
-        isAccountType(form.get("kind")) ? form.get("kind") : null,
-        now(),
-        terms,
-        form.get("updates") === "on" ? 1 : 0,
-        form.get("updates") === "on" ? now() : null,
-        form.get("offers") === "on" ? 1 : 0,
-        form.get("offers") === "on" ? now() : null,
-        a.verified ? now() : null,
-        now(),
-      ))!;
-      // A personal invite is used once (owner, 5 Nov): marked here, in the same transaction, so two sign-ups racing on
-      // one code can't both get in, and deleting this account later never brings the invite back.
-      if (!(await claimPersonalInvite(db, invite.valid && invite.personal ? invite.code : null, a.email))) throw INVITE_GONE;
-      // A team invite is accepted in the same transaction (owner, 5 Nov: used once). When it is what let them in during
-      // the beta and a cancel, expiry or another accept landed first, the account rolls back; otherwise they just
-      // don't join.
-      let teamAccount: number | undefined;
-      if (team) {
-        const t = now();
-        const took = await db.get<{ account_id: number }>(
-          "UPDATE account_invites SET accepted_at = ? WHERE id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ? RETURNING account_id",
-          t, team.id, t,
-        );
-        if (took) {
-          await db.run(
-            "INSERT INTO account_members (account_id, user_id, role, invited_by, created_at) VALUES (?,?,?,(SELECT invited_by FROM account_invites WHERE id = ?),?) ON CONFLICT (account_id, user_id) DO NOTHING",
-            took.account_id, u.id, team.role, team.id, t,
-          );
-          teamAccount = took.account_id;
-        } else if (!open && !invite.valid) throw TEAM_GONE;
-      }
-      // The acceptance record, in the same transaction as the account: no account without its record.
-      const { row: acceptance } = await recordAcceptance({ userId: u.id, email: a.email }, a.name, accepted, db);
-      // No collection is made for them: each receiver names and creates their own (owner, 15 Oct; two in the beta).
-      return { id: u.id, teamAccount, acceptanceId: acceptance.id };
-    });
-    made = true;
-    // Their stamped copy of the Terms, right after sign-up.
-    afterResponse(() => termsPdfMail({ userId: created.id, email: a.email, name: a.name, acceptanceId: created.acceptanceId }), "[signup] terms copy failed; the queue will retry");
-    return created;
-  } catch (e) {
-    if (e === INVITE_GONE) return { error: "This invite has been used or has expired. Ask the person who invited you for a new one." };
-    if (e === TEAM_GONE) return { error: "This invite isn't valid any more. Ask the person who invited you for a new one." };
-    // Lost a race for the same email or link name.
-    if ((e as { code?: string })?.code === "23505") return { error: TAKEN };
-    throw e;
-  } finally {
-    // No account, whatever the reason (a spent invite, a lost race, an error): the unchecked slots go back.
-    if (!made && slots.length) await handBack(...slots).catch((err) => console.error("[signup] couldn't hand back unchecked slots", err));
-  }
-}
-
-/** Thrown inside the sign-up transaction when the personal invite was claimed first, so the account rolls back. */
-const INVITE_GONE = Symbol("invite gone");
-/** Thrown inside the sign-up transaction when the team invite that let them in was cancelled, expired or taken first. */
-const TEAM_GONE = Symbol("team invite gone");
-
 const fromForm = (form: FormData, k: string, max: number) => String(form.get(k) || "").trim().slice(0, max);
-
-/**
- * A sign-up the bot check let through unchecked: 2 a day per connection, 50 a day in all, and an incident (at most
- * hourly). Returns the two claimed slots (the caller hands them back if no account is made), or null when a cap
- * refuses; then the connection's slot, if claimed, is handed back at once.
- */
-async function claimUncheckedSlots(ip: string): Promise<number[] | null> {
-  if (await allow("signup_unchecked_alert", "all", 1, HOUR))
-    // A fault in the alert itself never blocks sign-up.
-    await recordIncident("server_error", "Sign-up ran without a working bot check; tight sign-up caps are on", `caps: ${SIGNUP_CAPS.openIpDay} a day per connection, ${SIGNUP_CAPS.openAllDay} a day in all`).catch((err) =>
-      console.error("[signup] couldn't record the unchecked sign-up incident", err),
-    );
-  const mine = await claim("signup_open_ip", ip, SIGNUP_CAPS.openIpDay, DAY);
-  if (mine === null) return null;
-  const all = await claim("signup_open_all", "all", SIGNUP_CAPS.openAllDay, DAY);
-  if (all !== null) return [mine, all];
-  await handBack(mine);
-  return null;
-}
 
 export async function signup(_: FormState, form: FormData): Promise<FormState> {
   const firstName = fromForm(form, "first_name", 60);
@@ -423,47 +234,8 @@ export async function resetPassword(token: string, _: FormState, form: FormData)
 const CODE_EMAIL = "floortest_code_email";
 /** The browser that asked for a code: each gets its own, so asking with someone's email never replaces theirs (M4). */
 const CODE_DEVICE = "floortest_code_device";
-const CODE_MS = 10 * 60_000;
-const CODE_TRIES = 5;
-/** One answer for a wrong, used-up or missing code, whether or not the email has an account (sign-in audit M3). */
-const CODE_FAILED = "That code didn't work or has expired. Check the latest email, or ask for a new code.";
-// Keyed with the app secret, so a leaked table can't be brute-forced back into codes.
-const codeHash = (userId: number, code: string) => crypto.createHmac("sha256", env.secret).update(`${userId}:${code}`).digest("hex");
-const deviceHash = (device: string) => crypto.createHash("sha256").update(device).digest("hex");
-const DEVICE = /^[A-Za-z0-9_-]{32}$/;
-/**
- * Wrong codes for one email in an hour, from every browser together (Safety, 7 Nov): each browser's code has its own five
- * tries, so without this a guesser could ask for code after code. Past it, code sign-in for that email pauses; password
- * and passkey still work. Keyed on the email, not the account, so it looks the same whether or not there is one.
- * Set to five tries for each of the most requests one address can get in an hour (owner, 7 Nov), so pausing it costs a
- * stranger as many requests and solved human checks as the request ceiling itself, never a handful.
- */
-const CODE_GUESSES_AN_HOUR = CODE_TRIES * EMAIL_CEILING;
-const CODES_PAUSED = "Too many wrong codes for this email. Try again in an hour, reset your password, or log in with your password or a passkey.";
-/** Code tries from one connection in an hour, for every email together: one connection can't pause code sign-in for many addresses. */
-const CODE_TRIES_PER_IP = 30;
-const CODE_TRIES_IP_PAUSED = "Too many codes tried from this connection. Try again in an hour, or log in with your password or a passkey.";
-const CODE_TOO_LONG = "That took too long. Ask for a new code.";
-/** Live codes an account can have at once, across browsers. A new browser past it gets none; older ones are never replaced. */
-const LIVE_CODES = 5;
-/**
- * Proof that this browser asked for a code for this email in the last 10 minutes (Safety, 7 Nov): the time, and an HMAC on
- * the app secret over email, browser and time. Without it, anyone could set the email and browser cookies by hand and
- * spend an address's wrong-code allowance without ever asking for a code (or passing the human check). Set for every
- * request, account or not, so it tells nothing.
- */
+/** The pass proving this browser asked for a code for this email (lib/login-code). */
 const CODE_PASS = "floortest_code_pass";
-const passMac = (email: string, device: string, t: number) => crypto.createHmac("sha256", env.secret).update(`code-pass:${email}|${device}|${t}`).digest("base64url");
-const makePass = (email: string, device: string, t = now()) => `${t}.${passMac(email, device, t)}`;
-/** The pass's time when it is genuine, for this email and browser, and under 10 minutes old; otherwise null. */
-function passTime(pass: string, email: string, device: string): number | null {
-  const [ts, mac] = pass.split(".");
-  const t = Number(ts);
-  if (!/^\d{13}$/.test(ts ?? "") || !mac || now() - t > CODE_MS || t > now() + 60_000) return null;
-  const want = Buffer.from(passMac(email, device, t));
-  const got = Buffer.from(mac);
-  return got.length === want.length && crypto.timingSafeEqual(got, want) ? t : null;
-}
 
 /** Emails a 6-digit sign-in code. Always moves on to the code page, so it can't reveal which emails have accounts. */
 export async function requestLoginCode(_: FormState, form: FormData): Promise<FormState> {
@@ -475,48 +247,7 @@ export async function requestLoginCode(_: FormState, form: FormData): Promise<Fo
   const jar = await cookies();
   const kept = jar.get(CODE_DEVICE)?.value ?? "";
   const device = DEVICE.test(kept) ? kept : crypto.randomBytes(24).toString("base64url");
-  // Looked up and sent after the answer has gone back, so how long the page takes never shows whether the address has
-  // an account (sign-in audit M2). The code is this browser's alone: a new one here replaces only this browser's.
-  afterResponse(async () => {
-    // A switched-off (deleted) account may still get a code inside its 14 days: signing in is how it is restored.
-    const user = await signInAccountByEmail(email);
-    if (!user || !(await accountEmailAllowed())) return;
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
-    const requester = deviceHash(device);
-    // Only while the account has fewer than LIVE_CODES live codes from other browsers: past that, nothing is stored or sent.
-    // The account's row is locked for the count and the write, so requests at the same moment can't overshoot the cap.
-    const saved = await q.tx(async (db) => {
-      await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", user.id);
-      return db.run(
-        `INSERT INTO sign_in_codes (user_id, requester, code_hash, attempts, expires_at, created_at)
-         SELECT ?, ?, ?, 0, ?, ? WHERE (SELECT COUNT(*) FROM sign_in_codes WHERE user_id = ? AND requester <> ? AND expires_at > ?) < ?
-         ON CONFLICT (user_id, requester) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, created_at = excluded.created_at`,
-        user.id,
-        requester,
-        codeHash(user.id, code),
-        now() + CODE_MS,
-        now(),
-        user.id,
-        requester,
-        now(),
-        LIVE_CODES,
-      );
-    });
-    if (!saved.changes) {
-      // Shown on Admin → Security: someone may be keeping this account's codes full.
-      await record("login_code_full", String(user.id));
-      return;
-    }
-    await sendMail({
-      reserved: true,
-      userId: user.id,
-      audience: "receiver",
-      to: email,
-      secrets: [code],
-      subject: `${code} is your FloorTest sign-in code`,
-      body: `Hi ${user.name.split(/\s+/)[0]},\n\nYour sign-in code is:\n\n${code}\n\nIt works once, for 10 minutes, in the browser you asked for it in. If you didn't try to sign in, ignore this email. Nobody can get in without the code.\n\n— FloorTest`,
-    });
-  }, "[login] sign-in code email failed");
+  afterResponse(() => emailLoginCode(email, device, "browser"), "[login] sign-in code email failed");
   const cookie = { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: CODE_MS / 1000 } as const;
   jar.set(CODE_EMAIL, email, cookie);
   jar.set(CODE_DEVICE, device, cookie);
@@ -529,66 +260,15 @@ export async function verifyLoginCode(_: FormState, form: FormData): Promise<For
   const jar = await cookies();
   const email = jar.get(CODE_EMAIL)?.value ?? "";
   const device = jar.get(CODE_DEVICE)?.value ?? "";
-  // Nothing is counted until the cookies prove this browser asked for a code for this email in the last 10 minutes; a
-  // hand-set or old pair gets the same answer as a timed-out one, whether or not the email has an account.
   if (email.length > 200 || !EMAIL.test(email) || !DEVICE.test(device)) return { error: CODE_TOO_LONG };
-  const pass = passTime(jar.get(CODE_PASS)?.value ?? "", email, device);
-  if (pass === null) return { error: CODE_TOO_LONG };
-  const code = String(form.get("code") || "").replace(/\D/g, "").slice(0, 6);
-  if ((await claim("login_code_verify_ip", await requestIp(), CODE_TRIES_PER_IP, HOUR)) === null) return { error: CODE_TRIES_IP_PAUSED };
-  // Five tries per code request in this browser, account or not: more needs another request, which meets the human check.
-  const thisPass = crypto.createHash("sha256").update(`${email}|${device}|${pass}`).digest("hex");
-  if ((await claim("login_code_guess_pass", thisPass, CODE_TRIES, HOUR)) === null) return { error: CODE_FAILED };
-  // This try takes its place in the email's hourly count before anything is compared, and is handed back if it's refused
-  // here or turns out right, so parallel guesses from many browsers can't all slip under the cap.
-  const guess = await claim("login_code_guess", email, CODE_GUESSES_AN_HOUR, HOUR);
-  if (guess === null) return { error: CODES_PAUSED };
-  const user = await q.get<{ id: number; suspended_at: number | null; email_verified_at: number | null }>("SELECT id, suspended_at, email_verified_at FROM users WHERE email = ?", email);
-  // Each try is counted before the code is compared, in one statement, so parallel guesses can't all slip in at once.
-  // Run for a missing account too (it matches nothing), so the time taken doesn't tell the two apart.
-  const row = await q.get<{ code_hash: string; attempts: number }>(
-    "UPDATE sign_in_codes SET attempts = attempts + 1 WHERE user_id = ? AND requester = ? AND expires_at > ? AND attempts < ? RETURNING code_hash, attempts",
-    user?.id ?? 0,
-    deviceHash(device),
-    now(),
-    CODE_TRIES,
-  );
-  const ok = !!user && !!row && code.length === 6 && crypto.timingSafeEqual(Buffer.from(codeHash(user.id, code)), Buffer.from(row.code_hash));
-  if (!user || !row || !ok) return { error: CODE_FAILED };
-  // Used once: deleting it is what makes the code single-use.
-  const used = await q.run("DELETE FROM sign_in_codes WHERE user_id = ? AND requester = ? AND code_hash = ?", user.id, deviceHash(device), row.code_hash);
-  if (!used.changes) return { error: CODE_FAILED };
-  await handBack(guess);
+  const checked = await checkLoginCode(email, device, jar.get(CODE_PASS)?.value ?? "", String(form.get("code") || ""), await requestIp());
+  if ("error" in checked) return { error: checked.error };
+  const { user } = checked;
   if (user.suspended_at && !(await restorable(user.id))) return { error: "This account is suspended. To appeal, go to the Contact page and choose Suspension appeal." };
   jar.delete(CODE_EMAIL);
   jar.delete(CODE_DEVICE);
   jar.delete(CODE_PASS);
-  // Receiving the code proves the address is theirs. The account was never confirmed, so whoever created it may not be
-  // this person (someone can sign up with another's email and wait). Reset what the creator set up: sign out every
-  // other session, replace the password with an unusable one, turn off two-factor and remove any passkeys. The owner sets their own.
-  if (!user.email_verified_at) {
-    await q.tx(async (db) => {
-      await db.run(
-        "UPDATE users SET email_verified_at = ?, password_hash = ?, totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes = '[]' WHERE id = ?",
-        now(),
-        await hashPassword(crypto.randomBytes(32).toString("base64url")),
-        user.id,
-      );
-      await db.run("DELETE FROM passkeys WHERE user_id = ?", user.id);
-      await revokeAllSessions(user.id, { db });
-    });
-    const u = await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", user.id);
-    if (u)
-      await sendMail({
-        reserved: true,
-        userId: user.id,
-        audience: "receiver",
-        to: u.email,
-        subject: "Your email is confirmed: set a password",
-        body: `Hi ${u.name.split(/\s+/)[0]},\n\nYou've confirmed your email by signing in with a code. To keep your account yours, we signed out every other device and cleared any password, two-factor sign-in or passkey set before the email was confirmed.\n\nTo set your own password, use "Forgot your password?" on the log-in page: ${APP_URL}/forgot\n\n— FloorTest`,
-      });
-    await sendWelcome(user.id);
-  }
+  if (!user.email_verified_at) await confirmOnFirstCode(user.id);
   await afterPassword(user.id, "email code");
   return undefined;
 }
@@ -666,20 +346,6 @@ export async function resendEmailVerification(): Promise<boolean> {
   if (!u || u.email_verified_at) return false;
   if (!(await allow("verify_email", String(u.id), 3, HOUR))) return false;
   return sendEmailVerification(u.id);
-}
-
-/** The team invite in a sign-up form, if it's live and was sent to this email. */
-async function teamInviteFor(form: FormData, email: string) {
-  const secret = String(form.get("team") || "");
-  if (!secret) return undefined;
-  const inv = await inviteBySecret(secret);
-  return inv && inv.email === normalEmail(email) ? inv : undefined;
-}
-
-/** The live team invite named in a sign-up form, whatever email was typed. */
-async function liveTeamInvite(form: FormData) {
-  const secret = String(form.get("team") || "");
-  return secret ? inviteBySecret(secret) : undefined;
 }
 
 /** After a sign-up from a team invite: join the team and switch to its desk. */

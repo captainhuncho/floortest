@@ -124,6 +124,8 @@ export async function cleanupRecords(t = now(), until = Date.now() + PURGE_BUDGE
     t - 365 * DAY,
     t,
   );
+  // A waitlist "no thanks" marker lasts 2 years unless the address makes an account first (owner, 27 Nov; board #176).
+  await q.run("DELETE FROM waitlist_declined WHERE created_at < ?", t - 2 * 365 * DAY);
   await q.run("DELETE FROM job_runs WHERE started_at < ?", t - 90 * DAY);
   await q.run("DELETE FROM feature_use WHERE day < ?", new Date(t - 400 * DAY).toISOString().slice(0, 10));
   await q.run("DELETE FROM visit_counts WHERE day < ?", new Date(t - 400 * DAY).toISOString().slice(0, 10));
