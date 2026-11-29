@@ -8,6 +8,8 @@ final class PlayerStore: ObservableObject {
     @Published var elapsed: Double = 0
     @Published var duration: Double?
     var listenReporter: ((Int, String) async -> Void)?
+    /// Called when a track plays to its end, with that track's id: Prepare's Play all moves on to the next track.
+    var onFinish: ((Int) -> Void)?
     private var player: AVPlayer?
     private var remoteTargets: [Any] = []
     private var endObserver: NSObjectProtocol?
@@ -115,6 +117,7 @@ final class PlayerStore: ObservableObject {
         listenTask?.cancel()
         listenTask = nil
         updatePlaybackState()
+        if let trackID { onFinish?(trackID) }
     }
 
     private func startListenReporting() {

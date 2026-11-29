@@ -127,3 +127,55 @@ final class SendEntryTests: XCTestCase {
     }
 }
 
+
+/// Prepare as its own tab (owner, 29 Nov): the full page's lines, rows, facts and the server's answer.
+final class PreparePageTests: XCTestCase {
+    private func track(_ id: Int, playedOut: Bool = false, downloaded: Bool = false) -> CrateTrack {
+        var t = CrateTrack(id: id, title: "T\(id)", artist: "Chelsea Como", sender: "S", genre: "House", duration: 413, bpm: 122,
+                           downloaded: downloaded)
+        t.playedOut = playedOut
+        return t
+    }
+
+    func testLinesCountDownloadedAndPlayedOutAsTheWebsite() {
+        let tracks = [track(1, downloaded: true), track(2, playedOut: true), track(3)]
+        XCTAssertEqual(Crate.lines(tracks), ["3 kept tracks · 21 min", "1 downloaded · 1 played out"])
+    }
+
+    func testRowDetailIsArtistBpmAndLength() {
+        XCTAssertEqual(Crate.detail(track(1)), "Chelsea Como · 122 BPM · 6:53")
+    }
+
+    func testStatusReadsPlayedOutThenDownloadedThenKept() {
+        XCTAssertEqual(track(1, playedOut: true, downloaded: true).status, "Played out")
+        XCTAssertEqual(track(1, downloaded: true).status, "Downloaded")
+        XCTAssertEqual(track(1).status, "Kept")
+    }
+
+    func testDetailsLeaveOutEmptyFactsAndKeepTheWebsiteOrder() {
+        let keys = Crate.facts(track(1)).map(\.0)
+        XCTAssertEqual(keys, ["Sent by", "Genre", "BPM", "Length", "Status"])
+    }
+
+    func testSavedFileNamesCanNeverBeAPath() {
+        XCTAssertEqual(Crate.safeFileName("../../etc/passwd", fallback: "x"), "_.._etc_passwd")
+        XCTAssertEqual(Crate.safeFileName("", fallback: "Track 4"), "Track 4")
+        XCTAssertEqual(Crate.safeFileName("Waves - Enoo Napa Remix.wav", fallback: "x"), "Waves - Enoo Napa Remix.wav")
+    }
+
+    func testOlderServerAnswerStillLoadsTheCrate() throws {
+        let json = #"{"tracks":[{"id":1,"title":"T","artist":"A","sender":"S","genre":"House","duration":300,"bpm":124,"downloaded":true}]}"#
+        let crate = try JSONDecoder().decode(CrateInfo.self, from: Data(json.utf8))
+        XCTAssertEqual(crate.tracks.count, 1)
+        XCTAssertFalse(crate.canClear)
+        XCTAssertEqual(crate.coverURLs, [])
+    }
+
+    func testFullAnswerCarriesStatusRightsAndOnlyHttpsCovers() throws {
+        let json = #"{"tracks":[{"id":1,"title":"T","artist":"A","sender":"S","genre":"House","duration":null,"bpm":null,"downloaded":false,"playedOut":true,"setsOk":true,"canReply":true,"createdAt":1700000000000}],"arts":["https://x.r2.dev/a.jpg","http://x/b.jpg"],"canMark":true,"canClear":true}"#
+        let crate = try JSONDecoder().decode(CrateInfo.self, from: Data(json.utf8))
+        XCTAssertTrue(crate.tracks[0].playedOut && crate.tracks[0].setsOk && crate.tracks[0].canReply)
+        XCTAssertTrue(crate.canMark && crate.canClear)
+        XCTAssertEqual(crate.coverURLs.map(\.absoluteString), ["https://x.r2.dev/a.jpg"])
+    }
+}
