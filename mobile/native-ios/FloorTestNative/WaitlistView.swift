@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The waitlist form's state (#168 slice 2). It lives with the Create-an-account sheet, so Back keeps the typed email.
+/// The waitlist form's state (#168 slice 2). It lives with the signed-out screens (CreateAccountDrafts), so Back keeps
+/// the typed email.
 @MainActor
 final class WaitlistFlow: ObservableObject {
     @Published var form = WaitlistForm() {
