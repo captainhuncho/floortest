@@ -217,6 +217,27 @@ actor APIClient {
         return c.url!
     }
 
+    /// The getting-started card (GET /api/v1/getting-started): the web card's five steps, or nil once the card is
+    /// done, hidden or past its 30 days.
+    func gettingStarted(token: String) async throws -> [StartStep]? {
+        struct Card: Decodable { let steps: [StartStep]? }
+        let card: Card = try await send("/api/v1/getting-started", method: "GET", body: Optional<String>.none, token: token)
+        return card.steps
+    }
+
+    /// The person copied or shared their link (POST /api/v1/link-shared): ticks "Share your link". Repeats are harmless.
+    func noteLinkShared(token: String) async throws {
+        struct Done: Decodable { let done: Bool }
+        let _: Done = try await send("/api/v1/link-shared", method: "POST", body: Optional<String>.none, token: token)
+    }
+
+    /// The signed-in person's handle (GET /api/v1/me), for their public link.
+    func myHandle(token: String) async throws -> String {
+        struct Mine: Decodable { let handle: String }
+        let mine: Mine = try await send("/api/v1/me", method: "GET", body: Optional<String>.none, token: token)
+        return mine.handle
+    }
+
     /// Who's signed in (GET /api/v1/me). A short wait: the Welcome back screen is skipped rather than held up.
     func me(token: String) async throws -> Me {
         try await send("/api/v1/me", method: "GET", body: Optional<String>.none, token: token, timeout: 8)
@@ -678,4 +699,37 @@ enum SignedOutStep: Equatable {
         default: self
         }
     }
+}
+
+/// One step of the getting-started card, as the server sends it: only what the app shows.
+struct StartStep: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let done: Bool
+    let label: String
+    let hint: String
+}
+
+enum StartCard {
+    /// "2 of 5 done", for the card's heading and VoiceOver.
+    static func progress(_ steps: [StartStep]) -> String {
+        "\(steps.filter(\.done).count) of \(steps.count) done"
+    }
+}
+
+/// floortest.app/<handle>: the person's public link. Built only from a handle the server gave, and only if it is a
+/// plain handle (lowercase letters, digits, - and _), so nothing else can become part of the link.
+enum PublicLink {
+    static func url(host: String?, handle: String) -> URL? {
+        guard (1...30).contains(handle.count),
+              handle.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" })
+        else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host ?? "floortest.app"
+        c.path = "/" + handle
+        return c.url
+    }
+
+    /// The link as people read it, without https://.
+    static func display(_ url: URL) -> String { (url.host ?? "") + url.path }
 }
