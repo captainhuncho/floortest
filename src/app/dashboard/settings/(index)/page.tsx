@@ -1,3 +1,4 @@
+import { coverUrl } from "@/lib/cover-url";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { ROLE_LABEL, teamOf, teamsFor, teamsOn } from "@/lib/account-members";
@@ -70,7 +71,7 @@ export default async function Settings() {
   const until = user.pause_until ? new Date(user.pause_until).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: tz }) : null;
   const link = `${APP_URL.replace(/^https?:\/\//, "")}/${user.handle}`;
   const since = fmtDay(user.created_at, tz);
-  const photo = own && user.cover_key ? `/api/cover/${encodeURIComponent(user.handle)}?v=${encodeURIComponent(user.cover_key)}` : null;
+  const photo = own ? coverUrl(user.handle, user.cover_key) : null;
   // On a team's desk the row is about you: your name, your role there and when you joined.
   const name = own ? user.name : user.actor_name;
   const toMark = picks?.tracks.length ?? 0;

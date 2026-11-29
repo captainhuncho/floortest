@@ -1,3 +1,4 @@
+import { coverUrl } from "@/lib/cover-url";
 import { after } from "next/server";
 import { PlayerProvider } from "@/components/Player";
 import { LivePulse } from "@/components/LivePulse";
@@ -86,7 +87,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
                     handle: user.handle,
                     verified: user.identity_status === "verified",
                     // On a team's desk the teammate sees initials, not the desk owner's photo as if it were theirs.
-                    photo: user.cover_key && user.actor_id === user.id ? `/api/cover/${encodeURIComponent(user.handle)}?v=${encodeURIComponent(user.cover_key)}` : null,
+                    photo: user.actor_id === user.id ? coverUrl(user.handle, user.cover_key) : null,
                   }}
                   notices={notices}
                   lead={<FeedbackButton />}
