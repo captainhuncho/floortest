@@ -19,6 +19,8 @@ export async function GET(req: Request) {
   const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  // Closed with the rest of sending, as the website's Send page hides the history too (board #231).
+  if (!(await canSendMusic(u))) return fail(SEND_OFF, 403);
   const rows = await sentBy(u);
   return json({
     sends: rows.map((r) => ({
