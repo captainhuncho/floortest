@@ -32,6 +32,7 @@
 		A1000000000000000000000E /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* MainTabView.swift */; };
 		A10000000000000000000010 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* SettingsView.swift */; };
 		A100000000000000000000E1 /* SettingsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000E1 /* SettingsScreens.swift */; };
+		A100000000000000000000E2 /* SettingsAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000E2 /* SettingsAccount.swift */; };
 		A10000000000000000000013 /* AppMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* AppMenu.swift */; };
 		A10000000000000000000014 /* PlaceholderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* PlaceholderView.swift */; };
 		A10000000000000000000015 /* PrepareSendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* PrepareSendView.swift */; };
@@ -70,6 +71,7 @@
 		A2000000000000000000000E /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		A20000000000000000000010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A200000000000000000000E1 /* SettingsScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreens.swift; sourceTree = "<group>"; };
+		A200000000000000000000E2 /* SettingsAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAccount.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* AppMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMenu.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* PlaceholderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceholderView.swift; sourceTree = "<group>"; };
 		A20000000000000000000015 /* PrepareSendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrepareSendView.swift; sourceTree = "<group>"; };
@@ -122,6 +124,7 @@
 				A2000000000000000000000E /* MainTabView.swift */,
 				A20000000000000000000010 /* SettingsView.swift */,
 				A200000000000000000000E1 /* SettingsScreens.swift */,
+				A200000000000000000000E2 /* SettingsAccount.swift */,
 				A20000000000000000000013 /* AppMenu.swift */,
 				A20000000000000000000014 /* PlaceholderView.swift */,
 				A20000000000000000000015 /* PrepareSendView.swift */,
@@ -216,6 +219,7 @@
 				A1000000000000000000000E /* MainTabView.swift in Sources */,
 				A10000000000000000000010 /* SettingsView.swift in Sources */,
 				A100000000000000000000E1 /* SettingsScreens.swift in Sources */,
+				A100000000000000000000E2 /* SettingsAccount.swift in Sources */,
 				A10000000000000000000013 /* AppMenu.swift in Sources */,
 				A10000000000000000000014 /* PlaceholderView.swift in Sources */,
 				A10000000000000000000015 /* PrepareSendView.swift in Sources */,
