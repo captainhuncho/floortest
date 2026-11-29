@@ -8,7 +8,7 @@ import { requirePerson, requireUser, requireRole } from "@/lib/auth";
 import { now, q } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { closeFeedbackAskFor, fileFeedback, markFeedbackAsked } from "@/lib/feedback";
-import { sendReopenAlerts } from "@/lib/reopen";
+import { pauseDesk, pauseUntil, resumeDesk } from "@/lib/link-pause";
 import { done } from "./common";
 import { markTourSeenFor } from "@/lib/tour-seen";
 import { dismissNoticeFor } from "@/lib/site-notices";
@@ -101,12 +101,8 @@ export async function quickSearch(query: string): Promise<SearchHit[]> {
 
 export async function pauseLink(form: FormData) {
   const u = await requireRole("admin");
-  const message = String(form.get("message") || "").trim().slice(0, 280);
-  const until = String(form.get("until") || "");
-  const offset = Number(form.get("tz") || 0);
-  // "Until 12 Oct" means back on the morning of the 12th, receiver's local time.
-  const untilAt = /^\d{4}-\d{2}-\d{2}$/.test(until) ? Date.parse(`${until}T00:00:00Z`) + (Number.isFinite(offset) ? offset : 0) * 60_000 : null;
-  await q.run("UPDATE users SET paused_at = ?, pause_until = ?, pause_message = ? WHERE id = ?", now(), untilAt && untilAt > now() ? untilAt : null, message, u.id);
+  // "Until 12 Oct" means back on the morning of the 12th, receiver's local time (src/lib/link-pause.ts).
+  const message = await pauseDesk(u.id, String(form.get("message") || ""), pauseUntil(String(form.get("until") || ""), Number(form.get("tz") || 0)));
   await audit(u.id, "link_paused", message);
   done();
   revalidatePath(`/${u.handle}`);
@@ -114,9 +110,8 @@ export async function pauseLink(form: FormData) {
 
 export async function resumeLink() {
   const u = await requireRole("admin");
-  await q.run("UPDATE users SET paused_at = NULL, pause_until = NULL WHERE id = ?", u.id);
+  await resumeDesk(u.id);
   await audit(u.id, "link_resumed");
-  await sendReopenAlerts(u.id, { inRequest: true });
   done();
   revalidatePath(`/${u.handle}`);
 }

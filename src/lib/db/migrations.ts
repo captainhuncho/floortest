@@ -2553,4 +2553,17 @@ create policy person_desk_folders_delete on desk_folders for delete to ft_person
 );
 alter table waitlist_declined enable row level security;`,
   },
+  {
+    // Board #169 (owner, 27 Nov: "waitlist retention: delete on account creation, otherwise 12 months after joining";
+    // "waitlist numbers: 1"). A waitlist row is deleted when that email signs up, so the account keeps only when it
+    // joined, when it was invited and where it came from, for Admin Growth and Metrics. Not granted to ft_person:
+    // only the server reads them (Safety). Additive; the update copies what people who already signed up had, before
+    // the nightly sweep removes their waitlist rows.
+    id: "0163_users_waitlist_history",
+    sql: `alter table users add column if not exists waitlist_joined_at bigint;
+alter table users add column if not exists waitlist_invited_at bigint;
+alter table users add column if not exists waitlist_source text not null default '';
+update users u set waitlist_joined_at = w.created_at, waitlist_invited_at = w.invited_at, waitlist_source = left(w.source, 200)
+  from waitlist w where lower(w.email) = lower(u.email) and u.waitlist_joined_at is null;`,
+  },
 ];
