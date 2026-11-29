@@ -57,7 +57,7 @@ struct CollectionDetailView: View {
         let lines = typeSize.isAccessibilitySize ? nil : 1
         return HStack(spacing: 12) {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .foregroundStyle(Color.cueLimeText)
+                .foregroundStyle(Color.bone)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 4) {
                 Text(t.title).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)

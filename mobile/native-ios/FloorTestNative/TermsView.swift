@@ -80,7 +80,7 @@ private struct TickStyle: ToggleStyle {
             Button { configuration.isOn.toggle() } label: {
                 Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
                     .font(.title2)
-                    .foregroundStyle(configuration.isOn ? Color.cueLimeText : Color.mute)
+                    .foregroundStyle(configuration.isOn ? Color.bone : Color.mute)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel(configuration.isOn ? "Ticked" : "Not ticked")
