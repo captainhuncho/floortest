@@ -201,6 +201,7 @@ struct PrepareView: View {
             .accessibilityLabel("More for \(t.title)")
         }
         .frame(minHeight: 60)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
     @ViewBuilder private func trackMenu(_ t: CrateTrack, crate: CrateInfo) -> some View {
@@ -518,7 +519,8 @@ struct PlayedOutButton: View {
     let mark: () -> Void
 
     var body: some View {
-        Button(action: mark) {
+        // Not .disabled: that dims the done state to grey. A done tap does nothing instead.
+        Button { if !done { mark() } } label: {
             VStack(spacing: 2) {
                 ZStack {
                     if done {
@@ -531,7 +533,7 @@ struct PlayedOutButton: View {
                 .frame(width: 24, height: 24)
                 Text(done ? "Played out" : "Mark played")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(Color.mute)
+                    .foregroundStyle(done ? Color.bone : Color.mute)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -539,7 +541,6 @@ struct PlayedOutButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(done)
         .accessibilityLabel(done ? "\(title), played out" : "Mark \(title) played out")
         .accessibilityHint(done ? "" : "Tells the sender you played it out")
     }
