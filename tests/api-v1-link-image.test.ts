@@ -157,3 +157,21 @@ test("the website's cover upload keeps its answers, guard and storage", async ()
   assert.deepEqual(await call("DELETE"), { status: 200, body: { ok: true } });
   assert.equal(await coverOf(a.id), null);
 });
+
+test("two uploads at once leave one photo and no orphaned file", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const a = await person();
+  await app(a.token, "POST", await phonePhoto());
+  const first = (await coverOf(a.id))!;
+  const seen = new Set((await q.all<{ file_key: string }>("SELECT file_key FROM file_digests")).map((r) => r.file_key));
+  const [r1, r2] = await Promise.all([app(a.token, "POST", await phonePhoto()), app(a.token, "POST", await phonePhoto())]);
+  assert.deepEqual([r1.status, r2.status], [200, 200]);
+  const kept = (await coverOf(a.id))!;
+  const fresh = (await q.all<{ file_key: string }>("SELECT file_key FROM file_digests")).map((r) => r.file_key).filter((k) => !seen.has(k));
+  assert.equal(fresh.length, 2, "both uploads wrote a file");
+  assert.ok(fresh.includes(kept), "one of them is the saved photo");
+  const store = await storage();
+  assert.ok(await store.head(kept), "the saved photo is there");
+  for (const k of [first, ...fresh.filter((k) => k !== kept)]) assert.equal(await store.head(k), null, `${k} was replaced and is gone`);
+});

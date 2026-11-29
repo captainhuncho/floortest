@@ -23,7 +23,7 @@ const TOO_BIG = "Images must be under 8 MB.";
 
 export type LinkImageResult = { ok: true; key: string } | { error: string; status: 400 | 413 | 415 };
 
-export async function saveLinkImage(user: { id: number; cover_key: string | null }, req: Request): Promise<LinkImageResult> {
+export async function saveLinkImage(userId: number, req: Request): Promise<LinkImageResult> {
   const form = await readFormUpTo(req, LINK_IMAGE_MAX + 64 * 1024);
   if (form === "too-large") return { error: TOO_BIG, status: 413 };
   const file = form?.get("file");
@@ -38,15 +38,29 @@ export async function saveLinkImage(user: { id: number; cover_key: string | null
   await reserveFile(key, "cover");
   await (await storage()).put(key, opt, IMAGE_TYPES.webp);
   await recordDigest(key, opt);
-  await q.run("UPDATE users SET cover_key = ? WHERE id = ?", key, user.id);
+  const prev = await swapCoverKey(userId, key);
   await settleFile(key);
-  await discardFiles([user.cover_key], "cover replaced");
-  await audit(user.id, "cover_updated");
+  await discardFiles([prev], "cover replaced");
+  await audit(userId, "cover_updated");
   return { ok: true, key };
 }
 
-export async function removeLinkImage(user: { id: number; cover_key: string | null }) {
-  await q.run("UPDATE users SET cover_key = NULL WHERE id = ?", user.id);
-  await discardFiles([user.cover_key], "cover removed");
-  await audit(user.id, "cover_removed");
+export async function removeLinkImage(userId: number) {
+  const prev = await swapCoverKey(userId, null);
+  await discardFiles([prev], "cover removed");
+  await audit(userId, "cover_removed");
+}
+
+/**
+ * Sets the cover key and returns the one it replaced, read in the same statement under a row lock. Two uploads at once
+ * queue on the lock, so each discards exactly the key it replaced and no file is left with nothing pointing to it.
+ */
+async function swapCoverKey(userId: number, key: string | null) {
+  const r = await q.get<{ prev: string | null }>(
+    "WITH old AS (SELECT cover_key FROM users WHERE id = ? FOR UPDATE) UPDATE users u SET cover_key = ? FROM old WHERE u.id = ? RETURNING old.cover_key AS prev",
+    userId,
+    key,
+    userId,
+  );
+  return r?.prev ?? null;
 }
