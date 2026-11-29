@@ -5,6 +5,8 @@ import UIKit
 /// shuffle, Download crate (the originals saved to Files), the numbered tracks with their status and a ••• menu
 /// (Played it out, Download this track, Reply, Details), Mark what I played, and Start a new batch.
 struct PrepareView: View {
+    /// Send music and Sent show as two labelled pills under the summary only while sending is on for this account.
+    var sendOn = false
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
     @State private var crate: CrateInfo?
@@ -112,6 +114,7 @@ struct PrepareView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                if sendOn { sendPills }
                 if !tracks.isEmpty {
                     Button { sheet = .download } label: {
                         Label("Download crate", systemImage: "arrow.down.to.line")
@@ -123,6 +126,21 @@ struct PrepareView: View {
         }
         .listRowBackground(Color.boothBlack)
         .listRowSeparator(.hidden)
+    }
+
+    /// Two labelled secondary pills (nothing-hidden §1, owner 29 Nov): side by side, stacked when they don't fit (320pt).
+    private var sendPills: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { sendLinks }
+            VStack(alignment: .leading, spacing: 8) { sendLinks }
+        }
+    }
+
+    @ViewBuilder private var sendLinks: some View {
+        NavigationLink { SendView() } label: { Label("Send music", systemImage: "paperplane") }
+            .buttonStyle(SecondaryPillStyle())
+        NavigationLink { SentView() } label: { Label("Sent", systemImage: "checklist") }
+            .buttonStyle(SecondaryPillStyle())
     }
 
     private var playingFromCrate: Bool {
@@ -541,6 +559,9 @@ struct PlayedOutButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Done does nothing on tap, so VoiceOver reads it as a status, not a button.
+        .accessibilityRemoveTraits(done ? .isButton : [])
+        .accessibilityAddTraits(done ? .isStaticText : [])
         .accessibilityLabel(done ? "\(title), played out" : "Mark \(title) played out")
         .accessibilityHint(done ? "" : "Tells the sender you played it out")
     }
@@ -768,5 +789,21 @@ struct ExportPicker: UIViewControllerRepresentable {
         init(done: @escaping (Bool) -> Void) { self.done = done }
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(!urls.isEmpty) }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done(false) }
+    }
+}
+
+/// A labelled secondary pill: bordered card, 44pt tall, full capsule.
+struct SecondaryPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.bone)
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(Color.boothCard))
+            .overlay(Capsule().stroke(Color.boothLine, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
     }
 }

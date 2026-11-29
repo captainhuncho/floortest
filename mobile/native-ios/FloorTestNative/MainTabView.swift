@@ -44,8 +44,16 @@ struct MainTabView<Floor: View>: View {
         }
     }
 
+    /// A first request can stall (a slow network, or a firewall asking first), so a failed read is tried again twice
+    /// before the menu gives up until the app next comes to the front.
     private func refreshSendOn() async {
-        guard let me = try? await session.access({ try await APIClient.shared.me(token: $0) }) else { return }
+        var me: Me?
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(for: .seconds(3)) }
+            me = try? await session.access({ try await APIClient.shared.me(token: $0) })
+            if me != nil || Task.isCancelled { break }
+        }
+        guard let me else { return }
         sendOn = me.sendMusic
         // Switched off while open on Send: go back to the Floor rather than show a tab that's gone.
         if !sendOn && tab == .send { tab = .floor }
@@ -57,7 +65,7 @@ struct MainTabView<Floor: View>: View {
         case .collections: NavigationStack { CollectionsView().toolbar { TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
         case .queue: NavigationStack { QueueView(player: player).toolbar { TopRightButtons() } }
-        case .prepare: NavigationStack { PrepareView().toolbar { TopRightButtons() } }
+        case .prepare: NavigationStack { PrepareView(sendOn: sendOn).toolbar { TopRightButtons() } }
         case .send: NavigationStack { SendView().toolbar { TopRightButtons() } }
         }
     }
