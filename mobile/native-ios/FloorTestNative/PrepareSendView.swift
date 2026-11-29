@@ -1,15 +1,21 @@
 import SwiftUI
 
-/// Prepare & send: your crate of kept tracks, sending music, and the Sent receipts.
+/// Prepare & send: your crate of kept tracks, sending music, and the Sent receipts. Send music shows only while the
+/// website's `send_music` switch is on for you (owner, 29 Nov), read from the server each time the page opens.
 struct PrepareSendView: View {
+    @EnvironmentObject var session: SessionStore
+    @State private var sendOn = false
+
     var body: some View {
         List {
             Section {
                 NavigationLink { PrepareView() } label: {
                     Label("Prepare", systemImage: "checklist").frame(minHeight: 44)
                 }
-                NavigationLink { SendView() } label: {
-                    Label("Send music", systemImage: "paperplane").frame(minHeight: 44)
+                if sendOn {
+                    NavigationLink { SendView() } label: {
+                        Label("Send music", systemImage: "paperplane").frame(minHeight: 44)
+                    }
                 }
             }
             .listRowBackground(Color.boothCard)
@@ -26,6 +32,10 @@ struct PrepareSendView: View {
         .background(Color.boothBlack)
         .navigationTitle("Prepare & send")
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        .task {
+            // A failed read keeps the last answer; the first answer is "off", so Send never shows by mistake.
+            if let me = try? await session.access({ try await APIClient.shared.me(token: $0) }) { sendOn = me.sendMusic }
+        }
     }
 }
 
