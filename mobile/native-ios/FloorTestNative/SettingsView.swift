@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var pauseSheet = false
     @State private var toast: SettingsToast?
     @State private var editingProfile = false
+    @State private var askingToDelete = false
+    @State private var deleting = false
 
     /// Rows that open their own screen in later PRs; for now each opens the placeholder page.
     private enum Row: String, CaseIterable, Identifiable {
@@ -74,6 +76,23 @@ struct SettingsView: View {
                 webRow("Terms", icon: "doc.text", url: APIClient.shared.websiteURL(.terms))
             }
             Section {
+                // Delete account, its own danger row just above Sign out (owner, "apply all").
+                Button(role: .destructive) { askingToDelete = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "trash").frame(width: 28, height: 28)
+                        Text("Delete account").font(.body)
+                    }
+                    .foregroundStyle(Color.danger)
+                    .frame(minHeight: 44)
+                }
+                .accessibilityHint("Asks twice before anything is deleted")
+                .listRowBackground(Color.boothCard)
+                .confirmationDialog(DeleteAccount.firstTitle, isPresented: $askingToDelete, titleVisibility: .visible) {
+                    Button("Continue", role: .destructive) { deleting = true }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(DeleteAccount.firstMessage)
+                }
                 Button { askingToSignOut = true } label: {
                     rowLabel(SettingsItem.signOut.title, icon: SettingsItem.signOut.icon, sub: nil)
                 }
@@ -103,6 +122,13 @@ struct SettingsView: View {
         .refreshable { await load() }
         .task { if profile == nil { await load() } }
         .settingsToast($toast)
+        .sheet(isPresented: $deleting) {
+            DeleteAccountSheet {
+                // The music stops first, then the sign-in is forgotten here; the server already ended it everywhere.
+                player.stop()
+                await session.accountDeleted()
+            }
+        }
         .sheet(isPresented: $editingProfile) {
             if let profile {
                 EditProfileSheet(profile: profile) { saved in
