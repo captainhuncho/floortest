@@ -199,7 +199,12 @@ struct SettingsView: View {
                         Text(profile.displayName).font(.headline).foregroundStyle(Color.bone)
                         Text("floortest.app/\(profile.handle)").font(.footnote).foregroundStyle(Color.mute)
                         if profile.verified {
-                            Label("Verified", systemImage: "checkmark.seal").font(.footnote).foregroundStyle(Color.mute)
+                            // A plain row, not Label: inside a List, Label spaces its icon like a row icon.
+                            HStack(spacing: 4) {
+                                Image(systemName: "checkmark.seal").accessibilityHidden(true)
+                                Text("Verified")
+                            }
+                            .font(.footnote).foregroundStyle(Color.mute)
                         }
                     }
                     Spacer(minLength: 0)
@@ -228,6 +233,8 @@ struct SettingsView: View {
         }
         .padding(.vertical, 10)
         .frame(minHeight: 76)
+        // The card and Edit profile read as one block: no divider between them.
+        .listRowSeparator(.hidden, edges: .bottom)
         .listRowBackground(Color.boothCard)
     }
 
