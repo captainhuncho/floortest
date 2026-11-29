@@ -7,6 +7,7 @@ struct MainTabView<Floor: View>: View {
     @EnvironmentObject var session: SessionStore
     @StateObject private var player = PlayerStore()
     @State private var tab: AppTab = .floor
+    @Environment(\.scenePhase) private var scenePhase
     // Read from the server when the menu opens; "off" until then, so Send never shows by mistake.
     @State private var sendOn = false
     private let floor: Floor
@@ -29,8 +30,10 @@ struct MainTabView<Floor: View>: View {
         .toolbarBackground(.visible, for: .tabBar)
         // Leaving the menu (signed out, or a refused refresh) stops the sound and clears the lock screen.
         .onDisappear { player.stop() }
-        .task {
-            if let me = try? await session.access({ try await APIClient.shared.me(token: $0) }) { sendOn = me.sendMusic }
+        .task { await refreshSendOn() }
+        // The send switch lives on the website too, so it's read again each time the app comes back to the front.
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { Task { await refreshSendOn() } }
         }
         .task {
             player.listenReporter = { trackID, event in
@@ -39,6 +42,13 @@ struct MainTabView<Floor: View>: View {
                 }
             }
         }
+    }
+
+    private func refreshSendOn() async {
+        guard let me = try? await session.access({ try await APIClient.shared.me(token: $0) }) else { return }
+        sendOn = me.sendMusic
+        // Switched off while open on Send: go back to the Floor rather than show a tab that's gone.
+        if !sendOn && tab == .send { tab = .floor }
     }
 
     @ViewBuilder private func content(_ item: AppTab) -> some View {
