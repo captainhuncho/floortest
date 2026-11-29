@@ -8,7 +8,7 @@ struct PrepareSendView: View {
                 NavigationLink { PrepareView() } label: {
                     Label("Prepare", systemImage: "checklist").frame(minHeight: 44)
                 }
-                NavigationLink { PlaceholderView(title: "Send music", icon: "paperplane") } label: {
+                NavigationLink { SendView() } label: {
                     Label("Send music", systemImage: "paperplane").frame(minHeight: 44)
                 }
             }

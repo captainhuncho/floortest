@@ -224,6 +224,49 @@ actor APIClient {
         return crate.tracks
     }
 
+    /// Who is floortest.app/<handle>, and are they taking music (GET /api/v1/receivers/<handle>)? The Send page's
+    /// answer as you type. The handle is cleaned first, so only a plain link name ever reaches the path.
+    func receiver(_ raw: String, token: String) async throws -> Receiver {
+        let handle = SendEntry.cleanHandle(raw)
+        guard !handle.isEmpty else { return Receiver(found: false, reason: "") }
+        return try await send("/api/v1/receivers/\(handle)", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Step 1 of a send (POST /api/v1/sends): the details are checked as on the website; the answer says where to put
+    /// the file.
+    func startSend(_ form: SendForm, token: String) async throws -> UploadStart {
+        try await send("/api/v1/sends", method: "POST", body: form, token: token)
+    }
+
+    /// Step 2: the file straight to storage, with the target's own headers and never the sign-in. A relative target
+    /// (local development) is read against the API's address; anything else must be https.
+    func upload(_ file: URL, to target: UploadStart.Target, progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard let url = URL(string: target.url, relativeTo: baseURL)?.absoluteURL,
+              url.scheme == "https" || url.host == baseURL.host else { throw FloorTestError.unsupportedResponse }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 600
+        for (name, value) in target.headers where name.lowercased() != "authorization" {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let (_, response) = try await session.upload(for: request, fromFile: file, delegate: UploadProgress(progress))
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw FloorTestError.message(SendEntry.uploadFailed)
+        }
+    }
+
+    /// Step 3 (POST /api/v1/sends/complete): the server checks the file and puts the track on the desk. A sleeping
+    /// virus scanner holds it instead (202): it arrives within about 20 minutes, nothing more to do.
+    func completeSend(to handle: String, uploadId: String, token: String) async throws -> SendOutcome {
+        struct Done: Encodable { let to: String; let uploadId: String }
+        struct Answer: Decodable { let token: String?; let held: Bool?; let message: String? }
+        let answer: Answer = try await send("/api/v1/sends/complete", method: "POST", body: Done(to: handle, uploadId: uploadId),
+                                            token: token, timeout: 100)
+        if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
+        guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
+        return .sent(receipt: receipt)
+    }
+
     /// The getting-started card (GET /api/v1/getting-started): the web card's five steps, or nil once the card is
     /// done, hidden or past its 30 days.
     func gettingStarted(token: String) async throws -> [StartStep]? {
@@ -780,5 +823,124 @@ enum Crate {
         if minutes > 0 { return "\(minutes) min" }
         let whole = Int(seconds.rounded(.down))
         return "\(whole / 60):\(String(format: "%02d", whole % 60))"
+    }
+}
+
+
+/// The receiver behind a link, as the Send page shows it (src/lib/receiver-lookup.ts). Only what the app shows.
+struct Receiver: Decodable, Equatable, Sendable {
+    let found: Bool
+    let reason: String?
+    var handle: String = ""
+    var name: String = ""
+    var roleLine: String = ""
+    var verified: Bool = false
+    var accepting: Bool = false
+    var genres: [String] = []
+    var note: String = ""
+    var asksPlay: Bool = false
+
+    init(found: Bool, reason: String?) { self.found = found; self.reason = reason }
+
+    private enum CodingKeys: String, CodingKey { case found, reason, handle, name, roleLine, verified, accepting, genres, note, asksPlay }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        found = try c.decode(Bool.self, forKey: .found)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        handle = try c.decodeIfPresent(String.self, forKey: .handle) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        roleLine = try c.decodeIfPresent(String.self, forKey: .roleLine) ?? ""
+        verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? false
+        accepting = try c.decodeIfPresent(Bool.self, forKey: .accepting) ?? false
+        genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        asksPlay = try c.decodeIfPresent(Bool.self, forKey: .asksPlay) ?? false
+    }
+}
+
+/// A send from your account: the website's fields (src/lib/submission.ts). Name and email come from the account.
+struct SendForm: Encodable, Equatable, Sendable {
+    var to = ""
+    var fileName = ""
+    var size = 0
+    var title = ""
+    var artist = ""
+    var genre = ""
+    var mix_status = ""
+    var release_status = ""
+    var ai_use = ""
+    /// Only for a label or A&R desk: "evaluation" or "ok_to_play".
+    var play: String?
+    var message = ""
+}
+
+struct UploadStart: Decodable, Sendable {
+    struct Target: Decodable, Sendable { let url: String; let headers: [String: String] }
+    let uploadId: String
+    let target: Target
+}
+
+enum SendOutcome: Equatable, Sendable {
+    case sent(receipt: String)
+    case held(String)
+}
+
+/// The Send page's words and choices, in the website's words (src/app/[handle]/Choice.tsx).
+enum SendEntry {
+    /// The largest file the desk takes (MAX_UPLOAD_BYTES).
+    static let maxBytes = 250 * 1024 * 1024
+    static let tooBig = "That file is over 250 MB. Send an MP3 or a smaller WAV."
+    static let wrongType = "Only WAV and MP3 files are accepted."
+    static let uploadFailed = "The upload stopped, so nothing was sent. Check your connection and send it again."
+    static let heldFallback = "Your track is in. It's being checked and arrives within about 20 minutes."
+
+    static let mix: [(value: String, label: String)] = [("raw", "Work in progress"), ("mixed", "Mixed"), ("mastered", "Mastered")]
+    static let release: [(value: String, label: String)] = [("unsigned", "Unreleased"), ("signed", "Signed"), ("released", "Released")]
+    static let ai: [(value: String, label: String)] = [("none", "None"), ("partial", "Partly"), ("full", "Fully AI")]
+    static let aiHelp = "Partly means AI vocals, stems or mastering."
+    static let play: [(value: String, label: String)] = [("evaluation", "Evaluation only"), ("ok_to_play", "OK to play")]
+    static func playHelp(_ play: String, name: String) -> String {
+        play == "ok_to_play" ? "\(name) can listen, download and play it out."
+            : "\(name) can listen and download to evaluate it, not play it out."
+    }
+
+    /// As the server reads a link: lower case, anything before the last "/" dropped, only a-z, 0-9, - and _, 30 at most.
+    static func cleanHandle(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let slash = s.lastIndex(of: "/") { s = String(s[s.index(after: slash)...]) }
+        return String(s.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
+    }
+
+    /// The title a file suggests: its name without the extension, underscores as spaces.
+    static func title(fromFileName name: String) -> String {
+        let base = (name as NSString).deletingPathExtension
+        return base.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Why a chosen file can't go, or nil when it can.
+    static func fileProblem(name: String, size: Int) -> String? {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard ext == "wav" || ext == "mp3" else { return wrongType }
+        guard size > 0 else { return "Choose a WAV or MP3 file." }
+        return size > maxBytes ? tooBig : nil
+    }
+
+    /// Every answer the server needs, so Send only lights up when it can go.
+    static func isComplete(_ f: SendForm, asksPlay: Bool) -> Bool {
+        !f.to.isEmpty && fileProblem(name: f.fileName, size: f.size) == nil
+            && !f.title.trimmingCharacters(in: .whitespaces).isEmpty && !f.artist.trimmingCharacters(in: .whitespaces).isEmpty
+            && !f.genre.isEmpty && !f.mix_status.isEmpty && !f.release_status.isEmpty && !f.ai_use.isEmpty
+            && (!asksPlay || f.play != nil)
+    }
+}
+
+/// Upload progress for one PUT, from 0 to 1.
+final class UploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
+    private let report: @Sendable (Double) -> Void
+    init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        report(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
     }
 }
