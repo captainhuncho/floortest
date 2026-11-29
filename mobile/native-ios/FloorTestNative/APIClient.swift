@@ -201,6 +201,18 @@ actor APIClient {
         return sends.sends
     }
 
+    /// Your collections (GET /api/v1/collections). Read-only.
+    func collections(token: String) async throws -> [CollectionSummary] {
+        struct List: Decodable { let collections: [CollectionSummary] }
+        let list: List = try await send("/api/v1/collections", method: "GET", body: Optional<String>.none, token: token)
+        return list.collections
+    }
+
+    /// One of your collections and its tracks (GET /api/v1/collections/[id]). Read-only.
+    func collection(id: Int, token: String) async throws -> CollectionDetail {
+        try await send("/api/v1/collections/\(id)", method: "GET", body: Optional<String>.none, token: token)
+    }
+
     func decide(trackID: Int, decision: String, token: String) async throws {
         struct OK: Decodable { let ok: Bool }
         let _: OK = try await send("/api/v1/tracks/\(trackID)/decision", method: "POST", body: ["decision": decision], token: token)

@@ -18,6 +18,9 @@ export type EmailDef = { label: string; to: string; subject: string; body: strin
 const RECEIPT = "Your receipt: {receipt_url}\nEverything you've sent: {sent_url}\n\n— FloorTest";
 const TRACK_VARS = { sender: "Sender's name", receiver: "Receiver's name", title: "Track title", receipt_url: "Receipt link", sent_url: "Sender's history link" };
 
+/** Why a waitlist invite came: anyone can list any address, so this line always stays in the email (board #176). */
+export const WAITLIST_INVITE_WHY = "Someone, probably you, added this address to the FloorTest waitlist.";
+
 export const EMAILS = {
   delivered: {
     label: "Delivered",
@@ -90,6 +93,15 @@ export const EMAILS = {
     subject: "You're invited to the FloorTest beta",
     body: "Hi,\n\n{inviter} invited you to the FloorTest beta: one receiving link that never changes and takes every track, a queue to review them fast, and receipts that tell senders what happened.\n{personal_note}\nClaim your link: {signup_url}\n\nYour invite code is {code}. It's for {email} only and works once.\n\n— FloorTest",
     vars: { inviter: "Who invited them", personal_note: "Your personal note in quotes, when you wrote one", signup_url: "Sign-up link with the code", code: "Invite code", email: "Their email" },
+  },
+  // Board #176 (Safety): anyone can list any address, so this one says so and always carries the "no thanks" link.
+  // If an edit drops the first line or the link, the sender puts them back (waitlistInviteMail, src/lib/waitlist-no-thanks.ts).
+  waitlist_invite: {
+    label: "Waitlist invite",
+    to: "Someone on the waitlist, when Ops invites them",
+    subject: "Your place in the FloorTest beta",
+    body: "Hi,\n\nSomeone, probably you, added this address to the FloorTest waitlist. Your place is ready: one receiving link that never changes and takes every track, a queue to review them fast, and receipts that tell senders what happened.\n\nClaim your link: {signup_url}\n\nYour invite code is {code}. It's for {email} only and works once.\n\nNot you, or changed your mind? Take this address off the waitlist: {no_thanks_url}\nNothing is set up unless you sign up.\n\n— FloorTest",
+    vars: { signup_url: "Sign-up link with the code", code: "Invite code", email: "Their email", no_thanks_url: "Link that takes the address off the waitlist (always included)" },
   },
   link_reopened: {
     label: "Link reopened",
@@ -185,6 +197,7 @@ export const SAMPLE_VARS: Record<string, string> = {
   signup_url: `${U}/signup?invite=FLOOR-EXAMPLE`,
   code: "FLOOR-EXAMPLE",
   email: "you@example.com",
+  no_thanks_url: `${U}/waitlist/no-thanks?t=example`,
   friend: "Ade",
   bonus: "10",
   referrals_url: `${U}/dashboard/referrals`,

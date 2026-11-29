@@ -6,6 +6,8 @@ What happens when someone clicks, and which page comes next. Change a route or r
 ```
 floortest.app ──(no gate pass)──► /coming-soon ──password──► the page they wanted
                                      ├─ Join the waitlist ──► same glass panel (desktop) or a full screen (phones): email, name, role, link wanted ──► waitlist (Ops → Waitlist)
+Ops → Waitlist → Invite ──► "Your place in the FloorTest beta" (Site content: Waitlist invite): says someone, probably them, listed the address, and carries a "no thanks" link
+  /waitlist/no-thanks?t=… ──open──► asks first (a GET changes nothing) ──Take me off──► waitlist entry removed, unused invite revoked, address kept off the waitlist; same answer for every link (board #176)
                                      └─ Log in (top right) ──► /login (open while locked)
 beta invite email ──► /signup?invite=CODE ──► /invite/CODE ──live personal invite──► gate pass + /signup (invite shown)
                                                           └─ wrong, used, revoked, shared code, or 20 tries in 10 min ──► /coming-soon

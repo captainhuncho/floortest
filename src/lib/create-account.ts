@@ -17,6 +17,7 @@ import { allow, claim, handBack, recentCount, record, requestIp } from "@/lib/ra
 import { isThrowawayEmail, SIGNUP_CAPS } from "@/lib/signup-guard";
 import { switchOn } from "@/lib/switches";
 import { termsPdfMail } from "@/lib/terms-mail";
+import { declinedHash } from "@/lib/waitlist-no-thanks";
 import { currentTerms, recordAcceptance } from "@/lib/terms-record";
 
 // Account creation shared by every sign-up (website password, Google, and the app), moved here from
@@ -167,6 +168,9 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
           teamAccount = took.account_id;
         } else if (!open && !invite.valid) throw TEAM_GONE;
       }
+      // A waitlist "no thanks" marker for this email has done its job once the address has an account (owner, 27 Nov:
+      // "Delete or 2 years"; board #176). Delete only, nothing read.
+      await db.run("DELETE FROM waitlist_declined WHERE email_hash = ?", declinedHash(a.email));
       // The acceptance record, in the same transaction as the account: no account without its record.
       const { row: acceptance } = await recordAcceptance({ userId: u.id, email: a.email }, a.name, accepted, db);
       // No collection is made for them: each receiver names and creates their own (owner, 15 Oct; two in the beta).
