@@ -280,7 +280,9 @@ actor APIClient {
 
     /// Start a new batch (POST /api/v1/prepare/clear): Prepare empties; the tracks stay Kept.
     func clearCrate(token: String) async throws {
-        let _: OK = try await send("/api/v1/prepare/clear", method: "POST", body: Optional<String>.none, token: token)
+        // The website asks first; the app sends that yes with the request.
+        struct Confirm: Encodable { let confirm = true }
+        let _: OK = try await send("/api/v1/prepare/clear", method: "POST", body: Confirm(), token: token)
     }
 
     /// Played it out (POST /api/v1/tracks/<id>/played-out): tells the sender their kept track was played in a set.
@@ -1114,8 +1116,9 @@ enum Crate {
     /// The file name a saved original gets: only letters, digits, spaces and a few safe marks, never a path.
     static func safeFileName(_ raw: String, fallback: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " -_.()&'"))
-        let cleaned = String(raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
-            .trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        var cleaned = String(raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+        while cleaned.contains("..") { cleaned = cleaned.replacingOccurrences(of: "..", with: ".") }
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
         return cleaned.isEmpty ? fallback : String(cleaned.prefix(120))
     }
 

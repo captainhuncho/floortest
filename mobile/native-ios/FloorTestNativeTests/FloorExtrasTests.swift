@@ -158,7 +158,8 @@ final class PreparePageTests: XCTestCase {
     }
 
     func testSavedFileNamesCanNeverBeAPath() {
-        XCTAssertEqual(Crate.safeFileName("../../etc/passwd", fallback: "x"), "_.._etc_passwd")
+        XCTAssertEqual(Crate.safeFileName("../../etc/passwd", fallback: "x"), "_._etc_passwd")
+        XCTAssertFalse(Crate.safeFileName("a....b", fallback: "x").contains(".."))
         XCTAssertEqual(Crate.safeFileName("", fallback: "Track 4"), "Track 4")
         XCTAssertEqual(Crate.safeFileName("Waves - Enoo Napa Remix.wav", fallback: "x"), "Waves - Enoo Napa Remix.wav")
     }
