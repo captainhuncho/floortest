@@ -88,4 +88,12 @@ final class TabBarTests: XCTestCase {
     func testOnlySignOutHasANativeScreenInSettings() {
         XCTAssertEqual(SettingsItem.allCases.filter(\.hasNativeScreen), [.signOut])
     }
+
+    func testOnlySignOutAsksAreYouSureFirst() {
+        let ask = SettingsItem.signOut.confirmation
+        XCTAssertEqual(ask?.title, "Are you sure?")
+        XCTAssertEqual(ask?.action, "Sign out")
+        XCTAssertEqual(ask?.message, "This ends the session on this iPhone. Your tracks, sends and receipts stay on FloorTest.")
+        XCTAssertEqual(SettingsItem.allCases.filter { $0.confirmation != nil }, [.signOut])
+    }
 }

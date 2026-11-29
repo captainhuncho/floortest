@@ -108,6 +108,8 @@ Avatar ─► Settings (/dashboard/settings; /dashboard/account redirects) ─�
    └─ ••• ─┬─ Sign out ─► "Sign out?" ─┬─ this phone/computer ─► /signed-out
            │                          └─ Sign out everywhere (own desk) ─► password (+ code with two-step) ─► every session ended ─► /signed-out
            └─ Delete account (own desk) ─► what goes ─► "Are you sure?" (type DELETE FLOORTEST, + code with two-step; no password) ─► deleteAccount ─► switched off, restorable by signing in for UNDO_DAYS (14)
+iPhone app (native) top right ⚙ Settings ─► Sign out ─► "Are you sure?" ─┬─ Sign out ─► music stops, session ends on this iPhone ─► start screen
+                                                                       └─ Cancel ─► stays signed in
 Feedback (every desk page, phones too: the speech-bubble icon in the top bar) ─► Idea / Bug / Confusing / Love it · text ─► Send ─► ops → Feedback (with the page it came from and the window width, e.g. 390 px) · toast "Thanks. It went straight to the FloorTest team."
 5th Keep / Not for me by a person (any desk, counted from their own activity) ─► the decision saves as usual ─► a card at the top of the page (in the page, not over it), once: "How's FloorTest working for you?" (no focus taken; shortcuts and the player carry on)
    ├─ Send ─► ops → Feedback ─► not asked again
