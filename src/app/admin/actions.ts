@@ -448,11 +448,14 @@ const heldSend = (admin: number, what: string, detail: string, opts: Parameters<
 /** Sends a logged email again, to the same address. */
 export async function resendEmail(outboxId: number): Promise<OpsResult> {
   const a = await requireAdminAction("emails.act");
-  const m = await q.get<{ user_id: number | null; to_email: string; subject: string; body: string; audience: "sender" | "receiver" | "support" }>(
-    "SELECT user_id, to_email, subject, body, audience FROM outbox WHERE id = ?",
+  const m = await q.get<{ user_id: number | null; to_email: string; subject: string; body: string; audience: "sender" | "receiver" | "support"; optional: number }>(
+    "SELECT user_id, to_email, subject, body, audience, optional FROM outbox WHERE id = ?",
     outboxId,
   );
   if (!m) return no("Email not found");
+  // Optional emails (the ones with an unsubscribe link) only go out on their own next run: a resent copy would go as an
+  // ordinary email and skip the person's choices (board #221).
+  if (m.optional) return no("This is an optional email (digest, news or nudge), so it isn't resent. It goes out again on its next run if they still want it.");
   // A sign-in code or private link was hidden in the stored copy: resending it would send the placeholder.
   if (m.subject.includes(HIDDEN) || m.body.includes(HIDDEN)) return no("This email held a sign-in code or private link, so it can't be resent. Ask them to request a new one.");
   const mail = await heldSend(a.id, "resent email", m.to_email, { userId: m.user_id, to: m.to_email, subject: m.subject, body: m.body, audience: m.audience });
