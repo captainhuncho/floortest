@@ -398,6 +398,17 @@ final class SignUpEntryTests: XCTestCase {
         XCTAssertEqual(SignUpEntry.field(forServerError: SignUpForm.badEmail), .email)
         XCTAssertEqual(SignUpEntry.field(forServerError: "Use a permanent email address."), .email)
         XCTAssertNil(SignUpEntry.field(forServerError: "Too many tries. Try again later."))
+        // Board #206: the server's password and name words go under their own field.
+        for words in ["Choose a password.", "Choose a stronger password.", "Use at least 8 characters.",
+                      "Use 200 characters or fewer.", "That's one of the most common passwords. Pick something only you would use.",
+                      "Don't use your name, email or link name in your password.", "Avoid sequences and repeats like abcd, 1234 or aaaa.",
+                      "Make it longer. A few unrelated words work well.", "Mix in capitals, numbers or symbols.",
+                      "Make it longer or less predictable.",
+                      "This password has turned up in a data breach on another site, so it's one of the first that attackers try. Choose a different one."] {
+            XCTAssertEqual(SignUpEntry.field(forServerError: words), .password, words)
+        }
+        XCTAssertEqual(SignUpEntry.field(forServerError: "Fill in your first name, surname, username and email."), .firstName)
+        XCTAssertNil(SignUpEntry.field(forServerError: "Please confirm you're 18 or over and agree to the Terms to create an account."))
     }
 
     func testInviteOnlyIsRecognised() {

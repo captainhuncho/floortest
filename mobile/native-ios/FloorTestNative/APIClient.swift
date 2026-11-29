@@ -99,9 +99,11 @@ actor APIClient {
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
     }
 
-    func login(email: String, password: String, code: String?, humanToken: String? = nil) async throws -> AppTokens {
+    /// `deviceId` lets an unconfirmed email get a code for this install (403 needsVerify) instead of "Update the app".
+    func login(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws -> AppTokens {
         var body = ["email": email, "password": password, "device": "FloorTest native iPhone"]
         if let code, !code.isEmpty { body["code"] = code }
+        if let deviceId, !deviceId.isEmpty { body["deviceId"] = deviceId }
         if let humanToken, !humanToken.isEmpty { body["humanToken"] = humanToken }
         return try await send("/api/v1/auth/login", method: "POST", body: body, token: nil)
     }
@@ -365,8 +367,8 @@ actor SessionCore {
         _ = try? await refreshOnce(from: current)
     }
 
-    func signIn(email: String, password: String, code: String?, humanToken: String? = nil) async throws {
-        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken))
+    func signIn(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws {
+        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken, deviceId: deviceId))
     }
 
     /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in.
@@ -791,11 +793,20 @@ enum SignUpEntry {
         return String(dashed.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
     }
 
+    /// The server's password words (sign-up route, password-strength.ts, breached.ts), by how each starts.
+    static let passwordErrorStarts = [
+        "Choose a password", "Choose a stronger password", "Use at least", "Use 200 characters or fewer",
+        "That's one of the most common passwords", "Don't use your name, email or link name", "Avoid sequences",
+        "Make it longer", "Mix in capitals", "This password has turned up in a data breach",
+    ]
+
     /// Which field a server error belongs beside; nil means the banner above the button.
     static func field(forServerError text: String) -> SignUpField? {
         if text.hasPrefix("Link names use") || text.hasPrefix("That link name is reserved") || text.hasPrefix("That name is protected")
             || text.hasPrefix("That link is taken") { return .handle }
         if text == SignUpForm.badEmail || text.hasPrefix("Use a permanent email address") { return .email }
+        if passwordErrorStarts.contains(where: text.hasPrefix) { return .password }
+        if text.hasPrefix("Fill in your first name") { return .firstName }
         return nil
     }
 

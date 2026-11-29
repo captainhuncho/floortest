@@ -343,9 +343,11 @@ private struct SignUpForm_: View {
 
 /// Step 2: the code from the email. The words are the server's, and the email is shown as typed: no "we sent a code
 /// to…", since an email that already has an account gets the same answer and no code.
-private struct SignUpCodeView: View {
+struct SignUpCodeView: View {
     @EnvironmentObject var session: SessionStore
     @ObservedObject var flow: SignUpFlow
+    /// Opened from log-in (#208): the way out goes back to log-in, and the hint about it is left out.
+    var fromSignIn = false
     let onSignIn: () -> Void
     @FocusState private var fieldFocused: Bool
     @AccessibilityFocusState private var titleFocused: Bool
@@ -383,14 +385,16 @@ private struct SignUpCodeView: View {
                     .buttonStyle(FloorButtonStyle(prominent: true))
                     .disabled(flow.working || !AuthenticatorCode.isComplete(flow.code))
                 resend
-                Button("Sign in instead", action: onSignIn)
+                Button(fromSignIn ? "Back to log in" : "Sign in instead", action: onSignIn)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.cueLimeText)
                     .frame(minHeight: 44)
-                Button("Use a different email") { flow.useDifferentEmail() }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.mute)
-                    .frame(minHeight: 44)
+                if !fromSignIn {
+                    Button("Use a different email") { flow.useDifferentEmail() }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.mute)
+                        .frame(minHeight: 44)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 24)
@@ -424,7 +428,7 @@ private struct SignUpCodeView: View {
             .foregroundStyle(left > 0 ? Color.faint : Color.cueLimeText)
             .frame(minHeight: 44)
             .disabled(left > 0 || flow.working)
-            if SignUpEntry.showsNoEmailHint(secondsLeft: left) {
+            if !fromSignIn && SignUpEntry.showsNoEmailHint(secondsLeft: left) {
                 Text(SignUpEntry.noEmailHint).font(.footnote).foregroundStyle(Color.mute)
                     .fixedSize(horizontal: false, vertical: true)
             }
