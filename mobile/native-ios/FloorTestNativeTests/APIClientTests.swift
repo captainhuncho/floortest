@@ -448,6 +448,8 @@ final class APIClientTests: XCTestCase {
 
     func testDeleteFailuresSayNothingWasDeleted() {
         XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.unsupportedResponse), DeleteAccount.failed)
+        XCTAssertEqual(DeleteAccount.failureMessage(URLError(.timedOut)), DeleteAccount.unconfirmed,
+                       "a dropped connection can't promise nothing was deleted")
         XCTAssertTrue(DeleteAccount.failed.hasPrefix("Nothing has been deleted"))
         XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message(FloorTestError.noWords)), DeleteAccount.failed)
         XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message("Type DELETE FLOORTEST to confirm. Nothing has been deleted.")),

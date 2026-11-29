@@ -1201,6 +1201,8 @@ enum DeleteAccount {
     static let button = "Delete my account"
     static let codePrompt = "Two-step is on. Enter the code from your authenticator app."
     static let failed = "Nothing has been deleted. Check your connection and try again."
+    /// The connection dropped after sending: the server may have finished, so the app can't say nothing was deleted.
+    static let unconfirmed = "We couldn't confirm it went through. If you're signed out next time, it worked; sign in on the website within 14 days to restore."
 
     /// The danger button only works once this is true.
     static func matches(_ typed: String) -> Bool { typed.trimmingCharacters(in: .whitespaces) == phrase }
@@ -1208,6 +1210,7 @@ enum DeleteAccount {
     /// What the sheet shows after a failed try: fixed copy, or the server's own words when it says why (wrong code,
     /// too many tries), which always end in nothing having been deleted.
     static func failureMessage(_ error: Error) -> String {
+        if error is URLError { return unconfirmed }
         switch error {
         case FloorTestError.needsCode(let m): return m == FloorTestError.noWords ? codePrompt : m
         case FloorTestError.message(let m) where m != FloorTestError.noWords:
