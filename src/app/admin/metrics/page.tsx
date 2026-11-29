@@ -51,7 +51,12 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
 
   // Funnel over the period: from wanting in to the first real listen.
   const funnel: [string, number][] = [
-    ["Joined the waitlist", await q.count("SELECT COUNT(*) AS n FROM waitlist WHERE created_at >= ? AND created_at < ?", since, until)],
+    // Still waiting plus those who since signed up (their row is gone; the account keeps when they joined; board #169).
+    [
+      "Joined the waitlist",
+      (await q.count("SELECT COUNT(*) AS n FROM waitlist WHERE created_at >= ? AND created_at < ?", since, until)) +
+        (await q.count("SELECT COUNT(*) AS n FROM users WHERE waitlist_joined_at >= ? AND waitlist_joined_at < ?", since, until)),
+    ],
     // Personal invites sent, plus people who joined with a shared beta code or a friend's referral code
     // (those never create an invite), so every sign-up has a step before it and the step never tops 100%.
     [
@@ -75,8 +80,12 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
   const refused = await q.count("SELECT COUNT(*) AS n FROM incidents WHERE kind = 'upload_rejected' AND created_at >= ?", recent);
   const sources = await q.all<{ source: string; n: number }>(
     `SELECT source, COUNT(*)::int AS n FROM (
-       SELECT source FROM waitlist WHERE source <> '' AND created_at >= ? AND created_at < ? UNION ALL SELECT signup_source FROM users WHERE signup_source <> '' AND created_at >= ? AND created_at < ?
+       SELECT source FROM waitlist WHERE source <> '' AND created_at >= ? AND created_at < ?
+       UNION ALL SELECT waitlist_source FROM users WHERE waitlist_source <> '' AND waitlist_joined_at >= ? AND waitlist_joined_at < ?
+       UNION ALL SELECT signup_source FROM users WHERE signup_source <> '' AND created_at >= ? AND created_at < ?
      ) s GROUP BY source ORDER BY n DESC LIMIT 6`,
+    since,
+    until,
     since,
     until,
     since,

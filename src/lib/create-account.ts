@@ -25,6 +25,8 @@ import { currentTerms, recordAcceptance } from "@/lib/terms-record";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** The same cap addToWaitlist (src/lib/waitlist.ts) puts on a waitlist row's source. */
+const WAITLIST_SOURCE_MAX = 200;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SIGNUP_BUSY = "Sign-up is busy right now. Try again later.";
 const INVITE_TRIES_EMAIL = 5;
@@ -181,6 +183,21 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
       // A waitlist "no thanks" marker for this email has done its job once the address has an account (owner, 27 Nov:
       // "Delete or 2 years"; board #176). Delete only, nothing read.
       await db.run("DELETE FROM waitlist_declined WHERE email_hash = ?", declinedHash(a.email));
+      // The waitlist entry goes once the address has an account (owner, 27 Nov; board #169). Only when it joined, when
+      // it was invited and where it came from move onto the account, for Admin Growth and Metrics; name, role, link,
+      // note and handle go with the row. The source was typed by whoever listed the address, so it stays capped text.
+      const listed = await db.get<{ created_at: number; invited_at: number | null; source: string }>(
+        "DELETE FROM waitlist WHERE lower(email) = ? RETURNING created_at, invited_at, source",
+        normalEmail(a.email),
+      );
+      if (listed)
+        await db.run(
+          "UPDATE users SET waitlist_joined_at = ?, waitlist_invited_at = ?, waitlist_source = ? WHERE id = ?",
+          listed.created_at,
+          listed.invited_at,
+          String(listed.source ?? "").slice(0, WAITLIST_SOURCE_MAX),
+          u.id,
+        );
       // The acceptance record, in the same transaction as the account: no account without its record.
       const { row: acceptance } = await recordAcceptance({ userId: u.id, email: a.email }, a.name, accepted, db);
       // No collection is made for them: each receiver names and creates their own (owner, 15 Oct; two in the beta).
