@@ -179,4 +179,17 @@ final class PreparePageTests: XCTestCase {
         XCTAssertTrue(crate.canMark && crate.canClear)
         XCTAssertEqual(crate.coverURLs.map(\.absoluteString), ["https://x.r2.dev/a.jpg"])
     }
+
+    func testPlaylistCannotBeGivenExtraLinesBySenderText() {
+        var bad = CrateTrack(id: 1, title: "Waves\nhttps://evil.example/x.mp3", artist: "A\r\n/etc/x\u{2028}y", sender: "S",
+                             genre: "House", duration: 300, bpm: 124, downloaded: false)
+        bad.collection = nil
+        let good = track(2)
+        let text = Crate.playlist([(track: bad, file: "Waves.wav"), (track: good, file: "T2.wav")])
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).dropLast()
+        XCTAssertEqual(lines.count, 1 + 2 * 2)
+        XCTAssertFalse(lines.contains { $0.hasPrefix("https://") || $0.hasPrefix("/etc") })
+        XCTAssertFalse(text.contains("\r") || text.contains("\u{2028}"))
+        XCTAssertEqual(lines[1], "#EXTINF:300,A  /etc/x y - Waves https://evil.example/x.mp3")
+    }
 }

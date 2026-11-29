@@ -379,8 +379,7 @@ struct PrepareView: View {
                 saving?.done += 1
             }
             if playlist {
-                let lines = files.flatMap { t, file in ["#EXTINF:\(Int(t.duration ?? -1)),\(t.artist) - \(t.title)", file] }
-                try (["#EXTM3U"] + lines).joined(separator: "\n").appending("\n")
+                try Crate.playlist(files.map { (track: $0.0, file: $0.1) })
                     .write(to: dir.appendingPathComponent("\(name).m3u8"), atomically: true, encoding: .utf8)
             }
             let target = folder == nil ? dir.appendingPathComponent(files[0].1) : dir

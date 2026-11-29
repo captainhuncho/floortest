@@ -1113,6 +1113,22 @@ enum Crate {
         return all.compactMap { k, v in v.flatMap { $0.isEmpty ? nil : (k, $0) } }
     }
 
+    /// The M3U8 playlist for a saved crate: one #EXTINF line and one file line per track. Artist and title come from
+    /// senders, so every control character (CR, LF, U+2028, U+2029 included) goes and each is capped, so no sender
+    /// can add a line of their own (a URL or a path) that DJ software would load.
+    static func playlist(_ files: [(track: CrateTrack, file: String)]) -> String {
+        let lines = files.flatMap { t, file in
+            ["#EXTINF:\(Int(t.duration ?? -1)),\(playlistText(t.artist)) - \(playlistText(t.title))", playlistText(file)]
+        }
+        return (["#EXTM3U"] + lines).joined(separator: "\n") + "\n"
+    }
+
+    static func playlistText(_ raw: String) -> String {
+        let banned = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\u{2028}\u{2029}"))
+        let flat = String(raw.unicodeScalars.map { banned.contains($0) ? " " : Character($0) })
+        return String(flat.trimmingCharacters(in: .whitespaces).prefix(200))
+    }
+
     /// The file name a saved original gets: only letters, digits, spaces and a few safe marks, never a path.
     static func safeFileName(_ raw: String, fallback: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " -_.()&'"))
