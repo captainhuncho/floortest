@@ -38,8 +38,8 @@ struct MainTabView<Floor: View>: View {
         switch item {
         case .floor: floor
         case .collections: NavigationStack { CollectionsView().toolbar { TopRightButtons() } }
-        // Queue direction D waits (owner, 27 Nov: "Collections: 1", the rest of #804 paused); the tab says so.
-        case .queue: NavigationStack { PlaceholderView(title: "Queue", icon: "arrow.down.circle").toolbar { TopRightButtons() } }
+        // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
+        case .queue: NavigationStack { QueueView(player: player).toolbar { TopRightButtons() } }
         case .prepare: NavigationStack { PrepareSendView().toolbar { TopRightButtons() } }
         }
     }
