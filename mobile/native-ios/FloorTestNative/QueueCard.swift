@@ -154,6 +154,8 @@ struct QueueScrubberView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Playback progress")
         .accessibilityValue(Text(verbatim: QueueScrubber.spoken(elapsed: shown, duration: duration)))
+        // Until the player can seek, the bar only shows progress and VoiceOver says so.
+        .accessibilityHint(onSeek == nil ? "Shows progress only" : "")
         .modifier(Adjustable(elapsed: elapsed, duration: duration, onSeek: onSeek))
     }
 

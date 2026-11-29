@@ -56,7 +56,7 @@ struct MainTabView<Floor: View>: View {
         case .floor: floor
         case .collections: NavigationStack { CollectionsView().toolbar { TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
-        case .queue: NavigationStack { QueueView(player: player).toolbar { TopRightButtons() } }
+        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }).toolbar { TopRightButtons() } }
         case .prepare: NavigationStack { PrepareView().toolbar { TopRightButtons() } }
         case .send: NavigationStack { SendView().toolbar { TopRightButtons() } }
         }
