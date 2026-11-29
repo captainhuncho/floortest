@@ -7,6 +7,7 @@ import { RESERVED_HANDLES } from "./plans";
 import { revokeAllSessions } from "./sessions";
 import { hashToken } from "./token-hash";
 import { maskEmail } from "./mask-email";
+import { normalEmail } from "./email-normal";
 import { readLinks, sameProfiles, type ProfileLink } from "./socials";
 
 const DAY = 86_400_000;
@@ -127,7 +128,7 @@ export async function changeHandle(userId: number, next: string, { forward = tru
  * The current address is told, so the real owner notices a change they didn't ask for.
  */
 export async function requestEmailChange(userId: number, next: string, by: "user" | "admin"): Promise<string | null> {
-  const email = next.trim().toLowerCase();
+  const email = normalEmail(next);
   if (!EMAIL_RE.test(email) || email.length > 200) return "Enter a valid email address.";
   const u = await q.get<{ email: string; name: string; email_verified_at: number | null }>("SELECT email, name, email_verified_at FROM users WHERE id = ?", userId);
   if (!u) return "Account not found.";
@@ -135,19 +136,25 @@ export async function requestEmailChange(userId: number, next: string, by: "user
   // control would make it theirs for good. Ops checks the person another way, so only the person's own change waits.
   if (by === "user" && !u.email_verified_at) return "Confirm your current email first. Check your inbox for the confirmation link.";
   if (u.email === email) return "That's already the email on this account.";
-  if (await q.get("SELECT 1 FROM users WHERE lower(email) = ?", email)) return "Another account already uses that email.";
-  const token = crypto.randomBytes(24).toString("base64url");
-  await q.run("UPDATE users SET pending_email = ?, pending_email_token = ?, pending_email_at = ? WHERE id = ?", email, hashToken(token), now(), userId);
+  // The person gets the same answer whether or not another account has the address, so this can't be used to find
+  // out who has an account. Nothing is stored and no link is sent for a taken one; the current address is still told.
+  // Ops (admin) sees the real reason.
+  const taken = await emailTaken(email, userId);
+  if (taken && by === "admin") return "Another account already uses that email.";
   const first = u.name.split(/\s+/)[0];
-  await sendMail({
-    reserved: true,
-    userId,
-    audience: "support",
-    to: email,
-    secrets: [token],
-    subject: "Confirm your new email for FloorTest",
-    body: `Hi ${first},\n\nConfirm this address to make it the email for your FloorTest account (sign-in, password resets and alerts):\n${APP_URL}/confirm-email/${token}\n\nThe link works for ${EMAIL_CHANGE_HOURS} hours. If you didn't ask for this, ignore it and nothing changes.\n\n— FloorTest`,
-  });
+  if (!taken) {
+    const token = crypto.randomBytes(24).toString("base64url");
+    await q.run("UPDATE users SET pending_email = ?, pending_email_token = ?, pending_email_at = ? WHERE id = ?", email, hashToken(token), now(), userId);
+    await sendMail({
+      reserved: true,
+      userId,
+      audience: "support",
+      to: email,
+      secrets: [token],
+      subject: "Confirm your new email for FloorTest",
+      body: `Hi ${first},\n\nConfirm this address to make it the email for your FloorTest account (sign-in, password resets and alerts):\n${APP_URL}/confirm-email/${token}\n\nThe link works for ${EMAIL_CHANGE_HOURS} hours. If you didn't ask for this, ignore it and nothing changes.\n\n— FloorTest`,
+    });
+  }
   await sendMail({
     reserved: true,
     userId,
@@ -197,10 +204,15 @@ export async function pendingEmailFor(token: string) {
 export async function confirmEmailChange(token: string, personId: number | null) {
   const p = await pendingEmailFor(token);
   if (!p || !personId || p.id !== personId) return null;
+  // Checked again on the click, the same normalised way: an address taken since the request (or a variant of a taken
+  // one stored before this check existed) never becomes a second identity for the same inbox.
+  const next = normalEmail(p.pending_email);
+  if (await emailTaken(next, p.id)) return null;
   try {
+    // The canonical form is written, so a pending value stored before normalising lands the same as a new one.
     const r = await q.run(
-      "UPDATE users SET email = pending_email, email_verified_at = ?, email_verify_token = NULL, pending_email = NULL, pending_email_token = NULL, pending_email_at = NULL WHERE id = ? AND pending_email_token = ?",
-      now(), p.id, hashToken(token),
+      "UPDATE users SET email = ?, email_verified_at = ?, email_verify_token = NULL, pending_email = NULL, pending_email_token = NULL, pending_email_at = NULL WHERE id = ? AND pending_email_token = ?",
+      next, now(), p.id, hashToken(token),
     );
     if (!r.changes) return null;
   } catch (e) {
@@ -209,7 +221,12 @@ export async function confirmEmailChange(token: string, personId: number | null)
   }
   // Every browser, app and ops session ends, and reset links sent to the old address stop working.
   await revokeAllSessions(p.id);
-  return { id: p.id, from: p.email, to: p.pending_email };
+  return { id: p.id, from: p.email, to: next };
+}
+
+/** Another account already has this address (both sides normalised: stored emails are written with `normalEmail`). */
+async function emailTaken(email: string, userId: number) {
+  return !!(await q.get("SELECT 1 FROM users WHERE lower(email) = ? AND id <> ?", email, userId));
 }
 
 export async function cancelEmailChange(userId: number) {
