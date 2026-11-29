@@ -295,6 +295,64 @@ actor APIClient {
         return listed.message
     }
 
+    // MARK: Settings (settings-spec.md, PR 2 of 10). Every call is the person's own account, with the bearer token.
+
+    func settingsProfile(token: String) async throws -> SettingsProfile {
+        try await send("/api/v1/settings/profile", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Saves the names only (decision 7a). Changing the professional name clears Verified on the server.
+    func saveProfileNames(firstName: String, lastName: String, name: String, token: String) async throws -> SettingsProfile {
+        struct Names: Encodable { let firstName: String; let lastName: String; let name: String }
+        return try await send("/api/v1/settings/profile", method: "POST",
+                              body: Names(firstName: firstName, lastName: lastName, name: name), token: token, timeout: 15)
+    }
+
+    func settingsAlerts(token: String) async throws -> SettingsAlerts {
+        try await send("/api/v1/settings/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Sends only the changed key, plus the iPhone's time zone.
+    func saveAlerts(_ change: AlertsChange, timeZone: String = TimeZone.current.identifier, token: String) async throws -> SettingsAlerts {
+        try await send("/api/v1/settings/notifications", method: "POST", body: change.body(timeZone: timeZone), token: token, timeout: 15)
+    }
+
+    func settingsReceiving(token: String) async throws -> SettingsReceiving {
+        try await send("/api/v1/settings/receiving", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    func saveRerouteClosed(_ on: Bool, token: String) async throws -> SettingsReceiving {
+        struct Body: Encodable { let rerouteClosed: Bool }
+        return try await send("/api/v1/settings/receiving", method: "POST", body: Body(rerouteClosed: on), token: token, timeout: 15)
+    }
+
+    func unblock(senderID: Int, token: String) async throws {
+        struct Body: Encodable { let id: Int }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/settings/receiving/unblock", method: "POST", body: Body(id: senderID), token: token, timeout: 15)
+    }
+
+    /// Pauses the link. `until` is a calendar day ("YYYY-MM-DD") or nil for no end date.
+    func pauseLink(message: String, until: String?, tzOffsetMinutes: Int = Settings.tzOffsetMinutes(), token: String) async throws -> SettingsReceiving {
+        struct Body: Encodable { let message: String; let until: String; let tzOffsetMinutes: Int }
+        return try await send("/api/v1/settings/pause", method: "POST",
+                              body: Body(message: message, until: until ?? "", tzOffsetMinutes: tzOffsetMinutes), token: token, timeout: 15)
+    }
+
+    func resumeLink(token: String) async throws -> SettingsReceiving {
+        try await send("/api/v1/settings/resume", method: "POST", body: [String: String](), token: token, timeout: 15)
+    }
+
+    func settingsEmails(token: String) async throws -> [SettingsEmail] {
+        struct List: Decodable { let emails: [SettingsEmail] }
+        let list: List = try await send("/api/v1/settings/emails", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+        return list.emails
+    }
+
+    func settingsEmail(id: Int, token: String) async throws -> SettingsEmailDetail {
+        try await send("/api/v1/settings/emails/\(id)", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
     private func send<Response: Decodable, Body: Encodable>(
         _ path: String,
         method: String,
@@ -1000,5 +1058,154 @@ struct WaitlistForm: Encodable, Equatable, Sendable {
         for (key, value) in [(CodingKeys.name, name), (.role, role), (.handle, handle), (.link, link), (.deviceId, deviceId)] where !value.isEmpty {
             try c.encode(value, forKey: key)
         }
+    }
+}
+
+
+// MARK: Settings types and rules (settings-spec.md)
+
+struct SettingsProfile: Decodable, Equatable, Sendable {
+    let firstName: String
+    let lastName: String
+    let name: String
+    let handle: String
+    let verified: Bool
+    let imageUrl: String?
+
+    /// The card's name: the professional name, else the handle.
+    var displayName: String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? handle : n
+    }
+}
+
+struct SettingsAlerts: Decodable, Equatable, Sendable {
+    var mode: String          // "instant", "digest" or "off"
+    var digestHour: Int
+    var quietStart: Int?
+    var quietEnd: Int?
+    var tz: String?
+    var alerts: Bool
+    var product: Bool
+    var marketing: Bool
+
+    var quiet: Bool { quietStart != nil && quietEnd != nil }
+
+    /// What the screen shows straight after a change, before the server answers (optimistic).
+    func applying(_ change: AlertsChange) -> SettingsAlerts {
+        var a = self
+        switch change {
+        case .mode(let m): a.mode = m
+        case .digestHour(let h): a.digestHour = h
+        case .quiet(let on):
+            a.quietStart = on ? (quietStart ?? 23) : nil
+            a.quietEnd = on ? (quietEnd ?? 9) : nil
+        case .quietHours(let start, let end): a.quietStart = start; a.quietEnd = end
+        case .alerts(let on): a.alerts = on
+        case .product(let on): a.product = on
+        case .marketing(let on): a.marketing = on
+        }
+        return a
+    }
+}
+
+/// One change on the Notifications screen. Only that key goes to the server.
+enum AlertsChange: Equatable, Sendable {
+    case mode(String), digestHour(Int), quiet(Bool), quietHours(start: Int, end: Int)
+    case alerts(Bool), product(Bool), marketing(Bool)
+
+    struct Body: Encodable, Equatable {
+        var mode: String?
+        var digestHour: Int?
+        var quiet: Bool?
+        var quietStart: Int?
+        var quietEnd: Int?
+        var alerts: Bool?
+        var product: Bool?
+        var marketing: Bool?
+        var tz: String
+    }
+
+    func body(timeZone: String) -> Body {
+        var b = Body(tz: timeZone)
+        switch self {
+        case .mode(let m): b.mode = m
+        case .digestHour(let h): b.digestHour = h
+        case .quiet(let on): b.quiet = on
+        case .quietHours(let start, let end): b.quiet = true; b.quietStart = start; b.quietEnd = end
+        case .alerts(let on): b.alerts = on
+        case .product(let on): b.product = on
+        case .marketing(let on): b.marketing = on
+        }
+        return b
+    }
+}
+
+struct BlockedSender: Decodable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let name: String
+    let blockedAt: Double
+}
+
+struct SettingsReceiving: Decodable, Equatable, Sendable {
+    var rerouteClosed: Bool
+    var paused: Bool
+    var pauseUntil: Double?
+    var pauseMessage: String
+    var blocked: [BlockedSender]
+}
+
+struct SettingsEmail: Decodable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let subject: String
+    let status: String
+    let sentAt: Double
+}
+
+struct SettingsEmailDetail: Decodable, Equatable, Sendable {
+    let id: Int
+    let subject: String
+    let body: String
+    let status: String
+    let sentAt: Double
+}
+
+enum Settings {
+    static let pauseMessageMax = 280
+    static let tooManyTries = "Too many tries. Try again shortly."
+    static let didntSave = "That didn't save. Check your connection and try again."
+    static let linkDidntChange = "Your link didn't change. Check your connection and try again."
+
+    /// Minutes to add to local time to get UTC, as the server wants (-secondsFromGMT / 60), kept within ±840.
+    static func tzOffsetMinutes(_ zone: TimeZone = .current, at date: Date = Date()) -> Int {
+        max(-840, min(840, -zone.secondsFromGMT(for: date) / 60))
+    }
+
+    /// The day sent for "Back on", in the iPhone's calendar: "YYYY-MM-DD".
+    static func day(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// The Pause row's sub-line.
+    static func pauseLine(_ r: SettingsReceiving, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        guard r.paused else { return "Senders see you're on a break" }
+        guard let until = r.pauseUntil else { return "Senders see you're away" }
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = locale
+        f.setLocalizedDateFormatFromTemplate("d MMM")
+        return "Back on \(f.string(from: Date(timeIntervalSince1970: until / 1000))) · senders see you're away"
+    }
+
+    /// What a failed save says: the server's own words, the rate-limit line, or the generic line.
+    static func failureMessage(_ error: Error) -> String {
+        if case FloorTestError.needsHuman = error { return tooManyTries }
+        if case FloorTestError.message(let m) = error {
+            if m.localizedCaseInsensitiveContains("too many") { return tooManyTries }
+            return m == FloorTestError.noWords ? didntSave : m
+        }
+        return didntSave
     }
 }

@@ -300,6 +300,109 @@ final class APIClientTests: XCTestCase {
         XCTAssertTrue(first)
     }
 
+    // MARK: Settings (settings-spec.md PR 2)
+
+    func testAlertsChangeSendsOnlyTheChangedKeyPlusTimeZone() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/settings/notifications")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer t")
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: Any])
+            XCTAssertEqual(Set(json.keys), ["product", "tz"])
+            XCTAssertEqual(json["product"] as? Bool, false)
+            XCTAssertEqual(json["tz"] as? String, "Africa/Accra")
+            return Self.response(for: request, status: 200, json: #"{"mode":"digest","digestHour":9,"quietStart":null,"quietEnd":null,"tz":"Africa/Accra","alerts":true,"product":false,"marketing":false,"email":"x@y.z"}"#)
+        }
+        let a = try await client.saveAlerts(.product(false), timeZone: "Africa/Accra", token: "t")
+        XCTAssertEqual(a.mode, "digest")
+        XCTAssertFalse(a.quiet)
+    }
+
+    func testAlertsOptimisticChangeMatchesWhatIsSent() {
+        let base = SettingsAlerts(mode: "instant", digestHour: 9, quietStart: nil, quietEnd: nil, tz: nil, alerts: true, product: false, marketing: false)
+        let on = base.applying(.quiet(true))
+        XCTAssertEqual(on.quietStart, 23)
+        XCTAssertEqual(on.quietEnd, 9)
+        XCTAssertTrue(on.quiet)
+        XCTAssertFalse(on.applying(.quiet(false)).quiet)
+        XCTAssertEqual(AlertsChange.quietHours(start: 22, end: 8).body(timeZone: "UTC"),
+                       AlertsChange.Body(quiet: true, quietStart: 22, quietEnd: 8, tz: "UTC"))
+    }
+
+    func testPauseSendsMessageDayAndOffsetAndDecodesReceiving() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/settings/pause")
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: Any])
+            XCTAssertEqual(json["message"] as? String, "On tour")
+            XCTAssertEqual(json["until"] as? String, "")
+            XCTAssertEqual(json["tzOffsetMinutes"] as? Int, -60)
+            return Self.response(for: request, status: 200, json: #"{"rerouteClosed":false,"paused":true,"pauseUntil":null,"pauseMessage":"On tour","blocked":[{"id":4,"name":"Kofi","blockedAt":1764000000000}]}"#)
+        }
+        let r = try await client.pauseLink(message: "On tour", until: nil, tzOffsetMinutes: -60, token: "t")
+        XCTAssertTrue(r.paused)
+        XCTAssertEqual(r.blocked.map(\.name), ["Kofi"])
+        XCTAssertEqual(Settings.pauseLine(r), "Senders see you're away")
+    }
+
+    func testPauseLineSaysBreakOrBackOnDate() {
+        var r = SettingsReceiving(rerouteClosed: false, paused: false, pauseUntil: nil, pauseMessage: "", blocked: [])
+        XCTAssertEqual(Settings.pauseLine(r), "Senders see you're on a break")
+        r.paused = true
+        r.pauseUntil = 1_765_756_800_000 // 15 Dec 2025, 00:00 UTC
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(Settings.pauseLine(r, calendar: cal, locale: Locale(identifier: "en_GB")), "Back on 15 Dec · senders see you're away")
+    }
+
+    func testTimeZoneOffsetAndDayFollowTheServerRules() {
+        XCTAssertEqual(Settings.tzOffsetMinutes(TimeZone(identifier: "Africa/Lagos")!), -60)
+        XCTAssertEqual(Settings.tzOffsetMinutes(TimeZone(identifier: "America/New_York")!, at: Date(timeIntervalSince1970: 1_765_756_800)), 300)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(Settings.day(Date(timeIntervalSince1970: 1_765_756_800), calendar: cal), "2025-12-15")
+    }
+
+    func testSettingsFailuresUseTheSpecWords() async {
+        MockURLProtocol.handler = { request in Self.response(for: request, status: 429, json: #"{"error":"Too many requests. Try again shortly."}"#) }
+        do {
+            _ = try await client.saveRerouteClosed(true, token: "t")
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertEqual(Settings.failureMessage(error), Settings.tooManyTries)
+        }
+        XCTAssertEqual(Settings.failureMessage(URLError(.notConnectedToInternet)), Settings.didntSave)
+        XCTAssertEqual(Settings.failureMessage(FloorTestError.message("Add your first name and surname.")), "Add your first name and surname.")
+    }
+
+    func testProfileNamesSaveAndDisplayNameFallsBackToHandle() async throws {
+        MockURLProtocol.handler = { request in
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: String])
+            XCTAssertEqual(json, ["firstName": "Ama", "lastName": "Mensah", "name": ""])
+            return Self.response(for: request, status: 200, json: #"{"firstName":"Ama","lastName":"Mensah","name":"","handle":"ama","kind":null,"kindNote":"","roleLine":"","pageStyle":"classic","links":[],"verified":false,"imageUrl":null}"#)
+        }
+        let p = try await client.saveProfileNames(firstName: "Ama", lastName: "Mensah", name: "", token: "t")
+        XCTAssertEqual(p.displayName, "ama")
+    }
+
+    func testEmailDetailAndUnblockUseTheirRoutes() async throws {
+        MockURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/v1/settings/emails/7":
+                return Self.response(for: request, status: 200, json: #"{"id":7,"subject":"Your code","body":"HIDDEN","status":"sent","sentAt":1}"#)
+            case "/api/v1/settings/receiving/unblock":
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: Int])
+                XCTAssertEqual(json, ["id": 4])
+                return Self.response(for: request, status: 200, json: #"{"ok":true}"#)
+            default:
+                XCTFail("unexpected \(request.url?.path ?? "")")
+                return Self.response(for: request, status: 404, json: "{}")
+            }
+        }
+        let mail = try await client.settingsEmail(id: 7, token: "t")
+        XCTAssertEqual(mail.body, "HIDDEN")
+        try await client.unblock(senderID: 4, token: "t")
+    }
+
     private static func response(
         for request: URLRequest,
         status: Int,
