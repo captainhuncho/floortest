@@ -9,8 +9,8 @@ enum SignupOpen {
     static func refresh() async { last = await APIClient.shared.signupOpen() }
 }
 
-/// The sign-up form's state. It lives with the Create-an-account sheet, so Back keeps what was typed (the password
-/// too, in memory only); closing the sheet drops it all.
+/// The sign-up form's state. It lives with the signed-out screens (CreateAccountDrafts), so Back keeps what was typed
+/// (the password too, in memory only); signing in or closing the app drops it all.
 @MainActor
 final class SignUpFlow: ObservableObject {
     enum Step { case form, code }
@@ -105,7 +105,7 @@ final class SignUpFlow: ObservableObject {
 struct SignUpView: View {
     @ObservedObject var flow: SignUpFlow
     let onBack: () -> Void
-    /// The switch went off while the form was open: back to the sheet's choices.
+    /// The switch went off while the form was open: back to the page's choices.
     let onChoices: () -> Void
     /// "Sign in instead" on the code screen, with the email typed.
     let onSignIn: (String) -> Void
