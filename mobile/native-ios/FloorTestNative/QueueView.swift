@@ -28,7 +28,7 @@ struct QueueView: View {
     @State private var artTried: Set<Int> = []
     @State private var artSide: CGFloat = 0
     @State private var barHeight: CGFloat = 0
-    @State private var scrubberFrame: CGRect?
+    @State private var controlFrames: [CGRect] = []
 
     var body: some View {
         GeometryReader { geo in
@@ -112,14 +112,14 @@ struct QueueView: View {
         .offset(x: drag)
         .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag) / 25), anchor: .bottom)
         .gesture(swipe)
-        .onPreferenceChange(QueueScrubberFrame.self) { scrubberFrame = $0 }
+        .onPreferenceChange(QueueControlFrames.self) { controlFrames = $0 }
     }
 
     /// Horizontal only, so a vertical drag still scrolls and pulls to refresh.
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 20, coordinateSpace: .global)
             .onChanged { value in
-                guard QueueSwipe.cardOwnsDrag(start: value.startLocation, scrubber: scrubberFrame),
+                guard QueueSwipe.cardOwnsDrag(start: value.startLocation, controls: controlFrames),
                       abs(value.translation.width) > abs(value.translation.height) else { return }
                 drag = value.translation.width
             }
@@ -344,10 +344,17 @@ struct QueueView: View {
     }
 }
 
-/// Where the scrubber sits on screen, so a drag that starts on it stays with it.
-struct QueueScrubberFrame: PreferenceKey {
-    static var defaultValue: CGRect? = nil
-    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
+/// Where the card's controls (scrubber, play button) sit on screen, so a drag that starts on one never swipes.
+struct QueueControlFrames: PreferenceKey {
+    static var defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
+}
+
+extension View {
+    /// Reports this control's frame to the card's swipe, which then leaves drags that start here alone.
+    func queueControlFrame() -> some View {
+        background(GeometryReader { Color.clear.preference(key: QueueControlFrames.self, value: [$0.frame(in: .global)]) })
+    }
 }
 
 /// The decision buttons' height, for the 40% rule at accessibility sizes.

@@ -19,11 +19,10 @@ enum QueueSwipe {
         return translation > 0 ? "kept" : "passed"
     }
 
-    /// A drag belongs to the card only when it starts outside the scrubber: scrubbing must never Keep or pass a track.
-    /// Frames are in the same (global) space as the drag's start point.
-    static func cardOwnsDrag(start: CGPoint, scrubber: CGRect?) -> Bool {
-        guard let scrubber, !scrubber.isNull, !scrubber.isEmpty else { return true }
-        return !scrubber.contains(start)
+    /// A drag belongs to the card only when it starts outside every control on it (the scrubber, the play button):
+    /// scrubbing or pressing play must never Keep or pass a track. Frames share the drag's (global) space.
+    static func cardOwnsDrag(start: CGPoint, controls: [CGRect]) -> Bool {
+        !controls.contains { !$0.isNull && !$0.isEmpty && $0.contains(start) }
     }
 }
 

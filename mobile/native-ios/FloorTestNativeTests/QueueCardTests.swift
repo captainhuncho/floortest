@@ -163,14 +163,17 @@ final class QueueCardTests: XCTestCase {
         }
     }
 
-    /// Sam's check, 30 Nov: a drag on the scrubber kept a track. A drag that starts on the scrubber is never the card's.
-    func testDragStartingOnTheScrubberNeverSwipesTheCard() {
+    /// Sam's check, 30 Nov: a drag on the scrubber kept a track. A drag that starts on a control is never the card's.
+    func testDragStartingOnAControlNeverSwipesTheCard() {
         let scrubber = CGRect(x: 32, y: 600, width: 311, height: 44)
-        XCTAssertFalse(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), scrubber: scrubber))
-        XCTAssertFalse(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 33, y: 601), scrubber: scrubber), "the 44pt edge counts")
-        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 300), scrubber: scrubber), "artwork still swipes")
-        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 580), scrubber: scrubber), "just above still swipes")
-        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), scrubber: nil), "no scrubber before play")
-        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), scrubber: .zero))
+        let play = CGRect(x: 155, y: 200, width: 64, height: 64)
+        let controls = [scrubber, play]
+        XCTAssertFalse(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), controls: controls), "on the scrubber")
+        XCTAssertFalse(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 33, y: 601), controls: controls), "the 44pt edge counts")
+        XCTAssertFalse(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 180, y: 230), controls: controls), "on the play button")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 60, y: 300), controls: controls), "artwork still swipes")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 580), controls: controls), "just above the bar swipes")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), controls: []), "no controls before play")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), controls: [.zero, .null]))
     }
 }

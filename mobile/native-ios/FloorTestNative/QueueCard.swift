@@ -70,6 +70,7 @@ struct QueueCard: View {
             Circle()
                 .fill(Color.black.opacity(0.55))
                 .frame(width: 64, height: 64)
+                .queueControlFrame()
                 .overlay(
                     Image(systemName: playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 24, weight: .semibold))
@@ -143,7 +144,7 @@ struct QueueScrubberView: View {
                 .highPriorityGesture(scrub(width: geo.size.width))
             }
             .frame(height: 44)
-            .background(GeometryReader { Color.clear.preference(key: QueueScrubberFrame.self, value: $0.frame(in: .global)) })
+            .queueControlFrame()
             HStack {
                 Text(verbatim: QueueScrubber.clock(shown))
                 Spacer()
