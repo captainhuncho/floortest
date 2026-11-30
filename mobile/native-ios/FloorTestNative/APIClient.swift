@@ -353,6 +353,11 @@ actor APIClient {
 
     /// The getting-started card (GET /api/v1/getting-started): the web card's five steps, or nil once the card is
     /// done, hidden or past its 30 days.
+    /// The Floor's home numbers (GET /api/v1/floor): waiting, past 7 days, this week, and whether the desk is new.
+    func floor(token: String) async throws -> FloorStats {
+        try await send("/api/v1/floor", method: "GET", body: Optional<String>.none, token: token)
+    }
+
     func gettingStarted(token: String) async throws -> [StartStep]? {
         struct Card: Decodable { let steps: [StartStep]? }
         let card: Card = try await send("/api/v1/getting-started", method: "GET", body: Optional<String>.none, token: token)

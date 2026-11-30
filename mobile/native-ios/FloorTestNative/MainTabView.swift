@@ -28,6 +28,8 @@ struct MainTabView<Floor: View>: View {
         .tint(Color.cueLimeText)
         .toolbarBackground(Color.boothPanel, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        // The Floor's tiles open Queue or Prepare.
+        .environment(\.switchTab) { tab = $0 }
         // Leaving the menu (signed out, or a refused refresh) stops the sound and clears the lock screen.
         .onDisappear { player.stop() }
         .task { await refreshSendOn() }
