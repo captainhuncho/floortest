@@ -59,6 +59,26 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(with.art, "/api/v1/tracks/1/art?v=1")
     }
 
+    /// A queue row as the server sends it, with `extra` (already JSON, starting with a comma) added at the end.
+    private func row(_ extra: String = "") throws -> FloorTrack {
+        let json = #"{"id":1,"title":"Night","artist":"Kofi","genre":"","bpm":null,"duration":null,"setsOk":false,"created_at":0,"sender":"Ama","collection":null,"audio":"/a""# + extra + "}"
+        return try JSONDecoder().decode(FloorTrack.self, from: Data(json.utf8))
+    }
+
+    func testQueueDecodesTheSendersMessageWhenThere() throws {
+        XCTAssertNil(QueueCopy.message(try row()), "older servers send no message")
+        XCTAssertNil(QueueCopy.message(try row(#","message":"""#)), "the server sends an empty string when there is none")
+        XCTAssertNil(QueueCopy.message(try row(#","message":"  \n ""#)), "only spaces counts as none")
+        XCTAssertEqual(QueueCopy.message(try row(#","message":" Play it loud <b>x</b> ""#)), "Play it loud <b>x</b>",
+                       "trimmed, and the words stay exactly as typed")
+    }
+
+    func testCardLabelReadsTheMessageOnlyWhenThere() throws {
+        XCTAssertEqual(QueueCopy.cardLabel(try row(#","message":"""#)), "Night by Kofi, sent by Ama")
+        XCTAssertEqual(QueueCopy.cardLabel(try row(#","message":"For your Friday set""#)),
+                       "Night by Kofi, sent by Ama, message: For your Friday set")
+    }
+
     // MARK: Undo in the bar
 
     func testUndoStaysAvailableUntilTheNextDecision() {

@@ -151,8 +151,18 @@ enum QueueCopy {
         if !track.genre.isEmpty { parts.append(track.genre) }
         if let bpm = track.bpm { parts.append("\(Int(bpm)) BPM") }
         if !track.sender.isEmpty { parts.append("sent by \(track.sender)") }
+        if let note = message(track) { parts.append("message: \(note)") }
         return parts.joined(separator: ", ")
     }
+
+    /// The sender's message to show on the card, or nil when there is none or it is only spaces.
+    static func message(_ track: FloorTrack) -> String? {
+        let note = track.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return note.isEmpty ? nil : note
+    }
+
+    /// The message is cut to this many lines on the card; VoiceOver reads all of it.
+    static let messageLines = 3
 
     /// "{n} waiting" under the card when more than one track waits.
     static func waiting(_ count: Int) -> String? { count > 1 ? "\(count) waiting" : nil }
