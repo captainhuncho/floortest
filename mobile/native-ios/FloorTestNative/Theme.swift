@@ -36,6 +36,15 @@ extension Color {
     static let danger = token(night: 0xFF6B5A, day: 0xC4321F)
 }
 
+// Floor and Queue tokens (floor-queue-spec.md, decisions 3 and 4, 29 Nov).
+extension Color {
+    /// Warnings that aren't errors, such as a track past the 7-day mark.
+    static let warn = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0x8A5300) : UIColor(hex: 0xD98A2B) })
+    /// Secondary button fill by day (night keeps the card fill with its 1px line).
+    static let buttonGrey = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0xE7E7E3) : UIColor(hex: 0x2A2A28) })
+}
+
+
 private extension UIColor {
     convenience init(hex: UInt32) {
         self.init(
@@ -79,16 +88,19 @@ struct Eyebrow: View {
 struct FloorButtonStyle: ButtonStyle {
     let prominent: Bool
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        // Secondary: the card fill with a 1px line at night, the neutral grey with no line by day (decision 3, 29 Nov).
+        let dayGrey = !prominent && scheme == .light
+        return configuration.label
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
             .foregroundStyle(prominent ? Color.onPrimary : Color.bone)
-            .background(prominent ? Color.primary : Color.boothCard)
+            .background(prominent ? Color.primary : dayGrey ? Color.buttonGrey : Color.boothCard)
             .overlay {
-                if !prominent {
+                if !prominent && !dayGrey {
                     RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothLine, lineWidth: 1)
                 }
             }
