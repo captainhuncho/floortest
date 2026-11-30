@@ -139,10 +139,11 @@ struct QueueScrubberView: View {
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .gesture(scrub(width: geo.size.width))
-                .allowsHitTesting(onSeek != nil && (duration ?? 0) > 0)
+                // Always takes the touch, even before it can seek, so the card never swipes or plays from here.
+                .highPriorityGesture(scrub(width: geo.size.width))
             }
             .frame(height: 44)
+            .background(GeometryReader { Color.clear.preference(key: QueueScrubberFrame.self, value: $0.frame(in: .global)) })
             HStack {
                 Text(verbatim: QueueScrubber.clock(shown))
                 Spacer()
@@ -162,11 +163,11 @@ struct QueueScrubberView: View {
     private func scrub(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard let duration else { return }
+                guard onSeek != nil, let duration, duration > 0 else { return }
                 dragSeconds = QueueScrubber.seconds(atX: value.location.x, width: width, duration: duration)
             }
             .onEnded { value in
-                if let duration {
+                if let duration, duration > 0 {
                     onSeek?(QueueScrubber.seconds(atX: value.location.x, width: width, duration: duration))
                 }
                 dragSeconds = nil

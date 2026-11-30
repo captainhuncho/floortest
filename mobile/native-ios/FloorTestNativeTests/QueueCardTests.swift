@@ -162,4 +162,15 @@ final class QueueCardTests: XCTestCase {
             XCTAssertFalse(words.contains("!"))
         }
     }
+
+    /// Sam's check, 30 Nov: a drag on the scrubber kept a track. A drag that starts on the scrubber is never the card's.
+    func testDragStartingOnTheScrubberNeverSwipesTheCard() {
+        let scrubber = CGRect(x: 32, y: 600, width: 311, height: 44)
+        XCTAssertFalse(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), scrubber: scrubber))
+        XCTAssertFalse(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 33, y: 601), scrubber: scrubber), "the 44pt edge counts")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 300), scrubber: scrubber), "artwork still swipes")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 580), scrubber: scrubber), "just above still swipes")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), scrubber: nil), "no scrubber before play")
+        XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), scrubber: .zero))
+    }
 }

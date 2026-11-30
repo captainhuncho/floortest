@@ -28,6 +28,7 @@ struct QueueView: View {
     @State private var artTried: Set<Int> = []
     @State private var artSide: CGFloat = 0
     @State private var barHeight: CGFloat = 0
+    @State private var scrubberFrame: CGRect?
 
     var body: some View {
         GeometryReader { geo in
@@ -104,20 +105,22 @@ struct QueueView: View {
             elapsed: loadedHere ? player.elapsed : 0,
             duration: loadedHere ? (player.duration ?? track.duration) : track.duration,
             drag: drag,
-            onSeek: nil, // PlayerStore has no seek yet: the bar shows progress until it does.
+            onSeek: loadedHere ? { player.seek(to: $0) } : nil,
             onPlay: { Task { await play(track) } },
             onDecide: decide
         )
         .offset(x: drag)
         .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag) / 25), anchor: .bottom)
         .gesture(swipe)
+        .onPreferenceChange(QueueScrubberFrame.self) { scrubberFrame = $0 }
     }
 
     /// Horizontal only, so a vertical drag still scrolls and pulls to refresh.
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 20, coordinateSpace: .global)
             .onChanged { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                guard QueueSwipe.cardOwnsDrag(start: value.startLocation, scrubber: scrubberFrame),
+                      abs(value.translation.width) > abs(value.translation.height) else { return }
                 drag = value.translation.width
             }
             .onEnded { value in
@@ -172,17 +175,17 @@ struct QueueView: View {
     private var buttons: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            if let held = deck.pending {
-                Button { undo() } label: {
-                    Text("Undo")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.cueLimeText)
-                        .padding(.horizontal, 8)
-                        .frame(minWidth: 44, minHeight: 48)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityHint(Text(verbatim: "Puts \(held.track.title) back on top"))
+            // Always in the bar, so Undo is never hidden; it works until the next decision.
+            Button { undo() } label: {
+                Text("Undo")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(deck.pending == nil ? Color.faint : Color.cueLimeText)
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: 44, minHeight: 48)
+                    .contentShape(Rectangle())
             }
+            .disabled(deck.pending == nil)
+            .accessibilityHint(Text(verbatim: deck.pending.map { "Puts \($0.track.title) back on top" } ?? "Nothing to undo yet"))
             if deck.current != nil {
                 Button("Not for me") { decide("passed") }
                     .buttonStyle(FloorButtonStyle(prominent: false))
@@ -339,6 +342,12 @@ struct QueueView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 360)
     }
+}
+
+/// Where the scrubber sits on screen, so a drag that starts on it stays with it.
+struct QueueScrubberFrame: PreferenceKey {
+    static var defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
 }
 
 /// The decision buttons' height, for the 40% rule at accessibility sizes.

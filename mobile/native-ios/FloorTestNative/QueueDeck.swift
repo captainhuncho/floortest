@@ -18,6 +18,13 @@ enum QueueSwipe {
         guard far || flicked else { return nil }
         return translation > 0 ? "kept" : "passed"
     }
+
+    /// A drag belongs to the card only when it starts outside the scrubber: scrubbing must never Keep or pass a track.
+    /// Frames are in the same (global) space as the drag's start point.
+    static func cardOwnsDrag(start: CGPoint, scrubber: CGRect?) -> Bool {
+        guard let scrubber, !scrubber.isNull, !scrubber.isEmpty else { return true }
+        return !scrubber.contains(start)
+    }
 }
 
 /// The tracks waiting on Queue, plus the one decision that waits for Undo before it goes to the server.
