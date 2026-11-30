@@ -95,6 +95,18 @@ final class PlayerStore: ObservableObject {
         updatePlaybackState()
     }
 
+    /// Moves the loaded track to `seconds`. A jump forward doesn't count as listening: the listen clock restarts here.
+    func seek(to seconds: Double) {
+        guard let player, seconds.isFinite else { return }
+        let target = min(max(seconds, 0), duration ?? seconds)
+        elapsed = target
+        lastReportedPlaybackTime = target
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = target
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
     func stop() {
         listenTask?.cancel()
         listenTask = nil

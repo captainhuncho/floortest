@@ -18,6 +18,12 @@ enum QueueSwipe {
         guard far || flicked else { return nil }
         return translation > 0 ? "kept" : "passed"
     }
+
+    /// A drag belongs to the card only when it starts outside every control on it (the scrubber, the play button):
+    /// scrubbing or pressing play must never Keep or pass a track. Frames share the drag's (global) space.
+    static func cardOwnsDrag(start: CGPoint, controls: [CGRect]) -> Bool {
+        !controls.contains { !$0.isNull && !$0.isEmpty && $0.contains(start) }
+    }
 }
 
 /// The tracks waiting on Queue, plus the one decision that waits for Undo before it goes to the server.
@@ -66,5 +72,98 @@ struct QueueDeck: Equatable {
     /// A fresh list from the server, without the track whose decision is still held.
     mutating func replace(with fresh: [FloorTrack]) {
         tracks = fresh.filter { $0.id != pending?.track.id }
+    }
+}
+
+/// Queue's sizes without the screen (floor-queue-spec.md, Queue).
+enum QueueLayout {
+    static let artMax: Double = 440
+    static let artHeightShare: Double = 0.58
+    static let artAccessibilityMax: Double = 240
+    static let tabBarHeight: Double = 49
+    static let barShareLimit: Double = 0.4
+
+    /// The square artwork's side: min(card width, 440, 0.58 × container height); 240 at most at accessibility sizes.
+    static func artSide(cardWidth: Double, containerHeight: Double, accessibilitySize: Bool) -> Double {
+        let side = max(0, min(cardWidth, artMax, artHeightShare * containerHeight))
+        return accessibilitySize ? min(side, artAccessibilityMax) : side
+    }
+
+    /// At accessibility sizes, when the pinned bar and the tab bar would take more than 40% of the screen, the
+    /// buttons go back into the scroll.
+    static func buttonsInScroll(barHeight: Double, screenHeight: Double, accessibilitySize: Bool) -> Bool {
+        guard accessibilitySize, screenHeight > 0 else { return false }
+        return barHeight + tabBarHeight > barShareLimit * screenHeight
+    }
+}
+
+/// The progress bar as a scrubber: where a touch lands, a VoiceOver step, and the times shown and spoken.
+enum QueueScrubber {
+    /// One VoiceOver swipe up or down moves this many seconds.
+    static let step: Double = 10
+
+    static func fraction(elapsed: Double, duration: Double?) -> Double {
+        guard let duration, duration > 0, elapsed.isFinite else { return 0 }
+        return min(max(elapsed / duration, 0), 1)
+    }
+
+    /// The second under a finger at `x` on a bar `width` wide, kept inside the track.
+    static func seconds(atX x: Double, width: Double, duration: Double) -> Double {
+        guard width > 0, duration > 0, x.isFinite else { return 0 }
+        return min(max(x / width, 0), 1) * duration
+    }
+
+    static func stepped(_ elapsed: Double, forward: Bool, duration: Double) -> Double {
+        min(max(elapsed + (forward ? step : -step), 0), max(duration, 0))
+    }
+
+    /// "1:12", or "1:02:03" past an hour.
+    static func clock(_ seconds: Double) -> String {
+        let total = seconds.isFinite ? max(0, Int(seconds)) : 0
+        let (h, m, s) = (total / 3600, total / 60 % 60, total % 60)
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// "1:12 of 3:40" for VoiceOver ("Playback progress, 1:12 of 3:40").
+    static func spoken(elapsed: Double, duration: Double?) -> String {
+        guard let duration, duration > 0 else { return clock(elapsed) }
+        return "\(clock(elapsed)) of \(clock(duration))"
+    }
+}
+
+/// Queue's words (docs/brand-voice.md: Keep / Not for me, "track", no exclamation marks).
+enum QueueCopy {
+    static let offlineSaveFailed = "That didn't save because you're offline. The track is back on top."
+
+    static func decisionWord(_ decision: String) -> String { decision == "kept" ? "Kept" : "Not for me" }
+
+    /// "Kept: {title}" / "Not for me: {title}".
+    static func toast(_ held: QueueDeck.Pending) -> String { "\(decisionWord(held.decision)): \(held.track.title)" }
+
+    /// What VoiceOver says after a decision: the result, then the next title.
+    static func announcement(after held: QueueDeck.Pending, next: FloorTrack?) -> String {
+        toast(held) + (next.map { ". Next: \($0.title)" } ?? ". All caught up")
+    }
+
+    /// "{title} by {artist}, {genre}, {bpm} BPM, sent by {sender}", leaving out what the track doesn't have.
+    static func cardLabel(_ track: FloorTrack) -> String {
+        var parts = ["\(track.title) by \(track.artist)"]
+        if !track.genre.isEmpty { parts.append(track.genre) }
+        if let bpm = track.bpm { parts.append("\(Int(bpm)) BPM") }
+        if !track.sender.isEmpty { parts.append("sent by \(track.sender)") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// "{n} waiting" under the card when more than one track waits.
+    static func waiting(_ count: Int) -> String? { count > 1 ? "\(count) waiting" : nil }
+
+    static func isOffline(_ error: Error) -> Bool {
+        guard let error = error as? URLError else { return false }
+        return [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff].contains(error.code)
+    }
+
+    /// A decision that failed to send: the track is back on top either way.
+    static func saveFailed(_ error: Error) -> String {
+        isOffline(error) ? offlineSaveFailed : "That decision didn't save, so the track is back on top. \(error.localizedDescription)"
     }
 }
