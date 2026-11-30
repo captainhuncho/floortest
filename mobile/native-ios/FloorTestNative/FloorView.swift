@@ -6,6 +6,7 @@ import SwiftUI
 struct FloorView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.switchTab) private var switchTab
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var stats: FloorStats?
     @State var me: Me?
@@ -53,8 +54,7 @@ struct FloorView: View {
                 linkCard
                 StartHere(link: link, onShared: noteShared)
             } else {
-                WaitingTile(stats: stats) { switchTab(.queue) }
-                if let line = FloorHome.crateLine(crate) { CrateTile(line: line) { switchTab(.prepare) } }
+                tiles(stats)
                 linkCard
                 howItWorksLink
             }
@@ -180,6 +180,24 @@ struct FloorView: View {
 
 // MARK: - Tab switching
 
+extension FloorView {
+    /// Waiting and the crate side by side (owner, 30 Nov), each half the row and the same height; stacked at the
+    /// accessibility text sizes. Waiting alone fills the row.
+    @ViewBuilder func tiles(_ stats: FloorStats) -> some View {
+        let waiting = WaitingTile(stats: stats) { switchTab(.queue) }
+        if let line = FloorHome.crateLine(crate) {
+            let kept = CrateTile(line: line) { switchTab(.prepare) }
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 12) { waiting; kept }
+            } else {
+                HStack(alignment: .top, spacing: 12) { waiting; kept }.fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            waiting
+        }
+    }
+}
+
 /// Lets a tab send the person to another tab (the Floor's Waiting and crate tiles). MainTabView sets it.
 private struct SwitchTabKey: EnvironmentKey {
     static let defaultValue: (AppTab) -> Void = { _ in }
@@ -200,7 +218,8 @@ private struct Tile<Content: View>: View {
     var body: some View {
         content
             .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Side by side, both tiles take the taller one's height.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color.boothCard)
             .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
@@ -214,6 +233,11 @@ private struct TileAction: View {
     var body: some View {
         Text(title)
             .font(.body.weight(.semibold))
+            // Half a phone is narrow: shrink a little, then wrap, never cut off.
+            .lineLimit(2)
+            .minimumScaleFactor(0.9)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
             .foregroundStyle(Color.bone)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(Color.boothRaised)
@@ -250,6 +274,7 @@ struct WaitingTile: View {
                         if let stale = FloorHome.staleLine(stats) {
                             Label(stale, systemImage: "clock").font(.subheadline).foregroundStyle(Color.warn)
                         }
+                        Spacer(minLength: 0)
                         TileAction(title: "Review in Queue")
                     }
                 }
@@ -273,6 +298,7 @@ struct CrateTile: View {
             Tile {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(line).font(.headline).foregroundStyle(Color.bone)
+                    Spacer(minLength: 0)
                     TileAction(title: "Open Prepare")
                 }
             }
