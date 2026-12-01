@@ -17,6 +17,7 @@ struct FloorView: View {
     @State var refreshing = false
     /// Set only when loading takes longer than `skeletonDelay`, so a fast load never flashes the skeleton.
     @State var showSkeleton = false
+    @State var stillLoading = false
 
     var body: some View {
         NavigationStack {
@@ -34,19 +35,32 @@ struct FloorView: View {
             .toolbar { TopRightButtons() }
             .task { await load(showLoading: true) }
             .task(id: loading) {
-                guard loading else { showSkeleton = false; return }
+                guard loading else { showSkeleton = false; stillLoading = false; return }
                 try? await Task.sleep(for: Self.skeletonDelay)
                 if loading { showSkeleton = true }
+                try? await Task.sleep(for: Self.stillLoadingDelay)
+                if loading { stillLoading = true }
             }
         }
     }
 
     /// A load shorter than this shows nothing, then the Floor; longer shows the skeleton.
     static let skeletonDelay: Duration = .milliseconds(300)
+    /// After this much longer, "Still loading…" shows under the skeleton, so a slow network never looks frozen.
+    static let stillLoadingDelay: Duration = .seconds(3)
 
     @ViewBuilder private var content: some View {
         if loading && stats == nil {
-            if showSkeleton { skeleton } else { Color.clear.frame(height: 1).accessibilityHidden(true) }
+            if showSkeleton {
+                skeleton
+                if stillLoading {
+                    Text(FloorHome.stillLoading).font(.footnote).foregroundStyle(Color.mute)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            } else {
+                Color.clear.frame(height: 1).accessibilityHidden(true)
+            }
         } else if let stats {
             header(stats)
             if let error { Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger) }
@@ -96,11 +110,12 @@ struct FloorView: View {
                 .font(.largeTitle)
                 .foregroundStyle(Color.danger)
                 .accessibilityHidden(true)
-            Text("Could not refresh").font(.title2.bold()).foregroundStyle(Color.bone)
-            Text(verbatim: offline ? FloorHome.offline : (error ?? FloorHome.offline))
+            Text(FloorHome.loadFailedTitle).font(.title2.bold()).foregroundStyle(Color.bone)
+                .multilineTextAlignment(.center)
+            Text(verbatim: offline ? FloorHome.offline : FloorHome.loadFailed)
                 .foregroundStyle(Color.mute)
                 .multilineTextAlignment(.center)
-            Button("Try again") { Task { await load() } }
+            Button("Try again") { Task { await load(showLoading: true) } }
                 .buttonStyle(FloorButtonStyle(prominent: false))
                 .padding(.top, 6)
                 .disabled(refreshing)
@@ -230,6 +245,7 @@ private struct Tile<Content: View>: View {
 /// The button look inside a tile (the tile itself is the button, so this is only its label).
 private struct TileAction: View {
     let title: String
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         Text(title)
             .font(.body.weight(.semibold))
@@ -241,6 +257,12 @@ private struct TileAction: View {
             .foregroundStyle(Color.bone)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(Color.boothRaised)
+            // At night the raised fill is close to the card's, so the Field edge marks the button (3:1).
+            .overlay {
+                if scheme == .dark {
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothField, lineWidth: 1)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
     }
 }
@@ -381,7 +403,7 @@ struct YourLink: View {
         } label: {
             Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
         }
-        .buttonStyle(FloorButtonStyle(prominent: false))
+        .buttonStyle(FloorButtonStyle(prominent: false, onCard: true))
     }
 }
 
