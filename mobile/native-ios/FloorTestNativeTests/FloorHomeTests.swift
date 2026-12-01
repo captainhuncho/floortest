@@ -70,4 +70,14 @@ final class FloorHomeTests: XCTestCase {
             XCTAssertFalse(step.lines.joined().contains("keyboard"), "no keyboard tips on a phone")
         }
     }
+
+    /// Sam's check, 29 Nov: a timeout showed the system's own words. The failure screen says what happened and what to do.
+    func testLoadFailureWordsFollowTheBrandVoice() {
+        XCTAssertEqual(FloorHome.loadFailedTitle, "Couldn't load your Floor")
+        XCTAssertEqual(FloorHome.loadFailed, "Check your connection and try again.")
+        XCTAssertEqual(FloorHome.stillLoading, "Still loading…")
+        for words in [FloorHome.loadFailedTitle, FloorHome.loadFailed, FloorHome.stillLoading] {
+            XCTAssertFalse(words.contains("!"))
+        }
+    }
 }
