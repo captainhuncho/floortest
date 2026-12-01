@@ -47,22 +47,6 @@ enum FloorHome {
         return "You're all caught up."
     }
 
-    /// The warn line under the waiting count, only when a track is past the 7-day mark.
-    static func staleLine(_ stats: FloorStats) -> String? {
-        stats.stale > 0 ? "\(stats.stale) over 7 days" : nil
-    }
-
-    /// The Waiting tile as VoiceOver reads it.
-    static func waitingLabel(_ stats: FloorStats) -> String {
-        guard stats.waiting > 0 else { return "Nothing waiting" }
-        return [ "\(stats.waiting) waiting", staleLine(stats) ].compactMap { $0 }.joined(separator: ", ")
-    }
-
-    /// The crate tile, shown only when something is kept and ready for a set.
-    static func crateLine(_ count: Int) -> String? {
-        count > 0 ? "\(count) in your crate" : nil
-    }
-
     static let offline = "You're offline. Check your connection and try again."
     static let partial = "Couldn't load the count. Pull to refresh."
     static let loadFailedTitle = "Couldn't load your Floor"
@@ -74,6 +58,129 @@ enum FloorHome {
         "Play a track in Queue, then tap Keep or Not for me.",
         "Prepare your kept tracks for a set.",
     ]
+}
+
+/// The Floor as a catch-up list (owner's pick B, 30 Nov; board #277): up to four rows in the owner's order, each a
+/// whole-row tap. Built only from what the server already sends (/floor, /queue, /collections, /prepare); there is
+/// no last-visit record, so the words say "this week", never "since Friday".
+enum FloorBrief {
+    struct Row: Identifiable, Equatable, Sendable {
+        enum Kind: Equatable, Sendable { case new, stale, callout(CollectionSummary), crate }
+        let kind: Kind
+        let title: String
+        let detail: String?
+        var id: String {
+            switch kind {
+            case .new: "new"
+            case .stale: "stale"
+            case .callout(let c): "callout-\(c.id)"
+            case .crate: "crate"
+            }
+        }
+        /// The row as VoiceOver reads it: one button, one sentence.
+        var label: String { [title, detail].compactMap { $0 }.joined(separator: ". ") }
+    }
+
+    static let dayMS = 86_400_000.0
+    static let staleDays = 7.0
+
+    static func rows(stats: FloorStats, queue: [FloorTrack]?, collections: [CollectionSummary]?, crate: Int,
+                     now: Double, calendar: Calendar = .current) -> [Row] {
+        var rows: [Row] = []
+        if stats.waiting > 0 {
+            let n = stats.waiting
+            rows.append(Row(kind: .new, title: "\(n) new \(n == 1 ? "track" : "tracks") to hear", detail: newDetail(queue)))
+        }
+        if stats.stale > 0 {
+            rows.append(Row(kind: .stale, title: "\(stats.stale) waiting over a week", detail: oldest(queue, now: now)))
+        }
+        if let c = closingCallout(collections, now: now) {
+            rows.append(Row(kind: .callout(c), title: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))",
+                            detail: c.waiting > 0 ? "\(c.waiting) still to hear, \(c.kept) kept so far" : "\(c.kept) kept so far"))
+        }
+        if crate > 0 {
+            rows.append(Row(kind: .crate, title: "\(crate) kept, ready for your set",
+                            detail: stats.keptWeek > 0 ? "\(stats.keptWeek) kept this week" : nil))
+        }
+        return rows
+    }
+
+    /// "Kwame Ofori sent 2. Mostly Afro House." Only what is true: a sender who sent more than one, a genre that is
+    /// more than half of what's waiting. One track: who sent it.
+    static func newDetail(_ queue: [FloorTrack]?) -> String? {
+        guard let queue, !queue.isEmpty else { return nil }
+        if queue.count == 1 { return "From \(queue[0].sender)." }
+        var parts: [String] = []
+        if let top = mostCommon(queue.map(\.sender)), top.count > 1 { parts.append("\(top.value) sent \(top.count).") }
+        if let genre = mostCommon(queue.map(\.genre)), genre.count * 2 > queue.count { parts.append("Mostly \(genre.value).") }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    private static func mostCommon(_ values: [String]) -> (value: String, count: Int)? {
+        let clean = values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let counts = Dictionary(clean.map { ($0, 1) }, uniquingKeysWith: +)
+        // Ties go to the name that came first in the queue, so the line doesn't change between loads.
+        guard let best = counts.values.max() else { return nil }
+        return clean.first { counts[$0] == best }.map { ($0, best) }
+    }
+
+    /// "Oldest: Lagos Drift, Tunde Bello, 9 days"
+    static func oldest(_ queue: [FloorTrack]?, now: Double) -> String? {
+        guard let t = queue?.filter({ now - $0.createdAt > staleDays * dayMS }).min(by: { $0.createdAt < $1.createdAt })
+        else { return nil }
+        let days = Int((now - t.createdAt) / dayMS)
+        return "Oldest: \(t.title), \(t.sender), \(days) days"
+    }
+
+    /// The open callout that closes soonest, if it closes within the next 7 days.
+    static func closingCallout(_ collections: [CollectionSummary]?, now: Double) -> CollectionSummary? {
+        (collections ?? [])
+            .filter { c in
+                guard c.active, !c.closed, let at = c.closesAt else { return false }
+                return at > now && at - now <= staleDays * dayMS
+            }
+            .min { ($0.closesAt ?? 0) < ($1.closesAt ?? 0) }
+    }
+
+    static func closingDay(_ at: Double, now: Double, calendar: Calendar) -> String {
+        let close = Date(timeIntervalSince1970: at / 1000), today = Date(timeIntervalSince1970: now / 1000)
+        if calendar.isDate(close, inSameDayAs: today) { return "today" }
+        if let next = calendar.date(byAdding: .day, value: 1, to: today), calendar.isDate(close, inSameDayAs: next) {
+            return "tomorrow"
+        }
+        let f = DateFormatter()
+        f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "EEEE"
+        return f.string(from: close)
+    }
+
+    private static let counts = ["One", "Two", "Three", "Four"]
+
+    static func headline(_ rows: [Row]) -> String {
+        guard !rows.isEmpty else { return "Nothing waiting. You're caught up." }
+        let n = rows.count <= counts.count ? counts[rows.count - 1] : "\(rows.count)"
+        return "\(n) \(rows.count == 1 ? "thing" : "things") this week."
+    }
+
+    /// Minutes to hear everything waiting, only when the queue matches the count and every length is known.
+    static func minutes(queue: [FloorTrack]?, waiting: Int) -> Int? {
+        guard let queue, !queue.isEmpty, queue.count == waiting else { return nil }
+        let lengths = queue.compactMap(\.duration)
+        guard lengths.count == queue.count else { return nil }
+        return max(1, Int((lengths.reduce(0, +) / 60).rounded()))
+    }
+
+    static func minutesLine(_ minutes: Int) -> String {
+        "About \(minutes) \(minutes == 1 ? "minute" : "minutes") of listening."
+    }
+
+    /// "MONDAY 30 NOVEMBER"
+    static func dateLine(now: Double, calendar: Calendar = .current) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "EEEE d MMMM"
+        return f.string(from: Date(timeIntervalSince1970: now / 1000)).uppercased()
+    }
 }
 
 /// How FloorTest works: the website's tour steps (src/lib/tour.ts), worded for the phone (no keyboard keys).
