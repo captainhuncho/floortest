@@ -87,6 +87,9 @@ struct Eyebrow: View {
 /// Buttons: the main action is a lime fill; everything else is a bordered card. 48 pt tall, 8 pt corners.
 struct FloorButtonStyle: ButtonStyle {
     let prominent: Bool
+    /// A secondary button sitting on a card: at night it takes the raised fill and the Field edge (3:1 against the
+    /// card), so it doesn't vanish into the card's own fill. By day it is the same grey as anywhere else.
+    var onCard = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
 
@@ -98,10 +101,11 @@ struct FloorButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
             .foregroundStyle(prominent ? Color.onPrimary : Color.bone)
-            .background(prominent ? Color.primary : dayGrey ? Color.buttonGrey : Color.boothCard)
+            .background(prominent ? Color.primary : dayGrey ? Color.buttonGrey : onCard ? Color.boothRaised : Color.boothCard)
             .overlay {
                 if !prominent && !dayGrey {
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothLine, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .stroke(onCard ? Color.boothField : Color.boothLine, lineWidth: 1)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))

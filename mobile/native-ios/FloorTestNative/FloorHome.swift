@@ -65,6 +65,9 @@ enum FloorHome {
 
     static let offline = "You're offline. Check your connection and try again."
     static let partial = "Couldn't load the count. Pull to refresh."
+    static let loadFailedTitle = "Couldn't load your Floor"
+    static let loadFailed = "Check your connection and try again."
+    static let stillLoading = "Still loading…"
     static let linkHelp = "Senders upload a WAV or MP3. They don't need an account."
     static let startSteps = [
         "Share your link with artists, labels or promoters.",
