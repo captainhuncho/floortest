@@ -2,8 +2,10 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import posthog from "posthog-js";
 import { clearOffline } from "@/lib/native-offline";
 import { clearAllShared } from "@/lib/native-share";
+import { onOpsSite, readConsent } from "@/lib/consent";
 
 type Cap = { isNativePlatform?: () => boolean };
 const LAST = "ft:last-place";
@@ -20,6 +22,9 @@ export function NativeApp() {
   const router = useRouter();
 
   useEffect(() => {
+    // The server has ended the session before this route renders; clear the browser identity before a different person signs in.
+    if (path === "/signed-out" && !onOpsSite() && readConsent() === "accepted") posthog.reset();
+
     const cap = (window as unknown as { Capacitor?: Cap }).Capacitor;
     if (!cap?.isNativePlatform?.()) return;
     document.documentElement.classList.add("native-app");

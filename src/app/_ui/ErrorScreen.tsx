@@ -2,6 +2,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
+import posthog from "posthog-js";
 import { useEffect } from "react";
 import { stored, useBrowserValue } from "@/components/useBrowserValue";
 import { isStaleDeploy } from "@/lib/stale-deploy";
@@ -38,8 +39,9 @@ export function ErrorScreen({
 
   useEffect(() => {
     if (!stale) {
-      // Errors caught here never reach the browser's crash handler, so report them to Sentry directly.
+      // Errors caught here never reach the browser's crash handler, so report them directly.
       Sentry.captureException(error);
+      posthog.captureException(error);
       return;
     }
     if (!reloading) return;

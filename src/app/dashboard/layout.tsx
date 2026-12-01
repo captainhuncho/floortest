@@ -121,7 +121,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <FeedbackAsk due={askFeedback} />
             {/* The confirm-your-email banner lives on the Floor and Send pages only (they render VerifyBanner). */}
             <PageFrame>{children}</PageFrame>
-            {!view && <LivePulse url="/api/pulse" />}
+            {!view && <LivePulse url="/api/pulse" identity={me ? { id: me.id, email: me.email, name: me.name, plan: me.plan, role: me.role } : undefined} />}
           </main>
           <PlayerBar />
           </div>

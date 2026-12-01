@@ -1,11 +1,14 @@
 "use server";
 
+import { SeverityNumber } from "@opentelemetry/api-logs";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { folderId, recordId } from "@/lib/ids";
 import { IntakeError } from "@/lib/intake";
 import { createFolder, deleteFolder, deleteLibraryTrack, moveAllOwnToProjects, moveLibraryTrack, moveManyToProjects as moveManyFromCollections, moveTrackToProjects, renameFolder, renameLibraryTrack, type MoveManyResult, type MoveTarget } from "@/lib/library";
 import { allow } from "@/lib/ratelimit";
+import { posthogLog } from "@/instrumentation";
+import { getPostHogServer } from "@/lib/posthog-server";
 
 export type MusicResult = { ok: true } | { ok: false; error: string };
 
@@ -55,6 +58,19 @@ export async function createProject(name: string): Promise<{ ok: true; id: numbe
   const u = await requireRole("admin");
   try {
     const id = await createFolder(u, String(name ?? ""));
+    posthogLog?.emit({
+      body: "Project created",
+      severityNumber: SeverityNumber.INFO,
+      attributes: { operation: "project_created" },
+    });
+    const posthog = getPostHogServer();
+    if (posthog) {
+      posthog.capture({
+        distinctId: String(u.actor_id),
+        event: "project_created",
+      });
+      await posthog.flush().catch(() => {});
+    }
     revalidatePath("/dashboard/projects", "layout");
     revalidatePath("/dashboard/collections");
     return { ok: true, id };

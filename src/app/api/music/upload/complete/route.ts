@@ -3,6 +3,7 @@ import { currentDeskForChange } from "@/lib/auth";
 import { IntakeError, UploadHeld } from "@/lib/intake";
 import { completeLibraryUpload } from "@/lib/library";
 import { readAnalysis } from "@/lib/submission";
+import { getPostHogServer } from "@/lib/posthog-server";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
 export const maxDuration = 90;
@@ -21,6 +22,14 @@ export async function POST(req: Request) {
   const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   try {
     const row = await completeLibraryUpload(u, String(body.uploadId ?? ""), readAnalysis(body));
+    const posthog = getPostHogServer();
+    if (posthog) {
+      posthog.capture({
+        distinctId: String(u.actor_id),
+        event: "library_track_uploaded",
+      });
+      await posthog.flush().catch(() => {});
+    }
     return NextResponse.json({ id: row.id });
   } catch (e) {
     if (e instanceof UploadHeld) return NextResponse.json({ held: true, message: e.message }, { status: 202 });
