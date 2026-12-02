@@ -36,7 +36,7 @@ final class FloorBriefTests: XCTestCase {
                      collections: [callout("Harmattan Callout", closesIn: 3)], crate: 11)
         XCTAssertEqual(r.map(\.title), ["2 new tracks to hear", "1 waiting over a week",
                                         "Harmattan Callout closes Thursday", "11 kept, ready for your set"])
-        XCTAssertEqual(r.map(\.detail), ["Kwame Ofori sent 2. Mostly Afro House.", "Oldest: Lagos Drift, Tunde Bello, 9 days",
+        XCTAssertEqual(r.map(\.detail), ["Kwame Ofori sent 2. Mostly Afro House.", "Oldest from Tunde Bello, 9 days ago",
                                          "3 still to hear, 4 kept so far", "3 kept this week"])
     }
 

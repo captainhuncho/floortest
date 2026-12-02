@@ -126,12 +126,12 @@ enum FloorBrief {
         return clean.first { counts[$0] == best }.map { ($0, best) }
     }
 
-    /// "Oldest: Lagos Drift, Tunde Bello, 9 days"
+    /// "Oldest from Tunde Bello, 9 days ago" (no title: titles run long and wrap the row)
     static func oldest(_ queue: [FloorTrack]?, now: Double) -> String? {
         guard let t = queue?.filter({ now - $0.createdAt > staleDays * dayMS }).min(by: { $0.createdAt < $1.createdAt })
         else { return nil }
         let days = Int((now - t.createdAt) / dayMS)
-        return "Oldest: \(t.title), \(t.sender), \(days) days"
+        return "Oldest from \(t.sender), \(days) days ago"
     }
 
     /// The open callout that closes soonest, if it closes within the next 7 days.
