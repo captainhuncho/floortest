@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The Floor is home: a catch-up list of what you're getting into (owner's pick B, board #277), then your link.
-/// Decisions happen only in Queue. The numbers come from GET /api/v1/floor, the row details from /queue and
-/// /collections, the link from /me and the crate count from /prepare; each is read on open and on pull to refresh,
-/// never in a loop. A detail read that fails only drops that detail line.
+/// Decisions happen only in Queue. The numbers come from GET /api/v1/floor, the listening minutes from /queue, the
+/// closing callout from /collections, the link from /me and the crate count from /prepare; each is read on open and
+/// on pull to refresh, never in a loop. A read that fails only drops what it feeds.
 struct FloorView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.switchTab) private var switchTab
@@ -390,7 +390,7 @@ struct FloorBriefList: View {
                     Button { open(row) } label: { label(row) }
                         .buttonStyle(BriefRowStyle())
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(row.label)
+                        .accessibilityLabel(row.title)
                         .accessibilityHint(hint(row))
                         .accessibilityAddTraits(.isButton)
                         .opacity(shown ? 1 : 0)
@@ -416,20 +416,12 @@ struct FloorBriefList: View {
                 .foregroundStyle(row.kind == .stale ? Color.warn : Color.bone)
                 .frame(width: iconSize, height: iconSize)
                 .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: row.title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.bone)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                if let detail = row.detail {
-                    Text(verbatim: detail)
-                        .font(.subheadline)
-                        .foregroundStyle(contrast == .increased ? Color.bone : Color.mute)
-                        .monospacedDigit()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: row.title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.bone)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
@@ -437,7 +429,7 @@ struct FloorBriefList: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .frame(minHeight: 72)
+        .frame(minHeight: 60)
         .contentShape(Rectangle())
     }
 

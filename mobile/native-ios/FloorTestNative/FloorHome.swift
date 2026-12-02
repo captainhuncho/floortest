@@ -68,7 +68,6 @@ enum FloorBrief {
         enum Kind: Equatable, Sendable { case new, stale, callout(CollectionSummary), crate }
         let kind: Kind
         let title: String
-        let detail: String?
         var id: String {
             switch kind {
             case .new: "new"
@@ -77,8 +76,6 @@ enum FloorBrief {
             case .crate: "crate"
             }
         }
-        /// The row as VoiceOver reads it: one button, one sentence.
-        var label: String { [title, detail].compactMap { $0 }.joined(separator: ". ") }
     }
 
     static let dayMS = 86_400_000.0
@@ -89,49 +86,20 @@ enum FloorBrief {
         var rows: [Row] = []
         // A track waiting over a week counts only in its own row, never in both (owner, 2 Dec).
         let fresh = max(0, stats.waiting - stats.stale)
+        // Titles only, no detail lines under them (owner, 2 Dec).
         if fresh > 0 {
-            let recent = queue?.filter { now - $0.createdAt <= staleDays * dayMS }
-            rows.append(Row(kind: .new, title: "\(fresh) new \(fresh == 1 ? "track" : "tracks") to hear", detail: newDetail(recent)))
+            rows.append(Row(kind: .new, title: "\(fresh) new \(fresh == 1 ? "track" : "tracks") to hear"))
         }
         if stats.stale > 0 {
-            rows.append(Row(kind: .stale, title: "\(stats.stale) waiting over a week", detail: oldest(queue, now: now)))
+            rows.append(Row(kind: .stale, title: "\(stats.stale) waiting over a week"))
         }
         if let c = closingCallout(collections, now: now) {
-            rows.append(Row(kind: .callout(c), title: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))",
-                            detail: c.waiting > 0 ? "\(c.waiting) still to hear, \(c.kept) kept so far" : "\(c.kept) kept so far"))
+            rows.append(Row(kind: .callout(c), title: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))"))
         }
         if crate > 0 {
-            rows.append(Row(kind: .crate, title: "\(crate) kept, ready for your set",
-                            detail: stats.keptWeek > 0 ? "\(stats.keptWeek) kept this week" : nil))
+            rows.append(Row(kind: .crate, title: "\(crate) kept, ready for your set"))
         }
         return rows
-    }
-
-    /// "Kwame Ofori sent 2. Mostly Afro House." Only what is true: a sender who sent more than one, a genre that is
-    /// more than half of what's waiting. One track: who sent it.
-    static func newDetail(_ queue: [FloorTrack]?) -> String? {
-        guard let queue, !queue.isEmpty else { return nil }
-        if queue.count == 1 { return "From \(queue[0].sender)." }
-        var parts: [String] = []
-        if let top = mostCommon(queue.map(\.sender)), top.count > 1 { parts.append("\(top.value) sent \(top.count).") }
-        if let genre = mostCommon(queue.map(\.genre)), genre.count * 2 > queue.count { parts.append("Mostly \(genre.value).") }
-        return parts.isEmpty ? nil : parts.joined(separator: " ")
-    }
-
-    private static func mostCommon(_ values: [String]) -> (value: String, count: Int)? {
-        let clean = values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let counts = Dictionary(clean.map { ($0, 1) }, uniquingKeysWith: +)
-        // Ties go to the name that came first in the queue, so the line doesn't change between loads.
-        guard let best = counts.values.max() else { return nil }
-        return clean.first { counts[$0] == best }.map { ($0, best) }
-    }
-
-    /// "Oldest from Tunde Bello, 9 days ago" (no title: titles run long and wrap the row)
-    static func oldest(_ queue: [FloorTrack]?, now: Double) -> String? {
-        guard let t = queue?.filter({ now - $0.createdAt > staleDays * dayMS }).min(by: { $0.createdAt < $1.createdAt })
-        else { return nil }
-        let days = Int((now - t.createdAt) / dayMS)
-        return "Oldest from \(t.sender), \(days) days ago"
     }
 
     /// The open callout that closes soonest, if it closes within the next 7 days.
