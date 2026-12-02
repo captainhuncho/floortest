@@ -87,9 +87,11 @@ enum FloorBrief {
     static func rows(stats: FloorStats, queue: [FloorTrack]?, collections: [CollectionSummary]?, crate: Int,
                      now: Double, calendar: Calendar = .current) -> [Row] {
         var rows: [Row] = []
-        if stats.waiting > 0 {
-            let n = stats.waiting
-            rows.append(Row(kind: .new, title: "\(n) new \(n == 1 ? "track" : "tracks") to hear", detail: newDetail(queue)))
+        // A track waiting over a week counts only in its own row, never in both (owner, 2 Dec).
+        let fresh = max(0, stats.waiting - stats.stale)
+        if fresh > 0 {
+            let recent = queue?.filter { now - $0.createdAt <= staleDays * dayMS }
+            rows.append(Row(kind: .new, title: "\(fresh) new \(fresh == 1 ? "track" : "tracks") to hear", detail: newDetail(recent)))
         }
         if stats.stale > 0 {
             rows.append(Row(kind: .stale, title: "\(stats.stale) waiting over a week", detail: oldest(queue, now: now)))
