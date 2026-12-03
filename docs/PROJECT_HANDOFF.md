@@ -59,8 +59,9 @@ types.
 
 - **Website (`floortest.app`, `main` at `40b18cb9`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
-  PostgreSQL plus fixed GET-only Neon status calls. The site is still gated (Coming soon password), and the five-person
-  pre-beta (B0) is not recorded as run.
+  PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
+  ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
+  is not recorded as run.
 - **Backend and data:** one Next.js backend on Vercel, PostgreSQL on Neon (Launch plan; 7-day restore history and the
   organisation spend notification verified), audio in Cloudflare R2 (`floortest-audio-eu`), uploads scanned by the
   ClamAV container with held-upload recovery. Customer and Ops sign-in are separate.
@@ -169,7 +170,7 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
 3. **Tab bar covers the lower Prepare rows** (board #279); owner to schedule.
 4. **Download crate button is lime** against the colour rule (board #278); owner to schedule.
 5. **Played out has no undo** (board #271); owner's decision.
-6. **An accidental Keep** of one track in crate 12 during a try: keep or un-keep is the owner's call.
+6. **An accidental Keep** of one track during a try: keep or un-keep is the owner's call.
 7. **Simulator uninstall list** (board #266): uninstalling counts as a deletion and waits for the owner's yes.
 8. **Dependabot: 22 alerts on `main`, all development scope** (Safety, 3 Dec, P3): none reach the site or the app. Fix
    is one lockfile PR plus a choice on the remaining wrapper `tar` alerts (an override or a dated dev-only exception).
