@@ -36,7 +36,7 @@ Owner, 29 Nov: native app first, no web screen work. Order in the Desk: the Floo
 
 | # | Item | Who | Status |
 |---|---|---|---|
-| N1 | Release reports for the merges of 29 Nov to 3 Dec (#829 to #871, #877); the newest in `docs/evidence/` is #827 and #828 | Desk | owed |
+| N1 | Release reports for the merges of 29 Nov to 3 Dec (#804, #829 to #871, #877) | Desk | done 4 Dec: [#877 and #879](evidence/2026-12-04-release-877-879-glob-pin-project-handoff.md) (#880), [catch-up #804, #829 to #871](evidence/2026-12-04-release-829-871-catch-up.md) (#881) |
 | N2 | A non-production target for simulator and test builds (board #276); today every try runs on live data | Dev + owner | open |
 | N3 | Tab bar covers the lower Prepare rows (board #279); Download crate button is lime against the colour rule (board #278) | Owner to schedule | open |
 | N4 | Dev-only dependency alerts (22 on `main`, all development scope, Safety P3, 3 Dec): one lockfile PR, plus a choice on the wrapper `tar` alerts (override or dated dev-only exception) | Owner picks when | open |
