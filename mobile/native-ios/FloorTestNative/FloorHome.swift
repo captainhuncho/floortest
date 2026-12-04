@@ -130,12 +130,15 @@ enum FloorBrief {
         return f.string(from: close)
     }
 
-    private static let counts = ["One", "Two", "Three", "Four"]
-
+    /// "3 things this week.": the count in figures, like the rows below (owner, 4 Dec).
     static func headline(_ rows: [Row]) -> String {
         guard !rows.isEmpty else { return "Nothing waiting. You're caught up." }
-        let n = rows.count <= counts.count ? counts[rows.count - 1] : "\(rows.count)"
-        return "\(n) \(rows.count == 1 ? "thing" : "things") this week."
+        return countLine(rows) + "."
+    }
+
+    /// "3 things this week", for the line that adds the listening time after a dot.
+    static func countLine(_ rows: [Row]) -> String {
+        "\(rows.count) \(rows.count == 1 ? "thing" : "things") this week"
     }
 
     /// Minutes to hear everything waiting, only when the queue matches the count and every length is known.
@@ -147,7 +150,7 @@ enum FloorBrief {
     }
 
     static func minutesLine(_ minutes: Int) -> String {
-        "About \(minutes) \(minutes == 1 ? "minute" : "minutes") of listening."
+        "\(minutes) min to listen"
     }
 
     /// "MONDAY 30 NOVEMBER"

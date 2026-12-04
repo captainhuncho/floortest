@@ -89,8 +89,8 @@ struct FloorView: View {
             } else {
                 if let banner = topBanner { NewTracksBanner(banner: banner, open: openBanner) }
                 FloorBriefList(rows: rows(stats), calloutArt: calloutArt, open: open)
-                linkCard
-                    .padding(.top, 8)
+                // One slim row once the desk is running; new desks keep the full card (owner, 4 Dec).
+                if let link { YourLinkRow(url: link, onShared: noteShared).padding(.top, 8) }
                 howItWorksLink
             }
         } else {
@@ -109,20 +109,25 @@ struct FloorView: View {
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(Color.bone)
                 .accessibilityAddTraits(.isHeader)
+            // One line (owner, 4 Dec): it shrinks a little before it would wrap; the largest text sizes still wrap.
             summary(stats)
-                .font(.body)
+                .font(.subheadline)
                 .foregroundStyle(Color.mute)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.8)
                 .contentTransition(.numericText())
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// "Four things this week. About 25 minutes of listening.", the minutes in Bone.
+    /// "4 things this week · 25 min to listen", the minutes in Bone (owner, 4 Dec).
     private func summary(_ stats: FloorStats) -> Text {
         if stats.fresh { return Text(FloorHome.summary(stats)) }
-        let line = Text(FloorBrief.headline(rows(stats)))
-        guard let minutes = FloorBrief.minutes(queue: queue, waiting: stats.waiting) else { return line }
-        return line + Text(" ") + Text(FloorBrief.minutesLine(minutes)).foregroundColor(Color.bone)
+        let rows = rows(stats)
+        guard !rows.isEmpty, let minutes = FloorBrief.minutes(queue: queue, waiting: stats.waiting) else {
+            return Text(FloorBrief.headline(rows))
+        }
+        return Text(FloorBrief.countLine(rows) + " · ") + Text(FloorBrief.minutesLine(minutes)).foregroundColor(Color.bone)
     }
 
     func rows(_ stats: FloorStats) -> [FloorBrief.Row] {
@@ -554,6 +559,57 @@ struct NewTracksBanner: View {
         .accessibilityLabel(banner.title)
         .accessibilityHint(banner.collection == nil ? "Opens the Queue tab" : "Opens the collection")
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var line: Color { contrast == .increased ? .boothField : .boothLine }
+}
+
+/// Your link as one slim row once the desk is running (owner, 4 Dec): the address, then Copy and Share as icons
+/// with spoken names, each at least 44 points.
+struct YourLinkRow: View {
+    let url: URL
+    let onShared: () -> Void
+    @State private var copied = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: PublicLink.display(url))
+                .font(.readout(.footnote))
+                .foregroundStyle(Color.bone)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Your link, \(PublicLink.display(url))")
+            Button {
+                UIPasteboard.general.url = url
+                copied = true
+                UIAccessibility.post(notification: .announcement, argument: "Link copied")
+                onShared()
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    copied = false
+                }
+            } label: { icon(copied ? "checkmark" : "doc.on.doc") }
+                .accessibilityLabel(copied ? "Copied" : "Copy link")
+            ShareLink(item: url) { icon("square.and.arrow.up") }
+                .simultaneousGesture(TapGesture().onEnded { onShared() })
+                .accessibilityLabel("Share link")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .background(Color.boothCard)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.bone)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 
     private var line: Color { contrast == .increased ? .boothField : .boothLine }
