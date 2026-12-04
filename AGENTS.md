@@ -15,6 +15,7 @@ Open only what the task touches. The docs stay true; if a doc and the code disag
 | Colours, type, layout, components | `DESIGN.md`, `docs/04-design.md` |
 | Tables, who can see what, retention | `docs/05-data.md`, `docs/DATABASE.md` |
 | What's next, what's done, open team decisions | `docs/06-plan.md` |
+| Current baton for Codex, Claude, Ted and the Forza team | `docs/PROJECT_HANDOFF.md` (read before work; update before every material handoff; `docs/06-plan.md` stays the one to-do list) |
 | Users, principles, launch decisions | `PRODUCT.md` |
 | Words and tone | `docs/brand-voice.md` (no exclamation marks, no square brackets, "track", Keep / Not for me) |
 | Rollout, copy, images, motion | `docs/rollout/` |
