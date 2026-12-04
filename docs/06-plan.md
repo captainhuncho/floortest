@@ -4,7 +4,7 @@
 
 ## SEO foundation (4 December 2026)
 
-Active sequence and acceptance checks: [seo/WORK_LOOP.md](seo/WORK_LOOP.md).
+Active sequence and acceptance checks: [seo/WORK_LOOP.md](seo/WORK_LOOP.md). The [guideline audit](seo/GUIDELINES-AUDIT-2026-12-04.md) identified ten public pages with generic inherited descriptions and no self-canonical; metadata-only fixes are now implemented locally.
 
 - Local metadata and public-homepage structured-data repairs are implemented in this checkout. Focused SEO and private-indexing tests passed (9/9), as did typecheck, changed-file lint, diff check and production build on 4 December. Local response checks passed: public homepage has two nonce-matched JSON-LD scripts; ops 404 and preview homepage have none.
 - Read-only Search Console baseline recorded on 4 December: 0 indexed, 8 not indexed, 0 Web clicks/impressions and no submitted sitemap. See [seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md](seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md). Check live responses before proposing any indexing change.

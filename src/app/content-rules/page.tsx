@@ -1,7 +1,7 @@
 import { LegalPage } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 
-export const metadata = { title: "Content Rules and Moderation — FloorTest" };
+export const metadata = { title: "Content Rules and Moderation — FloorTest", description: "Read FloorTest’s rules for sending and reviewing unreleased music, reporting abuse, moderation decisions and appeals.", alternates: { canonical: "/content-rules" } };
 
 export default function ContentRules() {
   return (
