@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// One Queue card (floor-queue-spec.md, Queue): square artwork with a play circle, then artist, title, genre · sender
-/// and BPM, and the scrubber once the track is loaded. Art and words are one VoiceOver element with Keep and Not for
+/// and BPM, the sender's message (up to three lines) when there is one, and the scrubber once the track is loaded. Art and words are one VoiceOver element with Keep and Not for
 /// me as actions; the scrubber is its own adjustable element. Playing shows as a 2 pt bone border.
 struct QueueCard: View {
     let track: FloorTrack
@@ -45,6 +45,15 @@ struct QueueCard: View {
                     .foregroundStyle(Color.bone)
                     .fixedSize(horizontal: false, vertical: true)
                 meta
+                if let note = QueueCopy.message(track) {
+                    Text(verbatim: note)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.mute)
+                        .lineLimit(QueueCopy.messageLines)
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) { Rectangle().fill(Color.boothLine).frame(width: 2) }
+                        .padding(.top, 4)
+                }
             }
             .padding(16)
         }
