@@ -3,7 +3,7 @@ import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "@/lib/plans";
 import { LEGAL } from "@/lib/legal";
 import { SHARING_LEGAL, sharingWording } from "@/lib/legal-sharing";
 
-export const metadata = { title: "Privacy Policy — FloorTest" };
+export const metadata = { title: "Privacy Policy — FloorTest", description: "Read how FloorTest handles personal data for receivers and senders, including account details, tracks, security records and privacy rights.", alternates: { canonical: "/privacy" } };
 
 export default async function Privacy() {
   // Private sharing and team review: the new wording replaces the 1 Oct colleague wording when sharing is switched on.

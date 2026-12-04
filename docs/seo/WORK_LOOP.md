@@ -16,9 +16,14 @@ Updated: 4 December 2026. This is the active checklist for this assignment in th
 - [x] Set a working two-stage conversion definition in [MEASUREMENT-PROPOSAL.md](MEASUREMENT-PROPOSAL.md), with explicit unknown categories and no claimed visit-to-person rate. Owner may revise before reporting.
 - [x] Audit acquisition code. Vercel page views and first-party visit counts require consent. Visit counts aggregate by day, page, source and device. Forms record a first-touch source on invite/signup records, but the visit counts have no visitor identifier or join to those conversions.
 
+- [x] Compare current source and observed Search Console state with Google Search Central and independent Bing/Schema.org guidelines. See [GUIDELINES-AUDIT-2026-12-04.md](GUIDELINES-AUDIT-2026-12-04.md).
+
+- [x] Add page-specific descriptions and self-canonicals to the ten remaining public pages. Only metadata declarations changed; legal body copy is intact. Typecheck, full lint (0 errors, 5 existing warnings), permission checks and focused SEO/private-indexing tests passed (9/9). The full local suite was interrupted after 232 passing tests when output stalled for over a minute; CI on tracked source is the remaining gate.
+
 ## Next iteration
 
 1. Owner review of the protected Preview, then a separate decision about a production release. No merge or production deployment has occurred.
+2. After release, validate fetched production metadata and structured data in Search Console and Rich Results Test; then address the page-specific metadata and content work identified in the guideline audit.
 
 ## Boundaries
 
