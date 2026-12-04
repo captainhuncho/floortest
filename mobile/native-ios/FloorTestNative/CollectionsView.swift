@@ -6,6 +6,10 @@ struct CollectionsView: View {
     @EnvironmentObject var session: SessionStore
     @State private var collections: [CollectionSummary]?
     @State private var failed = false
+    /// The waiting tracks, only for the "3 new" counts; if they don't load, the rows show no count.
+    @State private var queue: [FloorTrack]?
+    /// Bumped each time the list shows, so counts cleared by opening a collection are re-read.
+    @State private var marksRead = 0
 
     var body: some View {
         List {
@@ -16,7 +20,7 @@ struct CollectionsView: View {
                         .listRowBackground(Color.boothBlack)
                 } else {
                     ForEach(collections) { c in
-                        NavigationLink(value: c) { CollectionRow(collection: c) }
+                        NavigationLink(value: c) { CollectionRow(collection: c, new: newCount(c)) }
                             .listRowBackground(Color.boothCard)
                     }
                 }
@@ -41,6 +45,12 @@ struct CollectionsView: View {
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0) }
         .refreshable { await load() }
         .task { if collections == nil { await load() } }
+        .onAppear { marksRead += 1 }
+    }
+
+    private func newCount(_ c: CollectionSummary) -> Int {
+        _ = marksRead
+        return FloorBanners.count(collection: c.name, queue: queue, since: NewTrackMarks.standard.since)
     }
 
     private func load() async {
@@ -50,13 +60,24 @@ struct CollectionsView: View {
         } catch {
             if collections == nil { failed = true }
         }
+        queue = (try? await session.access { try await APIClient.shared.queue(token: $0) }) ?? queue
     }
 }
 
 private struct CollectionRow: View {
     let collection: CollectionSummary
+    let new: Int
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
+        HStack(spacing: 12) {
+            details
+            if new > 0 { NewCountChip(text: "\(new) new") }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens its tracks")
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
             // At the largest text sizes the whole name shows, so it isn't cut to a word or two.
             Text(collection.name).font(.body.weight(.semibold)).foregroundStyle(Color.bone)
@@ -67,9 +88,7 @@ private struct CollectionRow: View {
             }
         }
         .padding(.vertical, 4)
-        .frame(minHeight: 44, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens its tracks")
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
 

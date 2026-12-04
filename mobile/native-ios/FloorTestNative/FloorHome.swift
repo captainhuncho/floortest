@@ -67,7 +67,12 @@ enum FloorBrief {
     struct Row: Identifiable, Equatable, Sendable {
         enum Kind: Equatable, Sendable { case new, stale, callout(CollectionSummary), crate }
         let kind: Kind
-        let title: String
+        /// The number shown in the row's chip; nil for a row with an icon instead (the closing callout).
+        var count: Int? = nil
+        /// The words after the chip, or the whole title when there's no count.
+        let words: String
+        /// "5 waiting to review", for VoiceOver and tests.
+        var title: String { count.map { "\($0) \(words)" } ?? words }
         var id: String {
             switch kind {
             case .new: "new"
@@ -88,16 +93,17 @@ enum FloorBrief {
         let fresh = max(0, stats.waiting - stats.stale)
         // Titles only, no detail lines under them (owner, 2 Dec).
         if fresh > 0 {
-            rows.append(Row(kind: .new, title: "\(fresh) new \(fresh == 1 ? "track" : "tracks") to review"))
+            // "Waiting", not "new": only the banner above says new (owner, 4 Dec; board #306).
+            rows.append(Row(kind: .new, count: fresh, words: "waiting to review"))
         }
         if stats.stale > 0 {
-            rows.append(Row(kind: .stale, title: "\(stats.stale) waiting over a week"))
+            rows.append(Row(kind: .stale, count: stats.stale, words: "waiting over a week"))
         }
         if let c = closingCallout(collections, now: now) {
-            rows.append(Row(kind: .callout(c), title: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))"))
+            rows.append(Row(kind: .callout(c), words: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))"))
         }
         if crate > 0 {
-            rows.append(Row(kind: .crate, title: "\(crate) kept, ready for your set"))
+            rows.append(Row(kind: .crate, count: crate, words: "kept, ready for your set"))
         }
         return rows
     }
@@ -150,6 +156,79 @@ enum FloorBrief {
         f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = Locale(identifier: "en_GB")
         f.dateFormat = "EEEE d MMMM"
         return f.string(from: Date(timeIntervalSince1970: now / 1000)).uppercased()
+    }
+}
+
+/// New-track counts (owner, 4 Dec; board #306): each collection, and the main link, counts the waiting tracks that
+/// arrived since you last opened it. Opening a collection clears its count; opening the Queue clears the link's.
+/// The Floor shows one banner, for the place with the most new tracks, and the Collections tab shows each count.
+/// The times are kept on this phone (owner's pick, 4 Dec), so the website and other devices keep their own.
+/// Built from the waiting tracks GET /api/v1/queue already sends, so a track already decided isn't counted.
+enum FloorBanners {
+    struct Banner: Identifiable, Equatable, Sendable {
+        /// The collection's name; nil for tracks sent to the main link.
+        let collection: String?
+        let count: Int
+        var id: String { FloorBanners.key(collection) }
+        /// "3 new"
+        var badge: String { "\(count) new" }
+        /// "in Harmattan Callout" or "on your link"
+        var place: String { collection.map { "in \($0)" } ?? "on your link" }
+        /// "3 new tracks in Harmattan Callout", for VoiceOver.
+        var title: String { "\(count) new \(count == 1 ? "track" : "tracks") \(place)" }
+    }
+
+    static let linkKey = "link"
+    static func key(_ collection: String?) -> String { collection.map { "c:\($0)" } ?? linkKey }
+
+    /// Every place with new tracks, the most first; a tie puts the link first, then collections by name.
+    /// `since` gives when a place was last opened (ms).
+    static func banners(queue: [FloorTrack]?, since: (String) -> Double) -> [Banner] {
+        guard let queue else { return [] }
+        var counts: [String?: Int] = [:]
+        for track in queue {
+            let name = track.collection?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let collection: String? = name.isEmpty ? nil : name
+            if track.createdAt > since(key(collection)) { counts[collection, default: 0] += 1 }
+        }
+        return counts.map { Banner(collection: $0.key, count: $0.value) }.sorted { a, b in
+            if a.count != b.count { return a.count > b.count }
+            if (a.collection == nil) != (b.collection == nil) { return a.collection == nil }
+            return (a.collection ?? "") < (b.collection ?? "")
+        }
+    }
+
+    /// The one banner the Floor shows.
+    static func top(queue: [FloorTrack]?, since: (String) -> Double) -> Banner? {
+        banners(queue: queue, since: since).first
+    }
+
+    /// New tracks in one collection, for its row on the Collections tab.
+    static func count(collection: String, queue: [FloorTrack]?, since: (String) -> Double) -> Int {
+        banners(queue: queue, since: since).first { $0.collection == collection }?.count ?? 0
+    }
+}
+
+/// When each place was last opened, kept on the phone. Before anything is opened, counts start from the first
+/// time the app asked, so a fresh install shows nothing as new.
+struct NewTrackMarks {
+    let defaults: UserDefaults
+    static let standard = NewTrackMarks(defaults: .standard)
+    static let startKey = "newTracksStart"
+    static let prefix = "newTracksSeen."
+
+    static var nowMS: Double { Date.now.timeIntervalSince1970 * 1000 }
+
+    func since(_ key: String) -> Double {
+        if let seen = defaults.object(forKey: Self.prefix + key) as? Double { return seen }
+        if let start = defaults.object(forKey: Self.startKey) as? Double { return start }
+        let now = Self.nowMS
+        defaults.set(now, forKey: Self.startKey)
+        return now
+    }
+
+    func markSeen(_ key: String, at now: Double = NewTrackMarks.nowMS) {
+        defaults.set(now, forKey: Self.prefix + key)
     }
 }
 

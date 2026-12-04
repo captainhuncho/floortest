@@ -64,6 +64,8 @@ struct QueueView: View {
         .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task { if !loaded { await load() } }
+        // Opening the Queue clears the "new on your link" count (owner, 4 Dec; board #306).
+        .onAppear { NewTrackMarks.standard.markSeen(FloorBanners.linkKey) }
         .task(id: deck.tracks.prefix(2).map(\.id)) { await loadArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
