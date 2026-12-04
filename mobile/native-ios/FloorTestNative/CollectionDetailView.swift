@@ -13,8 +13,16 @@ struct CollectionDetailView: View {
     var body: some View {
         List {
             Section {
-                Text(summary.summary).font(.footnote).foregroundStyle(Color.faint)
-                    .listRowBackground(Color.boothBlack)
+                // The header holds what the card leaves out: status, all three counts and the closing day.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(summary.status.label).font(.readout(.caption2)).tracking(0.8).foregroundStyle(Color.mute)
+                    Text(summary.counts).font(.readout(.footnote)).foregroundStyle(Color.bone)
+                    if let closesAt = summary.closesAt, !summary.closed {
+                        Text("Closes \(ReceiptDate.day(closesAt))").font(.readout(.footnote)).foregroundStyle(Color.faint)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .listRowBackground(Color.boothBlack)
                 if let playError {
                     Text(playError).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)

@@ -35,14 +35,89 @@ final class CollectionsTests: XCTestCase {
         let list = try await client.collections(token: "access")
 
         XCTAssertEqual(list.map(\.id), [3, 4])
-        XCTAssertEqual(list[0].summary, "12 tracks · 3 waiting · 4 kept")
-        XCTAssertEqual(list[1].summary, "Closed · 1 track · 0 waiting · 1 kept")
+        XCTAssertEqual(list[0].counts, "12 tracks · 3 waiting · 4 kept")
+        XCTAssertEqual(list[1].counts, "1 track · 0 waiting · 1 kept")
+        XCTAssertEqual(list.map(\.status), [.receiving, .closed])
         XCTAssertNil(list[1].closesAt)
     }
 
-    func testPausedCollectionSaysSo() {
-        let c = CollectionSummary(id: 1, name: "x", active: false, closed: false, closesAt: nil, tracks: 2, waiting: 1, kept: 0)
-        XCTAssertEqual(c.summary, "Paused · 2 tracks · 1 waiting · 0 kept")
+    func testNotTakingSendsSaysNotReceivingNeverPaused() {
+        let c = Self.make(active: false)
+        XCTAssertEqual(c.status, .notReceiving)
+        XCTAssertEqual(c.status.label, "NOT RECEIVING")
+        XCTAssertFalse(c.counts.contains("Paused"))
+        XCTAssertEqual(Self.make(closed: true).status.label, "CLOSED")
+        XCTAssertEqual(Self.make().status.label, "RECEIVING")
+    }
+
+    // MARK: Sleeve card logic
+
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private static func ms(days: Double) -> Double { (now.timeIntervalSince1970 + days * 86_400) * 1000 }
+
+    private static func make(id: Int = 1, name: String = "x", active: Bool = true, closed: Bool = false,
+                             closesAt: Double? = nil, tracks: Int = 2, waiting: Int = 0) -> CollectionSummary {
+        CollectionSummary(id: id, name: name, active: active, closed: closed, closesAt: closesAt, tracks: tracks, waiting: waiting, kept: 0)
+    }
+
+    func testCardShowsWaitingCountOnlyAboveZero() {
+        XCTAssertEqual(Self.make(waiting: 3).cardNote(now: Self.now), .waiting(3))
+        XCTAssertNil(Self.make(waiting: 0).cardNote(now: Self.now))
+    }
+
+    func testWaitingWinsOverAClosingDay() {
+        let c = Self.make(closesAt: Self.ms(days: 2), waiting: 1)
+        XCTAssertEqual(c.cardNote(now: Self.now), .waiting(1))
+    }
+
+    func testClosingDayOnlyWhenOpenAndWithinFourteenDays() {
+        XCTAssertEqual(Self.make(closesAt: Self.ms(days: 5)).cardNote(now: Self.now), .closes(Self.ms(days: 5)))
+        XCTAssertEqual(Self.make(closesAt: Self.ms(days: 14)).cardNote(now: Self.now), .closes(Self.ms(days: 14)))
+        XCTAssertNil(Self.make(closesAt: Self.ms(days: 15)).cardNote(now: Self.now))
+        XCTAssertNil(Self.make(closesAt: Self.ms(days: -1)).cardNote(now: Self.now))
+        XCTAssertNil(Self.make(closed: true, closesAt: Self.ms(days: 3)).cardNote(now: Self.now))
+    }
+
+    func testCardIsOneSpokenElementWithTheClosingDay() {
+        let c = Self.make(name: "Friday set", closesAt: Self.ms(days: 30), waiting: 3)
+        XCTAssertEqual(c.spokenLabel(closesDay: "Fri 5 Dec"), "Friday set, receiving, 3 waiting, closes Fri 5 Dec. Opens its tracks.")
+        let shut = Self.make(name: "Old", closed: true, closesAt: Self.ms(days: -3))
+        XCTAssertEqual(shut.spokenLabel(closesDay: "Mon 1 Dec"), "Old, closed, 0 waiting. Opens its tracks.")
+    }
+
+    func testSortsKeepServerOrderOnTies() {
+        let list = [
+            Self.make(id: 1, name: "beta", closed: true, waiting: 5),
+            Self.make(id: 2, name: "Alpha", active: false, waiting: 0),
+            Self.make(id: 3, name: "gamma", waiting: 2),
+            Self.make(id: 4, name: "alpha 2", waiting: 2),
+        ]
+        XCTAssertEqual(CollectionSort.receivingFirst.apply(list).map(\.id), [3, 4, 2, 1])
+        XCTAssertEqual(CollectionSort.newest.apply(list).map(\.id), [4, 3, 2, 1])
+        XCTAssertEqual(CollectionSort.mostWaiting.apply(list).map(\.id), [1, 3, 4, 2])
+        XCTAssertEqual(CollectionSort.name.apply(list).map(\.id), [2, 4, 1, 3])
+        XCTAssertEqual(CollectionSort.allCases.map(\.rawValue), ["Receiving first", "Newest", "Most waiting", "Name"])
+    }
+
+    func testGridColumnsForPhoneIPadAndLargeText() {
+        let phone = CollectionsGrid(width: 390, accessibilitySize: false)
+        XCTAssertEqual([phone.columns], [2]); XCTAssertEqual(phone.gutter, 16); XCTAssertEqual(phone.gap, 12)
+        XCTAssertEqual(CollectionsGrid(width: 320, accessibilitySize: false).columns, 2)
+        XCTAssertEqual(CollectionsGrid(width: 430, accessibilitySize: false).columns, 2)
+        let pad = CollectionsGrid(width: 820, accessibilitySize: false)
+        XCTAssertEqual(pad.columns, 3); XCTAssertEqual(pad.gutter, 24); XCTAssertEqual(pad.gap, 16)
+        XCTAssertEqual(CollectionsGrid(width: 1180, accessibilitySize: false).columns, 4)
+        XCTAssertEqual(CollectionsGrid(width: 390, accessibilitySize: true).columns, 1)
+        XCTAssertEqual(CollectionsGrid(width: 1180, accessibilitySize: true).columns, 1)
+    }
+
+    func testWebsiteLinkIsAFixedPathOnTheServersHost() {
+        XCTAssertEqual(CollectionsWebsite.url(host: "floortest.app").absoluteString, "https://floortest.app/dashboard/collections")
+        XCTAssertEqual(CollectionsWebsite.url(host: nil).absoluteString, "https://floortest.app/dashboard/collections")
+    }
+
+    func testAddStaysHiddenUntilCreateRoutesExist() {
+        XCTAssertFalse(CollectionsAdd.visible)
     }
 
     func testDetailDecodesWithNullPeaksAndExtraFields() async throws {
