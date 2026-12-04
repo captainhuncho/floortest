@@ -16,7 +16,7 @@ Evidence-only releases since the last code report (#877), listed here under the 
 
 | PR | What | Head | Merge | Production deploy |
 |---|---|---|---|---|
-| #873 | Native Floor becomes the catch-up list (owner's pick B, board #277): a date eyebrow and a one-line summary, then one card of whole-row items in the owner's order (new tracks to hear and tracks waiting over a week go to Queue, a Callout closing soon opens that collection, kept tracks go to Prepare). It replaces the Waiting and Crate tiles. Rules in `FloorBrief` (`FloorHome.swift`); it reads `/queue` and `/collections` next to `/floor`, `/me` and `/prepare`, and a failed read only drops its line (BUILD) | `d45b79be` | `cee1d658` | `dpl_J7ywpbp7UoGC5mahxctMN4jFta3i` |
+| #873 | Native Floor becomes the catch-up list (owner's pick B, board #277): a date eyebrow and a one-line summary, then one card of whole-row items in the owner's order (new tracks to review and tracks waiting over a week go to Queue, a Callout closing soon opens that collection, kept tracks go to Prepare). It replaces the Waiting and Crate tiles. Rules in `FloorBrief` (`FloorHome.swift`); it reads `/queue` and `/collections` next to `/floor`, `/me` and `/prepare`, and a failed read only drops its line (BUILD) | `d45b79be` | `cee1d658` | `dpl_J7ywpbp7UoGC5mahxctMN4jFta3i` |
 
 Native only: the website is unchanged. The app reaches nobody through a store; it runs as an internal build on the owner's devices.
 
