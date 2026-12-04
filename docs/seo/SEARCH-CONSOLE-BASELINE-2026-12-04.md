@@ -33,6 +33,8 @@ The earlier Page Indexing report was last updated 30 November. A later read-only
 
 ## Next decisions
 
+**Post-release follow-up, 4 December:** Owner-authorized PR #882 added `/receive-new-music` to production. URL Inspection initially said “URL is not on Google” and “URL is unknown to Google.” Its live test at 3:55 p.m. said “URL is available to Google” and “Page can be indexed.” The indexing request was confirmed as added to Google's priority crawl queue. The live sitemap now lists 14 public URLs; the older Search Console Success row still reported 13 discovered URLs before this release. Recheck indexed status after a crawl, without treating the request as proof of indexing.
+
 1. Live read-only checks on 4 December: homepage, `/trust` and `/cookies` returned HTTP 200 without an `X-Robots-Tag`; sitemap returned HTTP 200 XML; `http://floortest.app/` and `https://www.floortest.app/` returned 308 redirects to `https://floortest.app/`. The sampled private receipt request timed out, so live private response protection remains verified by local tests, not this live check. Preserve private-route noindex protections.
 2. Completed after owner approval: submit `https://floortest.app/sitemap.xml` and verify Search Console Success with 13 discovered pages.
 3. After a release, monitor this report for newly discovered/indexed public pages. Do not assume submitting a sitemap guarantees indexing.

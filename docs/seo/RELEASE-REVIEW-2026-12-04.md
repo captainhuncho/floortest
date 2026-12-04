@@ -1,13 +1,13 @@
 # SEO release review — 4 December 2026
 
-## Recommendation
+## Release status
 
-The SEO changes are on protected Preview and isolated in draft [PR #882](https://github.com/captainhuncho/floortest/pull/882), based on `main` without unrelated native work. Do not merge or deploy to production until the owner explicitly says “ship it.” Full CI for the latest measurement commit passed on both `mobile-next` and the isolated PR. The new content and Ops report have not been observed on production.
+The owner said “ship it 882”; SEO-only [PR #882](https://github.com/captainhuncho/floortest/pull/882) merged to `main` as `00aa1af4` on 4 December. The Vercel production deployment is READY and aliases include `floortest.app`. `main` was merged back into `mobile-next` as `9f0c1b57`; the push and its Preview deployment are READY. The PR's final tracked-source CI passed. The Ops report has not been read with production data.
 
 ## Scope
 
 - Distinct descriptions and self-canonicals for the 13 existing public pages; Organization and WebSite JSON-LD on the production public homepage only, with the response CSP nonce and safe escaping.
-- One grounded receiver workflow page at `/receive-new-music`, linked from the homepage and footer. The public whitelist and generated sitemap will include 14 pages after release. The route name is reserved against receiving-link handles.
+- One grounded receiver workflow page at `/receive-new-music`, linked from the homepage and footer. The public whitelist and generated sitemap include 14 pages. The route name is reserved against receiving-link handles.
 - Aggregate qualified invite and claimed-link counts in restricted Ops → Beta metrics. Known search referrers are labelled likely organic; paid click IDs are reduced to a paid marker without storing the ID; unknown roles and sources stay explicit. No person-level visit join or conversion rate is claimed.
 - Existing private-route noindex, cache/referrer and consent boundaries remain in place. Sitemap priority/changefreq hints were removed because Google ignores them.
 
@@ -17,10 +17,11 @@ The SEO changes are on protected Preview and isolated in draft [PR #882](https:/
 - Local focused SEO/private-indexing and visit/handle suite: 36/36. Conversion classifier tests: 2/2. Typecheck, full lint (0 errors, 5 existing warnings), permission checks and production build passed.
 - Full local suite: 1327/1328. The sole failure scans the pre-existing ignored local route `src/app/api/admin/data/route.ts`, which is absent from tracked source and untouched by this assignment. GitHub CI on tracked source passed the full suite, permission checks, lint, typecheck and production dependency audit for [`mobile-next` run 47333000915](https://github.com/captainhuncho/floortest/actions/runs/47333000915) and [PR run 47333043895](https://github.com/captainhuncho/floortest/actions/runs/47333043895).
 - The new receiver page rendered in protected Preview with the intended title, description, single H1, canonical, internal links and layout. Earlier local response checks confirmed two nonce-matched JSON-LD scripts on the production-host homepage, none on Preview or an Ops 404. The Preview protection was not bypassed.
+- After release, fetched production `/`, `/pricing`, `/trust`, `/receive-new-music`, `/sitemap.xml` and `/robots.txt`: each returned 200. The four sampled pages have the intended distinct title, description, canonical and one H1. The sitemap lists 14 URLs including the new page. The homepage has exactly two Organization/WebSite JSON-LD scripts with the response CSP nonce; the new page has none. Tested `/sent/invalid-receipt-token`, `/dashboard` and `/admin/metrics` responses retain `X-Robots-Tag: noindex, nofollow, noarchive` and have no JSON-LD. Search Console initially reported the newly released page as unknown to Google. Its live test on 4 December said the URL is available to Google and can be indexed; the indexing request was confirmed as added to a priority crawl queue. This is not an indexed result yet.
 - Google indexing, rankings and recrawl timing are outside the app's control. The likely-organic metric is a first-touch browser-source heuristic, not proof of an individual Google click. Paid traffic with stripped campaign markers can look organic.
 
-## Production follow-up after approval
+## Remaining follow-up
 
-1. Merge only PR #882 under the repo's owner release process and confirm the production deployment. Do not merge all of `mobile-next`.
-2. Check production homepage, pricing, trust, `/receive-new-music`, the sitemap and a private route for status, canonical, robots and JSON-LD; use Search Console URL Inspection and Google's Rich Results Test.
-3. Read the new Ops qualified receiver counts and report unknown categories separately from likely organic. Recheck Search Console indexed pages, non-brand impressions and clicks on a dated cadence. Build a second content page only if demand and product evidence justify it.
+1. Recheck Search Console's indexed status for `/receive-new-music` after Google's crawl. Google controls recrawl and indexing timing.
+2. Read the new Ops qualified receiver counts if production access permits; report unknown categories separately from likely organic.
+3. Recheck Search Console indexed pages, non-brand impressions and clicks on a dated cadence. Build a second content page only if demand and product evidence justify it.

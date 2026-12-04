@@ -56,17 +56,17 @@ types.
   `lane:auto` included, without the owner's own word. [goal.md](goal.md) still describes `lane:auto`; the pause
   overrides it until the owner lifts it.
 
-## SEO assignment (Preview, release pending)
+## SEO assignment (production released, indexing follow-up)
 
 The 4 December source handoff is [FloorTest-SEO-Agent-Handoff.md](FloorTest-SEO-Agent-Handoff.md); its staged source-machine diff was unavailable, so this checkout has a separate implementation. On `mobile-next`, public descriptions and canonicals, production-homepage nonce-bearing Organization/WebSite JSON-LD, a receiver workflow page and an aggregate Ops likely-organic conversion report are implemented. The 14-page public whitelist includes only the site's own public pages; private indexing, cache and referrer boundaries remain. The source capture on public landings uses the existing session-scoped field and stores a paid marker without click IDs. It does not join visits to people or claim a conversion rate. The [measurement definition](seo/MEASUREMENT-PROPOSAL.md) keeps unknown roles and sources explicit.
 
 Search Console's 30 November aggregate showed 0 indexed pages, but read-only URL Inspection on 4 December says the four previously crawled-but-not-indexed public URLs are now indexed. The submitted live sitemap showed Success with 13 discovered URLs before this release; production has not received the new page. Baseline and follow-up evidence: [seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md](seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md). The receiver page rendered correctly in protected Preview. Local focused SEO/visit tests passed 36/36, conversion classifier tests 2/2, and typecheck, lint, permission checks and build passed. The full local suite was 1327/1328 because a pre-existing ignored local admin route is scanned; both latest tracked-source CI runs passed.
 
-An SEO-only draft [PR #882](https://github.com/captainhuncho/floortest/pull/882) starts from `main` and excludes unrelated native changes. It is not merged. Protected Preview is READY, and the latest PR and branch Checks passed the full suite and other gates. The open release gate and post-release checks are in [seo/WORK_LOOP.md](seo/WORK_LOOP.md) and [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md). Production still requires the owner's explicit “ship it.”
+With the owner's explicit “ship it 882”, SEO-only [PR #882](https://github.com/captainhuncho/floortest/pull/882) merged to `main` as `00aa1af4` on 4 December. Vercel production is READY for that commit. `main` was merged back into `mobile-next` as `9f0c1b57`, pushed, and its Preview is READY. Live homepage, pricing, trust, receiver page, sitemap and robots checks passed; the sitemap now lists 14 URLs. The homepage has two nonce-matched Organization/WebSite JSON-LD scripts, while tested private routes retain `noindex` and have no JSON-LD. Search Console initially reported the newly published receiver URL as unknown to Google; its live test said the URL is available and can be indexed, and the indexing request was confirmed as added to Google's priority crawl queue. See [seo/WORK_LOOP.md](seo/WORK_LOOP.md) and [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md).
 
 ## What is live
 
-- **Website (`floortest.app`, `main` at `6095983f`):** sending, review, collections, Prepare and downloads, plans by
+- **Website (`floortest.app`, `main` at `00aa1af4`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
   PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
   ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
