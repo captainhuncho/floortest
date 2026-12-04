@@ -4,7 +4,7 @@
 
 Two releases went to production, one merge each, both on the owner's word in the Desk. Each is listed with the head Safety cleared. This report is written afterwards from a branch off main `6095983f`.
 
-Gap: the releases between 27 Nov and 3 Dec (#842 to #871) have no report on main yet. They are not covered here.
+Gap: #804 and #829 to #871 were merged with no report on main. They are covered by the catch-up report (#881), not here.
 
 ## What shipped
 
@@ -27,7 +27,7 @@ Held, not merged: the first READY for #879 at `9e34c865`. The hub withdrew it af
 | e2e | #877: passed, 140 passed, 1 skipped, 0 failed on `fc3a244b` (BUILD, local server, test accounts; per the hub's READY). #879: not required (docs and images only) |
 | Owner try | not needed: no screen change in either |
 | Secrets and metadata | passed on #879: no secrets or private data; the WebP images carry no metadata (Safety) |
-| CLAUDE.md change | shown to the owner before "ship it 879": adds a pointer row and a handoff duty; loosens no security rule (Safety) |
+| CLAUDE.md change | flagged by Safety (adds a pointer row and a handoff duty; loosens no security rule); shown to the owner in the Desk before "ship it 879" (Desk) |
 | Live health | passed after #879: `/`, `/api/health`, `/login` and `/signup` returned 200 on deploy `dpl_H1U7bYMZGFqEsqpaYnAB3q1dH9Yi` (Safety, GET only) |
 | Safety merge check | passed: merge `6095983f` has parents `40b18cb9` and `cae4ee17`, tree `4ac57a35` equals `git merge-tree --write-tree`. mobile-next merge `f2e266af` has parents `600123c0` and `6095983f`, tree `1f4e8e84` equals `git merge-tree --write-tree` |
 
