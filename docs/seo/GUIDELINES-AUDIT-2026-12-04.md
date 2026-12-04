@@ -1,22 +1,22 @@
 # SEO guideline audit — 4 December 2026
 
-Scope: current `mobile-next` source and the 4 December Search Console/live checks recorded in `WORK_LOOP.md`. The SEO code is in Preview, not production. This is a guideline comparison, not a claim of Google approval or indexing.
+Scope: the 4 December `mobile-next` implementation, owner-authorized production release #882, and the Search Console/live checks in `WORK_LOOP.md`. This is a guideline comparison, not a claim of Google approval or indexing for every URL.
 
 | Area | Finding | Assessment |
 | --- | --- | --- |
-| Crawl and indexing | Public whitelist contains 13 pages; sitemap lists those pages; private routes receive noindex controls. Live sitemap returned 200 and Search Console accepted it with 13 discovered URLs. | Aligned with Google technical and sitemap requirements. Verify live private responses again after release; one receipt request timed out. |
-| Canonical URLs | HTTPS and www roots redirect to the preferred host. Homepage, pricing and trust have explicit canonical metadata. The other ten public pages had no explicit self-canonical at audit time. The local follow-up now adds them. | Partial. Google recommends self-referential canonicals, though omission alone is not an indexing failure. |
-| Page descriptions | Homepage, pricing and trust have distinct descriptions. Contact and nine legal/policy/support pages inherited the homepage description at audit time. The local follow-up now gives each a page-specific description. | Partial. Google recommends accurate page-level descriptions. Legal page wording is owner/lawyer controlled; metadata changes need a separate content review. |
-| Structured data | Organization and WebSite JSON-LD describe only verified site facts and appear on the production public homepage in local response tests. Preview has no JSON-LD. | Aligned in implementation. Validate the deployed production page with Google's Rich Results Test and URL Inspection after an authorized release. Structured data does not guarantee a rich result. |
-| Helpful content and search intent | Search Console baseline showed 0 indexed pages and 4 public pages crawled but not indexed. At audit time the public search surface was principally a homepage, pricing, trust and policy pages. A new receiver workflow page is now in the local follow-up. | Open product/content work. Investigate indexing for individual URLs and prepare original, useful receiver-facing content tied to real search needs. Do not mass-produce thin landing pages. This is an inference, not a diagnosed reason for Google's indexing choice. |
-| Sitemap hints | Sitemap includes `priority` and `changefreq`. | Harmless, but Google ignores both. Do not treat them as crawl or ranking levers. |
+| Crawl and indexing | The deployed public whitelist and sitemap contain 14 pages; sampled private routes return `noindex, nofollow, noarchive`. The live sitemap is 200; Search Console's earlier Success row showed 13 discovered URLs before the new page shipped. Search Console live inspection says the new page can be indexed, and its indexing request was accepted. | Technical controls verified in production. The new page's actual indexed status remains pending Google's crawl. |
+| Canonical URLs | HTTPS and www roots redirect to the preferred host. All 13 previous public pages now have distinct self-canonicals; the new receiver page also has one. Production samples for homepage, pricing, trust and receiver page matched. | Implemented. The sampled canonicals are correct; Google may still choose a different canonical. |
+| Page descriptions | The ten previously generic public descriptions now have page-specific text, alongside homepage, pricing and trust. Production samples matched. Legal body wording was not changed. | Implemented. Search snippets remain Google's choice. |
+| Structured data | Exactly two Organization and WebSite JSON-LD scripts appear on the production public homepage with the response CSP nonce; none appeared on the sampled private or receiver pages. Google's Rich Results Test crawled the homepage successfully on 4 December but reported “No items detected.” | The markup and isolation were verified in fetched production HTML. The Rich Results Test reported no rich-result item; do not claim rich-result eligibility or display. |
+| Helpful content and search intent | Later URL Inspection says the four formerly excluded public URLs are indexed. The new receiver workflow page is live with grounded product detail, contextual links and a qualified CTA. Search Console initially said it was unknown to Google; the live test said it can be indexed and the indexing request was accepted. | One useful workflow page is shipped. More pages depend on observed search demand and product evidence; neither indexing nor ranking is guaranteed. |
+| Sitemap hints | The shipped sitemap omits `priority` and `changefreq`. | Resolved; Google ignores both hints. |
 
 ## Next actions
 
-1. After release approval and deployment, inspect production homepage, pricing and trust with Search Console URL Inspection and Google's Rich Results Test. Compare fetched HTML, canonical, robots directive and JSON-LD.
-2. Done locally: add accurate unique descriptions and self-canonicals for the ten remaining public pages. Only metadata changed; legal body wording is untouched. Verify rendered metadata in Preview before release.
-3. Done locally: build a receiver workflow page from verified product behavior, link it from the homepage and footer, and add it to the public sitemap. Measure indexing and useful traffic after release before expanding.
-4. Recheck Search Console indexing and Web performance on a dated cadence; sitemap acceptance and markup changes do not guarantee indexing or ranking.
+1. Completed: inspect production public metadata, canonical, robots, sitemap and JSON-LD; test the new URL live in Search Console and the homepage in Google's Rich Results Test.
+2. Completed: add unique descriptions and self-canonicals for the ten previously generic public pages without editing legal body wording.
+3. Completed: publish one grounded receiver workflow page with contextual links and a qualified CTA; request indexing after a successful live test.
+4. Recheck the new page's indexed status, non-brand impressions and the qualified-action baseline on a dated cadence. Sitemap acceptance and an indexing request do not guarantee indexing or ranking.
 
 ## Sources
 

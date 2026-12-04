@@ -66,6 +66,8 @@ With the owner's explicit “ship it 882”, SEO-only [PR #882](https://github.c
 
 Production Ops → Beta metrics, Last 30 days (4 November–4 December): 0 likely-organic invite requests of 2 qualified and 1 likely-organic claimed link of 6 qualified. Source and role unknown counts are recorded separately in the [release review](seo/RELEASE-REVIEW-2026-12-04.md). This mostly pre-release period is the measurement baseline; compare later periods before claiming any effect.
 
+Google's Rich Results Test crawled the production homepage successfully but reported “No items detected.” The fetched HTML still contains the two nonce-matched Organization/WebSite JSON-LD scripts; no rich-result display is claimed. The [guideline audit](seo/GUIDELINES-AUDIT-2026-12-04.md) now reflects production rather than Preview.
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `00aa1af4`):** sending, review, collections, Prepare and downloads, plans by
