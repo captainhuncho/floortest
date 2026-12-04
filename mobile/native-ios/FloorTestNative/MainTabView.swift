@@ -64,11 +64,11 @@ struct MainTabView<Floor: View>: View {
     @ViewBuilder private func content(_ item: AppTab) -> some View {
         switch item {
         case .floor: floor
-        case .collections: NavigationStack { CollectionsView().toolbar { TopRightButtons() } }
+        case .collections: NavigationStack { CollectionsView().toolbar { AppLogoItem(); TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
-        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }).toolbar { TopRightButtons() } }
-        case .prepare: NavigationStack { PrepareView().toolbar { TopRightButtons() } }
-        case .send: NavigationStack { SendView().toolbar { TopRightButtons() } }
+        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }).toolbar { AppLogoItem(); TopRightButtons() } }
+        case .prepare: NavigationStack { PrepareView().toolbar { AppLogoItem(); TopRightButtons() } }
+        case .send: NavigationStack { SendView().toolbar { AppLogoItem(); TopRightButtons() } }
         }
     }
 }

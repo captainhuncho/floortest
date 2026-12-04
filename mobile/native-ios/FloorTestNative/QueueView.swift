@@ -61,6 +61,7 @@ struct QueueView: View {
         .background(Color.boothBlack)
         .navigationTitle("Queue")
         .navigationBarTitleDisplayMode(.inline)
+        .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task { if !loaded { await load() } }
         .task(id: deck.tracks.prefix(2).map(\.id)) { await loadArt() }
