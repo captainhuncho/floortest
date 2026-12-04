@@ -64,6 +64,8 @@ Search Console's 30 November aggregate showed 0 indexed pages, but read-only URL
 
 With the owner's explicit “ship it 882”, SEO-only [PR #882](https://github.com/captainhuncho/floortest/pull/882) merged to `main` as `00aa1af4` on 4 December. Vercel production is READY for that commit. `main` was merged back into `mobile-next` as `9f0c1b57`, pushed, and its Preview is READY. Live homepage, pricing, trust, receiver page, sitemap and robots checks passed; the sitemap now lists 14 URLs. The homepage has two nonce-matched Organization/WebSite JSON-LD scripts, while tested private routes retain `noindex` and have no JSON-LD. Search Console initially reported the newly published receiver URL as unknown to Google; its live test said the URL is available and can be indexed, and the indexing request was confirmed as added to Google's priority crawl queue. See [seo/WORK_LOOP.md](seo/WORK_LOOP.md) and [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md).
 
+Production Ops → Beta metrics, Last 30 days (4 November–4 December): 0 likely-organic invite requests of 2 qualified and 1 likely-organic claimed link of 6 qualified. Source and role unknown counts are recorded separately in the [release review](seo/RELEASE-REVIEW-2026-12-04.md). This mostly pre-release period is the measurement baseline; compare later periods before claiming any effect.
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `00aa1af4`):** sending, review, collections, Prepare and downloads, plans by

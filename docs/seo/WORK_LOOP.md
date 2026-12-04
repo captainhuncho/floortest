@@ -29,7 +29,8 @@ Updated: 4 December 2026. This is the active checklist for this assignment in th
 5. [x] Complete the [release review](RELEASE-REVIEW-2026-12-04.md) for isolated draft PR #882. The PR is mergeable, Vercel is READY, and its Checks passed. `main` remains unchanged until the owner's explicit “ship it.”
 6. [x] With the owner's “ship it 882”, merge SEO-only PR #882 to `main` (`00aa1af4`) and confirm Vercel production READY. Merge `main` into `mobile-next` (`9f0c1b57`), push and confirm Preview READY. Fetch production homepage, pricing, trust, receiver page, sitemap and robots: all 200; public titles, descriptions, canonicals and H1s match; sitemap has 14 URLs. Homepage has two nonce-matched Organization/WebSite JSON-LD scripts, while sampled private routes retain noindex and have no JSON-LD.
 7. [x] Search Console initially reported the new receiver URL unknown to the index. Its live test on 4 December said the URL is available and can be indexed; the indexing request was confirmed as added to Google's priority crawl queue.
-8. [ ] Read the Ops aggregate report if production access permits; monitor the new page's indexed status and non-brand impressions without claiming a guaranteed ranking or recrawl date.
+8. [x] Read the production Ops aggregate report for the last 30 days (4 November–4 December): invite requests 0 likely organic of 2 qualified, with 1 source unknown and 5 role unknown; claimed links 1 likely organic of 6 qualified, with 5 source unknown and 3 role unknown. Unknown categories can overlap. This period mostly predates the SEO release; it is a baseline, not lift.
+9. [ ] Monitor the new page's indexed status, non-brand impressions and later qualified actions without claiming a guaranteed ranking or recrawl date.
 
 The next content expansion depends on observed search demand and evidence from this first page. Do not create a stack of near-duplicate audience pages.
 
