@@ -1,14 +1,14 @@
-# Release 4 Dec 2026: native Floor catch-up list (#873)
+# Release 4 Dec 2026: native Floor catch-up list (#873), with the docs releases #884 and #886
 
 ## Build
 
 One merge to production, on the owner's "ship it 873" in the Desk. This report is written afterwards from a branch off main `cee1d658`.
 
-Docs-only releases since the last code report (#877), listed here under the 28 Oct rule:
+Evidence-only releases since the last code report (#877), listed here under the 28 Oct rule:
 - #880: release report for #877 and #879, merge `7a4eff39`.
 - #881: catch-up release report for #804 and #829 to #871, merge `fc29d14c`.
-- #884: release report for #882 and #883, plus N1 and handoff risk 1 cleared, merge `eff006aa`.
-- #886: "Codex works through pull requests" (rule 19 in `docs/working.md`, `AGENTS.md`, handoff), merge `5165d67f`.
+
+#884 and #886 changed docs outside `docs/evidence/`, so each has its own section below.
 
 #879 (project handoff docs) has its own report. #882 and #883 (merged outside the Desk, kept on the owner's word) are in the #884 report.
 
@@ -39,6 +39,44 @@ Native only: the website is unchanged. The app reaches nobody through a store; i
 - On main: the native Floor catch-up list. It reaches the owner's devices with the next internal build.
 - mobile-next: `c420a6b7` (holds `cee1d658`).
 - Next: the logo on every tab (#885), then the Queue card message (#872). Both need main `cee1d658` merged in and a Safety re-clear.
+
+## #884: release report for #882 and #883, with the plan and handoff updates
+
+Shipped on the owner's "ship it 884" in the Desk.
+
+| PR | What | Head | Merge | Production deploy |
+|---|---|---|---|---|
+| #884 | The #882 and #883 release report (`docs/evidence/2026-12-04-release-882-seo-foundation.md`), N1 marked done in `docs/06-plan.md`, handoff risk 1 cleared and "What is live" updated in `docs/PROJECT_HANDOFF.md` | `d1434fcf` | `eff006aa` | `dpl_DWHtNSpfsN8ikvyNLrXxDQyPs6Hj` |
+
+| Check | Result |
+|---|---|
+| Safety | passed: CLEAR on `d1434fcf` (main `fc29d14c` merged in, tree `a2df126d`), confirmed directly with the Desk |
+| Hub | passed: READY on `d1434fcf` |
+| CI `checks` | not run by design: docs only, path-ignored |
+| e2e, owner try | not needed: docs only |
+| Live health | passed: `/`, `/api/health`, `/login` and `/signup` returned 200 (Safety) |
+| Safety merge check | passed: merge `eff006aa` has parents `fc29d14c` and `d1434fcf`, tree `a2df126d`. mobile-next merge `c7ecf1a6` has parents `6477e027` and `eff006aa` |
+
+Rollback: revert PR, or Vercel Instant Rollback to `dpl_9eQs99VjjxtmM7HyLCUHgCociexN` (main `fc29d14c`).
+
+## #886: Codex works through pull requests
+
+Shipped on the owner's "ship it 886" in the Desk. It records his decision of 4 Dec ("1, Codex works through PRs").
+
+| PR | What | Head | Merge | Production deploy |
+|---|---|---|---|---|
+| #886 | Rule 19 in `docs/working.md`: Codex works only on its own branches off main and opens a PR with a lane label for each change; no pushes to mobile-next, no merging main into mobile-next, no merging PRs into main. The same rule for Codex in `AGENTS.md`, and the handoff baton in `docs/PROJECT_HANDOFF.md` (hub) | `96821d78` | `5165d67f` | `dpl_3BNRXkezXX13BDGqAzUzC96SedDU` |
+
+| Check | Result |
+|---|---|
+| Safety | passed: CLEAR on `96821d78`, confirmed directly with the Desk. The fix commit on `2a96025d` makes the `AGENTS.md` rule Codex only |
+| Hub | passed: READY on `96821d78` |
+| CI `checks` | not run by design: docs only (`AGENTS.md` is under `**/*.md`) |
+| e2e, owner try | not needed: docs only |
+| Live health | passed: `/`, `/api/health`, `/login` and `/signup` returned 200 (Safety) |
+| Safety merge check | passed: merge `5165d67f` has parents `eff006aa` and `96821d78`, tree equal to `git merge-tree`. mobile-next merge `4d89af0b` has parents `c7ecf1a6` and `5165d67f`, no outside commits |
+
+Rollback: revert PR, or Vercel Instant Rollback to `dpl_DWHtNSpfsN8ikvyNLrXxDQyPs6Hj` (main `eff006aa`). Codex cannot be messaged by the sessions; it picks the rule up from `AGENTS.md`, and the owner was asked to tell it directly.
 
 ## Rollback
 

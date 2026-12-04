@@ -95,7 +95,7 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
   on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
 - **Last ships:** the native Floor catch-up list (#873, `cee1d658`, 4 Dec) on the owner's "ship it 873" in the Desk
   ([report](evidence/2026-12-04-release-873-native-floor-catch-up.md)); before it, docs only: #880, #881, #884 and
-  #886 ("Codex works through pull requests", `5165d67f`). Rollback target `5165d67f`. `mobile-next` has `main` merged
+  #886 ("Codex works through pull requests", `5165d67f`), all in the same report. Rollback target `5165d67f`. `mobile-next` has `main` merged
   in (`c420a6b7`).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
