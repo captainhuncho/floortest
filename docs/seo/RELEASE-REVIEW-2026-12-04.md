@@ -2,7 +2,7 @@
 
 ## Recommendation
 
-Ready for a preview review of the isolated SEO foundation. Do not merge or deploy to production without the owner's release instruction. Search Console's 0 indexed pages are an observed baseline, not proof that the local code repair has changed Google indexing; the local changes are not yet live.
+Preview deployed and ready for owner review on 4 December 2026 from `mobile-next` commit `15a9422a`. Do not merge or deploy to production without the owner's release instruction. Search Console's 0 indexed pages are an observed baseline, not proof that the local code repair has changed Google indexing; the local changes are not yet live.
 
 ## Scope reviewed
 
@@ -20,7 +20,11 @@ Ready for a preview review of the isolated SEO foundation. Do not merge or deplo
 - Repository lint: 0 errors, 5 existing warnings in player code.
 - Local response checks using an isolated temporary database: public homepage HTTP 200 with two nonce-matched JSON-LD scripts; ops `/trust` HTTP 404 with none; preview homepage HTTP 200 with none.
 - `git diff --check`: passed.
-- Full repository suite: 1325/1326 passed. The sole failure is `tests/email-normal.test.ts`, which scans an ignored local file at `src/app/api/admin/data/route.ts`. `.gitignore` line 3 (`data`) excludes that route from Git. The route was not changed by this assignment. Temporarily excluding that ignored file made the targeted test pass 2/2; it was restored immediately. A clean tracked-source run or a separate decision about that ignored route is needed before claiming a fully green suite.
+- Full repository suite: 1325/1326 passed. The sole failure is `tests/email-normal.test.ts`, which scans an ignored local file at `src/app/api/admin/data/route.ts`. `.gitignore` line 3 (`data`) excludes that route from Git. The route was not changed by this assignment. Temporarily excluding that ignored file made the targeted test pass 2/2; it was restored immediately. GitHub Actions checked out tracked source and passed the full test suite, permission checks, lint, typecheck and production dependency audit for commit `15a9422a` ([run 47314969062](https://github.com/captainhuncho/floortest/actions/runs/47314969062)). The ignored local route remains a separate checkout issue.
+
+## Preview evidence
+
+Vercel deployment `dpl_53a3AETDYdgcEWLPxLie7Beg1jM1` reached READY for commit `15a9422a`. Preview URL: `https://floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app/`. Unauthenticated access redirected to Vercel SSO, so the live Preview page content was not inspected and its protection was not bypassed.
 
 ## Remaining measurement work
 
