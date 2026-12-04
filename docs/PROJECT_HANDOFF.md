@@ -241,8 +241,8 @@ owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain t
 - One agent owns a file at a time. Never edit where another session has uncommitted work.
 - Read new commits before continuing. Keep implementation facts in the detailed docs; this page holds the baton only.
 - No AI signatures or co-author trailers. The owner is the author.
-- Every change goes through its own pull request. Only the Desk pushes to `mobile-next` or merges into `main`, on the
-  owner's word in the Desk (`docs/working.md` rule 19).
+- Codex works only through pull requests from its own branches: no pushes to `mobile-next` and no merges into `main`
+  (owner, 4 Dec; `docs/working.md` rule 19).
 
 ## Baton template
 
