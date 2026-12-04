@@ -1,6 +1,6 @@
 # Search and AI discovery: four-week draft
 
-**Status:** proposal, 4 December 2026. No new page, crawler rule, external account setting, outreach or paid placement is approved by this document. This extends the shipped [SEO work loop](WORK_LOOP.md) and keeps private pages out of search.
+**Status:** search and AI discovery work began on 4 December 2026 at the owner's request; the four-week sequence remains a planning draft. The [read-only baseline](SEARCH-AI-BASELINE-2026-12-04.md) and one sender content gap are now in the [active work loop](WORK_LOOP.md). No crawler rule, external account setting, outreach or paid placement has changed. Private pages stay out of search.
 
 ## Goal
 
@@ -31,7 +31,7 @@ The code currently allows public crawling for `OAI-SearchBot`, `PerplexityBot`, 
 ## Content candidates to validate, not an automatic page list
 
 1. **How to receive new music without losing tracks in DMs:** show the receiver's link, callout brief, Review Queue and Prepare workflow. The shipped `/receive-new-music` page may already answer this; improve it before creating another URL.
-2. **What happens after I send a track to a DJ:** explain Delivered, Listened, Downloaded, Replied and Played out using their exact meanings; state that Keep / Not for me is private.
+2. **What happens after I send a track to a DJ:** a distinct answer is prepared on `mobile-next` at `/after-you-send-a-track`, with exact signal meanings and private decisions. Its production release remains gated.
 3. **How a small radio show or label reviews tracks together:** only if current team behavior and launch availability are verified; use a real walkthrough rather than generic team claims.
 
 Each page needs a named audience, a real question, information unavailable in a generic answer, a clear next step and a reason to exist alongside current pages. Original screenshots and receiver experience can help, but require consent and must not expose tracks or private decisions.
