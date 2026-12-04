@@ -28,7 +28,7 @@ Do not turn Floor into a second copy of Review Queue. Floor should lead into the
 
 The target rhythm is:
 
-> Open FloorTest → see what is waiting → continue listening → Keep, Not for me, or leave for later → next track → finish the session → return to Floor
+> Open FloorTest → see what is waiting → continue listening → Keep, Not for me, or continue without deciding → next track → finish the session → return to Floor
 
 ## Target flow
 
@@ -178,4 +178,10 @@ Record all of the following before marking this complete:
 4. Should Queue and Prepare stay separate in navigation, or later sit under one Tracks destination while keeping separate Waiting and Kept workflows?
 5. Should the session summary count only decisions made since entering Review Queue, or the receiver's whole day?
 
-No code, database, production setting or live data change is authorised by this handoff. Build on `mobile-next`, verify on Preview, and do not ship to `main` without the owner's explicit approval.
+No code, database, production setting or live data change is authorised by this handoff. Follow
+[working.md](working.md): design and function changes are tried on `mobile-next`; a production fix is built from
+`main`, then merged into `mobile-next`; `mobile-next` is never opened as a PR into `main`. The native app currently has
+no non-production API target, so Preview cannot validate its interactive decisions. Until N2 in
+[06-plan.md](06-plan.md) is complete, agents may compile and render locally but must not tap, swipe or drag controls
+that change live data. Owner-led testing uses a designated test account and is recorded honestly. Nothing ships to
+`main` without the owner's explicit approval in the Desk.

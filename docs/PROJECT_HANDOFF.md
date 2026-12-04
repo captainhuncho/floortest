@@ -1,9 +1,10 @@
 # FloorTest project handoff
 
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.
-**Status:** reconciled on 3 December 2026 against `origin/main` `40b18cb9`, `origin/mobile-next` `600123c0`, open and
-merged pull requests, `docs/evidence/`, the native app code and the team's current board. It replaces the Codex draft of
-the same day.
+**Status:** reconciled on 4 December 2026 against `origin/main` `40b18cb9`, `origin/mobile-next` `600123c0`, open and
+merged pull requests, `docs/evidence/`, the native app code and the team's current board. This version is on draft PR
+[#879](https://github.com/captainhuncho/floortest/pull/879); until that PR merges, agents working from `main` must open
+the PR branch to read it. It replaces the Codex draft of 3 December.
 **Maintenance rule:** every Codex, Claude, Ted or Forza session that changes project state, verifies behaviour, records
 an owner decision or finds a blocker updates this file before handing off. Replace stale lines; never stack a
 contradicting note under an old one. A session that changes nothing material leaves it alone.
@@ -98,10 +99,10 @@ not on the phone. Before beta sign-off, repeat these on the iPhone 13, with the 
 
 | Work | State | What it still needs |
 | --- | --- | --- |
-| Floor catch-up list (#873, owner's pick B), head `dab5744b` | Draft. `main` merged in. Swift tests 218/218. Safety clear at `dab5744b`. | CI on `dab5744b`, iPhone 17 install and night/day renders, Sam's look-only check, the owner's try, his own "ship it 873" in the Desk. Rollback `40b18cb9`. |
+| Floor catch-up list (#873, owner's pick B), head `dab5744b` | Draft. `main` merged in. Swift tests 218/218. Safety clear and GitHub checks green at `dab5744b`. | iPhone 17 install and night/day renders, Sam's look-only check, the owner's try, his own "ship it 873" in the Desk. Rollback `40b18cb9`. |
 | Queue card shows the sender's message (#872; API in #869 is live) | Draft, paused | Merge `main` in, Safety re-clear, install, owner's try |
 | Native Settings 1 to 10 (#852 to #864, incl. profile picture, Delete account, edit names) | Drafts, stacked | Next in the owner's order after the Floor; each needs Safety, a try and "ship it" |
-| Native Collections (#809, #858 Sleeve), player session (#838), signed-out edge-swipe back (#836) | Drafts | Rebase onto current `main` by merge, then the same gates |
+| Native Collections (#809, #858 Sleeve), player session (#838), signed-out edge-swipe back (#836) | Drafts | Merge current `main` into each branch (no rebase or force-push), then the same gates |
 | StoreKit test config (#705), desktop app plan (#700) | Drafts | Owner's order; not in the current native order |
 | Scanner idle stop (#798) | Open | Owner's call; production infrastructure |
 | Dependency bumps (#874 to #876, #878, Dependabot) | Open | See risks: all dev-only; owner picks when |
@@ -117,8 +118,9 @@ waiting. You're caught up." This list is in #873, not yet on `main`; `main` has 
 
 **Queue (built on `main`):** one card per track; tap the artwork to play or pause (no autoplay); swipe right to Keep,
 left for Not for me, with a pinned Keep / Not for me bar; the last decision is held for Undo and sent on the next
-decision, on leaving the screen or on going to the background; the progress bar shows progress only (no seek yet);
-drags that start on the progress bar or play button never decide.
+decision, on leaving the screen or on going to the background; the progress bar can seek, and a forward seek restarts
+the listen clock so skipped audio does not earn Listened; drags that start on the progress bar or play button never
+decide.
 
 **Queue (proposed by the owner with Codex, 30 Nov to 3 Dec; not approved to build):** a decision space for music.
 Phone: the decision card plus Previous / Play-Pause / Next, a draggable progress bar, and an **Up next** list under
@@ -127,7 +129,7 @@ decision" with Review undecided or Finish for now; Download and Undo offered aft
 with a fixed track panel. Concepts: [rollout/queue-concepts/](rollout/queue-concepts/). Full text:
 [floor-flow-handoff-2026-11-30.md](floor-flow-handoff-2026-11-30.md).
 
-Gap from built to proposed: Previous and Next, Up next rows, seek, end-of-pass summary, Download after Keep, and the
+Gap from built to proposed: Previous and Next, Up next rows, end-of-pass summary, Download after Keep, and the
 tab bar question. **The desktop playlist is web UI and conflicts with "don't touch the web" (29 Nov)** unless the owner
 means a native Mac app ([desktop plan, #700](https://github.com/captainhuncho/floortest/pull/700), draft).
 
@@ -165,7 +167,7 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
 ## Open bugs, risks and unresolved decisions
 
 1. **Release reports missing** for everything merged 29 Nov to 3 Dec (#829 to #871, #877): the newest report is #827
-   and #828 (27 Nov). The Desk owes them.
+   and #828 (27 Nov). The Desk owes them. This is tracked as N1 in [06-plan.md](06-plan.md).
 2. **Test builds have no non-production target** (board #276): every simulator try runs against live data.
 3. **Tab bar covers the lower Prepare rows** (board #279); owner to schedule.
 4. **Download crate button is lime** against the colour rule (board #278); owner to schedule.
@@ -189,10 +191,13 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
     `docs/6. AGENTS.md`) sits in a Codex worktree on the stale branch `release/neon-ops-live` (424 commits behind
     `main`). This reconciliation carried it forward; that worktree should not be committed as it is.
 
+The numbered list above is a snapshot of current risk, not a second implementation checklist. Every durable action is
+owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain the smaller operational tasks.
+
 ## Next exact action
 
-- **Ted (hub):** when CI on `dab5744b` is green and BUILD reports the iPhone 17 install and renders, run Sam's
-  look-only check and send READY TO TRY for the Floor catch-up list to the Desk, saying it is ready. Keep the board
+- **Ted (hub):** GitHub checks on `dab5744b` are green. When BUILD reports the iPhone 17 install and renders, run Sam's
+  look-only check and send READY TO TRY for the Floor catch-up list to the Desk. Keep the board
   current, including #276 to #281.
 - **Claude BUILD:** finish the iPhone 17 install at `dab5744b` and the night/day render on the render simulator (each
   command is approved by the owner first). Then the queue card message (#872): merge `main` in, push, ask Safety.
