@@ -2,7 +2,7 @@
 
 ## Build
 
-Two merges to production, recorded after the fact. #882 is below; #883 has its own section. It was not shipped through the Desk: no Desk ready line, no Safety clear before the merge, no lane label. The owner confirmed afterwards, in the hub, that he merged it and wants it kept ("Me, keep it"). This report is written from a branch off main `298dd119`.
+Two merges to production, recorded after the fact. #882 is below; #883 has its own section. #882 was not shipped through the Desk: no Desk ready line, no Safety clear before the merge, no lane label. The owner confirmed afterwards, in the hub, that he merged it and wants it kept ("Me, keep it"). This report is written from a branch off main `298dd119`.
 
 ## What shipped
 
