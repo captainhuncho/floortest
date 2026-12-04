@@ -94,8 +94,8 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
   Ops search-acquisition section. Merged by the owner on GitHub (`00aa1af4`) without the Desk or a Safety clear; kept
   on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
 - **Last ships:** #879 (project handoff docs, `6095983f`) and #880 (its release report, `7a4eff39`) on the owner's
-  "ship it" in the Desk. Also merged outside the Desk: #883 (Ops search acquisition metrics, `298dd119`), no report
-  yet. `mobile-next` has `main` up to `7a4eff39` merged in (`faac74ba`).
+  "ship it" in the Desk. Also merged outside the Desk and kept on the owner's word: #883 (Ops search acquisition
+  metrics, `298dd119`), in the same report. `mobile-next` has `main` up to `7a4eff39` merged in (`faac74ba`).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
 

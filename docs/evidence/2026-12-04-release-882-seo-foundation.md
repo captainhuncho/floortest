@@ -1,8 +1,8 @@
-# Release 4 Dec 2026: SEO foundation and receiver workflow (#882)
+# Release 4 Dec 2026: SEO foundation and receiver workflow (#882), and Ops search acquisition metrics (#883)
 
 ## Build
 
-One merge to production, recorded after the fact. It was not shipped through the Desk: no Desk ready line, no Safety clear before the merge, no lane label. The owner confirmed afterwards, in the hub, that he merged it and wants it kept ("Me, keep it"). This report is written from a branch off main `298dd119`.
+Two merges to production, recorded after the fact. #882 is below; #883 has its own section. It was not shipped through the Desk: no Desk ready line, no Safety clear before the merge, no lane label. The owner confirmed afterwards, in the hub, that he merged it and wants it kept ("Me, keep it"). This report is written from a branch off main `298dd119`.
 
 ## What shipped
 
@@ -34,7 +34,7 @@ A session other than the Desk merged main into mobile-next 27 seconds after the 
 
 - Live on floortest.app: everything above.
 - Release report #880 (merge `7a4eff39`) is evidence only and is listed here under the 28 Oct rule.
-- Not covered here: "Clarify Ops search acquisition metrics" (#883, head `cca99330`, merge `298dd119`, 16:46:31Z), which also merged without the Desk. It needs its own report.
+- #883 is in its own section below.
 
 ## Rollback
 
@@ -42,6 +42,26 @@ A session other than the Desk merged main into mobile-next 27 seconds after the 
 - Better: a revert PR for #882 alone.
 - No migrations.
 
+## #883: Clarify Ops search acquisition metrics
+
+Also merged outside the Desk: no Desk ready line, no Safety clear before the merge, no lane label. The owner confirmed afterwards, in the hub, that it was his and stays ("Yes, keep it").
+
+| PR | What | Head | Merge | Production deploy |
+|---|---|---|---|---|
+| #883 | Ops search acquisition metrics: the visit beacon and `/api/visit` record the search source, `/admin/metrics` and `/admin/visits` show search acquisition, with docs for the data, Ops and the SEO measurement proposal (branch `codex/ops-metrics-release`) | `cca99330` | `298dd119` (2026-12-04 16:46:31Z) | `dpl_5e91ZAV6Uv1Gg2Eh5KGZsUTX6cKP` |
+
+| Check | Result |
+|---|---|
+| CI `checks` | passed on `cca99330`. CodeQL Analyze and dependency-review skipped |
+| Tests in the PR | `tests/visit-counter.test.ts` (part of `checks`); `e2e/ops-metrics-acquisition.spec.ts` added, no run on record |
+| Safety | no clear before the merge. Safety's review afterwards at `298dd119`: no security finding (consent, the visit endpoint's bounds and the admin guard checked) |
+| Hub READY | none before the merge |
+| Owner try | not on record; the owner merged it himself |
+| Migrations | none (`src/lib/db/migrations.ts` unchanged) |
+| Live health | `/`, `/api/health`, `/login` and `/signup` returned 200 on `dpl_5e91ZAV6Uv1Gg2Eh5KGZsUTX6cKP`; the floortest.app alias points at it (Safety) |
+
+Rollback for #883 alone: Vercel Instant Rollback to `dpl_GjBzDdzjsjq3GZJQC9C9BrrJBFsr` (main `7a4eff39`), or a revert PR.
+
 ## Next
 
-Safety review and a report for #883. Every merge to main goes through the Desk again.
+Every merge to main goes through the Desk again. The Floor catch-up list (#873) and the Queue card message (#872) need main `298dd119` merged in, then a Safety re-clear.
