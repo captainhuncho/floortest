@@ -22,8 +22,6 @@ struct FloorView: View {
     @State var showSkeleton = false
     @State var stillLoading = false
     @State var openCallout: CollectionSummary?
-    /// Bumped each time the Floor shows, so the banner re-reads what was opened meanwhile (on this phone).
-    @State var marksRead = 0
     /// The closing callout's cover, shown in its row's square; nil keeps the calendar icon.
     @State var calloutArt: UIImage?
     @Environment(\.displayScale) private var displayScale
@@ -50,8 +48,8 @@ struct FloorView: View {
                 if let openCallout { CollectionDetailView(summary: openCallout) }
             }
             .task { await load(showLoading: true) }
-            // The new-track banner counts what arrived since each place was last opened (owner, 4 Dec; board #306).
-            .onAppear { marksRead += 1 }
+            // Coming back re-reads the Floor, so a track played meanwhile stops counting as new (owner, 4 Dec; board #306).
+            .onAppear { if queue != nil { Task { await load() } } }
             .task(id: calloutCover) { await loadCalloutArt() }
             .task(id: loading) {
                 guard loading else { showSkeleton = false; stillLoading = false; return }
@@ -160,10 +158,7 @@ struct FloorView: View {
         calloutArt = QueueArtLoader.image(data, side: 48, scale: displayScale)
     }
 
-    private var topBanner: FloorBanners.Banner? {
-        _ = marksRead
-        return FloorBanners.top(queue: queue, since: NewTrackMarks.standard.since)
-    }
+    private var topBanner: FloorBanners.Banner? { FloorBanners.top(queue: queue) }
 
     private var link: URL? { me?.handle.flatMap { PublicLink.url(host: APIClient.shared.host, handle: $0) } }
 
