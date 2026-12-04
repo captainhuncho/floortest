@@ -73,7 +73,7 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
 
 ## What is live
 
-- **Website (`floortest.app`, `main` at `298dd119`):** sending, review, collections, Prepare and downloads, plans by
+- **Website (`floortest.app`, `main` at `b32dcd82`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
   PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
   ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
@@ -86,16 +86,18 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
   covers, settings, profile picture, server-counted Listened.
 - **Native SwiftUI app (`mobile/native-ios/`):** merged on `main`, but it reaches nobody through a store. It runs only
   as an internal build on the owner's devices. Merged: sign-in and two-step sign-in, welcome and sign-up, terms, tab bar
-  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), Queue card with swipe
+  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), Queue card with swipe
   and held Undo (#867), Prepare and Send (#848), log-out confirm, Played out read as a status by VoiceOver (#870).
 - **Capacitor wrapper (`mobile/`)** stays as the backup store path. Do not remove it.
 - **SEO foundation (#882, live since 4 Dec):** the `/receive-new-music` page, page descriptions and canonical links on
   the public and legal pages (metadata only), JSON-LD, sitemap and search index, a remembered visitor source, and an
   Ops search-acquisition section. Merged by the owner on GitHub (`00aa1af4`) without the Desk or a Safety clear; kept
   on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
-- **Last ships:** #879 (project handoff docs, `6095983f`) and #880 (its release report, `7a4eff39`) on the owner's
-  "ship it" in the Desk. Also merged outside the Desk and kept on the owner's word: #883 (Ops search acquisition
-  metrics, `298dd119`), in the same report. `mobile-next` has `main` up to `7a4eff39` merged in (`faac74ba`).
+- **Last ships:** the logo on every tab (#885, `b32dcd82`, 4 Dec) and, before it, the native Floor catch-up list
+  (#873, `cee1d658`), each on the owner's own "ship it" in the Desk
+  ([report](evidence/2026-12-04-release-873-native-floor-catch-up.md)); before it, evidence only: #880 and #881, and the docs
+  releases #884 and #886 ("Codex works through pull requests", `5165d67f`), each with its own section in that report. Rollback target `cee1d658` (for #885). `mobile-next` has `main` merged in
+  (`e465bc82`).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
 
