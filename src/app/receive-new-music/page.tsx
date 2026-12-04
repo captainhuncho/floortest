@@ -55,7 +55,7 @@ export default function ReceiveNewMusic() {
           After sending, the artist gets a private receipt. It can show Delivered, Listened, Downloaded, Replied and Played out when those things happen. Listened requires real playback; Played out means you marked the track as played. Keep and Not for me stay on your side of the desk. The receipt never promises a reply or a play.
         </p>
         <p className="mt-3 text-[13.5px] leading-6 text-mute">
-          Read more about <Link href="/trust" className="text-bone underline underline-offset-4">file handling and private decisions</Link>.
+          Read more about <Link href="/after-you-send-a-track" className="text-bone underline underline-offset-4">what happens after sending a track</Link> and <Link href="/trust" className="text-bone underline underline-offset-4">file handling and private decisions</Link>.
         </p>
       </section>
 
