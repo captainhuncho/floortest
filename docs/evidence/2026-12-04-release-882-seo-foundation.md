@@ -23,6 +23,7 @@ Merged on GitHub under `captainhuncho`. Owner's word, given in the hub after the
 | e2e | not on record |
 | Owner try | not on record; the owner merged it himself |
 | Legal pages | `privacy`, `terms`, `cookies`, `contact`, `content-rules`, `law-enforcement`, `licenses`, `privacy-choices`, `security`, `takedown`, `trust`: each gains a `description` and a canonical link in `metadata`. No legal wording changed. `LegalPage` now renders `RememberSource` |
+| Storage before the cookie choice | `RememberSource` writes a session-only first-touch source (no id) to `sessionStorage` (`floortest-source`: UTM tags, `ref: <host>` or `paid: click-id`, up to 200 characters) on mount, before the cookie choice. It reaches the server only when the visitor submits a form. It was already on the home page; #882 adds it to every legal page, plus the paid click flag. Whether it must wait for Accept, and whether the cookie policy should name it, are for the owner (P3, board; Safety) |
 | Migrations | none (`src/lib/db/migrations.ts` unchanged) |
 | Live health | `/`, `/api/health`, `/login` and `/signup` returned 200 on the next deploy (`dpl_GjBzDdzjsjq3GZJQC9C9BrrJBFsr`, main `7a4eff39`, which holds #882; Safety) |
 
