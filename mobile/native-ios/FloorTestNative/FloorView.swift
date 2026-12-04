@@ -36,7 +36,10 @@ struct FloorView: View {
             .navigationTitle("The Floor")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.boothBlack, for: .navigationBar)
-            .toolbar { TopRightButtons() }
+            // No page name on the Floor: the greeting is the heading and the tab bar shows where you are (owner, 4 Dec).
+            // The title stays for the back button on pages opened from here.
+            .toolbar { AppLogoItem(); TopRightButtons() }
+            .hidingBarTitle()
             // iOS 16: a Bool binding over the chosen callout (navigationDestination(item:) is iOS 17).
             .navigationDestination(isPresented: Binding(get: { openCallout != nil }, set: { if !$0 { openCallout = nil } })) {
                 if let openCallout { CollectionDetailView(summary: openCallout) }

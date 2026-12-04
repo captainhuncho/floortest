@@ -46,6 +46,7 @@ struct SendView: View {
         .background(Color.boothBlack.ignoresSafeArea())
         .navigationTitle("Send music")
         .navigationBarTitleDisplayMode(.inline)
+        .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task(id: handle) { await lookUp() }
         .task { if sends == nil { await loadSends() } }

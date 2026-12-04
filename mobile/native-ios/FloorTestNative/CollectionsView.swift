@@ -35,6 +35,8 @@ struct CollectionsView: View {
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
         .navigationTitle("Collections")
+        .navigationBarTitleDisplayMode(.inline)
+        .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0) }
         .refreshable { await load() }
