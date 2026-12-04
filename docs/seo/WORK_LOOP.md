@@ -1,6 +1,6 @@
 # SEO work loop
 
-Updated: 4 December 2026. This is the active checklist for this assignment in the current checkout. Run the next open item, verify its acceptance condition, record evidence here and in `docs/PROJECT_HANDOFF.md`, then continue. Stop at account access, product decisions, or release approval; do not retry an unchanged blocker.
+Updated: 4 December 2026. This is the active checklist for this assignment in the current checkout. Each iteration: inspect fresh evidence, choose the highest-impact verified gap, implement one bounded change, run the relevant gates, verify Preview, record the result here and in `docs/PROJECT_HANDOFF.md`, then repeat. Stop only when the next action needs the owner (including production release), or when the SEO assignment's controllable work is complete. Do not retry an unchanged blocker or treat search-engine recrawl delay as an implementation failure.
 
 ## Completed locally
 
@@ -20,10 +20,15 @@ Updated: 4 December 2026. This is the active checklist for this assignment in th
 
 - [x] Add page-specific descriptions and self-canonicals to the ten remaining public pages. Only metadata declarations changed; legal body copy is intact. Typecheck, full lint (0 errors, 5 existing warnings), permission checks and focused SEO/private-indexing tests passed (9/9). The full local suite was interrupted after 232 passing tests when output stalled for over a minute; GitHub Checks on pushed commit `39652ace` subsequently passed the full suite, typecheck, lint, permission checks and production dependency audit. Vercel Preview for that commit reached READY.
 
-## Next iteration
+## Current iteration
 
-1. Owner review of the protected Preview, then a separate decision about a production release. No merge or production deployment has occurred.
-2. After release, validate fetched production metadata and structured data in Search Console and Rich Results Test; then address the page-specific metadata and content work identified in the guideline audit.
+1. [x] Reinspect the four previously excluded public URLs. Search Console URL Inspection now says all four are indexed; the older 0-indexed aggregate was last updated 30 November. Evidence: [SEARCH-CONSOLE-BASELINE-2026-12-04.md](SEARCH-CONSOLE-BASELINE-2026-12-04.md), follow-up section.
+2. [x] Build one useful receiver workflow page at `/receive-new-music`, with a distinct title, description, H1, canonical, grounded product details, CTA and contextual links. Add it to the explicit public whitelist, homepage and footer. The sitemap now draws 14 pages from the whitelist; ignored `priority` and `changefreq` hints were removed. The new path is reserved against account handles. Focused SEO/private-indexing tests: 9/9; visit/indexing suite: 36/36; typecheck, changed-file lint, full lint (0 errors) and production build passed. Full local suite: 1324/1326 before the handle fix; its other failure is the known ignored local admin file. Tracked-source CI is the final full-suite gate.
+3. [ ] Run production build, full CI and Preview response checks for the new page and the private indexing boundary. Review copy against current product behavior.
+4. [ ] Complete a release review for the SEO slice and prepare the production release step. `main` remains unchanged until the owner's explicit “ship it.”
+5. [ ] After an authorized production release, inspect fetched production metadata, canonical, robots and JSON-LD in Search Console and Rich Results Test; then monitor indexing and impressions without claiming a guaranteed ranking or recrawl date.
+
+The next content expansion depends on observed search demand and evidence from this first page. Do not create a stack of near-duplicate audience pages.
 
 ## Boundaries
 
