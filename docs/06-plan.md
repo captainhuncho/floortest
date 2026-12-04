@@ -2,6 +2,15 @@
 
 **The one to-do list.** What gets built, in what order. Older lists (`docs/archive/CLAUDE_NEXT_WORK.md`, `docs/archive/HANDOFF.md`, `docs/beta-launch-plan.md` checklists) are history; new work goes here. Ship something → tick it and move it to Done in the same commit.
 
+## SEO foundation (4 December 2026)
+
+Active sequence and acceptance checks: [seo/WORK_LOOP.md](seo/WORK_LOOP.md).
+
+- Local metadata and public-homepage structured-data repairs are implemented in this checkout. Focused SEO and private-indexing tests passed (9/9), as did typecheck, changed-file lint, diff check and production build on 4 December. Local response checks passed: public homepage has two nonce-matched JSON-LD scripts; ops 404 and preview homepage have none.
+- Read-only Search Console baseline recorded on 4 December: 0 indexed, 8 not indexed, 0 Web clicks/impressions and no submitted sitemap. See [seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md](seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md). Check live responses before proposing any indexing change.
+- Consent-gated acquisition analytics was confirmed in code. Use the two-stage working definition in [seo/MEASUREMENT-PROPOSAL.md](seo/MEASUREMENT-PROPOSAL.md) for qualified organic conversion; owner can revise before reporting. Unknown roles and sources remain explicit. The live sitemap is HTTP 200 XML with 13 public URLs; after owner approval it was submitted to Search Console on 4 December and shows Success with 13 discovered pages.
+- Keep private routes out of the sitemap and indexed results. No new public pages or production changes are part of this slice. Preview recommendation and test caveat: [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md).
+
 ## Now: native app completion and pre-launch validation
 Core product is live: sending, review, collections, Prepare/downloads, plans by request, Google sign-in and Ops with roles. The production site lock has been off since 25 November 2026. The controlled five-person run was never recorded; keep it as an outstanding validation exercise, not as a claim that the live site is still gated or waiting for a 1 November opening.
 
