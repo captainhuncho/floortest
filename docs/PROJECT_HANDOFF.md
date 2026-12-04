@@ -1,0 +1,234 @@
+# FloorTest project handoff
+
+**Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.
+**Status:** reconciled on 4 December 2026 against `origin/main` `40b18cb9`, `origin/mobile-next` `600123c0`, open and
+merged pull requests, `docs/evidence/`, the native app code and the team's current board. This version is on draft PR
+[#879](https://github.com/captainhuncho/floortest/pull/879); until that PR merges, agents working from `main` must open
+the PR branch to read it. It replaces the Codex draft of 3 December.
+**Maintenance rule:** every Codex, Claude, Ted or Forza session that changes project state, verifies behaviour, records
+an owner decision or finds a blocker updates this file before handing off. Replace stale lines; never stack a
+contradicting note under an old one. A session that changes nothing material leaves it alone.
+
+This page is the baton, not a specification and not a to-do list. When sources disagree, use this order:
+
+1. the owner's latest direct decision (release words count only when typed in the Desk session);
+2. verified code and production behaviour;
+3. the detailed source document linked below;
+4. this handoff.
+
+The one implementation checklist is [06-plan.md](06-plan.md). Change it, the affected detailed doc and this page
+together. Archived handoffs (`docs/archive/`, `docs/handoffs/`) are history and evidence, never current instructions.
+
+## Read before working
+
+| Need | Source of truth |
+| --- | --- |
+| Product and screen behaviour (web and native) | [01-product.md](01-product.md), [product/receiver.md](product/receiver.md), [product/sender.md](product/sender.md), [product/ops.md](product/ops.md) |
+| Floor and Queue proposal (owner and Codex, 30 Nov to 3 Dec) | [floor-flow-handoff-2026-11-30.md](floor-flow-handoff-2026-11-30.md), concepts in [rollout/queue-concepts/](rollout/queue-concepts/) |
+| Click-by-click journeys | [03-app-flow.md](03-app-flow.md) |
+| Design system | [../DESIGN.md](../DESIGN.md), [04-design.md](04-design.md) |
+| Data, permissions, retention | [05-data.md](05-data.md), [DATABASE.md](DATABASE.md), [11. Authentication & Security.md](11.%20Authentication%20&%20Security.md), [../SECURITY.md](../SECURITY.md) |
+| App API (`/api/v1`) | [5. API.md](5.%20API.md) |
+| Operations, Neon, recovery | [operations.md](operations.md), [services.md](services.md) |
+| Goal and lanes | [goal.md](goal.md) |
+| App Store readiness | [app-store-review.md](app-store-review.md) |
+| Release evidence | [evidence/](evidence/) |
+| Work and release rules | [../AGENTS.md](../AGENTS.md), [../CLAUDE.md](../CLAUDE.md), [working.md](working.md) |
+
+## Product in one paragraph
+
+FloorTest is the receiving desk for new music. A receiver shares one permanent link; a sender can send without an
+account; the receiver listens and privately chooses **Keep** or **Not for me**; the sender gets an honest private
+receipt: Delivered, Listened, Downloaded, Replied, Played out. Receiver and sender are activities, not separate account
+types.
+
+## Current direction (owner)
+
+- **Native app first (29 Nov):** "everything we're doing now is to finish the native up. don't touch the web.. native
+  app is the goal". Web screen work is paused, including the web drafts (#670, #673, #674, #677, #678, #679). Server
+  and `/api/v1` routes the app needs still count as native work.
+- **Order agreed in the Desk:** finish the Floor catch-up list, then App Settings with the profile card, player gaps 1
+  to 7, offline, player gaps 8 to 11. The web drafts come after, and only on the owner's word.
+- **Feel:** behaves like Untitled (patterns only), in FloorTest's own design. "Nothing hidden" does not mean adding
+  everything. The Floor is the focus.
+- **Per-row save** is parked until the offline work.
+- **Shipping pause (14 Nov, still in force):** nothing merges to `main`, deploys or migrates live in any lane,
+  `lane:auto` included, without the owner's own word. [goal.md](goal.md) still describes `lane:auto`; the pause
+  overrides it until the owner lifts it.
+
+## What is live
+
+- **Website (`floortest.app`, `main` at `40b18cb9`):** sending, review, collections, Prepare and downloads, plans by
+  request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
+  PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
+  ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
+  is not recorded as run.
+- **Backend and data:** one Next.js backend on Vercel, PostgreSQL on Neon (Launch plan; 7-day restore history and the
+  organisation spend notification verified), audio in Cloudflare R2 (`floortest-audio-eu`), uploads scanned by the
+  ClamAV container with held-upload recovery. Customer and Ops sign-in are separate.
+- **App API (`/api/v1`, live):** sign-in and sign-up, Floor numbers, queue with the sender's message, artwork, Played
+  out, Prepare (crate status, clear, reply, download), send switch and send guards, Projects (read only), collection
+  covers, settings, profile picture, server-counted Listened.
+- **Native SwiftUI app (`mobile/native-ios/`):** merged on `main`, but it reaches nobody through a store. It runs only
+  as an internal build on the owner's devices. Merged: sign-in and two-step sign-in, welcome and sign-up, terms, tab bar
+  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), Queue card with swipe
+  and held Undo (#867), Prepare and Send (#848), log-out confirm, Played out read as a status by VoiceOver (#870).
+- **Capacitor wrapper (`mobile/`)** stays as the backup store path. Do not remove it.
+- **Last ship:** #877 (minimatch via glob, a dependency fix only), merged `40b18cb9` on 3 Dec on the owner's
+  "ship it 877" in the Desk. Rollback target `427e533e`. `mobile-next` has `main` merged in (`600123c0`).
+
+## Passed on the physical iPhone (owner's iPhone 13)
+
+Recorded in the [21 Nov native handoff](handoffs/NATIVE-IOS-HANDOFF-2026-11-21.md) and release reports
+[#784](evidence/2026-11-26-release-784-native-ios-app.md), [#785](evidence/2026-11-26-release-785-native-terms.md),
+[#786](evidence/2026-11-26-release-786-native-look.md), [#788](evidence/2026-11-26-release-788-native-icon.md),
+[#794](evidence/2026-11-26-release-794-native-receipts.md):
+
+- email and password sign-in, six-digit two-step sign-in, session kept across a restart, sign-out stays signed out;
+- Floor refresh online, an honest offline error, recovery without losing the session;
+- a test track played and advanced after Keep and after Not for me;
+- background playback with the screen locked, lock-screen play and pause, Siri interruption handled after a fix;
+- the native Listened route: after the 21 Nov hotfix the sender's receipt moved from Delivered to **Listened**;
+- terms for an account that had already accepted, the new look, the app icon, the Sent list and a receipt.
+
+**Not proved on the phone:** everything merged after 26 Nov: the tab bar, Floor home, Queue card and swipe, Prepare,
+Send, sign-up, log-out confirm. Since then the owner has tried builds on the iPhone 17 simulator (production-pointed),
+not on the phone. Before beta sign-off, repeat these on the iPhone 13, with the accessibility pass.
+
+## Implemented, not yet verified or not yet shipped
+
+| Work | State | What it still needs |
+| --- | --- | --- |
+| Floor catch-up list (#873, owner's pick B), head `dab5744b` | Draft. `main` merged in. Swift tests 218/218. Safety clear and GitHub checks green at `dab5744b`. | iPhone 17 install and night/day renders, Sam's look-only check, the owner's try, his own "ship it 873" in the Desk. Rollback `40b18cb9`. |
+| Queue card shows the sender's message (#872; API in #869 is live) | Draft, paused | Merge `main` in, Safety re-clear, install, owner's try |
+| Native Settings 1 to 10 (#852 to #864, incl. profile picture, Delete account, edit names) | Drafts, stacked | Next in the owner's order after the Floor; each needs Safety, a try and "ship it" |
+| Native Collections (#809, #858 Sleeve), player session (#838), signed-out edge-swipe back (#836) | Drafts | Merge current `main` into each branch (no rebase or force-push), then the same gates |
+| StoreKit test config (#705), desktop app plan (#700) | Drafts | Owner's order; not in the current native order |
+| Scanner idle stop (#798) | Open | Owner's call; production infrastructure |
+| Dependency bumps (#874 to #876, #878, Dependabot) | Open | See risks: all dev-only; owner picks when |
+
+## Floor and Queue: built versus proposed
+
+**Floor (built and in progress):** the native Floor is a catch-up list (owner, 30 Nov; titles only, owner 2 Dec):
+date, greeting, one line counting what's below, then up to four rows: new tracks to hear (under a week old), waiting
+over a week (a track over a week counts only here, owner's answer during the #873 try), the callout closing soonest
+(within 7 days), and kept tracks ready for your set (opens Prepare). Empty rows are left out; with none, "Nothing
+waiting. You're caught up." This list is in #873, not yet on `main`; `main` has the earlier native Floor (#865, #871). Floor stays the attention screen, not a second player or a second Queue. Detail:
+[product/receiver.md](product/receiver.md), Floor.
+
+**Queue (built on `main`):** one card per track; tap the artwork to play or pause (no autoplay); swipe right to Keep,
+left for Not for me, with a pinned Keep / Not for me bar; the last decision is held for Undo and sent on the next
+decision, on leaving the screen or on going to the background; the progress bar can seek, and a forward seek restarts
+the listen clock so skipped audio does not earn Listened; drags that start on the progress bar or play button never
+decide.
+
+**Queue (proposed by the owner with Codex, 30 Nov to 3 Dec; not approved to build):** a decision space for music.
+Phone: the decision card plus Previous / Play-Pause / Next, a draggable progress bar, and an **Up next** list under
+the card; navigation never records a verdict; an undecided track just stays waiting; after a pass, "N still need a
+decision" with Review undecided or Finish for now; Download and Undo offered after Keep. Desktop: a decision playlist
+with a fixed track panel. Concepts: [rollout/queue-concepts/](rollout/queue-concepts/). Full text:
+[floor-flow-handoff-2026-11-30.md](floor-flow-handoff-2026-11-30.md).
+
+Gap from built to proposed: Previous and Next, Up next rows, end-of-pass summary, Download after Keep, and the
+tab bar question. **The desktop playlist is web UI and conflicts with "don't touch the web" (29 Nov)** unless the owner
+means a native Mac app ([desktop plan, #700](https://github.com/captainhuncho/floortest/pull/700), draft).
+
+**Queue and Prepare stay separate:** Queue listens and decides; Prepare organises kept tracks, downloads crates and
+marks Played out. Download is never a third verdict, and Downloaded stays sender-visible.
+
+## Owner decisions in force
+
+- Native first; order as above; shipping pause; release words only in the Desk ("ship it N" alone, one per merge).
+- Floor catch-up list, titles only, rows at least 60 pt, the over-a-week counting rule.
+- Keep / Not for me stays private; receipts keep their meanings; the server alone earns Listened.
+- Stem transfer is shelved for beta; Request stems goes through a private relay.
+- Accessibility sign-off waits until the native app is assembled, then a full VoiceOver, Dynamic Type, Reduce Motion and
+  device pass.
+- App Store, in-app purchases, push and the store listing come only after the owner says the prototype works
+  ([goal.md](goal.md)).
+- Legal wording is the owner's and the lawyer's. Agents never edit legal pages.
+
+## Security and release gates
+
+- Branch per change, PR into `main`, never a push to `main`, never a PR from `mobile-next` into `main`, never force-push
+  or `--no-verify`. `main` is production.
+- Before READY: CI green (typecheck, lint, tests, `npm run audit:prod`, `npm run check:perms`), `CLEAN` against `main`,
+  Safety's own clear of the exact head sha (a new sha voids it), e2e on port 3000 when sending, review, downloads,
+  receipts, sign-in or build tooling change (native-only changes are exempt).
+- Whichever PR ships second merges `main` in with a normal merge commit and gets a Safety re-clear.
+- The Desk merges only on the owner's own "ship it N" typed in the Desk, then merges `main` into `mobile-next`.
+- One release report per release in `docs/evidence/` (docs-evidence-only releases are listed in the next report).
+- Simulator and internal builds point at production: agents may launch, screenshot, change tabs and toggle appearance,
+  but never drag, swipe or tap decision controls, rows or cards.
+- No secrets, tokens, receipt links, private links or production data in Git, docs, logs, screenshots or chat. No
+  production database, production log or production env reads by agents. Signing, bundle IDs and entitlements are the
+  owner's.
+
+## Open bugs, risks and unresolved decisions
+
+1. **Release reports missing** for everything merged 29 Nov to 3 Dec (#829 to #871, #877): the newest report is #827
+   and #828 (27 Nov). The Desk owes them. This is tracked as N1 in [06-plan.md](06-plan.md).
+2. **Test builds have no non-production target** (board #276): every simulator try runs against live data.
+3. **Tab bar covers the lower Prepare rows** (board #279); owner to schedule.
+4. **Download crate button is lime** against the colour rule (board #278); owner to schedule.
+5. **Played out has no undo** (board #271); owner's decision.
+6. **An accidental Keep** of one track during a try: keep or un-keep is the owner's call.
+7. **Simulator uninstall list** (board #266): uninstalling counts as a deletion and waits for the owner's yes.
+8. **Dependabot: 22 alerts on `main`, all development scope** (Safety, 3 Dec, P3): none reach the site or the app. Fix
+   is one lockfile PR plus a choice on the remaining wrapper `tar` alerts (an override or a dated dev-only exception).
+   The owner picks when and which. Details stay private.
+9. **Specs referenced by native code are not in the repo:** `floor-queue-spec.md` and `nothing-hidden-changes.md`
+   (named in `QueueView.swift` and `QueueCard.swift` comments). Add them under `docs/rollout/` or repoint the
+   comments to [product/receiver.md](product/receiver.md).
+10. **Queue proposal decisions still open:** hide the tab bar only inside a focused review, or keep it; autoplay the
+    next track after a verdict; Undo length (today: until the next decision); whether the desktop playlist waits for a
+    native Mac app.
+11. **Pre-launch gates still open** (owned by [06-plan.md](06-plan.md)): the five-person pre-beta (B0); a recorded Neon
+    point-in-time restore into an isolated branch; the external pentest; least-privilege R2 tokens and retiring the
+    temporary migration token; the final accessibility and device pass; App Store metadata, privacy labels, Sign in
+    with Apple, push and purchase checks before any submission.
+12. **Codex's uncommitted work** (this draft's first version plus small edits to `AGENTS.md`, `docs/06-plan.md` and
+    `docs/6. AGENTS.md`) sits in a Codex worktree on the stale branch `release/neon-ops-live` (424 commits behind
+    `main`). This reconciliation carried it forward; that worktree should not be committed as it is.
+
+The numbered list above is a snapshot of current risk, not a second implementation checklist. Every durable action is
+owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain the smaller operational tasks.
+
+## Next exact action
+
+- **Ted (hub):** GitHub checks on `dab5744b` are green. When BUILD reports the iPhone 17 install and renders, run Sam's
+  look-only check and send READY TO TRY for the Floor catch-up list to the Desk. Keep the board
+  current, including #276 to #281.
+- **Claude BUILD:** finish the iPhone 17 install at `dab5744b` and the night/day render on the render simulator (each
+  command is approved by the owner first). Then the queue card message (#872): merge `main` in, push, ask Safety.
+- **Claude SAFETY:** stand by to re-clear any new head; review the dev-dependency PR when the owner orders it.
+- **Claude Desk:** bring the catch-up list to the owner for his try; on his own "ship it 873", merge and merge `main`
+  into `mobile-next`; write the missing release reports (risk 1).
+- **Codex:** do not implement the Queue proposal yet. First write the change-impact list from the built Queue (above)
+  to the proposal, and put the four open choices (risk 10) to the owner. Leave the stale `release/neon-ops-live`
+  worktree uncommitted.
+- **Forza team:** none assigned in the repo or on the board today. Start from this page, `06-plan.md` and the owner's
+  latest order; take nothing outside that order.
+- **Owner:** try the Floor catch-up list when the Desk says it is ready; choose when the dev-only dependency fix runs;
+  answer the Queue proposal choices.
+
+## Working agreement for multiple agents
+
+- Confirm the checkout (`git rev-parse --show-toplevel`) and announce the file or area before editing shared work.
+- One agent owns a file at a time. Never edit where another session has uncommitted work.
+- Read new commits before continuing. Keep implementation facts in the detailed docs; this page holds the baton only.
+- No AI signatures or co-author trailers. The owner is the author.
+
+## Baton template
+
+```text
+Objective:
+Branch and commit:
+Preview or device build:
+Changed:
+Verified:
+Not verified:
+Risks or regressions:
+Owner decisions needed:
+Next exact action:
+```
