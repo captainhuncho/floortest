@@ -64,6 +64,8 @@ Search Console's 30 November aggregate showed 0 indexed pages, but read-only URL
 
 An SEO-only draft [PR #882](https://github.com/captainhuncho/floortest/pull/882) starts from `main` and excludes unrelated native changes. It is not merged. Protected Preview is READY, and the latest PR and branch Checks passed the full suite and other gates. The open release gate and post-release checks are in [seo/WORK_LOOP.md](seo/WORK_LOOP.md) and [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md). Production still requires the owner's explicit “ship it.”
 
+The owner requested a clearer Ops Metrics view for visits arriving from search. A new `mobile-next` Preview slice leads with Search acquisition and defines a search landing as the first consented page in one browser tab session, with reloads excluded. It records only a non-identifying tab flag and distinguishes referrers from UTM tags in new daily aggregates. This is not distinct people or a Google Search result click count; older untagged rows remain unclassified. Focused visit/SEO tests (31/31), typecheck, lint (0 errors), permissions and production build passed locally. The full suite passed 1326/1327; the identity approval test passed alone. Tracked-source CI and Preview review remain release gates. The working definition is in [seo/MEASUREMENT-PROPOSAL.md](seo/MEASUREMENT-PROPOSAL.md), with the implementation item in [06-plan.md](06-plan.md).
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `6095983f`):** sending, review, collections, Prepare and downloads, plans by
