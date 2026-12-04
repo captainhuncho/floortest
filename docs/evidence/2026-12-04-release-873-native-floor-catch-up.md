@@ -1,8 +1,8 @@
-# Release 4 Dec 2026: native Floor catch-up list (#873), with the docs releases #884 and #886
+# Release 4 Dec 2026: native Floor catch-up list (#873) and logo on every tab (#885), with the docs releases #884 and #886
 
 ## Build
 
-One merge to production, on the owner's "ship it 873" in the Desk. This report is written afterwards from a branch off main `cee1d658`.
+Two native merges to production, each on the owner's own "ship it" in the Desk: #873, then #885 (its own section below). This report is written afterwards from a branch off main `cee1d658`, with main `b32dcd82` merged in.
 
 Evidence-only releases since the last code report (#877), listed here under the 28 Oct rule:
 - #880: release report for #877 and #879, merge `7a4eff39`.
@@ -37,8 +37,30 @@ Native only: the website is unchanged. The app reaches nobody through a store; i
 ## Status
 
 - On main: the native Floor catch-up list. It reaches the owner's devices with the next internal build.
-- mobile-next: `c420a6b7` (holds `cee1d658`).
-- Next: the logo on every tab (#885), then the Queue card message (#872). Both need main `cee1d658` merged in and a Safety re-clear.
+- mobile-next: `c420a6b7` (holds `cee1d658`), then `e465bc82` (holds `b32dcd82`, after #885).
+- Next: the Queue card message (#872). It needs main `b32dcd82` merged in and a Safety re-clear.
+
+## #885: logo top left on every tab
+
+Shipped on the owner's "ship it 885" in the Desk, after the exact head was installed on the iPhone 17 simulator for his try.
+
+| PR | What | Head | Merge | Production deploy |
+|---|---|---|---|---|
+| #885 | The FloorTest logo (crest, name, neutral BETA tag) top left on all five tabs; a tap opens the Floor. Page names are removed from the bar on Floor, Collections, Queue, Prepare and Send (owner, 4 Dec); the tab bar shows where you are. Views and the Xcode project file only, board #305 (BUILD, lane:fast) | `44722bdf` | `b32dcd82` | `dpl_3B6SmnPVxf2zLY48Bq4zEtupk12T` |
+
+| Check | Result |
+|---|---|
+| Safety | passed: CLEAR on `44722bdf`, confirmed directly with the Desk. `FloorView.swift` has no `WaitingTile` or `CrateTile`, so the old Floor did not come back with the main merge |
+| Hub | passed: READY on `44722bdf` |
+| CI `checks` | passed on `44722bdf` |
+| Swift tests | passed: 218 passed, 0 failed (BUILD) |
+| e2e | not needed: native only |
+| Renders | passed: Sam's renders, light on all five tabs, dark on the Floor, accessibility XL text with no overlap |
+| Owner try | the exact head was installed on the iPhone 17 simulator; the owner then sent "ship it 885" on its own in the Desk. No separate "looks good" is on record |
+| Live health | passed: `/`, `/api/health`, `/login` and `/signup` returned 200 on `dpl_3B6SmnPVxf2zLY48Bq4zEtupk12T` (Safety) |
+| Safety merge check | passed: merge `b32dcd82` has parents `cee1d658` and `44722bdf`; its tree equals the cleared head's tree. mobile-next merge `e465bc82` has parents `c420a6b7` and `b32dcd82` |
+
+Rollback: native code only, so the website needs no rollback. To take it out of main: a revert PR, or Vercel Instant Rollback to `dpl_J7ywpbp7UoGC5mahxctMN4jFta3i` (main `cee1d658`).
 
 ## #884: release report for #882 and #883, with the plan and handoff updates
 
