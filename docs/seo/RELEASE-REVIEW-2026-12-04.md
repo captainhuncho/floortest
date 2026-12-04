@@ -2,7 +2,7 @@
 
 ## Recommendation
 
-Preview deployed and ready for owner review on 4 December 2026 from `mobile-next` commit `15a9422a`. Do not merge or deploy to production without the owner's release instruction. Search Console's 0 indexed pages are an observed baseline, not proof that the local code repair has changed Google indexing; the local changes are not yet live.
+Preview deployed and ready for owner review on 4 December 2026 from `mobile-next` commit `15a9422a`. Do not merge or deploy to production without the owner's release instruction. Search Console's 0 indexed pages are an observed baseline, not proof that the local code repair has changed Google indexing; the SEO changes are live only on Preview, not production.
 
 ## Scope reviewed
 
@@ -24,7 +24,7 @@ Preview deployed and ready for owner review on 4 December 2026 from `mobile-next
 
 ## Preview evidence
 
-Vercel deployment `dpl_53a3AETDYdgcEWLPxLie7Beg1jM1` reached READY for commit `15a9422a`. Preview URL: `https://floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app/`. Unauthenticated access redirected to Vercel SSO, so the live Preview page content was not inspected and its protection was not bypassed.
+Vercel deployment `dpl_53a3AETDYdgcEWLPxLie7Beg1jM1` reached READY for commit `15a9422a`. Preview URL: `https://floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app/`. Unauthenticated access redirected to Vercel SSO. After the owner opened the protected Preview in the shared browser, the homepage, pricing and trust pages were inspected. The new descriptions rendered; pricing and trust each rendered their canonical; JSON-LD was absent from Preview, as intended. The Preview protection was not bypassed. The browser inspection did not expose response headers, so local response tests remain the evidence for Preview noindex.
 
 ## Remaining measurement work
 
