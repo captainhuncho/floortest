@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The Floor is home (floor-queue-spec.md, decision 1a, 29 Nov): a greeting, what's waiting, your crate and your
-/// link. Decisions happen only in Queue. The numbers come from GET /api/v1/floor, the link from /me and the crate
-/// count from /prepare; each is read on open and on pull to refresh, never in a loop.
+/// The Floor is home: a catch-up list of what you're getting into (owner's pick B, board #277), then your link.
+/// Decisions happen only in Queue. The numbers come from GET /api/v1/floor, the listening minutes from /queue, the
+/// closing callout from /collections, the link from /me and the crate count from /prepare; each is read on open and
+/// on pull to refresh, never in a loop. A read that fails only drops what it feeds.
 struct FloorView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.switchTab) private var switchTab
@@ -11,6 +12,8 @@ struct FloorView: View {
     @State var stats: FloorStats?
     @State var me: Me?
     @State var crate = 0
+    @State var queue: [FloorTrack]?
+    @State var collections: [CollectionSummary]?
     @State var error: String?
     @State var offline = false
     @State var loading = true
@@ -18,6 +21,7 @@ struct FloorView: View {
     /// Set only when loading takes longer than `skeletonDelay`, so a fast load never flashes the skeleton.
     @State var showSkeleton = false
     @State var stillLoading = false
+    @State var openCallout: CollectionSummary?
 
     var body: some View {
         NavigationStack {
@@ -36,6 +40,10 @@ struct FloorView: View {
             // The title stays for the back button on pages opened from here.
             .toolbar { AppLogoItem(); TopRightButtons() }
             .hidingBarTitle()
+            // iOS 16: a Bool binding over the chosen callout (navigationDestination(item:) is iOS 17).
+            .navigationDestination(isPresented: Binding(get: { openCallout != nil }, set: { if !$0 { openCallout = nil } })) {
+                if let openCallout { CollectionDetailView(summary: openCallout) }
+            }
             .task { await load(showLoading: true) }
             .task(id: loading) {
                 guard loading else { showSkeleton = false; stillLoading = false; return }
@@ -71,8 +79,9 @@ struct FloorView: View {
                 linkCard
                 StartHere(link: link, onShared: noteShared)
             } else {
-                tiles(stats)
+                FloorBriefList(rows: rows(stats), open: open)
                 linkCard
+                    .padding(.top, 8)
                 howItWorksLink
             }
         } else {
@@ -86,15 +95,39 @@ struct FloorView: View {
 
     private func header(_ stats: FloorStats) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if !stats.fresh { Eyebrow(FloorBrief.dateLine(now: Date.now.timeIntervalSince1970 * 1000)) }
             Text(verbatim: FloorHome.greeting(stats: stats, firstName: me?.firstName, hour: Calendar.current.component(.hour, from: .now)))
-                .font(.title.weight(.bold))
+                .font(.largeTitle.weight(.bold))
                 .foregroundStyle(Color.bone)
                 .accessibilityAddTraits(.isHeader)
-            Text(FloorHome.summary(stats))
-                .font(.subheadline)
+            summary(stats)
+                .font(.body)
                 .foregroundStyle(Color.mute)
+                .contentTransition(.numericText())
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// "Four things this week. About 25 minutes of listening.", the minutes in Bone.
+    private func summary(_ stats: FloorStats) -> Text {
+        if stats.fresh { return Text(FloorHome.summary(stats)) }
+        let line = Text(FloorBrief.headline(rows(stats)))
+        guard let minutes = FloorBrief.minutes(queue: queue, waiting: stats.waiting) else { return line }
+        return line + Text(" ") + Text(FloorBrief.minutesLine(minutes)).foregroundColor(Color.bone)
+    }
+
+    func rows(_ stats: FloorStats) -> [FloorBrief.Row] {
+        FloorBrief.rows(stats: stats, queue: queue, collections: collections, crate: crate,
+                        now: Date.now.timeIntervalSince1970 * 1000)
+    }
+
+    /// Queue and Prepare are tabs; a callout opens on top of the Floor, so swiping back returns here.
+    private func open(_ row: FloorBrief.Row) {
+        switch row.kind {
+        case .new, .stale: switchTab(.queue)
+        case .crate: switchTab(.prepare)
+        case .callout(let c): openCallout = c
+        }
     }
 
     private var link: URL? { me?.handle.flatMap { PublicLink.url(host: APIClient.shared.host, handle: $0) } }
@@ -153,12 +186,20 @@ struct FloorView: View {
         async let floorRead = read { try await APIClient.shared.floor(token: $0) }
         async let meRead = read { try await APIClient.shared.me(token: $0) }
         async let crateRead = read { try await APIClient.shared.prepare(token: $0) }
+        async let queueRead = read { try await APIClient.shared.queue(token: $0) }
+        async let collectionsRead = read { try await APIClient.shared.collections(token: $0) }
         let (floor, person, kept) = await (floorRead, meRead, crateRead)
-        if case .success(let value) = person { me = value }
-        if case .success(let value) = kept { crate = value.tracks.count }
+        let (waiting, callouts) = await (queueRead, collectionsRead)
+        // Counts roll to their new value when you come back from Queue (behaviour 1).
+        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) {
+            if case .success(let value) = person { me = value }
+            if case .success(let value) = kept { crate = value.tracks.count }
+            if case .success(let value) = waiting { queue = value }
+            if case .success(let value) = callouts { collections = value }
+        }
         switch floor {
         case .success(let value):
-            stats = value
+            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) { stats = value }
             error = nil
             offline = false
         case .failure(let failure):
@@ -198,24 +239,6 @@ struct FloorView: View {
 
 // MARK: - Tab switching
 
-extension FloorView {
-    /// Waiting and the crate side by side (owner, 30 Nov), each half the row and the same height; stacked at the
-    /// accessibility text sizes. Waiting alone fills the row.
-    @ViewBuilder func tiles(_ stats: FloorStats) -> some View {
-        let waiting = WaitingTile(stats: stats) { switchTab(.queue) }
-        if let line = FloorHome.crateLine(crate) {
-            let kept = CrateTile(line: line) { switchTab(.prepare) }
-            if typeSize.isAccessibilitySize {
-                VStack(spacing: 12) { waiting; kept }
-            } else {
-                HStack(alignment: .top, spacing: 12) { waiting; kept }.fixedSize(horizontal: false, vertical: true)
-            }
-        } else {
-            waiting
-        }
-    }
-}
-
 /// Lets a tab send the person to another tab (the Floor's Waiting and crate tiles). MainTabView sets it.
 private struct SwitchTabKey: EnvironmentKey {
     static let defaultValue: (AppTab) -> Void = { _ in }
@@ -245,31 +268,6 @@ private struct Tile<Content: View>: View {
     }
 }
 
-/// The button look inside a tile (the tile itself is the button, so this is only its label).
-private struct TileAction: View {
-    let title: String
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        Text(title)
-            .font(.body.weight(.semibold))
-            // Half a phone is narrow: shrink a little, then wrap, never cut off.
-            .lineLimit(2)
-            .minimumScaleFactor(0.9)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 8)
-            .foregroundStyle(Color.bone)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Color.boothRaised)
-            // At night the raised fill is close to the card's, so the Field edge marks the button (3:1).
-            .overlay {
-                if scheme == .dark {
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothField, lineWidth: 1)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-    }
-}
-
 /// "How FloorTest works" as a green text link with a chevron, 44 pt tall.
 private struct HowItWorksLabel: View {
     var body: some View {
@@ -280,59 +278,6 @@ private struct HowItWorksLabel: View {
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(Color.cueLimeText)
         .frame(minHeight: 44)
-    }
-}
-
-struct WaitingTile: View {
-    let stats: FloorStats
-    let review: () -> Void
-    var body: some View {
-        if stats.waiting > 0 {
-            Button(action: review) {
-                Tile {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(stats.waiting)").font(.system(size: 34, weight: .semibold, design: .monospaced))
-                            Text("waiting").font(.headline)
-                        }
-                        .foregroundStyle(Color.bone)
-                        if let stale = FloorHome.staleLine(stats) {
-                            Label(stale, systemImage: "clock").font(.subheadline).foregroundStyle(Color.warn)
-                        }
-                        Spacer(minLength: 0)
-                        TileAction(title: "Review in Queue")
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(FloorHome.waitingLabel(stats))
-            .accessibilityHint("Opens the Queue tab")
-            .accessibilityAddTraits(.isButton)
-        } else {
-            Tile { Text("Nothing waiting").font(.headline).foregroundStyle(Color.bone) }
-        }
-    }
-}
-
-struct CrateTile: View {
-    let line: String
-    let open: () -> Void
-    var body: some View {
-        Button(action: open) {
-            Tile {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(line).font(.headline).foregroundStyle(Color.bone)
-                    Spacer(minLength: 0)
-                    TileAction(title: "Open Prepare")
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(line)
-        .accessibilityHint("Opens the Prepare tab")
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -421,5 +366,110 @@ private struct Pulse: ViewModifier {
                 guard !still else { return }
                 withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
             }
+    }
+}
+
+// MARK: - Catch-up list
+
+/// The catch-up rows in one card, divided by inset lines. Each row is one button with one VoiceOver sentence.
+/// Rows fade up one after another (40 ms apart) on the first visit of the day only; Reduce Motion makes it a fade.
+struct FloorBriefList: View {
+    let rows: [FloorBrief.Row]
+    let open: (FloorBrief.Row) -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("floorBriefDay") private var lastDay = ""
+    @State private var shown = true
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 36
+
+    var body: some View {
+        if !rows.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    if index > 0 {
+                        Rectangle().fill(line).frame(height: 1).padding(.leading, 16 + iconSize + 14)
+                            .accessibilityHidden(true)
+                    }
+                    Button { open(row) } label: { label(row) }
+                        .buttonStyle(BriefRowStyle())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(row.title)
+                        .accessibilityHint(hint(row))
+                        .accessibilityAddTraits(.isButton)
+                        .opacity(shown ? 1 : 0)
+                        .offset(y: shown || reduceMotion ? 0 : 8)
+                        .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 1).delay(Double(index) * 0.04),
+                                   value: shown)
+                }
+            }
+            .background(Color.boothCard)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .onAppear(perform: stagger)
+        }
+    }
+
+    /// Increase Contrast: the Field grey instead of the hairline (behaviour 8).
+    private var line: Color { contrast == .increased ? .boothField : .boothLine }
+
+    private func label(_ row: FloorBrief.Row) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon(row.kind))
+                .font(.body.weight(.semibold))
+                .foregroundStyle(row.kind == .stale ? Color.warn : Color.bone)
+                .frame(width: iconSize, height: iconSize)
+                .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Text(verbatim: row.title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.bone)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.faint)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+    }
+
+    private func icon(_ kind: FloorBrief.Row.Kind) -> String {
+        switch kind {
+        case .new: "arrow.down.to.line"
+        case .stale: "clock"
+        case .callout: "calendar"
+        case .crate: "list.bullet"
+        }
+    }
+
+    private func hint(_ row: FloorBrief.Row) -> String {
+        switch row.kind {
+        case .new, .stale: "Opens the Queue tab"
+        case .crate: "Opens the Prepare tab"
+        case .callout: "Opens the callout"
+        }
+    }
+
+    private func stagger() {
+        let today = Date.now.formatted(.iso8601.year().month().day())
+        guard lastDay != today else { return }
+        lastDay = today
+        shown = false
+        DispatchQueue.main.async { shown = true }
+    }
+}
+
+/// Touch-down: the row darkens and shrinks a little; release springs back with no bounce. Dragging off cancels
+/// (the system button does that) (behaviour 4).
+private struct BriefRowStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.boothRaised.opacity(0.6) : Color.clear)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 1), value: configuration.isPressed)
     }
 }
