@@ -18,7 +18,7 @@ Updated: 4 December 2026. This is the active checklist for this assignment in th
 
 - [x] Compare current source and observed Search Console state with Google Search Central and independent Bing/Schema.org guidelines. See [GUIDELINES-AUDIT-2026-12-04.md](GUIDELINES-AUDIT-2026-12-04.md).
 
-- [x] Add page-specific descriptions and self-canonicals to the ten remaining public pages. Only metadata declarations changed; legal body copy is intact. Typecheck, full lint (0 errors, 5 existing warnings), permission checks and focused SEO/private-indexing tests passed (9/9). The full local suite was interrupted after 232 passing tests when output stalled for over a minute; CI on tracked source is the remaining gate.
+- [x] Add page-specific descriptions and self-canonicals to the ten remaining public pages. Only metadata declarations changed; legal body copy is intact. Typecheck, full lint (0 errors, 5 existing warnings), permission checks and focused SEO/private-indexing tests passed (9/9). The full local suite was interrupted after 232 passing tests when output stalled for over a minute; GitHub Checks on pushed commit `39652ace` subsequently passed the full suite, typecheck, lint, permission checks and production dependency audit. Vercel Preview for that commit reached READY.
 
 ## Next iteration
 
