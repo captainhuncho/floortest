@@ -73,7 +73,7 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
 
 ## What is live
 
-- **Website (`floortest.app`, `main` at `7a4eff39`):** sending, review, collections, Prepare and downloads, plans by
+- **Website (`floortest.app`, `main` at `298dd119`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
   PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
   ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
@@ -89,8 +89,13 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
   (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), Queue card with swipe
   and held Undo (#867), Prepare and Send (#848), log-out confirm, Played out read as a status by VoiceOver (#870).
 - **Capacitor wrapper (`mobile/`)** stays as the backup store path. Do not remove it.
-- **Last ship:** #877 (minimatch via glob, a dependency fix only), merged `40b18cb9` on 3 Dec on the owner's
-  "ship it 877" in the Desk. Rollback target `427e533e`. `mobile-next` has `main` merged in (`600123c0`).
+- **SEO foundation (#882, live since 4 Dec):** the `/receive-new-music` page, page descriptions and canonical links on
+  the public and legal pages (metadata only), JSON-LD, sitemap and search index, a remembered visitor source, and an
+  Ops search-acquisition section. Merged by the owner on GitHub (`00aa1af4`) without the Desk or a Safety clear; kept
+  on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
+- **Last ships:** #879 (project handoff docs, `6095983f`) and #880 (its release report, `7a4eff39`) on the owner's
+  "ship it" in the Desk. Also merged outside the Desk: #883 (Ops search acquisition metrics, `298dd119`), no report
+  yet. `mobile-next` has `main` up to `7a4eff39` merged in (`faac74ba`).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
 
