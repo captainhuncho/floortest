@@ -550,7 +550,7 @@ struct NewTracksBanner: View {
             .padding(.vertical, 16)
             .frame(minHeight: 60)
             // Filled like the main button, so the newest news stands above the catch-up rows (owner, 4 Dec).
-            .background(Color.primary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color.bannerFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(BriefRowStyle())
