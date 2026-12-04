@@ -2,7 +2,7 @@
 
 The features listed under Features (ops) in [01 · Product requirements](../01-product.md), one section each. Keep each section true to what is live and update it in the same commit as the feature.
 
-## Search acquisition in Beta metrics (`mobile-next`)
+## Search acquisition in Beta metrics (live)
 
 The Metrics page leads with a Search acquisition section, separate from product health and the signup funnel. It shows search landing sessions, likely-organic qualified invite requests, and likely-organic claimed links as three separate counts. Search landing sessions are first visits from a recognized search-engine referrer after cookie consent, counted once per browser tab session; reloads do not create another landing. This is neither distinct people nor Google Search result clicks. The count starts when source provenance (`ref:` versus `utm:`) ships; older untagged visit rows cannot safely be classified as search. Form actions retain their existing first-touch classification and explicit unknown source and role counts. Do not divide these populations into a person-level conversion rate. The Visits page shows the source breakdown; Search Console holds result clicks and impressions.
 
