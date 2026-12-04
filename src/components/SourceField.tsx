@@ -1,38 +1,36 @@
 "use client";
 
-import { useEffect } from "react";
-import { useBrowserValue } from "@/components/useBrowserValue";
+import { useEffect, useSyncExternalStore } from "react";
+import { onConsentChange, readConsent } from "@/lib/consent";
+import { firstTouchSource } from "@/lib/source";
+import { useConsent } from "@/lib/use-consent";
 
-const KEY = "floortest-source";
-
-/** "utm_source / utm_medium / utm_campaign", or the referring site, from the first page of the visit. */
+/** The visit's first touch, only after Accept on the cookie banner (see src/lib/source.ts). */
 function firstTouch() {
   try {
-    const saved = sessionStorage.getItem(KEY);
-    if (saved !== null) return saved;
-    const p = new URLSearchParams(location.search);
-    const utm = ["utm_source", "utm_medium", "utm_campaign"].map((k) => (p.get(k) || "").trim().slice(0, 60)).filter(Boolean).join(" / ");
-    const paidClick = ["gclid", "gbraid", "wbraid", "msclkid"].some((k) => p.has(k));
-    let ref = "";
-    try {
-      const host = document.referrer ? new URL(document.referrer).hostname : "";
-      if (host && host !== location.hostname) ref = `ref: ${host}`;
-    } catch {}
-    const v = (paidClick ? "paid: click-id" : utm || ref).slice(0, 200);
-    sessionStorage.setItem(KEY, v);
-    return v;
+    return firstTouchSource(readConsent(), sessionStorage, {
+      search: location.search,
+      referrer: document.referrer,
+      hostname: location.hostname,
+    });
   } catch {
     return "";
   }
 }
 
-/** A hidden "source" field. Call RememberSource on landing pages so the first touch survives navigation. */
+const subscribe = (onChange: () => void) => onConsentChange(onChange);
+
+/** A hidden "source" field: empty until the visitor accepts. Call RememberSource on landing pages so the first touch survives navigation. */
 export function SourceField() {
-  const v = useBrowserValue(firstTouch, "");
+  const v = useSyncExternalStore(subscribe, firstTouch, () => "");
   return <input type="hidden" name="source" value={v} />;
 }
 
+/** Captures the first touch once the visitor accepts, on the same page load if they accept there. */
 export function RememberSource() {
-  useEffect(() => void firstTouch(), []);
+  const consent = useConsent();
+  useEffect(() => {
+    if (consent !== "pending") firstTouch();
+  }, [consent]);
   return null;
 }
