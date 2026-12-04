@@ -1,5 +1,10 @@
 # Sender features
 
+## Public sender answer page (search and AI discovery, `mobile-next`)
+
+`/after-you-send-a-track` gives artists and producers one public, indexable explanation of the private receipt: Delivered, Listened, Downloaded, Replied and Played out appear only when true; Keep and Not for me stay private. It explains file retention without revealing a particular receiver decision, points a sender who lost a receipt to `/sent`, and says receiving links come from the receiver rather than a public directory. It has its own title, description and canonical, is in the explicit public sitemap, and is linked from the receiver workflow page and site footer. It is prepared on `mobile-next`; do not describe it as live before an owner-approved release.
+
+
 The features listed under Features (sender) in [01 · Product requirements](../01-product.md), one section each. Keep each section true to what is live and update it in the same commit as the feature.
 
 ## Send to a link
