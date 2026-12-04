@@ -4,6 +4,7 @@ import { parsePeriod } from "@/lib/period";
 import { fmtDuration } from "@/lib/stats";
 import { DECIDE_WITHIN, northStar } from "@/lib/north-star";
 import { PeriodPicker } from "../PeriodPicker";
+import { conversionCounts, type Group } from "@/lib/seo-conversions";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -91,6 +92,15 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
     since,
     until,
   );
+  // Each stage is counted separately. A person who joined from the waitlist has no waitlist role stored, so that
+  // historical invite request stays unclassified instead of borrowing their later account type.
+  const [waiting, joinedFromWaitlist, claimed] = await Promise.all([
+    q.all<Group>("SELECT source, role, COUNT(*)::int AS n FROM waitlist WHERE created_at >= ? AND created_at < ? GROUP BY source, role", since, until),
+    q.all<Group>("SELECT waitlist_source AS source, NULL::text AS role, COUNT(*)::int AS n FROM users WHERE waitlist_joined_at >= ? AND waitlist_joined_at < ? GROUP BY waitlist_source", since, until),
+    q.all<Group>("SELECT signup_source AS source, kind AS role, COUNT(*)::int AS n FROM users WHERE created_at >= ? AND created_at < ? GROUP BY signup_source, kind", since, until),
+  ]);
+  const inviteConversions = conversionCounts([...waiting, ...joinedFromWaitlist], "invite");
+  const accountConversions = conversionCounts(claimed, "account");
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
   // The north star over the last 8 weeks whose tracks have all had their 7 days (whatever period is picked above).
   const nsEnd = t - DECIDE_WITHIN;
@@ -167,6 +177,22 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
           Uploads, last 48 hours: {started} started · {delivered} delivered ({pct(delivered, started)}) · {refused} refused (see Incidents → Upload refused).
           {sources.length ? ` Top sources: ${sources.map((s) => `${s.source} (${s.n})`).join(", ")}.` : ""} Website visits are in Vercel → Analytics.
         </p>
+      </section>
+      <section aria-labelledby="organic-h" data-area="growth" className="card area-card space-y-4 p-5">
+        <div>
+          <h2 id="organic-h" className="text-[16px] font-semibold">Qualified receiver actions from search</h2>
+          <p className="mt-1 text-sm text-mute">Likely organic means the form kept a recognized search-engine referrer. It is not a verified click-to-account chain. Invite requests and claimed links are separate stages and must not be added as people.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {([ ["Invite requests", inviteConversions], ["Claimed links", accountConversions] ] as const).map(([label, counts]) => (
+            <div key={label} className="rounded-md border border-line p-4">
+              <p className="text-xs text-mute">{label}</p>
+              <p className="mt-2 text-2xl font-bold tnum">{counts.likelyOrganic}</p>
+              <p className="mt-1 text-sm text-mute">likely organic of {counts.qualified} qualified · {counts.unattributed} source unknown · {counts.unknownRole} role unknown</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-mute">Sender-only roles are excluded. Search Console clicks and consent-gated visit counts use different populations, so no visit-to-conversion rate is shown.</p>
       </section>
       <section>
         <h2 className="text-lg font-semibold">{monthly ? "By month" : "By week"}, {lower}</h2>
