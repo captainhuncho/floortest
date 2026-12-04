@@ -20,7 +20,7 @@ These are Search Console report values, not a claim that Google has never crawle
 
 Report last updated 30 November 2026: 0 indexed pages and 8 not indexed pages.
 
-- **Crawled, currently not indexed (4):** `https://floortest.app/`, `/trust`, `/content-rules`, `/privacy-choices`. All show last crawl 1 December 2026. This is the immediate public-page indexing problem; it is not explained by the private-route noindex policy.
+- **Crawled, currently not indexed (4):** `https://floortest.app/`, `/trust`, `/content-rules`, `/privacy-choices`. All show last crawl 1 December 2026. This was the public-page indexing status in the older aggregate report; the later URL Inspection follow-up below supersedes it for these four URLs.
 - **Excluded by noindex (4):** `http://floortest.app/`, `http://www.floortest.app/`, `https://www.floortest.app/` (last crawl 13 November), and `https://floortest.app/cookies` (last crawl 10 November). These observations may reflect older site-gate responses or host behavior; current live responses must be checked before diagnosing or changing rules.
 
 ## Sitemaps and property

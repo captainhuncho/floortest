@@ -1,31 +1,26 @@
-# SEO foundation release review — 4 December 2026
+# SEO release review — 4 December 2026
 
 ## Recommendation
 
-Preview deployed and ready for owner review on 4 December 2026 from `mobile-next` commit `15a9422a`. Do not merge or deploy to production without the owner's release instruction. Search Console's 0 indexed pages are an observed baseline, not proof that the local code repair has changed Google indexing; the SEO changes are live only on Preview, not production.
+The SEO changes are on protected Preview and isolated in draft [PR #882](https://github.com/captainhuncho/floortest/pull/882), based on `main` without unrelated native work. Do not merge or deploy to production until the owner explicitly says “ship it.” Full CI for the latest measurement commit passed on both `mobile-next` and the isolated PR. The new content and Ops report have not been observed on production.
 
-## Scope reviewed
+## Scope
 
-- Home description; unique pricing and trust descriptions; trust canonical.
-- Organization and WebSite JSON-LD on the production public homepage, escaped before injection and bearing the request CSP nonce.
-- No change to the sitemap's public-page whitelist, robots rules, noindex headers, private-link cache/referrer protections, or consent-gated analytics.
-- Read-only Search Console baseline and the owner-approved sitemap submission: Success, 13 discovered pages.
+- Distinct descriptions and self-canonicals for the 13 existing public pages; Organization and WebSite JSON-LD on the production public homepage only, with the response CSP nonce and safe escaping.
+- One grounded receiver workflow page at `/receive-new-music`, linked from the homepage and footer. The public whitelist and generated sitemap will include 14 pages after release. The route name is reserved against receiving-link handles.
+- Aggregate qualified invite and claimed-link counts in restricted Ops → Beta metrics. Known search referrers are labelled likely organic; paid click IDs are reduced to a paid marker without storing the ID; unknown roles and sources stay explicit. No person-level visit join or conversion rate is claimed.
+- Existing private-route noindex, cache/referrer and consent boundaries remain in place. Sitemap priority/changefreq hints were removed because Google ignores them.
 
-## Verification
+## Evidence and limits
 
-- Focused SEO and search-index tests: 9/9 passed.
-- Typecheck: passed.
-- Production build: passed, with 124 static pages generated.
-- Permission checks: passed; 87 tables have row-level security on.
-- Repository lint: 0 errors, 5 existing warnings in player code.
-- Local response checks using an isolated temporary database: public homepage HTTP 200 with two nonce-matched JSON-LD scripts; ops `/trust` HTTP 404 with none; preview homepage HTTP 200 with none.
-- `git diff --check`: passed.
-- Full repository suite: 1325/1326 passed. The sole failure is `tests/email-normal.test.ts`, which scans an ignored local file at `src/app/api/admin/data/route.ts`. `.gitignore` line 3 (`data`) excludes that route from Git. The route was not changed by this assignment. Temporarily excluding that ignored file made the targeted test pass 2/2; it was restored immediately. GitHub Actions checked out tracked source and passed the full test suite, permission checks, lint, typecheck and production dependency audit for commit `15a9422a` ([run 47314969062](https://github.com/captainhuncho/floortest/actions/runs/47314969062)). The ignored local route remains a separate checkout issue.
+- Search Console's Page Indexing aggregate, last updated 30 November, showed 0 indexed and 8 excluded. Later read-only URL Inspection on 4 December reported the four previously crawled-but-not-indexed public URLs (`/`, `/trust`, `/content-rules`, `/privacy-choices`) as indexed. The live sitemap was submitted with owner approval and showed Success, 13 discovered URLs before this release.
+- Local focused SEO/private-indexing and visit/handle suite: 36/36. Conversion classifier tests: 2/2. Typecheck, full lint (0 errors, 5 existing warnings), permission checks and production build passed.
+- Full local suite: 1327/1328. The sole failure scans the pre-existing ignored local route `src/app/api/admin/data/route.ts`, which is absent from tracked source and untouched by this assignment. GitHub CI on tracked source passed the full suite, permission checks, lint, typecheck and production dependency audit for [`mobile-next` run 47333000915](https://github.com/captainhuncho/floortest/actions/runs/47333000915) and [PR run 47333043895](https://github.com/captainhuncho/floortest/actions/runs/47333043895).
+- The new receiver page rendered in protected Preview with the intended title, description, single H1, canonical, internal links and layout. Earlier local response checks confirmed two nonce-matched JSON-LD scripts on the production-host homepage, none on Preview or an Ops 404. The Preview protection was not bypassed.
+- Google indexing, rankings and recrawl timing are outside the app's control. The likely-organic metric is a first-touch browser-source heuristic, not proof of an individual Google click. Paid traffic with stripped campaign markers can look organic.
 
-## Preview evidence
+## Production follow-up after approval
 
-Vercel deployment `dpl_53a3AETDYdgcEWLPxLie7Beg1jM1` reached READY for commit `15a9422a`. Preview URL: `https://floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app/`. Unauthenticated access redirected to Vercel SSO. After the owner opened the protected Preview in the shared browser, the homepage, pricing and trust pages were inspected. The new descriptions rendered; pricing and trust each rendered their canonical; JSON-LD was absent from Preview, as intended. The Preview protection was not bypassed. The browser inspection did not expose response headers, so local response tests remain the evidence for Preview noindex.
-
-## Remaining measurement work
-
-Use [MEASUREMENT-PROPOSAL.md](MEASUREMENT-PROPOSAL.md) as a working two-stage conversion definition. The current first-party visit counts are aggregates and cannot be joined to a person-level conversion. Search Console should be checked after processing the submitted sitemap; no indexing outcome is promised. The next content cluster should be chosen from observed query demand once it exists.
+1. Merge only PR #882 under the repo's owner release process and confirm the production deployment. Do not merge all of `mobile-next`.
+2. Check production homepage, pricing, trust, `/receive-new-music`, the sitemap and a private route for status, canonical, robots and JSON-LD; use Search Console URL Inspection and Google's Rich Results Test.
+3. Read the new Ops qualified receiver counts and report unknown categories separately from likely organic. Recheck Search Console indexed pages, non-brand impressions and clicks on a dated cadence. Build a second content page only if demand and product evidence justify it.
