@@ -186,8 +186,9 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
 
 ## Open bugs, risks and unresolved decisions
 
-1. **Release reports missing** for everything merged 29 Nov to 3 Dec (#829 to #871, #877): the newest report is #827
-   and #828 (27 Nov). The Desk owes them. This is tracked as N1 in [06-plan.md](06-plan.md).
+1. **Release reports missing:** cleared 4 Dec. #804 and #829 to #871 are in the
+   [catch-up report](evidence/2026-12-04-release-829-871-catch-up.md) (#881), #877 and #879 in their
+   [report](evidence/2026-12-04-release-877-879-glob-pin-project-handoff.md) (#880). N1 in [06-plan.md](06-plan.md) is done.
 2. **Test builds have no non-production target** (board #276): every simulator try runs against live data.
 3. **Tab bar covers the lower Prepare rows** (board #279); owner to schedule.
 4. **Download crate button is lime** against the colour rule (board #278); owner to schedule.
@@ -223,7 +224,7 @@ owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain t
   command is approved by the owner first). Then the queue card message (#872): merge `main` in, push, ask Safety.
 - **Claude SAFETY:** stand by to re-clear any new head; review the dev-dependency PR when the owner orders it.
 - **Claude Desk:** bring the catch-up list to the owner for his try; on his own "ship it 873", merge and merge `main`
-  into `mobile-next`; write the missing release reports (risk 1).
+  into `mobile-next`. The missing release reports are written (risk 1 cleared).
 - **Codex:** do not implement the Queue proposal yet. First write the change-impact list from the built Queue (above)
   to the proposal, and put the four open choices (risk 10) to the owner. Leave the stale `release/neon-ops-live`
   worktree uncommitted.
