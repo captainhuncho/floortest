@@ -2,7 +2,7 @@ import { LegalPage } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 import { SHARING_LEGAL, sharingWording } from "@/lib/legal-sharing";
 
-export const metadata = { title: "Cookie Policy — FloorTest" };
+export const metadata = { title: "Cookie Policy — FloorTest", description: "Learn which cookies and browser storage FloorTest uses, when optional analytics runs, and how to change your cookie choice.", alternates: { canonical: "/cookies" } };
 
 export default async function Cookies() {
   const sharing = await sharingWording();

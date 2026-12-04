@@ -3,7 +3,7 @@
  * links, collections, invites, account and email links, the API) answers with X-Robots-Tag noindex from the proxy, so a
  * private link that someone posts publicly is still never listed. A new page is private until it's added here.
  */
-export const PUBLIC_PAGES = ["/", "/pricing", "/trust", "/contact", "/terms", "/privacy", "/cookies", "/privacy-choices", "/takedown", "/content-rules", "/security", "/law-enforcement", "/licenses"];
+export const PUBLIC_PAGES = ["/", "/pricing", "/trust", "/receive-new-music", "/contact", "/terms", "/privacy", "/cookies", "/privacy-choices", "/takedown", "/content-rules", "/security", "/law-enforcement", "/licenses"];
 
 export const NOINDEX = "noindex, nofollow, noarchive";
 
