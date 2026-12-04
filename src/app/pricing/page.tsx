@@ -1,4 +1,5 @@
 import { siteEditor } from "@/lib/site-editor";
+import { PRICING_DESCRIPTION } from "@/lib/seo";
 import { EditablePage, editable } from "@/components/Editable";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
@@ -13,7 +14,7 @@ import { PlanCompare } from "@/app/dashboard/plans/PlanCompare";
 import { PlansIntro } from "@/app/dashboard/plans/PlansIntro";
 import { bestSaving, hasYearly } from "@/app/dashboard/plans/plan-lines";
 
-export const metadata = { title: "Pricing — FloorTest", alternates: { canonical: "/pricing" } };
+export const metadata = { title: "Pricing — FloorTest", description: PRICING_DESCRIPTION, alternates: { canonical: "/pricing" } };
 
 /** Plans and prices, off the home page so it stays short. Prices and wording come from Admin → Plans and Site content. */
 export default async function Pricing() {

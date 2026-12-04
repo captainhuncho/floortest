@@ -56,6 +56,10 @@ types.
   `lane:auto` included, without the owner's own word. [goal.md](goal.md) still describes `lane:auto`; the pause
   overrides it until the owner lifts it.
 
+## SEO assignment (local, unshipped)
+
+The 4 December SEO handoff is [FloorTest-SEO-Agent-Handoff.md](FloorTest-SEO-Agent-Handoff.md). Its source-machine staged diff is unavailable here. This checkout has a separate local implementation of distinct pricing/trust descriptions, a trust canonical, and nonce-bearing Organization/WebSite JSON-LD on the production public homepage. Local verification on 4 December: 9/9 focused SEO and private-indexing tests, typecheck, changed-file lint, diff check and production build passed. Local response checks passed: public homepage 200 with two nonce-matched JSON-LD scripts, ops `/trust` 404 with none, and preview homepage 200 with none. It has not been pushed or deployed. Search Console baseline is recorded in [seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md](seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md): 0 indexed, 8 not indexed, 0 Web clicks/impressions, and no sitemap submitted at baseline. A two-stage qualified conversion is the working definition pending final owner review. Private-route indexing rules are unchanged. See [06-plan.md](06-plan.md), [seo/WORK_LOOP.md](seo/WORK_LOOP.md) and [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md) for open work, gates and the preview recommendation. Full suite: 1325/1326 passed; the one failure scans an ignored local admin route that this work did not change. The acquisition audit found consent-gated aggregate visits and form-level first-touch source, but no visitor-level join for an organic conversion rate. A definition for owner review is in [seo/MEASUREMENT-PROPOSAL.md](seo/MEASUREMENT-PROPOSAL.md). The live sitemap is HTTP 200 XML with 13 public URLs; after owner approval it was submitted to Search Console on 4 December and the report shows Success with 13 discovered pages.
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `40b18cb9`):** sending, review, collections, Prepare and downloads, plans by

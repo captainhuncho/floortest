@@ -17,6 +17,7 @@ import { ClaimBox } from "./ClaimBox";
 import { WaitlistForm } from "./WaitlistForm";
 import { NewsletterForm } from "./NewsletterForm";
 import { RememberSource } from "@/components/SourceField";
+import { PublicStructuredData } from "@/components/PublicStructuredData";
 import { CARD, Icon } from "@/components/Kit";
 
 /** The one address search engines should use for the home page. */
@@ -229,6 +230,7 @@ export default async function Home({
     <div
       className={`${serif.variable} ${mono.variable} home-1e theme-system bg-ink text-bone`}
     >
+      <PublicStructuredData />
       <RememberSource />
       <div className={COL}>
         {deleted && (
