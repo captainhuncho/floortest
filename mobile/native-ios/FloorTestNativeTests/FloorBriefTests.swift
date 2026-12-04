@@ -34,7 +34,7 @@ final class FloorBriefTests: XCTestCase {
                      track(3, sender: "Tunde Bello", title: "Lagos Drift", age: 9)]
         let r = rows(FloorStats(waiting: 3, stale: 1, keptWeek: 3), queue: queue,
                      collections: [callout("Harmattan Callout", closesIn: 3)], crate: 11)
-        XCTAssertEqual(r.map(\.title), ["2 new tracks to hear", "1 waiting over a week",
+        XCTAssertEqual(r.map(\.title), ["2 new tracks to review", "1 waiting over a week",
                                         "Harmattan Callout closes Thursday", "11 kept, ready for your set"])
     }
 
@@ -42,7 +42,7 @@ final class FloorBriefTests: XCTestCase {
         let queue = [track(1, sender: "Ama", genre: "Techno"), track(2, sender: "Kofi", genre: "House", age: 8),
                      track(3, sender: "Kofi", genre: "House", age: 10)]
         let r = rows(FloorStats(waiting: 3, stale: 2), queue: queue)
-        XCTAssertEqual(r.map(\.title), ["1 new track to hear", "2 waiting over a week"])
+        XCTAssertEqual(r.map(\.title), ["1 new track to review", "2 waiting over a week"])
         let allStale = rows(FloorStats(waiting: 2, stale: 2), queue: [track(2, age: 8), track(3, age: 10)])
         XCTAssertEqual(allStale.map(\.title), ["2 waiting over a week"], "no new row showing 0")
         XCTAssertEqual(FloorBrief.headline(allStale), "One thing this week.")
@@ -50,12 +50,12 @@ final class FloorBriefTests: XCTestCase {
 
     func testRowsLeaveOutWhatIsNotThere() {
         XCTAssertEqual(rows(FloorStats()), [])
-        XCTAssertEqual(rows(FloorStats(waiting: 2)).map(\.title), ["2 new tracks to hear"])
+        XCTAssertEqual(rows(FloorStats(waiting: 2)).map(\.title), ["2 new tracks to review"])
         XCTAssertEqual(rows(FloorStats(), crate: 1).map(\.title), ["1 kept, ready for your set"])
     }
 
     func testNewRowSaysOneTrack() {
-        XCTAssertEqual(rows(FloorStats(waiting: 1), queue: [track(1, sender: "Tunde Bello")]).first?.title, "1 new track to hear")
+        XCTAssertEqual(rows(FloorStats(waiting: 1), queue: [track(1, sender: "Tunde Bello")]).first?.title, "1 new track to review")
     }
 
     func testCalloutRowOnlyForAnOpenCalloutClosingThisWeek() {

@@ -88,7 +88,7 @@ enum FloorBrief {
         let fresh = max(0, stats.waiting - stats.stale)
         // Titles only, no detail lines under them (owner, 2 Dec).
         if fresh > 0 {
-            rows.append(Row(kind: .new, title: "\(fresh) new \(fresh == 1 ? "track" : "tracks") to hear"))
+            rows.append(Row(kind: .new, title: "\(fresh) new \(fresh == 1 ? "track" : "tracks") to review"))
         }
         if stats.stale > 0 {
             rows.append(Row(kind: .stale, title: "\(stats.stale) waiting over a week"))
