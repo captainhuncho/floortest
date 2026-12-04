@@ -10,7 +10,7 @@ Help a DJ, curator, label or radio show find FloorTest when asking how to receiv
 
 | Surface | Read-only check | Record separately |
 | --- | --- | --- |
-| Google Search | Search Console: indexed status of the 14 public sitemap URLs, non-brand queries, impressions, clicks, landing pages, and available generative AI reports | Search result clicks and AI feature impressions/clicks, where the property has enough data |
+| Google Search | Search Console: indexed status of the public sitemap URLs (15 after the sender page release), non-brand queries, impressions, clicks, landing pages, and available generative AI reports | Search result clicks and AI feature impressions/clicks, where the property has enough data |
 | Bing and Copilot | Bing Webmaster Tools: verification and sitemap status, search performance, and AI Performance if available | Search clicks versus AI citations and cited pages |
 | ChatGPT search | Fetch public `robots.txt`; check `OAI-SearchBot` access to a sample of public URLs and confirm the host firewall does not block its published IP ranges where logs are available | Crawl eligibility, not assumed inclusion or recommendation |
 | FloorTest | Ops → Metrics search landing sessions and qualified receiver actions; Ops → Visits source breakdown | Consent-gated sessions, invite requests and claimed links, with unknown sources retained |
