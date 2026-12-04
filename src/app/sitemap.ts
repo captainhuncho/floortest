@@ -9,7 +9,5 @@ import { PUBLIC_PAGES } from "@/lib/search-index";
 export default function sitemap(): MetadataRoute.Sitemap {
   return PUBLIC_PAGES.map((page) => (page === "/" ? "" : page)).map((p) => ({
     url: `${env.appUrl}${p}`,
-    changeFrequency: p ? "monthly" : "weekly",
-    priority: p ? 0.4 : 1,
   }));
 }

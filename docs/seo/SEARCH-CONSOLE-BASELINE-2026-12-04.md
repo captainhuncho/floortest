@@ -27,6 +27,10 @@ Report last updated 30 November 2026: 0 indexed pages and 8 not indexed pages.
 
 At baseline the Sitemaps report listed **0 submitted sitemaps**. After owner approval on 4 December, `https://floortest.app/sitemap.xml` was submitted. Search Console then showed **Success**, last read 4 December, **13 discovered pages**, 0 videos. The live `https://floortest.app/sitemap.xml` returned HTTP 200 with XML and listed 13 public URLs. It is now submitted in Search Console. Settings reports valid robots.txt files and 462 crawl requests in the last 90 days. The domain property was added 9 October 2026.
 
+## URL Inspection follow-up — 4 December 2026
+
+The earlier Page Indexing report was last updated 30 November. A later read-only URL Inspection on 4 December returned **“URL is on Google”** and **“Page is indexed”** for all four URLs the older report listed as crawled but not indexed: `/`, `/trust`, `/content-rules`, and `/privacy-choices`. The homepage detail showed a successful Googlebot smartphone fetch on 1 December, crawl and indexing allowed, user-declared canonical `https://floortest.app/`, and Google-selected canonical “Inspected URL.” The dashboard aggregate is a historical snapshot, not evidence that those four are still excluded. This does not establish traffic, ranking or indexing for the other nine public URLs. No indexing request was made.
+
 ## Next decisions
 
 1. Live read-only checks on 4 December: homepage, `/trust` and `/cookies` returned HTTP 200 without an `X-Robots-Tag`; sitemap returned HTTP 200 XML; `http://floortest.app/` and `https://www.floortest.app/` returned 308 redirects to `https://floortest.app/`. The sampled private receipt request timed out, so live private response protection remains verified by local tests, not this live check. Preserve private-route noindex protections.

@@ -183,6 +183,9 @@ export default async function Home({
           <Link href="/pricing" className="inline-flex min-h-11 items-center px-2 text-[13px] text-mute underline-offset-4 hover:text-bone hover:underline">
             <E k="plans_compare" />
           </Link>
+          <Link href="/receive-new-music" className="inline-flex min-h-11 items-center px-2 text-[13px] text-mute underline-offset-4 hover:text-bone hover:underline">
+            How receiving works
+          </Link>
         </div>
       </section>
   ),
