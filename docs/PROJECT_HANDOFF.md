@@ -68,6 +68,8 @@ Production Ops → Beta metrics, Last 30 days (4 November–4 December): 0 likel
 
 Google's Rich Results Test crawled the production homepage successfully but reported “No items detected.” The fetched HTML still contains the two nonce-matched Organization/WebSite JSON-LD scripts; no rich-result display is claimed. The [guideline audit](seo/GUIDELINES-AUDIT-2026-12-04.md) now reflects production rather than Preview.
 
+The owner requested a clearer Ops Metrics view for visits arriving from search. A new `mobile-next` Preview slice leads with Search acquisition and defines a search landing as the first consented page in one browser tab session, with reloads excluded. It records only a non-identifying tab flag and distinguishes referrers from UTM tags in new daily aggregates. This is not distinct people or a Google Search result click count; older untagged rows remain unclassified. Focused visit/SEO tests (31/31), typecheck, lint (0 errors), permissions and production build passed locally. The full suite passed 1326/1327; the identity approval test passed alone. Tracked-source CI and Preview review remain release gates. The working definition is in [seo/MEASUREMENT-PROPOSAL.md](seo/MEASUREMENT-PROPOSAL.md), with the implementation item in [06-plan.md](06-plan.md).
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `00aa1af4`):** sending, review, collections, Prepare and downloads, plans by

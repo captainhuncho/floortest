@@ -1,10 +1,11 @@
 import { requireAdmin } from "@/lib/admin";
+import Link from "next/link";
 import { q } from "@/lib/db";
 import { parsePeriod } from "@/lib/period";
 import { fmtDuration } from "@/lib/stats";
 import { DECIDE_WITHIN, northStar } from "@/lib/north-star";
 import { PeriodPicker } from "../PeriodPicker";
-import { conversionCounts, type Group } from "@/lib/seo-conversions";
+import { conversionCounts, sourceClass, type Group } from "@/lib/seo-conversions";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -101,6 +102,15 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
   ]);
   const inviteConversions = conversionCounts([...waiting, ...joinedFromWaitlist], "invite");
   const accountConversions = conversionCounts(claimed, "account");
+  // Visit counts are daily buckets, not people or Search Console clicks. Only new ref:-prefixed rows establish
+  // provenance; legacy unprefixed sources and UTM tags cannot be safely called organic search.
+  const visitStartDay = new Date(since + (since % DAY ? DAY : 0)).toISOString().slice(0, 10);
+  const landingSources = await q.all<{ source: string; n: number }>(
+    "SELECT source, SUM(n)::int AS n FROM visit_counts WHERE kind = 'visit' AND day >= ? AND day <= ? GROUP BY source",
+    visitStartDay,
+    period.toDate,
+  );
+  const searchLandings = landingSources.reduce((n, row) => n + (sourceClass(row.source) === "organic" ? Number(row.n) : 0), 0);
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
   // The north star over the last 8 weeks whose tracks have all had their 7 days (whatever period is picked above).
   const nsEnd = t - DECIDE_WITHIN;
@@ -128,6 +138,33 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
         <h1 className="text-3xl font-bold tracking-tight">Beta metrics</h1>
         <PeriodPicker path="/admin/metrics" period={period} />
       </div>
+      <nav aria-label="Metrics sections" className="flex flex-wrap gap-3 text-sm">
+        <a href="#acquisition-h" className="text-lime underline-offset-4 hover:underline">Acquisition</a>
+        <a href="#ns-h" className="text-lime underline-offset-4 hover:underline">Product health</a>
+        <a href="#funnel-h" className="text-lime underline-offset-4 hover:underline">Funnel</a>
+      </nav>
+      <section aria-labelledby="acquisition-h" data-area="growth" className="card area-card space-y-4 p-5">
+        <div>
+          <h2 id="acquisition-h" className="text-lg font-semibold">Search acquisition</h2>
+          <p className="mt-1 text-sm text-mute">Traffic arriving from a recognized search-engine referrer, followed by two separate receiver actions. These are not one person-level funnel.</p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-md border border-line p-4">
+            <p className="label">Search landing sessions</p>
+            <p className="mt-2 text-3xl font-bold tnum">{searchLandings.toLocaleString("en")}</p>
+            <p className="mt-1 text-sm text-mute">One first landing per consented browser tab session; reloads do not add another. Not unique people or Google Search clicks.</p>
+          </div>
+          {([ ["Qualified invite requests", inviteConversions], ["Claimed links", accountConversions] ] as const).map(([label, counts]) => (
+            <div key={label} className="rounded-md border border-line p-4">
+              <p className="label">{label}</p>
+              <p className="mt-2 text-3xl font-bold tnum">{counts.likelyOrganic.toLocaleString("en")}</p>
+              <p className="mt-1 text-sm text-mute">Likely organic of {counts.qualified} qualified</p>
+              <p className="mt-2 text-xs text-mute">{counts.unattributed} source unknown · {counts.unknownRole} role unknown</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-mute">Search landing counts start with the new tagged source format; older visits cannot be reliably separated from campaign tags. The visit counter requires cookie consent and groups by day. <Link href="/admin/visits" className="text-lime underline underline-offset-2">Explore visits</Link>. Search Console holds search result clicks and impressions separately.</p>
+      </section>
       <section aria-labelledby="ns-h" data-area="growth" className="card area-card space-y-4 p-5">
         <div>
           <h2 id="ns-h" className="label flex items-center gap-2">
@@ -175,24 +212,8 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
         </ul>
         <p className="text-sm text-mute">
           Uploads, last 48 hours: {started} started · {delivered} delivered ({pct(delivered, started)}) · {refused} refused (see Incidents → Upload refused).
-          {sources.length ? ` Top sources: ${sources.map((s) => `${s.source} (${s.n})`).join(", ")}.` : ""} Website visits are in Vercel → Analytics.
+          {sources.length ? ` Top form sources: ${sources.map((s) => `${s.source} (${s.n})`).join(", ")}.` : ""} Consented website visits are in Ops → Product → Visits; Vercel Analytics is a separate source.
         </p>
-      </section>
-      <section aria-labelledby="organic-h" data-area="growth" className="card area-card space-y-4 p-5">
-        <div>
-          <h2 id="organic-h" className="text-[16px] font-semibold">Qualified receiver actions from search</h2>
-          <p className="mt-1 text-sm text-mute">Likely organic means the form kept a recognized search-engine referrer. It is not a verified click-to-account chain. Invite requests and claimed links are separate stages and must not be added as people.</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {([ ["Invite requests", inviteConversions], ["Claimed links", accountConversions] ] as const).map(([label, counts]) => (
-            <div key={label} className="rounded-md border border-line p-4">
-              <p className="text-xs text-mute">{label}</p>
-              <p className="mt-2 text-2xl font-bold tnum">{counts.likelyOrganic}</p>
-              <p className="mt-1 text-sm text-mute">likely organic of {counts.qualified} qualified · {counts.unattributed} source unknown · {counts.unknownRole} role unknown</p>
-            </div>
-          ))}
-        </div>
-        <p className="text-xs text-mute">Sender-only roles are excluded. Search Console clicks and consent-gated visit counts use different populations, so no visit-to-conversion rate is shown.</p>
       </section>
       <section>
         <h2 className="text-lg font-semibold">{monthly ? "By month" : "By week"}, {lower}</h2>
