@@ -80,7 +80,7 @@ Where: `/dashboard/collections?tab=projects` (`projects/ProjectsTab.tsx`; `/dash
 
 Where: `/dashboard/review`
 
-In the SwiftUI app (#867, on `main`), **Queue** is one card per track: tap the artwork to play or pause (no autoplay); swipe right to Keep, left for Not for me, or use the pinned Keep / Not for me bar; the last decision is held for Undo and sent on the next decision, on leaving the screen or on going to the background; the progress bar shows progress only until seek lands; a drag that starts on the progress bar or the play button never decides. The owner's newer Queue proposal (Previous / Next, Up next, end-of-pass summary, Download after Keep) is not built: [floor-flow-handoff-2026-11-30.md](../floor-flow-handoff-2026-11-30.md).
+In the SwiftUI app (#867, on `main`), **Queue** is one card per track: tap the artwork to play or pause (no autoplay); swipe right to Keep, left for Not for me, or use the pinned Keep / Not for me bar; the last decision is held for Undo and sent on the next decision, on leaving the screen or on going to the background; the progress bar seeks, and a forward seek restarts the listen clock so skipped audio never earns Listened; a drag that starts on the progress bar or the play button never decides. The owner's newer Queue proposal (Previous / Next, Up next, end-of-pass summary, Download after Keep) is not built: [floor-flow-handoff-2026-11-30.md](../floor-flow-handoff-2026-11-30.md).
 
 ## Prepare
 
