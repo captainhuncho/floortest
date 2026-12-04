@@ -95,8 +95,7 @@ export default async function Visits({ searchParams }: { searchParams: Promise<{
         <h1 className="text-3xl font-bold tracking-tight">Visits</h1>
         <p className="mt-2 max-w-2xl text-mute">
           Where FloorTest&apos;s traffic comes from, counted on our own server for visitors who chose Accept on the cookie banner, from that
-          page on. Only daily counts are kept: no IP address, cookie, account or visitor id. A visit is the first page someone opens; a view is every page after that. Bots are left
-          out. Counts are kept 400 days.
+          page on. Only daily counts are kept: no IP address, cookie, account or visitor id. A visit is the first page in a tab session; a reload does not add another visit after the new session flag was introduced. A view is every page after that. Bots are left out. Counts are kept 400 days.
         </p>
       </div>
       <nav aria-label="Period" className="flex flex-wrap gap-2">
@@ -120,7 +119,7 @@ export default async function Visits({ searchParams }: { searchParams: Promise<{
       </div>
 
       <Table id="links" title="Receiving links" what="Visits and views of each receiver's own link (floortest.com/handle)." by="Link" rows={links.map((r) => ({ label: `/${r.label}`, n: r.n }))} empty={empty} />
-      <Table id="sources" title="Where visits come from" what="The site a visitor came from, or the link's utm_source. Direct means typed, bookmarked, or from an app that hides it." by="Source" rows={sources.map((r) => ({ label: r.label || "Direct", n: r.n }))} empty={empty} />
+      <Table id="sources" title="Where visits come from" what="ref: is the referring site; utm: is a campaign tag. Older rows have no prefix, so their origin cannot be verified. Direct means typed, bookmarked, or from an app that hides it." by="Source" rows={sources.map((r) => ({ label: r.label || "Direct", n: r.n }))} empty={empty} />
       <Table id="countries" title="Countries" what="From the visitor's connection, as our host reports it. Only the country is kept." by="Country" rows={countries.map((r) => ({ label: countryName(r.label), n: r.n }))} empty={empty} />
       <Table id="pages" title="Pages after the first" what="Pages people moved on to. Private links show as :token, receivers' links as /:link." by="Page" rows={pages} empty={empty} />
       <Table id="devices" title="Devices" what="Phone, tablet or computer, for visits." by="Device" rows={devices.map((r) => ({ label: r.label || "Unknown", n: r.n }))} empty={empty} />
