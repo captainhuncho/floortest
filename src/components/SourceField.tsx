@@ -12,12 +12,13 @@ function firstTouch() {
     if (saved !== null) return saved;
     const p = new URLSearchParams(location.search);
     const utm = ["utm_source", "utm_medium", "utm_campaign"].map((k) => (p.get(k) || "").trim().slice(0, 60)).filter(Boolean).join(" / ");
+    const paidClick = ["gclid", "gbraid", "wbraid", "msclkid"].some((k) => p.has(k));
     let ref = "";
     try {
       const host = document.referrer ? new URL(document.referrer).hostname : "";
       if (host && host !== location.hostname) ref = `ref: ${host}`;
     } catch {}
-    const v = (utm || ref).slice(0, 200);
+    const v = (paidClick ? "paid: click-id" : utm || ref).slice(0, 200);
     sessionStorage.setItem(KEY, v);
     return v;
   } catch {

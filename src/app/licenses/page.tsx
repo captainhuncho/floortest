@@ -1,7 +1,7 @@
 import { DocHead, PublicShell } from "@/components/LegalPage";
 import { CARD, Icon } from "@/components/Kit";
 
-export const metadata = { title: "Third-party licenses — FloorTest" };
+export const metadata = { title: "Third-party licenses — FloorTest", description: "See the open-source projects, fonts and third-party licenses used to build FloorTest.", alternates: { canonical: "/licenses" } };
 
 const LICENSES = [
   ["Next.js", "Vercel, Inc.", "MIT", "https://github.com/vercel/next.js/blob/canary/license.md"],

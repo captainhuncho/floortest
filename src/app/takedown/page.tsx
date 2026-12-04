@@ -4,7 +4,7 @@ import { APP_URL } from "@/lib/mail";
 
 const HOST = APP_URL.replace(/^https?:\/\//, "");
 
-export const metadata = { title: "Notice and Takedown Policy — FloorTest" };
+export const metadata = { title: "Notice and Takedown Policy — FloorTest", description: "Find out how to report a copyright or rights complaint about a track on FloorTest and what happens after a notice or counter-notice.", alternates: { canonical: "/takedown" } };
 
 export default function Takedown() {
   return (
