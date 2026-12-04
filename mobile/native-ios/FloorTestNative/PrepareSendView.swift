@@ -541,6 +541,9 @@ struct PlayedOutButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Done does nothing on tap, so VoiceOver reads it as a status, not a button.
+        .accessibilityRemoveTraits(done ? .isButton : [])
+        .accessibilityAddTraits(done ? .isStaticText : [])
         .accessibilityLabel(done ? "\(title), played out" : "Mark \(title) played out")
         .accessibilityHint(done ? "" : "Tells the sender you played it out")
     }
@@ -770,3 +773,4 @@ struct ExportPicker: UIViewControllerRepresentable {
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done(false) }
     }
 }
+

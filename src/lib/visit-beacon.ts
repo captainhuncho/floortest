@@ -1,5 +1,18 @@
 import { knownPage, pageOf } from "./page-of";
 
+const TAB_VISIT_KEY = "floortest:visit-counted";
+
+/** One non-identifying flag per browser tab prevents a reload from creating another landing visit. */
+export function claimTabLanding(store: Pick<Storage, "getItem" | "setItem"> | null): boolean {
+  try {
+    if (store?.getItem(TAB_VISIT_KEY) === "1") return false;
+    store?.setItem(TAB_VISIT_KEY, "1");
+  } catch {
+    // Storage can be unavailable in privacy modes; the in-memory first-page guard remains.
+  }
+  return true;
+}
+
 /** Everything the visit beacon needs from the browser, passed in so the rules can be tested without one. */
 export type BeaconInput = {
   consent: string;
