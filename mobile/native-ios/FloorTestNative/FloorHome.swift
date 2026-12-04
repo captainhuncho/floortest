@@ -161,17 +161,16 @@ enum FloorBrief {
     }
 }
 
-/// New-track counts (owner, 4 Dec; board #306): each collection, and the main link, counts the waiting tracks that
-/// arrived since you last opened it. Opening a collection clears its count; opening the Queue clears the link's.
-/// The Floor shows one banner, for the place with the most new tracks, and the Collections tab shows each count.
-/// The times are kept on this phone (owner's pick, 4 Dec), so the website and other devices keep their own.
-/// Built from the waiting tracks GET /api/v1/queue already sends, so a track already decided isn't counted.
+/// New-track counts (owner, 4 Dec; board #306): a waiting track stays new until it has been played (heard past the
+/// listen threshold, on the website or in the app; owner, 4 Dec), so every device agrees and a fresh install isn't blank.
+/// Each collection, and the main link, counts its unplayed waiting tracks. The Floor shows one banner, for the place
+/// with the most, and the Collections tab shows each count. Built from GET /api/v1/queue, so a decided track isn't counted.
 enum FloorBanners {
     struct Banner: Identifiable, Equatable, Sendable {
         /// The collection's name; nil for tracks sent to the main link.
         let collection: String?
         let count: Int
-        var id: String { FloorBanners.key(collection) }
+        var id: String { collection.map { "c:\($0)" } ?? "link" }
         /// "3 new"
         var badge: String { "\(count) new" }
         /// "in Harmattan Callout" or "on your link"
@@ -180,18 +179,13 @@ enum FloorBanners {
         var title: String { "\(count) new \(count == 1 ? "track" : "tracks") \(place)" }
     }
 
-    static let linkKey = "link"
-    static func key(_ collection: String?) -> String { collection.map { "c:\($0)" } ?? linkKey }
-
-    /// Every place with new tracks, the most first; a tie puts the link first, then collections by name.
-    /// `since` gives when a place was last opened (ms).
-    static func banners(queue: [FloorTrack]?, since: (String) -> Double) -> [Banner] {
+    /// Every place with unplayed tracks, the most first; a tie puts the link first, then collections by name.
+    static func banners(queue: [FloorTrack]?) -> [Banner] {
         guard let queue else { return [] }
         var counts: [String?: Int] = [:]
-        for track in queue {
+        for track in queue where track.played != true {
             let name = track.collection?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let collection: String? = name.isEmpty ? nil : name
-            if track.createdAt > since(key(collection)) { counts[collection, default: 0] += 1 }
+            counts[name.isEmpty ? nil : name, default: 0] += 1
         }
         return counts.map { Banner(collection: $0.key, count: $0.value) }.sorted { a, b in
             if a.count != b.count { return a.count > b.count }
@@ -201,36 +195,11 @@ enum FloorBanners {
     }
 
     /// The one banner the Floor shows.
-    static func top(queue: [FloorTrack]?, since: (String) -> Double) -> Banner? {
-        banners(queue: queue, since: since).first
-    }
+    static func top(queue: [FloorTrack]?) -> Banner? { banners(queue: queue).first }
 
     /// New tracks in one collection, for its row on the Collections tab.
-    static func count(collection: String, queue: [FloorTrack]?, since: (String) -> Double) -> Int {
-        banners(queue: queue, since: since).first { $0.collection == collection }?.count ?? 0
-    }
-}
-
-/// When each place was last opened, kept on the phone. Before anything is opened, counts start from the first
-/// time the app asked, so a fresh install shows nothing as new.
-struct NewTrackMarks {
-    let defaults: UserDefaults
-    static let standard = NewTrackMarks(defaults: .standard)
-    static let startKey = "newTracksStart"
-    static let prefix = "newTracksSeen."
-
-    static var nowMS: Double { Date.now.timeIntervalSince1970 * 1000 }
-
-    func since(_ key: String) -> Double {
-        if let seen = defaults.object(forKey: Self.prefix + key) as? Double { return seen }
-        if let start = defaults.object(forKey: Self.startKey) as? Double { return start }
-        let now = Self.nowMS
-        defaults.set(now, forKey: Self.startKey)
-        return now
-    }
-
-    func markSeen(_ key: String, at now: Double = NewTrackMarks.nowMS) {
-        defaults.set(now, forKey: Self.prefix + key)
+    static func count(collection: String, queue: [FloorTrack]?) -> Int {
+        banners(queue: queue).first { $0.collection == collection }?.count ?? 0
     }
 }
 

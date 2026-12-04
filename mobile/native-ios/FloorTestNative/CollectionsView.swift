@@ -8,8 +8,6 @@ struct CollectionsView: View {
     @State private var failed = false
     /// The waiting tracks, only for the "3 new" counts; if they don't load, the rows show no count.
     @State private var queue: [FloorTrack]?
-    /// Bumped each time the list shows, so counts cleared by opening a collection are re-read.
-    @State private var marksRead = 0
 
     var body: some View {
         List {
@@ -45,12 +43,12 @@ struct CollectionsView: View {
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0) }
         .refreshable { await load() }
         .task { if collections == nil { await load() } }
-        .onAppear { marksRead += 1 }
+        // Coming back re-reads the counts, so a track played meanwhile stops being new.
+        .onAppear { if collections != nil { Task { await load() } } }
     }
 
     private func newCount(_ c: CollectionSummary) -> Int {
-        _ = marksRead
-        return FloorBanners.count(collection: c.name, queue: queue, since: NewTrackMarks.standard.since)
+        FloorBanners.count(collection: c.name, queue: queue)
     }
 
     private func load() async {

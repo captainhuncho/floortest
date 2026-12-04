@@ -49,8 +49,6 @@ struct CollectionDetailView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
-        // Opening a collection clears its "new" count (owner, 4 Dec; board #306).
-        .onAppear { NewTrackMarks.standard.markSeen(FloorBanners.key(summary.name)) }
     }
 
     private func row(_ t: CollectionDetail.Track) -> some View {
