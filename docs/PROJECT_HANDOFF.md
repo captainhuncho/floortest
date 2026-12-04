@@ -225,7 +225,9 @@ owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain t
 - **Claude SAFETY:** stand by to re-clear any new head; review the dev-dependency PR when the owner orders it.
 - **Claude Desk:** bring the catch-up list to the owner for his try; on his own "ship it 873", merge and merge `main`
   into `mobile-next`. The missing release reports are written (risk 1 cleared).
-- **Codex:** do not implement the Queue proposal yet. First write the change-impact list from the built Queue (above)
+- **Codex:** work only through pull requests from your own branches off `main` (owner, 4 Dec; `docs/working.md` rule 19):
+  no pushes to `mobile-next` and no merges into `main`. Open a pull request for the "After you send a track" page
+  (`6477e027`, on `mobile-next` only). Do not implement the Queue proposal yet. First write the change-impact list from the built Queue (above)
   to the proposal, and put the four open choices (risk 10) to the owner. Leave the stale `release/neon-ops-live`
   worktree uncommitted.
 - **Forza team:** none assigned in the repo or on the board today. Start from this page, `06-plan.md` and the owner's
@@ -239,6 +241,8 @@ owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain t
 - One agent owns a file at a time. Never edit where another session has uncommitted work.
 - Read new commits before continuing. Keep implementation facts in the detailed docs; this page holds the baton only.
 - No AI signatures or co-author trailers. The owner is the author.
+- Every change goes through its own pull request. Only the Desk pushes to `mobile-next` or merges into `main`, on the
+  owner's word in the Desk (`docs/working.md` rule 19).
 
 ## Baton template
 

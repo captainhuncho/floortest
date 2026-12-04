@@ -4,6 +4,12 @@ The receiving desk for new music: DJs, curators and labels get one link; senders
 honest receipt. Next.js 16 (App Router, not the Next.js you know: read `node_modules/next/dist/docs/` before writing
 framework code), React 19, Tailwind 4, Postgres (Neon in production, PGlite under `./data` locally), Cloudflare R2.
 
+## Every agent works through pull requests (owner, 4 Dec)
+Codex and every other agent work only on their own branches off `main` and open a pull request, with a lane label, for
+each change. Never push to `mobile-next`, merge `main` into `mobile-next`, or merge a pull request into `main`: only the
+Desk does those, on the owner's word typed in the Desk. Each pull request goes through CI, the Safety clear, renders and
+the owner's try where they apply, then "ship it" in the Desk. Send ready lines to the hub. Full rule: `docs/working.md`, rule 19.
+
 ## Read on demand, not up front
 Open only what the task touches. The docs stay true; if a doc and the code disagree, the code wins and you fix the doc.
 
