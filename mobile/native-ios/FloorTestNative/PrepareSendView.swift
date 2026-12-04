@@ -42,6 +42,7 @@ struct PrepareView: View {
         .background(Color.boothBlack)
         .navigationTitle("Prepare")
         .navigationBarTitleDisplayMode(.inline)
+        .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .refreshable { await load() }
         .task { if crate == nil { await load() } }

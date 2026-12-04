@@ -10,7 +10,7 @@ Help a DJ, curator, label or radio show find FloorTest when asking how to receiv
 
 | Surface | Read-only check | Record separately |
 | --- | --- | --- |
-| Google Search | Search Console: indexed status of the 14 public sitemap URLs, non-brand queries, impressions, clicks, landing pages, and available generative AI reports | Search result clicks and AI feature impressions/clicks, where the property has enough data |
+| Google Search | Search Console: indexed status of the public sitemap URLs (15 after the sender page release), non-brand queries, impressions, clicks, landing pages, and available generative AI reports | Search result clicks and AI feature impressions/clicks, where the property has enough data |
 | Bing and Copilot | Bing Webmaster Tools: verification and sitemap status, search performance, and AI Performance if available | Search clicks versus AI citations and cited pages |
 | ChatGPT search | Fetch public `robots.txt`; check `OAI-SearchBot` access to a sample of public URLs and confirm the host firewall does not block its published IP ranges where logs are available | Crawl eligibility, not assumed inclusion or recommendation |
 | FloorTest | Ops → Metrics search landing sessions and qualified receiver actions; Ops → Visits source breakdown | Consent-gated sessions, invite requests and claimed links, with unknown sources retained |
@@ -31,7 +31,7 @@ The code currently allows public crawling for `OAI-SearchBot`, `PerplexityBot`, 
 ## Content candidates to validate, not an automatic page list
 
 1. **How to receive new music without losing tracks in DMs:** show the receiver's link, callout brief, Review Queue and Prepare workflow. The shipped `/receive-new-music` page may already answer this; improve it before creating another URL.
-2. **What happens after I send a track to a DJ:** a distinct answer is prepared on `mobile-next` at `/after-you-send-a-track`, with exact signal meanings and private decisions. Its production release remains gated.
+2. **What happens after I send a track to a DJ:** a distinct answer shipped at `/after-you-send-a-track` in owner-approved PR #888, with exact signal meanings and private decisions. Monitor indexing and useful search demand before adding another page.
 3. **How a small radio show or label reviews tracks together:** only if current team behavior and launch availability are verified; use a real walkthrough rather than generic team claims.
 
 Each page needs a named audience, a real question, information unavailable in a generic answer, a clear next step and a reason to exist alongside current pages. Original screenshots and receiver experience can help, but require consent and must not expose tracks or private decisions.

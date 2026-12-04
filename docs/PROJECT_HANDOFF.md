@@ -1,7 +1,7 @@
 # FloorTest project handoff
 
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.
-**Status:** SEO and Ops Metrics handoff refreshed on 4 December 2026 after Ops release `298dd119` on `main`. The broader project reconciliation originated in merged
+**Status:** SEO and Ops Metrics handoff refreshed on 4 December 2026 after SEO release `a597ccda` on `main`. The broader project reconciliation originated in merged
 [#879](https://github.com/captainhuncho/floortest/pull/879); verify older non-SEO items against current code and board before acting on them.
 **Maintenance rule:** every Codex, Claude, Ted or Forza session that changes project state, verifies behaviour, records
 an owner decision or finds a blocker updates this file before handing off. Replace stale lines; never stack a
@@ -56,15 +56,15 @@ types.
 
 ## SEO assignment (production released, indexing follow-up)
 
-**Search/AI continuation, 4 December:** the owner authorised a fix loop. The [read-only baseline](seo/SEARCH-AI-BASELINE-2026-12-04.md) found 0 clicks and impressions in Search Console's three-month Web report, an older 30 November indexing aggregate, a successful sitemap row that still shows 13 discovered pages while live serves 14, and no authenticated Bing Webmaster Tools property. Live robots allows `OAI-SearchBot`, and its user-agent request to the public receiver page returned 200 without noindex; provider-IP firewall access is unverified. The highest-impact controllable gap is the lack of a dedicated public sender answer. `mobile-next` now has `/after-you-send-a-track` with exact receipt meanings and privacy boundaries, plus canonical, sitemap reservation and internal links. Focused search/privacy tests passed 35/35; full tests 1330/1330, typecheck, lint (0 errors, 5 existing warnings), permission checks and production build passed locally. Preview, release review and an owner release word remain. Continue the observe → fix → verify loop in [seo/WORK_LOOP.md](seo/WORK_LOOP.md); do not treat crawler access as an AI recommendation.
+**Search/AI continuation, 4 December:** the owner authorised a fix loop. The [read-only baseline](seo/SEARCH-AI-BASELINE-2026-12-04.md) found 0 clicks and impressions in Search Console's three-month Web report, an older 30 November indexing aggregate, and no authenticated Bing Webmaster Tools property. The owner said “ship it 888” and asked Claude to check it. Claude's read-only review found two wording ambiguities, which were fixed; its follow-up found no release blocker. [PR #888](https://github.com/captainhuncho/floortest/pull/888) merged to `main` as `a597ccda`. Its exact head passed GitHub Checks and Vercel Preview. Production Vercel is READY, health is OK, `/after-you-send-a-track` is 200 with the correct title, description and self-canonical, its corrected wording is live, and the sitemap has 15 public URLs. `/sent` remains noindex/noarchive and private. The new page explains exact receipt signals and privacy boundaries, with a reserved path and internal links. Continue the observe → fix → verify loop in [seo/WORK_LOOP.md](seo/WORK_LOOP.md); Google indexing, rankings and AI recommendations remain unproven.
 
-On 4 December, the owner asked for growth drafts covering both search/AI recommendations and a founding-receiver push. The four-week plans are [seo/SEARCH-AI-DISCOVERY-DRAFT.md](seo/SEARCH-AI-DISCOVERY-DRAFT.md) and [rollout/founding-receiver-four-week-draft.md](rollout/founding-receiver-four-week-draft.md). Search and AI work has begun with a baseline and a `mobile-next` sender page; the receiver push remains a proposal. No outreach, crawler change or paid placement has begun. The plan's one to-do list remains [06-plan.md](06-plan.md). Search and AI discovery should be measured separately from receiver activation and seven-day decisions.
+On 4 December, the owner asked for growth drafts covering both search/AI recommendations and a founding-receiver push. The four-week plans are [seo/SEARCH-AI-DISCOVERY-DRAFT.md](seo/SEARCH-AI-DISCOVERY-DRAFT.md) and [rollout/founding-receiver-four-week-draft.md](rollout/founding-receiver-four-week-draft.md). Search and AI work has begun with a baseline and a released sender page; the receiver push remains a proposal. No outreach, crawler change or paid placement has begun. The plan's one to-do list remains [06-plan.md](06-plan.md). Search and AI discovery should be measured separately from receiver activation and seven-day decisions.
 
-The 4 December source handoff is [FloorTest-SEO-Agent-Handoff.md](FloorTest-SEO-Agent-Handoff.md); its staged source-machine diff was unavailable, so this checkout has a separate implementation. On `mobile-next`, public descriptions and canonicals, production-homepage nonce-bearing Organization/WebSite JSON-LD, a receiver workflow page and an aggregate Ops likely-organic conversion report are implemented. The 14-page public whitelist includes only the site's own public pages; private indexing, cache and referrer boundaries remain. The source capture on public landings uses the existing session-scoped field and stores a paid marker without click IDs. It does not join visits to people or claim a conversion rate. The [measurement definition](seo/MEASUREMENT-PROPOSAL.md) keeps unknown roles and sources explicit.
+The 4 December source handoff is [FloorTest-SEO-Agent-Handoff.md](FloorTest-SEO-Agent-Handoff.md); its staged source-machine diff was unavailable, so this checkout has a separate implementation. On `mobile-next`, public descriptions and canonicals, production-homepage nonce-bearing Organization/WebSite JSON-LD, a receiver workflow page and an aggregate Ops likely-organic conversion report are implemented. The public whitelist includes only the site's own public pages; private indexing, cache and referrer boundaries remain. The source capture on public landings uses the existing session-scoped field and stores a paid marker without click IDs. It does not join visits to people or claim a conversion rate. The [measurement definition](seo/MEASUREMENT-PROPOSAL.md) keeps unknown roles and sources explicit.
 
-Search Console's 30 November aggregate showed 0 indexed pages, but read-only URL Inspection on 4 December says the four previously crawled-but-not-indexed public URLs are now indexed. The submitted live sitemap showed Success with 13 discovered URLs before PR #882; production now serves the new receiver page and a 14-URL sitemap. Baseline and follow-up evidence: [seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md](seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md). The receiver page rendered correctly in protected Preview. Local focused SEO/visit tests passed 36/36, conversion classifier tests 2/2, and typecheck, lint, permission checks and build passed. The full local suite was 1327/1328 because a pre-existing ignored local admin route is scanned; both latest tracked-source CI runs passed.
+Search Console's 30 November aggregate showed 0 indexed pages, but read-only URL Inspection on 4 December says the four previously crawled-but-not-indexed public URLs are now indexed. The submitted live sitemap showed Success with 13 discovered URLs before PR #882; production served the receiver page and a 14-URL sitemap at that point. Baseline and follow-up evidence: [seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md](seo/SEARCH-CONSOLE-BASELINE-2026-12-04.md). The receiver page rendered correctly in protected Preview. Local focused SEO/visit tests passed 36/36, conversion classifier tests 2/2, and typecheck, lint, permission checks and build passed. The full local suite was 1327/1328 because a pre-existing ignored local admin route is scanned; both latest tracked-source CI runs passed.
 
-With the owner's explicit “ship it 882”, SEO-only [PR #882](https://github.com/captainhuncho/floortest/pull/882) merged to `main` as `00aa1af4` on 4 December. Vercel production is READY for that commit. `main` was merged back into `mobile-next` as `9f0c1b57`, pushed, and its Preview is READY. Live homepage, pricing, trust, receiver page, sitemap and robots checks passed; the sitemap now lists 14 URLs. The homepage has two nonce-matched Organization/WebSite JSON-LD scripts, while tested private routes retain `noindex` and have no JSON-LD. Search Console initially reported the newly published receiver URL as unknown to Google; its live test said the URL is available and can be indexed, and the indexing request was confirmed as added to Google's priority crawl queue. See [seo/WORK_LOOP.md](seo/WORK_LOOP.md) and [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md).
+With the owner's explicit “ship it 882”, SEO-only [PR #882](https://github.com/captainhuncho/floortest/pull/882) merged to `main` as `00aa1af4` on 4 December. Vercel production is READY for that commit. `main` was merged back into `mobile-next` as `9f0c1b57`, pushed, and its Preview is READY. Live homepage, pricing, trust, receiver page, sitemap and robots checks passed; the sitemap listed 14 URLs at that point. The homepage has two nonce-matched Organization/WebSite JSON-LD scripts, while tested private routes retain `noindex` and have no JSON-LD. Search Console initially reported the newly published receiver URL as unknown to Google; its live test said the URL is available and can be indexed, and the indexing request was confirmed as added to Google's priority crawl queue. See [seo/WORK_LOOP.md](seo/WORK_LOOP.md) and [seo/RELEASE-REVIEW-2026-12-04.md](seo/RELEASE-REVIEW-2026-12-04.md).
 
 Production Ops → Beta metrics, Last 30 days (4 November–4 December): 0 likely-organic invite requests of 2 qualified and 1 likely-organic claimed link of 6 qualified. Source and role unknown counts are recorded separately in the [release review](seo/RELEASE-REVIEW-2026-12-04.md). This mostly pre-release period is the measurement baseline; compare later periods before claiming any effect.
 
@@ -80,7 +80,7 @@ The owner approved the Ops Metrics release on 4 December. Isolated [PR #883](htt
 
 ## What is live
 
-- **Website (`floortest.app`, `main` at `298dd119`):** sending, review, collections, Prepare and downloads, plans by
+- **Website (`floortest.app`, `main` at `a597ccda`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
   PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
   ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
@@ -93,11 +93,18 @@ The owner approved the Ops Metrics release on 4 December. Isolated [PR #883](htt
   covers, settings, profile picture, server-counted Listened.
 - **Native SwiftUI app (`mobile/native-ios/`):** merged on `main`, but it reaches nobody through a store. It runs only
   as an internal build on the owner's devices. Merged: sign-in and two-step sign-in, welcome and sign-up, terms, tab bar
-  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), Queue card with swipe
+  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), Queue card with swipe
   and held Undo (#867), Prepare and Send (#848), log-out confirm, Played out read as a status by VoiceOver (#870).
 - **Capacitor wrapper (`mobile/`)** stays as the backup store path. Do not remove it.
-- **Last ship:** #877 (minimatch via glob, a dependency fix only), merged `40b18cb9` on 3 Dec on the owner's
-  "ship it 877" in the Desk. Rollback target `427e533e`. `mobile-next` has `main` merged in (`600123c0`).
+- **SEO foundation (#882, live since 4 Dec):** the `/receive-new-music` page, page descriptions and canonical links on
+  the public and legal pages (metadata only), JSON-LD, sitemap and search index, a remembered visitor source, and an
+  Ops search-acquisition section. Merged by the owner on GitHub (`00aa1af4`) without the Desk or a Safety clear; kept
+  on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
+- **Last ships:** the logo on every tab (#885, `b32dcd82`, 4 Dec) and, before it, the native Floor catch-up list
+  (#873, `cee1d658`), each on the owner's own "ship it" in the Desk
+  ([report](evidence/2026-12-04-release-873-native-floor-catch-up.md)); before it, evidence only: #880 and #881, and the docs
+  releases #884 and #886 ("Codex works through pull requests", `5165d67f`), each with its own section in that report. Rollback target `cee1d658` (for #885). `mobile-next` has `main` merged in
+  (`e465bc82`).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
 
@@ -188,8 +195,9 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
 
 ## Open bugs, risks and unresolved decisions
 
-1. **Release reports missing** for everything merged 29 Nov to 3 Dec (#829 to #871, #877): the newest report is #827
-   and #828 (27 Nov). The Desk owes them. This is tracked as N1 in [06-plan.md](06-plan.md).
+1. **Release reports missing:** cleared 4 Dec. #804 and #829 to #871 are in the
+   [catch-up report](evidence/2026-12-04-release-829-871-catch-up.md) (#881), #877 and #879 in their
+   [report](evidence/2026-12-04-release-877-879-glob-pin-project-handoff.md) (#880). N1 in [06-plan.md](06-plan.md) is done.
 2. **Test builds have no non-production target** (board #276): every simulator try runs against live data.
 3. **Tab bar covers the lower Prepare rows** (board #279); owner to schedule.
 4. **Download crate button is lime** against the colour rule (board #278); owner to schedule.
@@ -225,8 +233,10 @@ owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain t
   command is approved by the owner first). Then the queue card message (#872): merge `main` in, push, ask Safety.
 - **Claude SAFETY:** stand by to re-clear any new head; review the dev-dependency PR when the owner orders it.
 - **Claude Desk:** bring the catch-up list to the owner for his try; on his own "ship it 873", merge and merge `main`
-  into `mobile-next`; write the missing release reports (risk 1).
-- **Codex:** do not implement the Queue proposal yet. First write the change-impact list from the built Queue (above)
+  into `mobile-next`. The missing release reports are written (risk 1 cleared).
+- **Codex:** work only through pull requests from your own branches off `main` (owner, 4 Dec; `docs/working.md` rule 19):
+  no pushes to `mobile-next` and no merges into `main`. Open a pull request for the "After you send a track" page
+  (`6477e027`, on `mobile-next` only). Do not implement the Queue proposal yet. First write the change-impact list from the built Queue (above)
   to the proposal, and put the four open choices (risk 10) to the owner. Leave the stale `release/neon-ops-live`
   worktree uncommitted.
 - **Forza team:** none assigned in the repo or on the board today. Start from this page, `06-plan.md` and the owner's
@@ -240,6 +250,8 @@ owned by B0–B11 or N1–N8 in [06-plan.md](06-plan.md); board numbers retain t
 - One agent owns a file at a time. Never edit where another session has uncommitted work.
 - Read new commits before continuing. Keep implementation facts in the detailed docs; this page holds the baton only.
 - No AI signatures or co-author trailers. The owner is the author.
+- Codex works only through pull requests from its own branches: no pushes to `mobile-next` and no merges into `main`
+  (owner, 4 Dec; `docs/working.md` rule 19).
 
 ## Baton template
 

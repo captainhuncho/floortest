@@ -14,7 +14,7 @@ const steps = [
   { name: "Listened", meaning: SIGNALS.listened + "." },
   { name: "Downloaded", meaning: SIGNALS.downloaded + "." },
   { name: "Replied", meaning: SIGNALS.replied + "." },
-  { name: "Played out", meaning: SIGNALS.playedOut + "." },
+  { name: "Played out", meaning: "The receiver marked it as played out in a set." },
 ] as const;
 
 export default function AfterYouSendATrack() {
@@ -45,7 +45,7 @@ export default function AfterYouSendATrack() {
           Keep and Not for me are the receiver’s private decisions. The receipt does not reveal them. A receiver can choose to send you a reply, but sending a track does not guarantee one or a play in a set.
         </p>
         <p className="mt-3 text-[13.5px] leading-6 text-mute">
-          A track without a decision is deleted after {RETAIN_UNREVIEWED_DAYS} days. One marked Not for me is deleted after {RETAIN_PASSED_DAYS} days. Kept tracks remain until the receiver deletes them. The receipt does not show which retention path your track is on.
+          A track without a decision is deleted {RETAIN_UNREVIEWED_DAYS} days after delivery. One marked Not for me is deleted {RETAIN_PASSED_DAYS} days after that decision. Kept tracks remain until the receiver deletes them. The receipt does not show which retention path your track is on.
         </p>
         <p className="mt-3 text-[13.5px] leading-6 text-mute">
           Read the current <Link href="/trust" className="text-bone underline underline-offset-4">file and privacy rules</Link> before you send.
