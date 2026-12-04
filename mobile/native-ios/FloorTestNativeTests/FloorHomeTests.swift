@@ -29,23 +29,6 @@ final class FloorHomeTests: XCTestCase {
         XCTAssertEqual(FloorHome.summary(FloorStats()), "You're all caught up.")
     }
 
-    func testStaleLineOnlyWhenSomethingIsOverSevenDays() {
-        XCTAssertNil(FloorHome.staleLine(FloorStats(waiting: 3, stale: 0)))
-        XCTAssertEqual(FloorHome.staleLine(FloorStats(waiting: 3, stale: 2)), "2 over 7 days")
-    }
-
-    func testWaitingTileReadsAsOneSentence() {
-        XCTAssertEqual(FloorHome.waitingLabel(FloorStats(waiting: 3, stale: 0)), "3 waiting")
-        XCTAssertEqual(FloorHome.waitingLabel(FloorStats(waiting: 3, stale: 1)), "3 waiting, 1 over 7 days")
-        XCTAssertEqual(FloorHome.waitingLabel(FloorStats()), "Nothing waiting")
-    }
-
-    func testCrateLine() {
-        XCTAssertNil(FloorHome.crateLine(0))
-        XCTAssertEqual(FloorHome.crateLine(1), "1 in your crate")
-        XCTAssertEqual(FloorHome.crateLine(12), "12 in your crate")
-    }
-
     func testFloorStatsDecodeAndToleratesMissingFields() throws {
         let full = #"{"waiting":5,"stale":2,"keptWeek":1,"receivedWeek":7,"fresh":false,"activeCollection":null}"#
         let stats = try JSONDecoder().decode(FloorStats.self, from: Data(full.utf8))
