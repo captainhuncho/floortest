@@ -89,8 +89,8 @@ struct FloorView: View {
             } else {
                 if let banner = topBanner { NewTracksBanner(banner: banner, open: openBanner) }
                 FloorBriefList(rows: rows(stats), calloutArt: calloutArt, open: open)
-                // One slim row once the desk is running; new desks keep the full card (owner, 4 Dec).
-                if let link { YourLinkRow(url: link, onShared: noteShared).padding(.top, 8) }
+                linkCard
+                    .padding(.top, 8)
                 howItWorksLink
             }
         } else {
@@ -366,7 +366,6 @@ struct YourLink: View {
                 HStack(spacing: 12) { buttons }
                 VStack(spacing: 12) { buttons }
             }
-            Text(FloorHome.linkHelp).font(.footnote).foregroundStyle(Color.faint)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -525,7 +524,6 @@ struct FloorBriefList: View {
 struct NewTracksBanner: View {
     let banner: FloorBanners.Banner
     let open: (FloorBanners.Banner) -> Void
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -536,89 +534,38 @@ struct NewTracksBanner: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                     : AnyLayout(HStackLayout(spacing: 12))
                 words {
-                    NewCountChip(text: banner.badge)
+                    NewCountChip(text: banner.badge, tint: .primary, fill: .onPrimary)
                     Text(verbatim: banner.place)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.bone)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.onPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.faint)
+                    .foregroundStyle(Color.onPrimary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 12)
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
+            .frame(minHeight: 60)
+            // Filled like the main button, so the newest news stands above the catch-up rows (owner, 4 Dec).
+            .background(Color.primary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(BriefRowStyle())
-        .overlay(alignment: .bottom) { Rectangle().fill(line).frame(height: 1) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(banner.title)
         .accessibilityHint(banner.collection == nil ? "Opens the Queue tab" : "Opens the collection")
         .accessibilityAddTraits(.isButton)
     }
-
-    private var line: Color { contrast == .increased ? .boothField : .boothLine }
-}
-
-/// Your link as one slim row once the desk is running (owner, 4 Dec): the address, then Copy and Share as icons
-/// with spoken names, each at least 44 points.
-struct YourLinkRow: View {
-    let url: URL
-    let onShared: () -> Void
-    @State private var copied = false
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(verbatim: PublicLink.display(url))
-                .font(.readout(.footnote))
-                .foregroundStyle(Color.bone)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Your link, \(PublicLink.display(url))")
-            Button {
-                UIPasteboard.general.url = url
-                copied = true
-                UIAccessibility.post(notification: .announcement, argument: "Link copied")
-                onShared()
-                Task {
-                    try? await Task.sleep(for: .seconds(2))
-                    copied = false
-                }
-            } label: { icon(copied ? "checkmark" : "doc.on.doc") }
-                .accessibilityLabel(copied ? "Copied" : "Copy link")
-            ShareLink(item: url) { icon("square.and.arrow.up") }
-                .simultaneousGesture(TapGesture().onEnded { onShared() })
-                .accessibilityLabel("Share link")
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .background(Color.boothCard)
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(line, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func icon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(Color.bone)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-    }
-
-    private var line: Color { contrast == .increased ? .boothField : .boothLine }
 }
 
 /// "3 new", on the Floor banner and on each collection's row.
 struct NewCountChip: View {
     let text: String
     var tint: Color = .bone
+    var fill: Color = .boothRaised
     var body: some View {
         Text(verbatim: text)
             .font(.footnote.weight(.semibold))
@@ -626,7 +573,7 @@ struct NewCountChip: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Color.boothRaised, in: Capsule())
+            .background(fill, in: Capsule())
             .fixedSize()
     }
 }
