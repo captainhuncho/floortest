@@ -102,7 +102,7 @@ enum FloorBrief {
             rows.append(Row(kind: .callout(c), words: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))"))
         }
         if crate > 0 {
-            rows.append(Row(kind: .crate, count: crate, words: "kept, ready for your set"))
+            rows.append(Row(kind: .crate, count: crate, words: "kept, go to Prepare"))
         }
         return rows
     }
@@ -179,13 +179,14 @@ enum FloorBanners {
         var title: String { "\(count) new \(count == 1 ? "track" : "tracks") \(place)" }
     }
 
-    /// Every place with unplayed tracks, the most first; a tie puts the link first, then collections by name.
+    /// Every collection with unplayed tracks, the most first, a tie by name. Tracks sent to the main link make no banner:
+    /// they wait in Queue, counted in the Floor's "waiting to review" row (owner, 4 Dec).
     static func banners(queue: [FloorTrack]?) -> [Banner] {
         guard let queue else { return [] }
         var counts: [String?: Int] = [:]
         for track in queue where track.played != true {
             let name = track.collection?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            counts[name.isEmpty ? nil : name, default: 0] += 1
+            if !name.isEmpty { counts[name, default: 0] += 1 }
         }
         return counts.map { Banner(collection: $0.key, count: $0.value) }.sorted { a, b in
             if a.count != b.count { return a.count > b.count }

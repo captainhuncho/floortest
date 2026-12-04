@@ -35,7 +35,7 @@ final class FloorBriefTests: XCTestCase {
         let r = rows(FloorStats(waiting: 3, stale: 1, keptWeek: 3), queue: queue,
                      collections: [callout("Harmattan Callout", closesIn: 3)], crate: 11)
         XCTAssertEqual(r.map(\.title), ["2 waiting to review", "1 waiting over a week",
-                                        "Harmattan Callout closes Thursday", "11 kept, ready for your set"])
+                                        "Harmattan Callout closes Thursday", "11 kept, go to Prepare"])
     }
 
     func testStaleTracksCountOnlyInTheirOwnRow() {
@@ -51,7 +51,7 @@ final class FloorBriefTests: XCTestCase {
     func testRowsLeaveOutWhatIsNotThere() {
         XCTAssertEqual(rows(FloorStats()), [])
         XCTAssertEqual(rows(FloorStats(waiting: 2)).map(\.title), ["2 waiting to review"])
-        XCTAssertEqual(rows(FloorStats(), crate: 1).map(\.title), ["1 kept, ready for your set"])
+        XCTAssertEqual(rows(FloorStats(), crate: 1).map(\.title), ["1 kept, go to Prepare"])
     }
 
     func testNewRowSaysOneTrack() {
@@ -100,7 +100,7 @@ final class FloorBriefTests: XCTestCase {
     func testCountRowsSplitTheirNumberFromTheWords() {
         let r = rows(FloorStats(waiting: 3, stale: 1), crate: 2)
         XCTAssertEqual(r.map(\.count), [2, 1, 2])
-        XCTAssertEqual(r.map(\.words), ["waiting to review", "waiting over a week", "kept, ready for your set"])
+        XCTAssertEqual(r.map(\.words), ["waiting to review", "waiting over a week", "kept, go to Prepare"])
         XCTAssertNil(rows(FloorStats(), collections: [callout("X", closesIn: 1)]).first?.count, "the callout row has no chip")
     }
 }
