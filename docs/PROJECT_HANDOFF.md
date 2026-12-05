@@ -191,7 +191,7 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
 - Recovery and smoke (Safety, 5 Dec): restore drill passed on the 5 Dec 03:30 backup, 65 of 65 tables (next due by
   4 Jan 2027, `docs/operations.md`). `scripts/smoke.ts` was rewritten for today's send rules; on the preview it passes
   health, the receiver page and the code gate, and skips the send itself (the preview has no email key). A full send
-  runs locally with a stand-in inbox (`SMOKE_MAIL_URL`). The `docs/evidence/` drill report is still owed.
+  runs locally with a stand-in inbox (`SMOKE_MAIL_URL`). The drill report is `docs/evidence/2026-12-05-restore-drill.md` (#897, `ed980043`).
 - No secrets, tokens, receipt links, private links or production data in Git, docs, logs, screenshots or chat. No
   production database, production log or production env reads by agents. Signing, bundle IDs and entitlements are the
   owner's.
