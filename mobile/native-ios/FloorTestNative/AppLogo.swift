@@ -33,7 +33,8 @@ struct AppLogoItem: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigationBarLeading) {
-            Button { switchTab(.floor) } label: { AppLogo() }
+            // Room inside the bar's glass pill, so the crest and name aren't pressed against its edge (owner, 5 Dec).
+            Button { switchTab(.floor) } label: { AppLogo().padding(.horizontal, 8) }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the Floor")
         }
