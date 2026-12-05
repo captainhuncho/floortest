@@ -28,6 +28,8 @@ extension Color {
     static let faint = token(night: 0x939393, day: 0x646464)
     /// Main buttons: white at night, black by day (owner, 29 Nov: shades of white and grey, no green fills).
     static let primary = token(night: 0xEFEFEF, day: 0x0D0D0D)
+    /// The new-track banner's fill: primary by day, a dimmer white by night so it doesn't glare (owner, 4 Dec).
+    static let bannerFill = token(night: 0xC8C8C5, day: 0x0D0D0D)
     /// Text on a primary fill.
     static let onPrimary = token(night: 0x101010, day: 0xFFFFFF)
     /// The only green: text links and the selected tab, olive by day so it stays readable. Never a fill.
