@@ -72,7 +72,7 @@ Shipped on the owner's "ship it 889" in the Desk. Docs only: CI `checks` not run
 
 - On main: the new-track banners in the native app (reaching the owner's devices with the next internal build), source tracking after Accept on the website, and the sender receipt page.
 - mobile-next: `2883630d`, holding main `b6f486cd`.
-- Next: the Floor link card and week summary (#891; the owner tried it and said it's good) needs main `b6f486cd` merged in, CI on the new head and a Safety re-clear. The restore drill evidence (#897) has main merged in and Safety's re-clear at `92ef5cf2`. The smoke script (#896) has main merged in at `e8255497`, with BACKEND's yes (Safety wrote it, so BACKEND clears it).
+- Shipped after the two releases in this report, and covered by the next report: the restore drill evidence (#897, `ed980043`, evidence only) and the Floor link card and week summary (#891, `c6c406b1`). The smoke script (#896) waits for main to be merged in and BACKEND's re-check.
 
 ## Rollback
 
