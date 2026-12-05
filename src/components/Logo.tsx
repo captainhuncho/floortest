@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-/** FloorTest is in beta (owner, 29 Oct): every product logo carries the Beta tag. Set to false when beta ends. */
-export const IN_BETA = true;
+/** The Beta tag after the FloorTest name (owner, 29 Oct); off on the website and in the app since 5 Dec (owner). */
+export const IN_BETA = false;
 
 /** The lime "Beta" tag after the FloorTest name. `small` matches the sign-off logo. */
 export function BetaTag({ small = false }: { small?: boolean }) {

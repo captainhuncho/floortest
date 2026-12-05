@@ -136,19 +136,13 @@ export async function fitPhoto(bytes: Uint8Array): Promise<Buffer | null> {
 async function drawLockup() {
   const crest = await sharp(path.join(process.cwd(), "public/brand/crest.svg")).resize(112, 112, { fit: "contain", background: CLEAR }).png().toBuffer();
   const word = await drawFixed("FloorTest", FONTS.brand, 48, BONE);
-  const beta = await drawFixed("BETA", FONTS.monoMedium, 18, LIME);
-  const pad = { x: 12, y: 6 };
-  const pillW = beta.width + pad.x * 2;
-  const pillH = beta.height + pad.y * 2;
-  const pill = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${pillW}" height="${pillH}"><rect x="1" y="1" width="${pillW - 2}" height="${pillH - 2}" rx="${(pillH - 2) / 2}" fill="none" stroke="${LIME}" stroke-opacity=".4" stroke-width="2"/></svg>`);
+  // No Beta tag after the name since 5 Dec (owner), as on the website and in the app.
   const gap = 16;
-  const width = 112 + gap + word.width + gap + pillW;
+  const width = 112 + gap + word.width;
   const line = await sharp({ create: { width, height: 112, channels: 4, background: CLEAR } })
     .composite([
       { input: crest, left: 0, top: 0 },
       at(word, 112 + gap, (112 - word.height) / 2),
-      { input: pill, left: width - pillW, top: Math.round((112 - pillH) / 2) },
-      at(beta, width - pillW + pad.x, (112 - beta.height) / 2),
     ])
     .png()
     .toBuffer();

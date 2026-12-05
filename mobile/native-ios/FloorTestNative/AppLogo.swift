@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The full FloorTest logo, top left on every tab (owner, 3 Dec): the crest, the name and a Beta tag, as the
-/// website's Logo (src/components/Logo.tsx). The tag stays neutral grey in the app (owner's pick 1); green belongs
-/// to the selected tab only. Tapping it goes to the Floor.
+/// The full FloorTest logo, top left on every tab (owner, 3 Dec): the crest and the name, as the website's Logo
+/// (src/components/Logo.tsx). No Beta tag since 5 Dec (owner). Tapping it goes to the Floor.
 struct AppLogo: View {
     var body: some View {
         HStack(spacing: 8) {
@@ -14,16 +13,10 @@ struct AppLogo: View {
                 .font(.system(size: 18, weight: .bold))
                 .tracking(-0.4)
                 .foregroundStyle(Color.bone)
-            Text(verbatim: "BETA")
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(Color.mute)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.boothLine, lineWidth: 1))
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("FloorTest, Beta")
+        .accessibilityLabel("FloorTest")
     }
 }
 
