@@ -7,6 +7,7 @@ import SwiftUI
 struct FloorView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.switchTab) private var switchTab
+    @Environment(\.openCollection) private var openCollection
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var stats: FloorStats?
@@ -21,7 +22,6 @@ struct FloorView: View {
     /// Set only when loading takes longer than `skeletonDelay`, so a fast load never flashes the skeleton.
     @State var showSkeleton = false
     @State var stillLoading = false
-    @State var openCallout: CollectionSummary?
     /// The closing callout's cover, shown in its row's square; nil keeps the calendar icon.
     @State var calloutArt: UIImage?
     @Environment(\.displayScale) private var displayScale
@@ -43,10 +43,6 @@ struct FloorView: View {
             // The title stays for the back button on pages opened from here.
             .toolbar { AppLogoItem(); TopRightButtons() }
             .hidingBarTitle()
-            // iOS 16: a Bool binding over the chosen callout (navigationDestination(item:) is iOS 17).
-            .navigationDestination(isPresented: Binding(get: { openCallout != nil }, set: { if !$0 { openCallout = nil } })) {
-                if let openCallout { CollectionDetailView(summary: openCallout) }
-            }
             .task { await load(showLoading: true) }
             // Coming back re-reads the Floor, so a track played meanwhile stops counting as new (owner, 4 Dec; board #306).
             .onAppear { if queue != nil { Task { await load() } } }
@@ -133,12 +129,12 @@ struct FloorView: View {
                         now: Date.now.timeIntervalSince1970 * 1000)
     }
 
-    /// Queue and Prepare are tabs; a callout opens on top of the Floor, so swiping back returns here.
+    /// Queue, Prepare and Collections are tabs; a collection (a folder) opens inside the Collections tab (owner, 5 Dec).
     private func open(_ row: FloorBrief.Row) {
         switch row.kind {
         case .new, .stale: switchTab(.queue)
         case .crate: switchTab(.prepare)
-        case .callout(let c): openCallout = c
+        case .callout(let c): openCollection(c)
         }
     }
 
@@ -147,7 +143,7 @@ struct FloorView: View {
     private func openBanner(_ banner: FloorBanners.Banner) {
         guard let name = banner.collection else { return switchTab(.queue) }
         let matches = (collections ?? []).filter { $0.name == name }
-        if matches.count == 1 { openCallout = matches[0] } else { switchTab(.collections) }
+        if matches.count == 1 { openCollection(matches[0]) } else { switchTab(.collections) }
     }
 
     /// The closing callout's first cover link, if the callout row shows.
@@ -279,10 +275,19 @@ private struct SwitchTabKey: EnvironmentKey {
     static let defaultValue: (AppTab) -> Void = { _ in }
 }
 
+/// Opens one collection inside the Collections tab, from anywhere (owner, 5 Dec). MainTabView sets it.
+private struct OpenCollectionKey: EnvironmentKey {
+    static let defaultValue: (CollectionSummary) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
     var switchTab: (AppTab) -> Void {
         get { self[SwitchTabKey.self] }
         set { self[SwitchTabKey.self] = newValue }
+    }
+    var openCollection: (CollectionSummary) -> Void {
+        get { self[OpenCollectionKey.self] }
+        set { self[OpenCollectionKey.self] = newValue }
     }
 }
 
