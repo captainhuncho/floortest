@@ -117,7 +117,7 @@ struct PrepareView: View {
                     Button { sheet = .download } label: {
                         Label("Download crate", systemImage: "arrow.down.to.line")
                     }
-                    .buttonStyle(LimeButtonStyle())
+                    .buttonStyle(FloorButtonStyle(prominent: true))
                 }
             }
             .padding(.vertical, 8)
@@ -189,9 +189,6 @@ struct PrepareView: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityHint(on && player.playing ? "Pauses this track" : "Plays this track")
-            if crate.canMark, t.setsOk || t.playedOut {
-                PlayedOutButton(title: t.title, done: t.playedOut) { askPlayedOut([t]) }
-            }
             Menu {
                 trackMenu(t, crate: crate)
             } label: {
@@ -206,6 +203,10 @@ struct PrepareView: View {
     }
 
     @ViewBuilder private func trackMenu(_ t: CrateTrack, crate: CrateInfo) -> some View {
+        // Played it out lives here, not as a button on the row (owner, 5 Dec); the row keeps its Played out tag.
+        if crate.canMark, t.setsOk, !t.playedOut {
+            Button { askPlayedOut([t]) } label: { Label("Played it out", systemImage: "checkmark.circle") }
+        }
         if crate.canMark, !t.playedOut, !t.setsOk {
             Text("Evaluation only: ask \(t.sender) before playing it out.")
         }
@@ -462,21 +463,6 @@ struct Notice: Equatable {
 
 struct CrateSave: Equatable { var done: Int; let total: Int }
 
-/// The one lime button on the page (The One Light Rule).
-struct LimeButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(Color.onPrimary)
-            .background(Color.cueLimeText)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
-            .contentShape(Rectangle())
-    }
-}
-
 /// The crate's cover: four callout covers two by two, one whole when there are fewer, a plain square when none.
 struct CrateCover: View {
     let urls: [URL]
@@ -509,44 +495,6 @@ struct CrateCover: View {
                 }
             }
             .clipped()
-    }
-}
-
-/// The visible played-out check on each Prepare row (nothing-hidden rule, 29 Nov). Marking emails the sender and the
-/// server has no undo, so a marked track shows a filled check that does nothing when tapped.
-struct PlayedOutButton: View {
-    let title: String
-    let done: Bool
-    let mark: () -> Void
-
-    var body: some View {
-        // Not .disabled: that dims the done state to grey. A done tap does nothing instead.
-        Button { if !done { mark() } } label: {
-            VStack(spacing: 2) {
-                ZStack {
-                    if done {
-                        Circle().fill(Color.bone)
-                        Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Color.boothBlack)
-                    } else {
-                        Circle().strokeBorder(Color.boothField, lineWidth: 1.5)
-                    }
-                }
-                .frame(width: 24, height: 24)
-                Text(done ? "Played out" : "Mark played")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(done ? Color.bone : Color.mute)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        // Done does nothing on tap, so VoiceOver reads it as a status, not a button.
-        .accessibilityRemoveTraits(done ? .isButton : [])
-        .accessibilityAddTraits(done ? .isStaticText : [])
-        .accessibilityLabel(done ? "\(title), played out" : "Mark \(title) played out")
-        .accessibilityHint(done ? "" : "Tells the sender you played it out")
     }
 }
 
@@ -628,7 +576,7 @@ struct DownloadCrateSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .safeAreaInset(edge: .bottom) {
                 Button("Download \(count) \(count == 1 ? "track" : "tracks")") { start(name, playlist) }
-                    .buttonStyle(LimeButtonStyle())
+                    .buttonStyle(FloorButtonStyle(prominent: true))
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     .padding(16)
             }
@@ -744,7 +692,7 @@ struct MarkPlayedSheet: View {
                 Button(picked.isEmpty ? "Pick what you played" : "Tell \(picked.count) \(picked.count == 1 ? "sender" : "senders")") {
                     mark(tracks.filter { picked.contains($0.id) })
                 }
-                .buttonStyle(LimeButtonStyle())
+                .buttonStyle(FloorButtonStyle(prominent: true))
                 .disabled(picked.isEmpty)
                 .padding(16)
             }
