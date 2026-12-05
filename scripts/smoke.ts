@@ -13,6 +13,8 @@
 //   SMOKE_TURNSTILE  a bot-check token, only where the deployment uses Cloudflare's published test keys
 //   VERCEL_AUTOMATION_BYPASS_SECRET  for a protected Vercel preview; sent only to <base-url>, never printed
 //
+// The default handle is the owner's: a run with a code against the live site puts a real track in their inbox, so name
+// a test receiver there, and run the live site only with the owner's yes.
 // A full run creates one real track and one Terms acceptance for the smoke address on that deployment. Delete the
 // track from the receiver's dashboard afterwards. Exit codes: 0 all passed, 1 a check failed, 2 send checks skipped.
 
@@ -27,7 +29,7 @@ const jar = new Map<string, string>();
 /** fetch with the bypass header and this run's cookies, both only for the deployment under test. */
 async function http(path: string, init: RequestInit = {}) {
   const url = new URL(path, base);
-  if (url.origin !== origin) return fetch(url, init);
+  if (url.origin !== origin) return fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
   const headers = new Headers(init.headers);
   if (bypass) headers.set("x-vercel-protection-bypass", bypass);
   if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
@@ -86,7 +88,7 @@ async function readCode(since: number): Promise<string | null> {
   const inbox = process.env.SMOKE_MAIL_URL;
   if (inbox) {
     for (let i = 0; i < 20; i++) {
-      const box = (await (await fetch(`${inbox}?to=${encodeURIComponent(email)}`)).json()) as { body: string; at: number }[];
+      const box = (await (await fetch(`${inbox}?to=${encodeURIComponent(email)}`, { signal: AbortSignal.timeout(10_000) })).json()) as { body: string; at: number }[];
       const code = box.filter((m) => m.at >= since).at(-1)?.body.match(/\b(\d{6})\b/)?.[1];
       if (code) return code;
       await new Promise((r) => setTimeout(r, 500));
@@ -160,7 +162,8 @@ async function send(file: Buffer, fileName: string) {
         check("sender receipt page loads", receipt.ok, { status: receipt.status });
       }
       const fake = await send(Buffer.from("MZ this is not audio at all, just a disguised file"), "not-audio.wav");
-      check("disguised file is refused", fake.step === "complete" && fake.status === 415, fake);
+      // Never print a receipt token: it is a private link.
+      check("disguised file is refused", fake.step === "complete" && fake.status === 415, { step: fake.step, status: fake.status, error: fake.error });
     }
   }
   if (!code) skip("real WAV, receipt and disguised file", "they need a confirmed email");
