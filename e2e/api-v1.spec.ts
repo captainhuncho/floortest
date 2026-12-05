@@ -158,7 +158,7 @@ test("queue, collection and prepare answer with exactly these fields", async ({ 
   const queue = await (await request.get("/api/v1/queue", { headers: auth })).json();
   expect(keys(queue)).toEqual(["tracks"]);
   expect(queue.tracks.length).toBeGreaterThan(0);
-  for (const t of queue.tracks) expect(keys(t)).toEqual(["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "sender", "setsOk", "title"]);
+  for (const t of queue.tracks) expect(keys(t)).toEqual(["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "played", "sender", "setsOk", "title"]);
 
   const cols = await (await request.get("/api/v1/collections", { headers: auth })).json();
   const col = await (await request.get(`/api/v1/collections/${cols.collections[0].id}`, { headers: auth })).json();

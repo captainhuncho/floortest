@@ -71,7 +71,19 @@ test("own track carries the sender's note; '' when there is none; B's tracks nev
   assert.equal(rows.find((r) => r.id === withNote)!.message, "Played it at Fabric last week.\nTry the dub.");
   assert.equal(rows.find((r) => r.id === without)!.message, "");
   assert.ok(!JSON.stringify(rows).includes("B's private note"));
-  for (const r of rows) assert.deepEqual(Object.keys(r).sort(), ["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "sender", "setsOk", "title"]);
+  for (const r of rows) assert.deepEqual(Object.keys(r).sort(), ["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "played", "sender", "setsOk", "title"]);
+});
+
+test("played is a yes/no from the listen threshold, never the time", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const a = await user();
+  const heard = await track(a, "Heard", "");
+  const fresh = await track(a, "Fresh", "");
+  await q.run("UPDATE tracks SET played_at = ? WHERE id = ?", now(), heard);
+  const rows = (await queue(await signedIn(a))) as (Row & { played: boolean })[];
+  assert.equal(rows.find((r) => r.id === heard)!.played, true);
+  assert.equal(rows.find((r) => r.id === fresh)!.played, false);
+  assert.ok(!JSON.stringify(rows).includes("played_at"));
 });
 
 test("a script or onerror payload comes back byte for byte, as a plain string", async () => {
