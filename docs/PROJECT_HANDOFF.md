@@ -186,6 +186,10 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
 - One release report per release in `docs/evidence/` (docs-evidence-only releases are listed in the next report).
 - Simulator and internal builds point at production: agents may launch, screenshot, change tabs and toggle appearance,
   but never drag, swipe or tap decision controls, rows or cards.
+- Recovery and smoke (Safety, 5 Dec): restore drill passed on the 5 Dec 03:30 backup, 65 of 65 tables (next due by
+  4 Jan 2027, `docs/operations.md`). `scripts/smoke.ts` was rewritten for today's send rules; on the preview it passes
+  health, the receiver page and the code gate, and skips the send itself (the preview has no email key). A full send
+  runs locally with a stand-in inbox (`SMOKE_MAIL_URL`). The `docs/evidence/` drill report is still owed.
 - No secrets, tokens, receipt links, private links or production data in Git, docs, logs, screenshots or chat. No
   production database, production log or production env reads by agents. Signing, bundle IDs and entitlements are the
   owner's.
