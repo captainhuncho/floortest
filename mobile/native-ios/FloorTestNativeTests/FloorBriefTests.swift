@@ -24,26 +24,21 @@ final class FloorBriefTests: XCTestCase {
                           closesAt: days.map { now + $0 * day }, tracks: 9, waiting: waiting, kept: kept)
     }
 
-    private func rows(_ stats: FloorStats, queue: [FloorTrack]? = nil, collections: [CollectionSummary]? = nil,
-                      crate: Int = 0) -> [FloorBrief.Row] {
-        FloorBrief.rows(stats: stats, queue: queue, collections: collections, crate: crate, now: now, calendar: utc)
+    private func rows(_ stats: FloorStats, collections: [CollectionSummary]? = nil, crate: Int = 0) -> [FloorBrief.Row] {
+        FloorBrief.rows(stats: stats, collections: collections, crate: crate, now: now, calendar: utc)
     }
 
     func testRowsKeepTheOwnersOrderNewThenStaleThenCalloutThenCrate() {
-        let queue = [track(1, sender: "Kwame Ofori", genre: "Afro House"), track(2, sender: "Kwame Ofori", genre: "Afro House"),
-                     track(3, sender: "Tunde Bello", title: "Lagos Drift", age: 9)]
-        let r = rows(FloorStats(waiting: 3, stale: 1, keptWeek: 3), queue: queue,
+        let r = rows(FloorStats(waiting: 3, stale: 1),
                      collections: [callout("Harmattan Callout", closesIn: 3)], crate: 11)
         XCTAssertEqual(r.map(\.title), ["2 new tracks to review", "1 waiting over a week",
                                         "Harmattan Callout closes Thursday", "11 kept, ready for your set"])
     }
 
     func testStaleTracksCountOnlyInTheirOwnRow() {
-        let queue = [track(1, sender: "Ama", genre: "Techno"), track(2, sender: "Kofi", genre: "House", age: 8),
-                     track(3, sender: "Kofi", genre: "House", age: 10)]
-        let r = rows(FloorStats(waiting: 3, stale: 2), queue: queue)
+        let r = rows(FloorStats(waiting: 3, stale: 2))
         XCTAssertEqual(r.map(\.title), ["1 new track to review", "2 waiting over a week"])
-        let allStale = rows(FloorStats(waiting: 2, stale: 2), queue: [track(2, age: 8), track(3, age: 10)])
+        let allStale = rows(FloorStats(waiting: 2, stale: 2))
         XCTAssertEqual(allStale.map(\.title), ["2 waiting over a week"], "no new row showing 0")
         XCTAssertEqual(FloorBrief.headline(allStale), "One thing this week.")
     }
@@ -55,7 +50,7 @@ final class FloorBriefTests: XCTestCase {
     }
 
     func testNewRowSaysOneTrack() {
-        XCTAssertEqual(rows(FloorStats(waiting: 1), queue: [track(1, sender: "Tunde Bello")]).first?.title, "1 new track to review")
+        XCTAssertEqual(rows(FloorStats(waiting: 1)).first?.title, "1 new track to review")
     }
 
     func testCalloutRowOnlyForAnOpenCalloutClosingThisWeek() {
@@ -72,7 +67,7 @@ final class FloorBriefTests: XCTestCase {
 
     func testSummaryCountsThingsAndMinutesOnlyWhenEveryLengthIsKnown() {
         let queue = [track(1, duration: 600), track(2, duration: 900)]
-        let r = rows(FloorStats(waiting: 2), queue: queue, crate: 4)
+        let r = rows(FloorStats(waiting: 2), crate: 4)
         XCTAssertEqual(FloorBrief.headline(r), "Two things this week.")
         XCTAssertEqual(FloorBrief.minutes(queue: queue, waiting: 2), 25)
         XCTAssertEqual(FloorBrief.minutesLine(25), "About 25 minutes of listening.")

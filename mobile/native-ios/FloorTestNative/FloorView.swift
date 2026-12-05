@@ -117,7 +117,7 @@ struct FloorView: View {
     }
 
     func rows(_ stats: FloorStats) -> [FloorBrief.Row] {
-        FloorBrief.rows(stats: stats, queue: queue, collections: collections, crate: crate,
+        FloorBrief.rows(stats: stats, collections: collections, crate: crate,
                         now: Date.now.timeIntervalSince1970 * 1000)
     }
 
