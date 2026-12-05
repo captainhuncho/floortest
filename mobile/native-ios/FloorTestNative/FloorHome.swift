@@ -47,7 +47,6 @@ enum FloorHome {
     static let loadFailedTitle = "Couldn't load your Floor"
     static let loadFailed = "Check your connection and try again."
     static let stillLoading = "Still loading…"
-    static let linkHelp = "Senders upload a WAV or MP3. They don't need an account."
     static let startSteps = [
         "Share your link with artists, labels or promoters.",
         "Play a track in Queue, then tap Keep or Not for me.",
@@ -62,7 +61,12 @@ enum FloorBrief {
     struct Row: Identifiable, Equatable, Sendable {
         enum Kind: Equatable, Sendable { case new, stale, callout(CollectionSummary), crate }
         let kind: Kind
-        let title: String
+        /// The number shown in the row's chip; nil for a row with an icon instead (the closing callout).
+        var count: Int? = nil
+        /// The words after the chip, or the whole title when there's no count.
+        let words: String
+        /// "5 waiting to review", for VoiceOver and tests.
+        var title: String { count.map { "\($0) \(words)" } ?? words }
         var id: String {
             switch kind {
             case .new: "new"
@@ -83,16 +87,17 @@ enum FloorBrief {
         let fresh = max(0, stats.waiting - stats.stale)
         // Titles only, no detail lines under them (owner, 2 Dec).
         if fresh > 0 {
-            rows.append(Row(kind: .new, title: "\(fresh) new \(fresh == 1 ? "track" : "tracks") to review"))
+            // "Waiting", not "new": only the banner above says new (owner, 4 Dec; board #306).
+            rows.append(Row(kind: .new, count: fresh, words: "waiting to review"))
         }
         if stats.stale > 0 {
-            rows.append(Row(kind: .stale, title: "\(stats.stale) waiting over a week"))
+            rows.append(Row(kind: .stale, count: stats.stale, words: "waiting over a week"))
         }
         if let c = closingCallout(collections, now: now) {
-            rows.append(Row(kind: .callout(c), title: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))"))
+            rows.append(Row(kind: .callout(c), words: "\(c.name) closes \(closingDay(c.closesAt ?? now, now: now, calendar: calendar))"))
         }
         if crate > 0 {
-            rows.append(Row(kind: .crate, title: "\(crate) kept, ready for your set"))
+            rows.append(Row(kind: .crate, count: crate, words: "kept, go to Prepare"))
         }
         return rows
     }
@@ -119,12 +124,15 @@ enum FloorBrief {
         return f.string(from: close)
     }
 
-    private static let counts = ["One", "Two", "Three", "Four"]
-
+    /// "3 things this week.": the count in figures, like the rows below (owner, 4 Dec).
     static func headline(_ rows: [Row]) -> String {
         guard !rows.isEmpty else { return "Nothing waiting. You're caught up." }
-        let n = rows.count <= counts.count ? counts[rows.count - 1] : "\(rows.count)"
-        return "\(n) \(rows.count == 1 ? "thing" : "things") this week."
+        return countLine(rows) + "."
+    }
+
+    /// "3 things this week", for the line that adds the listening time after a dot.
+    static func countLine(_ rows: [Row]) -> String {
+        "\(rows.count) \(rows.count == 1 ? "thing" : "things") this week"
     }
 
     /// Minutes to hear everything waiting, only when the queue matches the count and every length is known.
@@ -136,7 +144,7 @@ enum FloorBrief {
     }
 
     static func minutesLine(_ minutes: Int) -> String {
-        "About \(minutes) \(minutes == 1 ? "minute" : "minutes") of listening."
+        "\(minutes) min to listen"
     }
 
     /// "MONDAY 30 NOVEMBER"
@@ -145,6 +153,49 @@ enum FloorBrief {
         f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = Locale(identifier: "en_GB")
         f.dateFormat = "EEEE d MMMM"
         return f.string(from: Date(timeIntervalSince1970: now / 1000)).uppercased()
+    }
+}
+
+/// New-track counts (owner, 4 Dec; board #306): a waiting track stays new until it has been played (heard past the
+/// listen threshold, on the website or in the app; owner, 4 Dec), so every device agrees and a fresh install isn't blank.
+/// Each collection, and the main link, counts its unplayed waiting tracks. The Floor shows one banner, for the place
+/// with the most, and the Collections tab shows each count. Built from GET /api/v1/queue, so a decided track isn't counted.
+enum FloorBanners {
+    struct Banner: Identifiable, Equatable, Sendable {
+        /// The collection's name; nil for tracks sent to the main link.
+        let collection: String?
+        let count: Int
+        var id: String { collection.map { "c:\($0)" } ?? "link" }
+        /// "3 new"
+        var badge: String { "\(count) new" }
+        /// "in Harmattan Callout" or "on your link"
+        var place: String { collection.map { "in \($0)" } ?? "on your link" }
+        /// "3 new tracks in Harmattan Callout", for VoiceOver.
+        var title: String { "\(count) new \(count == 1 ? "track" : "tracks") \(place)" }
+    }
+
+    /// Every collection with unplayed tracks, the most first, a tie by name. Tracks sent to the main link make no banner:
+    /// they wait in Queue, counted in the Floor's "waiting to review" row (owner, 4 Dec).
+    static func banners(queue: [FloorTrack]?) -> [Banner] {
+        guard let queue else { return [] }
+        var counts: [String?: Int] = [:]
+        for track in queue where track.played != true {
+            let name = track.collection?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !name.isEmpty { counts[name, default: 0] += 1 }
+        }
+        return counts.map { Banner(collection: $0.key, count: $0.value) }.sorted { a, b in
+            if a.count != b.count { return a.count > b.count }
+            if (a.collection == nil) != (b.collection == nil) { return a.collection == nil }
+            return (a.collection ?? "") < (b.collection ?? "")
+        }
+    }
+
+    /// The one banner the Floor shows.
+    static func top(queue: [FloorTrack]?) -> Banner? { banners(queue: queue).first }
+
+    /// New tracks in one collection, for its row on the Collections tab.
+    static func count(collection: String, queue: [FloorTrack]?) -> Int {
+        banners(queue: queue).first { $0.collection == collection }?.count ?? 0
     }
 }
 

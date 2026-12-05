@@ -22,6 +22,9 @@ struct FloorView: View {
     @State var showSkeleton = false
     @State var stillLoading = false
     @State var openCallout: CollectionSummary?
+    /// The closing callout's cover, shown in its row's square; nil keeps the calendar icon.
+    @State var calloutArt: UIImage?
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         NavigationStack {
@@ -45,6 +48,9 @@ struct FloorView: View {
                 if let openCallout { CollectionDetailView(summary: openCallout) }
             }
             .task { await load(showLoading: true) }
+            // Coming back re-reads the Floor, so a track played meanwhile stops counting as new (owner, 4 Dec; board #306).
+            .onAppear { if queue != nil { Task { await load() } } }
+            .task(id: calloutCover) { await loadCalloutArt() }
             .task(id: loading) {
                 guard loading else { showSkeleton = false; stillLoading = false; return }
                 try? await Task.sleep(for: Self.skeletonDelay)
@@ -79,7 +85,8 @@ struct FloorView: View {
                 linkCard
                 StartHere(link: link, onShared: noteShared)
             } else {
-                FloorBriefList(rows: rows(stats), open: open)
+                if let banner = topBanner { NewTracksBanner(banner: banner, open: openBanner) }
+                FloorBriefList(rows: rows(stats), calloutArt: calloutArt, open: open)
                 linkCard
                     .padding(.top, 8)
                 howItWorksLink
@@ -100,20 +107,25 @@ struct FloorView: View {
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(Color.bone)
                 .accessibilityAddTraits(.isHeader)
+            // One line (owner, 4 Dec): it shrinks a little before it would wrap; the largest text sizes still wrap.
             summary(stats)
-                .font(.body)
+                .font(.subheadline)
                 .foregroundStyle(Color.mute)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.8)
                 .contentTransition(.numericText())
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// "Four things this week. About 25 minutes of listening.", the minutes in Bone.
+    /// "4 things this week · 25 min to listen", the minutes in Bone (owner, 4 Dec).
     private func summary(_ stats: FloorStats) -> Text {
         if stats.fresh { return Text(FloorHome.summary(stats)) }
-        let line = Text(FloorBrief.headline(rows(stats)))
-        guard let minutes = FloorBrief.minutes(queue: queue, waiting: stats.waiting) else { return line }
-        return line + Text(" ") + Text(FloorBrief.minutesLine(minutes)).foregroundColor(Color.bone)
+        let rows = rows(stats)
+        guard !rows.isEmpty, let minutes = FloorBrief.minutes(queue: queue, waiting: stats.waiting) else {
+            return Text(FloorBrief.headline(rows))
+        }
+        return Text(FloorBrief.countLine(rows) + " · ") + Text(FloorBrief.minutesLine(minutes)).foregroundColor(Color.bone)
     }
 
     func rows(_ stats: FloorStats) -> [FloorBrief.Row] {
@@ -129,6 +141,29 @@ struct FloorView: View {
         case .callout(let c): openCallout = c
         }
     }
+
+    /// A collection's banner opens that collection; a name two collections share opens the Collections tab.
+    /// Tracks on the main link open the Queue.
+    private func openBanner(_ banner: FloorBanners.Banner) {
+        guard let name = banner.collection else { return switchTab(.queue) }
+        let matches = (collections ?? []).filter { $0.name == name }
+        if matches.count == 1 { openCallout = matches[0] } else { switchTab(.collections) }
+    }
+
+    /// The closing callout's first cover link, if the callout row shows.
+    private var calloutCover: String? {
+        FloorBrief.closingCallout(collections, now: Date.now.timeIntervalSince1970 * 1000)?.covers?.first
+    }
+
+    private func loadCalloutArt() async {
+        guard let url = APIClient.shared.artURL(calloutCover) else { calloutArt = nil; return }
+        guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
+              !Task.isCancelled
+        else { return }
+        calloutArt = QueueArtLoader.image(data, side: 48, scale: displayScale)
+    }
+
+    private var topBanner: FloorBanners.Banner? { FloorBanners.top(queue: queue) }
 
     private var link: URL? { me?.handle.flatMap { PublicLink.url(host: APIClient.shared.host, handle: $0) } }
 
@@ -326,7 +361,6 @@ struct YourLink: View {
                 HStack(spacing: 12) { buttons }
                 VStack(spacing: 12) { buttons }
             }
-            Text(FloorHome.linkHelp).font(.footnote).foregroundStyle(Color.faint)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -375,6 +409,7 @@ private struct Pulse: ViewModifier {
 /// Rows fade up one after another (40 ms apart) on the first visit of the day only; Reduce Motion makes it a fade.
 struct FloorBriefList: View {
     let rows: [FloorBrief.Row]
+    var calloutArt: UIImage? = nil
     let open: (FloorBrief.Row) -> Void
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -414,12 +449,29 @@ struct FloorBriefList: View {
 
     private func label(_ row: FloorBrief.Row) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: icon(row.kind))
-                .font(.body.weight(.semibold))
-                .foregroundStyle(row.kind == .stale ? Color.warn : Color.bone)
-                .frame(width: iconSize, height: iconSize)
-                .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Text(verbatim: row.title)
+            // A count row leads with its number in a chip, like the new-track banner (owner, 4 Dec); the closing
+            // callout keeps its icon square. Over a week stays amber.
+            Group {
+                if let count = row.count {
+                    NewCountChip(text: "\(count)", tint: row.kind == .stale ? .warn : .bone)
+                } else if case .callout = row.kind, let calloutArt {
+                    // The callout's cover fills the square (owner, 4 Dec: no calendar mark on it).
+                    Image(uiImage: calloutArt)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: iconSize, height: iconSize)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: icon(row.kind))
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.bone)
+                        .frame(width: iconSize, height: iconSize)
+                        .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+            .frame(minWidth: iconSize, alignment: .leading)
+            Text(verbatim: row.words)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Color.bone)
                 .monospacedDigit()
@@ -459,6 +511,65 @@ struct FloorBriefList: View {
         lastDay = today
         shown = false
         DispatchQueue.main.async { shown = true }
+    }
+}
+
+/// One slim banner for the place with the most new tracks: "3 new" in a chip, then where (owner, 4 Dec; board #306).
+/// Neutral like the rest of the page: green belongs to the selected tab only.
+struct NewTracksBanner: View {
+    let banner: FloorBanners.Banner
+    let open: (FloorBanners.Banner) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button { open(banner) } label: {
+            HStack(spacing: 12) {
+                // At the largest text sizes the chip sits above the words, so the place name isn't cut into scraps.
+                let words = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                words {
+                    NewCountChip(text: banner.badge, tint: .primary, fill: .onPrimary)
+                    Text(verbatim: banner.place)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.onPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.onPrimary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
+            .frame(minHeight: 60)
+            // Filled like the main button, so the newest news stands above the catch-up rows (owner, 4 Dec).
+            .background(Color.bannerFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(BriefRowStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(banner.title)
+        .accessibilityHint(banner.collection == nil ? "Opens the Queue tab" : "Opens the collection")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// "3 new", on the Floor banner and on each collection's row.
+struct NewCountChip: View {
+    let text: String
+    var tint: Color = .bone
+    var fill: Color = .boothRaised
+    var body: some View {
+        Text(verbatim: text)
+            .font(.footnote.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(fill, in: Capsule())
+            .fixedSize()
     }
 }
 
