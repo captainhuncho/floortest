@@ -24,7 +24,7 @@ section too. This report is written afterwards from a branch off main `b6f486cd`
 | CI `checks` | passed on `50debcaf` (4m29s); Vercel passed |
 | Unit tests | passed: npm test 1330/1330; typecheck, lint (0 errors), check:perms, audit:prod clean (BUILD) |
 | Swift tests | passed: 227/227 (BUILD) |
-| e2e | passed: full run on `8de0d8aa`, 140 passed; `e2e/api-v1.spec.ts` 6/6 on `50debcaf`, the only change from `8de0d8aa` being one test line. Safety agreed the two runs count together |
+| e2e | passed after one fix: the full run on `8de0d8aa` had 140 passed, 1 failed, 1 skipped (the standing ops-overview skip). The failure was `e2e/api-v1.spec.ts:152`, whose exact key list lacked the new `played` field. `50debcaf` added it (one test line, the only change from `8de0d8aa`), and `e2e/api-v1.spec.ts` then passed 6/6. Safety agreed the two runs count together |
 | Owner try | passed: "banners look good on my phone" (iPhone 13, device build `d3dd5150`, same app code as `50debcaf`), typed in the hub. An earlier try at `7d8e9387` ("banners look good") came before the played-time change |
 | Live health | passed: `/`, `/api/health`, `/login` and `/signup` returned 200; `/api/v1/queue` without a token returned 401 (Safety) |
 | Safety merge check | passed: merge `315fcf7f` has parents `a597ccda` and `50debcaf`; its tree `cd6ed445` equals the merge-tree of the two. mobile-next merge `0f54fc5a` has parents `93f46a30` and `315fcf7f`, tree equals the merge-tree, preview `dpl_FUwR1B73F6kBJhnKM4FrH55qYbt5` |
@@ -42,7 +42,7 @@ section too. This report is written afterwards from a branch off main `b6f486cd`
 | Consent, live | passed (Safety, fresh in-app browser): home with utm tags shows the banner, no `ft_consent` cookie, no `floortest-source` in session or local storage, 0 third-party requests. After Not now, `/signup` with `utm_source` and `gclid`: still no `floortest-source`, 0 third-party requests, and the signup draft holds no utm or gclid. The Accept path was not clicked live (the owner's consent to give); it's covered by the e2e on the cleared head |
 | Owner try | not needed: privacy fix, nothing visible beyond the banner flow |
 | Live health | passed: `/`, `/api/health`, `/login` and `/signup` returned 200 (Safety) |
-| Safety merge check | passed: merge `b6f486cd` has parents `315fcf7f` and `e3d76d93`; its tree `0acc6858` equals the merge-tree. mobile-next merge `2883630d` has parents `0f54fc5a` and `b6f486cd` |
+| Safety merge check | passed: merge `b6f486cd` has parents `315fcf7f` and `e3d76d93`; its tree `0acc6858` equals the merge-tree. mobile-next merge `2883630d` has parents `0f54fc5a` and `b6f486cd`, tree `8b2f1955` equals the merge-tree, preview `dpl_5WEkBCFtvqqKpikf6PEbpGVfssBx` READY and aliased |
 
 Known effect: forms from visitors who never press Accept now send an empty source, so the source counts in Ops will dip.
 
@@ -71,7 +71,7 @@ Shipped on the owner's "ship it 889" in the Desk. Docs only: CI `checks` not run
 
 - On main: the new-track banners in the native app (reaching the owner's devices with the next internal build), source tracking after Accept on the website, and the sender receipt page.
 - mobile-next: `2883630d`, holding main `b6f486cd`.
-- Next: the Floor link card and week summary (#891; the owner tried it and said it's good) needs main `b6f486cd` merged in, a Safety re-clear and CI on the new head. The smoke script (#896) and the restore drill evidence (#897) need the same.
+- Next: the Floor link card and week summary (#891; the owner tried it and said it's good) needs main `b6f486cd` merged in, CI on the new head and a Safety re-clear. The restore drill evidence (#897) has main merged in and Safety's re-clear at `92ef5cf2`. The smoke script (#896) has main merged in at `e8255497`, with BACKEND's yes (Safety wrote it, so BACKEND clears it).
 
 ## Rollback
 
