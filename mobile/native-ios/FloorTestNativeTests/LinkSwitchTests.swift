@@ -69,8 +69,20 @@ final class LinkSwitchTests: XCTestCase {
         XCTAssertEqual(LinkSwitch.openedNote, "Link open. Anyone waiting has been emailed.")
     }
 
+    func testTheSwitchNamesTheStateItIsIn() {
+        XCTAssertEqual(LinkSwitch.label(open: true), "Open for tracks")
+        XCTAssertEqual(LinkSwitch.label(open: false), "Closed for tracks")
+    }
+
+    func testDontAskAgainShowsFromTheSecondAsk() {
+        XCTAssertFalse(LinkSwitch.offersDontAsk(timesAsked: 0))
+        XCTAssertTrue(LinkSwitch.offersDontAsk(timesAsked: 1))
+        XCTAssertTrue(LinkSwitch.offersDontAsk(timesAsked: 5))
+    }
+
     func testWordsHaveNoExclamationMarks() {
-        for words in [LinkSwitch.label, LinkSwitch.confirmTitle, LinkSwitch.confirmMessage, LinkSwitch.confirmButton,
+        for words in [LinkSwitch.openLabel, LinkSwitch.closedLabel, LinkSwitch.confirmTitle, LinkSwitch.confirmMessage,
+                      LinkSwitch.confirmButton, LinkSwitch.dontAskButton,
                       LinkSwitch.closedNote, LinkSwitch.openedNote, LinkSwitch.failed] {
             XCTAssertFalse(words.contains("!"), words)
         }

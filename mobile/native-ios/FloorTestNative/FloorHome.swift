@@ -164,10 +164,16 @@ enum FloorBrief {
 /// The Your link card's switch and callout line (owner, 4 Dec; board #308). Closing asks first; opening is instant.
 /// Both change at once on screen and undo themselves, with a message, if the server says no.
 enum LinkSwitch {
-    static let label = "Open for tracks"
+    /// The switch names the state it is in: "Open for tracks" or "Closed for tracks" (owner, 5 Dec).
+    static let openLabel = "Open for tracks"
+    static let closedLabel = "Closed for tracks"
+    static func label(open: Bool) -> String { open ? openLabel : closedLabel }
     static let confirmTitle = "Close your link?"
     static let confirmMessage = "Senders will see that you're not taking music right now. You can open it again any time."
     static let confirmButton = "Close link"
+    static let dontAskButton = "Close link, don't ask again"
+    /// "Don't ask again" shows from the second time the close question is asked (owner, 5 Dec).
+    static func offersDontAsk(timesAsked: Int) -> Bool { timesAsked >= 1 }
     static let closedNote = "Link closed."
     /// Opening sends the website's one email to anyone who asked to hear when the link reopens (owner, 5 Dec).
     static let openedNote = "Link open. Anyone waiting has been emailed."

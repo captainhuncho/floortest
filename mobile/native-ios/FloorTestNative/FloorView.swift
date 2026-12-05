@@ -29,6 +29,9 @@ struct FloorView: View {
     @State var confirmClose = false
     /// "Link closed." or "Link open." with Undo, for 5 seconds after the switch moves.
     @State var linkNote: LinkNote?
+    /// How often the close question has been asked on this phone, and whether the person said not to ask again.
+    @AppStorage("linkCloseAsked") private var closeAsked = 0
+    @AppStorage("linkCloseDontAsk") private var closeDontAsk = false
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -180,12 +183,18 @@ struct FloorView: View {
                 calloutLine: LinkSwitch.calloutLine(collections, now: Date().timeIntervalSince1970 * 1000, calendar: .current),
                 receiving: receiving,
                 note: linkNote,
-                onSwitch: { open in if open { setLinkOpen(true) } else { confirmClose = true } },
+                onSwitch: { open in
+                    if open || closeDontAsk { setLinkOpen(open) } else { confirmClose = true }
+                },
                 onUndo: undoLink
             )
             .confirmationDialog(LinkSwitch.confirmTitle, isPresented: $confirmClose, titleVisibility: .visible) {
-                Button(LinkSwitch.confirmButton, role: .destructive) { setLinkOpen(false) }
-                Button("Cancel", role: .cancel) {}
+                let offerDontAsk = LinkSwitch.offersDontAsk(timesAsked: closeAsked)
+                Button(LinkSwitch.confirmButton, role: .destructive) { closeAsked += 1; setLinkOpen(false) }
+                if offerDontAsk {
+                    Button(LinkSwitch.dontAskButton, role: .destructive) { closeDontAsk = true; setLinkOpen(false) }
+                }
+                Button("Cancel", role: .cancel) { closeAsked += 1 }
             } message: {
                 Text(LinkSwitch.confirmMessage)
             }
@@ -446,7 +455,7 @@ struct YourLink: View {
 
     @ViewBuilder private func linkSwitch(_ link: LinkReceiving) -> some View {
         Toggle(isOn: Binding(get: { !link.paused }, set: { onSwitch($0) })) {
-            Text(LinkSwitch.label).font(.body.weight(.semibold)).foregroundStyle(Color.bone)
+            Text(LinkSwitch.label(open: !link.paused)).font(.body.weight(.semibold)).foregroundStyle(Color.bone)
         }
         .tint(Color.bannerFill) // dimmer white by night, so the white knob shows; black by day (owner, 4 Dec)
         .frame(minHeight: 44)
