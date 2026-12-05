@@ -169,8 +169,16 @@ enum LinkSwitch {
     static let confirmMessage = "Senders will see that you're not taking music right now. You can open it again any time."
     static let confirmButton = "Close link"
     static let closedNote = "Link closed."
-    static let openedNote = "Link open."
+    /// Opening sends the website's one email to anyone who asked to hear when the link reopens (owner, 5 Dec).
+    static let openedNote = "Link open. Anyone waiting has been emailed."
     static let failed = "Couldn't change your link. Try again."
+
+    /// The server's own words when it sent some (a 429 says "Too many tries. Try again shortly."; owner, 5 Dec),
+    /// else `failed`. FloorTest's "no words" fallback counts as none.
+    static func failure(_ error: Error) -> String {
+        guard case FloorTestError.message(let words) = error, !words.isEmpty, words != FloorTestError.noWords else { return failed }
+        return words
+    }
 
     /// The line under a closed link: "Closed until 12 December." for a pause with an end date set on the website,
     /// else "Closed. Senders see you're not taking music right now.". Nil while the link is open.

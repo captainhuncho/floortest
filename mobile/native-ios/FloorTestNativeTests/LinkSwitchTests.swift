@@ -57,6 +57,18 @@ final class LinkSwitchTests: XCTestCase {
         XCTAssertEqual(r, LinkReceiving(paused: true, pauseUntil: nil))
     }
 
+    func testAFailureShowsTheServersWordsWhenItSentSome() {
+        XCTAssertEqual(LinkSwitch.failure(FloorTestError.message("Too many tries. Try again shortly.")),
+                       "Too many tries. Try again shortly.")
+        XCTAssertEqual(LinkSwitch.failure(FloorTestError.message(FloorTestError.noWords)), LinkSwitch.failed)
+        XCTAssertEqual(LinkSwitch.failure(FloorTestError.message("")), LinkSwitch.failed)
+        XCTAssertEqual(LinkSwitch.failure(URLError(.notConnectedToInternet)), LinkSwitch.failed)
+    }
+
+    func testOpeningSaysWaitingSendersWereEmailed() {
+        XCTAssertEqual(LinkSwitch.openedNote, "Link open. Anyone waiting has been emailed.")
+    }
+
     func testWordsHaveNoExclamationMarks() {
         for words in [LinkSwitch.label, LinkSwitch.confirmTitle, LinkSwitch.confirmMessage, LinkSwitch.confirmButton,
                       LinkSwitch.closedNote, LinkSwitch.openedNote, LinkSwitch.failed] {

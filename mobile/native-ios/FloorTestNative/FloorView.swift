@@ -209,7 +209,7 @@ struct FloorView: View {
             } catch {
                 receiving = before
                 if linkNote?.id == note.id { linkNote = nil }
-                self.error = LinkSwitch.failed
+                self.error = LinkSwitch.failure(error)
             }
         }
     }
