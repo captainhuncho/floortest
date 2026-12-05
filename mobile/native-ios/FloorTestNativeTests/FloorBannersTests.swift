@@ -38,14 +38,14 @@ final class FloorBannersTests: XCTestCase {
         XCTAssertEqual(top?.place, "in Harmattan Callout")
         XCTAssertEqual(titles(queue), [
             "3 new tracks in Harmattan Callout",
-            "2 new tracks on your link",
             "1 new track in Amapiano Friday",
         ])
     }
 
-    func testATiePutsTheLinkFirstThenCollectionsByName() {
+    func testATieGoesByNameAndLinkTracksMakeNoBanner() {
         XCTAssertEqual(titles([track(1, in: "Zed"), track(2, in: "Alpha"), track(3)]),
-                       ["1 new track on your link", "1 new track in Alpha", "1 new track in Zed"])
+                       ["1 new track in Alpha", "1 new track in Zed"])
+        XCTAssertNil(FloorBanners.top(queue: [track(1), track(2, in: " ")]), "only collections get a banner")
     }
 
     func testPlayedDecodesAndIsAbsentOnOlderServers() throws {

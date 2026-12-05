@@ -123,20 +123,25 @@ struct FloorView: View {
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(Color.bone)
                 .accessibilityAddTraits(.isHeader)
+            // One line (owner, 4 Dec): it shrinks a little before it would wrap; the largest text sizes still wrap.
             summary(stats)
-                .font(.body)
+                .font(.subheadline)
                 .foregroundStyle(Color.mute)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.8)
                 .contentTransition(.numericText())
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// "Four things this week. About 25 minutes of listening.", the minutes in Bone.
+    /// "4 things this week · 25 min to listen", the minutes in Bone (owner, 4 Dec).
     private func summary(_ stats: FloorStats) -> Text {
         if stats.fresh { return Text(FloorHome.summary(stats)) }
-        let line = Text(FloorBrief.headline(rows(stats)))
-        guard let minutes = FloorBrief.minutes(queue: queue, waiting: stats.waiting) else { return line }
-        return line + Text(" ") + Text(FloorBrief.minutesLine(minutes)).foregroundColor(Color.bone)
+        let rows = rows(stats)
+        guard !rows.isEmpty, let minutes = FloorBrief.minutes(queue: queue, waiting: stats.waiting) else {
+            return Text(FloorBrief.headline(rows))
+        }
+        return Text(FloorBrief.countLine(rows) + " · ") + Text(FloorBrief.minutesLine(minutes)).foregroundColor(Color.bone)
     }
 
     func rows(_ stats: FloorStats) -> [FloorBrief.Row] {
@@ -372,7 +377,6 @@ struct YourLink: View {
                 HStack(spacing: 12) { buttons }
                 VStack(spacing: 12) { buttons }
             }
-            Text(FloorHome.linkHelp).font(.footnote).foregroundStyle(Color.faint)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -531,7 +535,6 @@ struct FloorBriefList: View {
 struct NewTracksBanner: View {
     let banner: FloorBanners.Banner
     let open: (FloorBanners.Banner) -> Void
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -542,38 +545,38 @@ struct NewTracksBanner: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                     : AnyLayout(HStackLayout(spacing: 12))
                 words {
-                    NewCountChip(text: banner.badge)
+                    NewCountChip(text: banner.badge, tint: .primary, fill: .onPrimary)
                     Text(verbatim: banner.place)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.bone)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.onPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.faint)
+                    .foregroundStyle(Color.onPrimary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 12)
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
+            .frame(minHeight: 60)
+            // Filled like the main button, so the newest news stands above the catch-up rows (owner, 4 Dec).
+            .background(Color.bannerFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(BriefRowStyle())
-        .overlay(alignment: .bottom) { Rectangle().fill(line).frame(height: 1) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(banner.title)
         .accessibilityHint(banner.collection == nil ? "Opens the Queue tab" : "Opens the collection")
         .accessibilityAddTraits(.isButton)
     }
-
-    private var line: Color { contrast == .increased ? .boothField : .boothLine }
 }
 
 /// "3 new", on the Floor banner and on each collection's row.
 struct NewCountChip: View {
     let text: String
     var tint: Color = .bone
+    var fill: Color = .boothRaised
     var body: some View {
         Text(verbatim: text)
             .font(.footnote.weight(.semibold))
@@ -581,7 +584,7 @@ struct NewCountChip: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Color.boothRaised, in: Capsule())
+            .background(fill, in: Capsule())
             .fixedSize()
     }
 }
