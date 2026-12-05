@@ -163,6 +163,20 @@ enum FloorBrief {
 
 /// The Your link card's switch and callout line (owner, 4 Dec; board #308). Closing asks first; opening is instant.
 /// Both change at once on screen and undo themselves, with a message, if the server says no.
+/// The plan line in Your link (owner, 5 Dec; board #309): "Free plan · 2 of 20 tracks", amber from 80% full.
+/// The count is every track on the desk (the server's limit has no monthly reset). No tap until the app has a plan screen.
+enum PlanLine {
+    struct Line: Equatable { let words: String; let nearLimit: Bool }
+
+    /// Nil when the server didn't send a plan name, count and limit.
+    static func line(_ me: Me?) -> Line? {
+        guard let name = me?.planName?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
+              let used = me?.used, let limit = me?.limit, limit > 0, used >= 0 else { return nil }
+        let plan = name.lowercased().hasSuffix("plan") ? name : "\(name) plan"
+        return Line(words: "\(plan) · \(used) of \(limit) \(limit == 1 ? "track" : "tracks")", nearLimit: used * 5 >= limit * 4)
+    }
+}
+
 enum LinkSwitch {
     /// The switch names the state it is in: "Open for tracks" or "Closed for tracks" (owner, 5 Dec).
     static let openLabel = "Open for tracks"

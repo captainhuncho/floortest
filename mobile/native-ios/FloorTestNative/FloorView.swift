@@ -180,6 +180,7 @@ struct FloorView: View {
             YourLink(
                 url: link,
                 onShared: noteShared,
+                planLine: PlanLine.line(me),
                 calloutLine: LinkSwitch.calloutLine(collections, now: Date().timeIntervalSince1970 * 1000, calendar: .current),
                 receiving: receiving,
                 note: linkNote,
@@ -419,6 +420,7 @@ struct LinkNote: Equatable {
 struct YourLink: View {
     let url: URL
     let onShared: () -> Void
+    var planLine: PlanLine.Line? = nil
     var calloutLine: String? = nil
     /// Nil hides the switch.
     var receiving: LinkReceiving? = nil
@@ -434,6 +436,12 @@ struct YourLink: View {
                 .foregroundStyle(Color.bone)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+            if let planLine {
+                Text(verbatim: planLine.words)
+                    .font(.subheadline)
+                    .foregroundStyle(planLine.nearLimit ? Color.warn : Color.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let calloutLine {
                 Text(verbatim: calloutLine)
                     .font(.subheadline)
