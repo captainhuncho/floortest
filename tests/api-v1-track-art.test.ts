@@ -141,5 +141,5 @@ test("queue rows carry art only when there is artwork, and never the storage key
   assert.match(rows.find((r) => r.id === withArt)!.art!, new RegExp(`^/api/v1/tracks/${withArt}/art\\?v=[0-9a-f]{12}$`));
   assert.equal(rows.find((r) => r.id === without)!.art, null);
   const keys = Object.keys(rows[0]).sort();
-  assert.deepEqual(keys, ["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "sender", "setsOk", "title"]);
+  assert.deepEqual(keys, ["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "played", "sender", "setsOk", "title"]);
 });

@@ -10,6 +10,8 @@ struct CollectionSummary: Decodable, Identifiable, Hashable, Sendable {
     let tracks: Int
     let waiting: Int
     let kept: Int
+    /// Up to four picture links, the callout's own cover first (else its newest track art); older servers send none.
+    var covers: [String]? = nil
 
     /// "12 tracks · 3 waiting · 4 kept", with "Closed" or "Paused" first when it isn't taking sends.
     var summary: String {

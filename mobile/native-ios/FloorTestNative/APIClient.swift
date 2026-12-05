@@ -20,9 +20,11 @@ struct FloorTrack: Decodable, Identifiable, Equatable {
     let audio: String
     /// The artwork's path on our server (PR #850), or nil. Absent on servers without it, so it decodes as nil.
     var art: String? = nil
+    /// Heard past the listen threshold, on the website or here. Absent on older servers, so it decodes as nil (not played).
+    var played: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, title, artist, genre, bpm, duration, sender, collection, audio, setsOk, art
+        case id, title, artist, genre, bpm, duration, sender, collection, audio, setsOk, art, played
         case createdAt = "created_at"
     }
 }
