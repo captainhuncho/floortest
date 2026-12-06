@@ -13,7 +13,9 @@ struct NewCalloutSheet: View {
     @State private var problem: String?
     /// Set once the callout exists but its settings didn't save, so a retry only saves them.
     @State private var madeID: Int?
-    @FocusState private var nameFocused: Bool
+    /// The field being typed in, so Done can sit in the top bar while the keyboard is up.
+    private enum Field: Hashable { case name, stopAt, wanted, bpmMin, bpmMax, vibe }
+    @FocusState private var field: Field?
 
     struct CalloutAbilities: Equatable {
         var canStopAt = false
@@ -30,7 +32,7 @@ struct NewCalloutSheet: View {
                 Section {
                     TextField("Name, e.g. Villagers callout", text: $draft.name)
                         .font(.body)
-                        .focused($nameFocused)
+                        .focused($field, equals: .name)
                         .submitLabel(.next)
                         .onChange(of: draft.name) { new in
                             if new.count > NewCollectionName.maxLength { draft.name = String(new.prefix(NewCollectionName.maxLength)) }
@@ -42,7 +44,7 @@ struct NewCalloutSheet: View {
                 Section {
                     closesRow
                     if abilities.canStopAt {
-                        numberRow("Stop at", placeholder: "No limit", text: $draft.stopAt, label: "Stop at, number of tracks")
+                        numberRow("Stop at", placeholder: "No limit", text: $draft.stopAt, label: "Stop at, number of tracks", focus: .stopAt)
                     }
                 } header: {
                     Text("When it stops")
@@ -51,15 +53,15 @@ struct NewCalloutSheet: View {
                 }
 
                 Section("Brief for senders") {
-                    textRow("Wanted line", placeholder: "Defaults to your genres", text: $draft.wanted, max: CalloutDraft.wantedMax)
+                    textRow("Wanted line", placeholder: "Defaults to your genres", text: $draft.wanted, max: CalloutDraft.wantedMax, focus: .wanted)
                     HStack {
                         Text("BPM")
                         Spacer()
-                        bpmField("120", text: $draft.bpmMin, label: "Lowest BPM")
+                        bpmField("120", text: $draft.bpmMin, label: "Lowest BPM", focus: .bpmMin)
                         Text("–").foregroundStyle(Color.mute)
-                        bpmField("128", text: $draft.bpmMax, label: "Highest BPM")
+                        bpmField("128", text: $draft.bpmMax, label: "Highest BPM", focus: .bpmMax)
                     }
-                    textRow("Vibe note", placeholder: "Optional", text: $draft.vibe, max: CalloutDraft.vibeMax)
+                    textRow("Vibe note", placeholder: "Optional", text: $draft.vibe, max: CalloutDraft.vibeMax, focus: .vibe)
                 }
 
                 if let choice = abilities.genres, !choice.suggested.isEmpty {
@@ -96,7 +98,8 @@ struct NewCalloutSheet: View {
                     .listRowBackground(Color.clear)
                 }
             }
-            // Scrolling puts the keyboard away, and Done above it does too (the number pads have no return key).
+            // Scrolling down puts the keyboard away, and so does Done in the top bar (the number pads have no return
+            // key). Done sits up there, not above the keyboard, so it never covers a field.
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("New callout")
             .navigationBarTitleDisplayMode(.inline)
@@ -104,15 +107,12 @@ struct NewCalloutSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(madeID == nil ? "Cancel" : "Done") { madeID == nil ? dismiss() : onMade() }
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    if field != nil { Button("Done") { field = nil }.fontWeight(.semibold) }
                 }
             }
         }
-        .onAppear { nameFocused = true }
+        .onAppear { field = .name }
     }
 
     // MARK: Rows
@@ -141,10 +141,11 @@ struct NewCalloutSheet: View {
         }
     }
 
-    private func textRow(_ title: String, placeholder: String, text: Binding<String>, max: Int) -> some View {
+    private func textRow(_ title: String, placeholder: String, text: Binding<String>, max: Int, focus: Field) -> some View {
         HStack {
             Text(title)
             TextField(placeholder, text: text)
+                .focused($field, equals: focus)
                 .font(.body)
                 .multilineTextAlignment(.trailing)
                 .onChange(of: text.wrappedValue) { new in
@@ -155,10 +156,11 @@ struct NewCalloutSheet: View {
         .frame(minHeight: 44)
     }
 
-    private func numberRow(_ title: String, placeholder: String, text: Binding<String>, label: String) -> some View {
+    private func numberRow(_ title: String, placeholder: String, text: Binding<String>, label: String, focus: Field) -> some View {
         HStack {
             Text(title)
             TextField(placeholder, text: text)
+                .focused($field, equals: focus)
                 .font(.body)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
@@ -167,8 +169,9 @@ struct NewCalloutSheet: View {
         .frame(minHeight: 44)
     }
 
-    private func bpmField(_ placeholder: String, text: Binding<String>, label: String) -> some View {
+    private func bpmField(_ placeholder: String, text: Binding<String>, label: String, focus: Field) -> some View {
         TextField(placeholder, text: text)
+                .focused($field, equals: focus)
             .font(.body)
             .keyboardType(.numberPad)
             .multilineTextAlignment(.center)
