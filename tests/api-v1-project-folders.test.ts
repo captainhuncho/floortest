@@ -73,13 +73,17 @@ test("a new folder lands on the caller's desk and shows in the list with its cou
   const { folder } = await res.json();
   assert.deepEqual(Object.keys(folder).sort(), ["art", "count", "createdAt", "id", "name"]);
   assert.deepEqual([folder.name, folder.count, folder.art], ["Club tools", 0, null]);
-  for (const body of [{ name: "   " }, {}, { name: 5 }, "not json"]) {
+  const odd = await newFolder(token, { name: "a\u0000b\u0007c\u007f" });
+  assert.equal(odd.status, 201, "control characters are dropped, never a server error");
+  assert.equal((await odd.json()).folder.name, "a b c");
+  for (const body of [{ name: "   " }, {}, { name: 5 }, "not json", { name: "\u0000" }, { name: "\u0000\u001f\u007f" }]) {
     const bad = await newFolder(token, body);
     assert.equal(bad.status, 400, JSON.stringify(body));
     assert.deepEqual(await bad.json(), { error: "Give the folder a name." });
   }
   const body = await (await list(token)).json();
-  assert.deepEqual(body.folders.map((f: { id: number }) => f.id), [folder.id]);
+  assert.equal(body.folders.length, 2);
+  assert.ok(body.folders.some((f: { id: number }) => f.id === folder.id));
 });
 
 test("rename and move: into a folder, the list shows it, back out with null", async () => {
