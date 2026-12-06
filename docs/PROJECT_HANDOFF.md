@@ -80,7 +80,7 @@ The owner approved the Ops Metrics release on 4 December. Isolated [PR #883](htt
 
 ## What is live
 
-- **Website (`floortest.app`, `main` at `634ce1f0`):** sending, review, collections, Prepare and downloads, plans by
+- **Website (`floortest.app`, `main` at `728048f1`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
   PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
   ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
@@ -90,11 +90,12 @@ The owner approved the Ops Metrics release on 4 December. Isolated [PR #883](htt
   ClamAV container with held-upload recovery. Customer and Ops sign-in are separate.
 - **App API (`/api/v1`, live):** sign-in and sign-up, Floor numbers, queue with the sender's message, artwork, Played
   out, Prepare (crate status, clear, reply, download), send switch and send guards, Projects (read only), collection
-  covers, settings, profile picture, server-counted Listened, and the plan's display name in `/api/v1/me` (`planName`,
-  #900).
+  covers, settings, profile picture, server-counted Listened, the plan's display name in `/api/v1/me` (`planName`,
+  #900), the share card (`/api/v1/share-card`, #907) and search of the desk's own tracks and contacts
+  (`/api/v1/search`, #910). The four same-desk keys are validated in production (migration 0164, #911).
 - **Native SwiftUI app (`mobile/native-ios/`):** merged on `main`, but it reaches nobody through a store. It runs only
   as an internal build on the owner's devices. Merged: sign-in and two-step sign-in, welcome and sign-up, terms, tab bar
-  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), the new-track banners and counts (#890; a track stays new until played), the bold banner, one-line week summary and link card (#891), Floor re-reads on return and every minute (#899), collections opening in the Collections tab (#903), no Beta tag in the app (#895; the website keeps it), the plan line (#900) and the Open for tracks switch (#892) on Your link, the standard Prepare button with Played it out in the ••• menu (#902), Queue card with swipe
+  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), the new-track banners and counts (#890; a track stays new until played), the bold banner, one-line week summary and link card (#891), Floor re-reads on return and every minute (#899), collections opening in the Collections tab (#903), no Beta tag in the app (#895; the website keeps it), the plan line (#900) and the Open for tracks switch (#892) on Your link, the standard Prepare button with Played it out in the ••• menu (#902), the share card sheet (#908), the Search screen (#909), Queue card with swipe
   and held Undo (#867), Prepare and Send (#848), log-out confirm, Played out read as a status by VoiceOver (#870).
 - **Capacitor wrapper (`mobile/`)** stays as the backup store path. Do not remove it.
 - **SEO foundation (#882, live since 4 Dec):** the `/receive-new-music` page, page descriptions and canonical links on
@@ -103,11 +104,12 @@ The owner approved the Ops Metrics release on 4 December. Isolated [PR #883](htt
   Desk and kept on the owner's word), and an
   Ops search-acquisition section. Merged by the owner on GitHub (`00aa1af4`) without the Desk or a Safety clear; kept
   on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
-- **Last ships:** the native Floor round on 5–6 Dec: link card and week summary (#891), the smoke script and drill
-  record (#896), Floor re-reads (#899), Collection tab (#903), app-only Beta removal (#895), crate button (#902), plan
-  line (#900, red lane), Floor tidy (#901) and the Open for tracks switch (#892, `634ce1f0`, red lane), each on the
-  owner's own "ship it" in the Desk ([report](evidence/2026-12-06-release-891-892-native-floor.md), which also lists
-  #897 and #898). Rollback target `d9f3f032` (for #892). `mobile-next` has `main` merged in (`3c8a7cee`).
+- **Last ships:** 6 Dec: the share card endpoint and hero redraw (#907), the app share sheet (#908), the app search
+  route (#910), the native Search screen (#909) and the same-desk keys migration (#911, `728048f1`, red lane), each on
+  the owner's own "ship it" in the Desk ([report](evidence/2026-12-06-release-907-911.md), which also lists #906 and
+  records the #909 gate slip). Rollback target `948d2815` (for #911). The native changes reach users only with the
+  owner's next TestFlight build. `mobile-next` has `main` merged in (`79129a62`). The round before: the native Floor
+  ([report](evidence/2026-12-06-release-891-892-native-floor.md)).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
 
