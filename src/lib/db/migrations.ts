@@ -2566,4 +2566,14 @@ alter table users add column if not exists waitlist_source text not null default
 update users u set waitlist_joined_at = w.created_at, waitlist_invited_at = w.invited_at, waitlist_source = left(w.source, 200)
   from waitlist w where lower(w.email) = lower(u.email) and u.waitlist_joined_at is null;`,
   },
+  {
+    // Owner, 6 Dec ("1, switch it on"): the same-desk keys from 0105 were added NOT VALID, so they checked new rows
+    // only. Validating them makes the database vouch for every existing row too (a track's sender and callout, an
+    // event's sender, a held reply's sender, all on the same desk). Checks only: no data changes, no drops.
+    id: "0164_validate_same_desk",
+    sql: `alter table tracks validate constraint tracks_sender_same_desk;
+alter table tracks validate constraint tracks_collection_same_desk;
+alter table events validate constraint events_sender_same_desk;
+alter table held_replies validate constraint held_replies_sender_same_desk;`,
+  },
 ];
