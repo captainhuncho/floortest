@@ -145,3 +145,20 @@ test("every desk read joins senders, callouts and tracks on the same desk, and t
   assert.doesNotMatch(review, /"token"|"token_sealed"/, "the receipt token isn't read");
   assert.match(read("src/app/dashboard/actions/desk.ts"), /allow\("send_lookup", String\(u\.actor_id\), LOOKUPS_PER_HOUR, HOUR_MS\)/);
 });
+
+test("the Sent history shows to the account holder only, never to a teammate working on that desk", async () => {
+  const w = await world();
+  const { q } = await import("../src/lib/db");
+  const { sentBy } = await import("../src/lib/sent");
+  // A sends a track to B from their account.
+  const holder = await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", w.a);
+  const asSender = (await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, created_at, account_id) VALUES (?, ?, 'A sends', ?, ?) RETURNING id", w.b, holder!.email, T0, w.a))!.id;
+  const sent = (await q.get<{ id: number }>(
+    "INSERT INTO tracks (user_id, sender_id, token, title, artist, original_name, mime, size, created_at, file_key) VALUES (?, ?, 'tok-scope-sent', 'Holder send', 'A', 't.wav', 'audio/wav', 1, ?, 'k') RETURNING id",
+    w.b, asSender, T0,
+  ))!.id;
+  const desk = { id: w.a, email: holder!.email, email_verified_at: T0 };
+  assert.deepEqual((await sentBy({ ...desk, actor_id: w.a })).map((r) => r.id), [sent], "the holder sees their send");
+  await q.run("UPDATE account_members SET role = 'admin' WHERE account_id = ? AND user_id = ?", w.a, w.both);
+  assert.deepEqual(await sentBy({ ...desk, actor_id: w.both }), [], "an admin teammate on the holder's desk sees none");
+});

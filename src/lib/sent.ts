@@ -11,7 +11,9 @@ export type SentRow = {
  * neither is when a file left the desk: Not for me files leave after 30 days and undecided ones after 90, so the removal
  * date would give the decision away. A track nobody played shows as not listened to once the 90 days are up (plans.ts).
  */
-export function sentBy(user: Pick<User, "id" | "email" | "email_verified_at">) {
+export async function sentBy(user: Pick<User, "id" | "actor_id" | "email" | "email_verified_at">): Promise<SentRow[]> {
+  // The account holder's own history only (owner, 6 Dec): a teammate switched onto the desk sees none of it.
+  if (user.actor_id !== user.id) return [];
   return q.all<SentRow>(
     `SELECT t.id, t.token_sealed, t.title, t.artist, t.created_at, t.played_at, t.downloaded_at, t.replied_at, t.played_out_at, u.name AS receiver, u.handle
      FROM tracks t JOIN senders s ON s.id = t.sender_id JOIN users u ON u.id = t.user_id
