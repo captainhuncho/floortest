@@ -212,6 +212,11 @@ actor APIClient {
         return list.collections
     }
 
+    /// Your projects (GET /api/v1/projects). Read-only.
+    func projects(token: String) async throws -> ProjectsPage {
+        try await send("/api/v1/projects", method: "GET", body: Optional<String>.none, token: token)
+    }
+
     /// One of your collections and its tracks (GET /api/v1/collections/[id]). Read-only.
     func collection(id: Int, token: String) async throws -> CollectionDetail {
         try await send("/api/v1/collections/\(id)", method: "GET", body: Optional<String>.none, token: token)

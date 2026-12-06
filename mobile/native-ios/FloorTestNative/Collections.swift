@@ -130,10 +130,83 @@ enum CollectionsWebsite {
     }
 }
 
-/// "Create a callout" shows on the empty Callouts tab but stays disabled until the app can make one (board #366).
-enum CollectionsCreate {
-    static let enabled = false
+/// One project (GET /api/v1/projects): a playlist of the desk's own tracks.
+struct ProjectSummary: Decodable, Identifiable, Hashable, Sendable {
+    let id: Int
+    let name: String
+    let tracks: Int
+    /// Seconds, all its tracks together.
+    let duration: Double
+    let createdAt: Double
+    /// The project's own cover link, or nil.
+    let art: String?
+
+    var initials: String {
+        let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        let letters = words.count >= 2 ? words.prefix(2).compactMap(\.first).map(String.init).joined() : String(words.first?.prefix(2) ?? "")
+        return letters.uppercased()
+    }
+
+    /// "14 tracks · 1 h 32 min", the length left out while there are no tracks.
+    var note: String {
+        let count = "\(tracks) \(tracks == 1 ? "track" : "tracks")"
+        guard tracks > 0, duration >= 60 else { return count }
+        let minutes = Int(duration / 60)
+        let length = minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
+        return "\(count) · \(length)"
+    }
 }
+
+/// Your projects, newest first, and whether you may make one. `canCreate` arrives with board #369; until then it's
+/// absent and read as false.
+struct ProjectsPage: Decodable, Sendable {
+    let projects: [ProjectSummary]
+    var canCreate: Bool? = nil
+
+    var sorted: [ProjectSummary] { projects.sorted { $0.createdAt > $1.createdAt } }
+}
+
+/// What the centred + Add offers on each tab, with the website's words. An item shows only once the app can do it,
+/// and + Add hides when its menu would be empty.
+enum CollectionsAddItem: String, CaseIterable, Identifiable, Sendable {
+    case callout = "Callout"
+    case project = "Project"
+    case importAudio = "Import"
+
+    var id: String { rawValue }
+
+    var line: String {
+        switch self {
+        case .callout: "A playlist people send tracks into"
+        case .project: "A playlist of your own tracks"
+        case .importAudio: "Bring in tracks from your files"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .callout: "dot.radiowaves.left.and.right"
+        case .project: "music.note.list"
+        case .importAudio: "square.and.arrow.down"
+        }
+    }
+
+    /// The items for one tab, given what the app and the person can do.
+    static func items(callouts: Bool, canCreateCallout: Bool, canCreateProject: Bool, canImport: Bool) -> [CollectionsAddItem] {
+        callouts
+            ? (canCreateCallout ? [.callout] : [])
+            : (canImport ? [.importAudio] : []) + (canCreateProject ? [.project] : [])
+    }
+}
+
+/// The app's own switches for what it can make: each turns on when its server route ships and its sheet is built
+/// (callouts #366, projects #369, Import later).
+enum CollectionsAbilities {
+    static let createCallout = false
+    static let createProject = false
+    static let importAudio = false
+}
+
 
 /// Whether the person's own link takes tracks (GET /api/v1/settings/receiving). Other fields in the answer are ignored.
 struct LinkReceiving: Decodable, Equatable, Sendable {

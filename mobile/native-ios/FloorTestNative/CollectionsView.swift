@@ -3,7 +3,7 @@ import UIKit
 
 /// Your collections as a grid of sleeves: the square cover, then the status, name and one note under it. Tap a card
 /// to open it, tap its play button to hear the newest track. Callouts and Projects sit behind the website's boxed
-/// switch; Projects aren't in the app yet. Callouts are still made on the website (board #366).
+/// switch. A centred + Add appears once a tab has something in it and the app can make more (#366, #369).
 struct CollectionsView: View {
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
@@ -20,6 +20,8 @@ struct CollectionsView: View {
     @State private var started: (collection: Int, track: Int)?
     @State private var loadingPlay: Int?
     @State private var playError: String?
+    @State private var projects: ProjectsPage?
+    @State private var projectsFailed = false
 
     var body: some View {
         GeometryReader { geo in
@@ -32,17 +34,15 @@ struct CollectionsView: View {
                     }
                     switch tab {
                     case .callouts: callouts(grid)
-                    case .projects:
-                        CollectionsEmpty(
-                            title: "Projects aren't in the app yet",
-                            message: "Your projects, the tracks you keep together, are on the website for now.",
-                            action: ("Open the website", true, openWebsite)
-                        )
+                    case .projects: projectsTab(grid)
                     }
                 }
                 .padding(.horizontal, grid.gutter)
-                .padding(.vertical, 8)
+                .padding(.top, 8)
+                // Room under the last row, so + Add never covers it.
+                .padding(.bottom, addItems.isEmpty ? 8 : 88)
             }
+            .overlay(alignment: .bottom) { addButton }
         }
         .background(Color.boothBlack)
         .navigationTitle("Collections")
@@ -100,8 +100,8 @@ struct CollectionsView: View {
                 CollectionsEmpty(
                     title: "Start your first callout",
                     message: "A callout gathers the tracks your link brings in, for a set time.",
-                    action: ("Create a callout", CollectionsCreate.enabled, {}),
-                    footer: CollectionsCreate.enabled ? nil : ("Make one on the website for now", openWebsite)
+                    action: ("Create a callout", CollectionsAbilities.createCallout, {}),
+                    footer: CollectionsAbilities.createCallout ? nil : ("Make one on the website for now", openWebsite)
                 )
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
@@ -132,6 +132,83 @@ struct CollectionsView: View {
         }
     }
 
+    // MARK: Projects
+
+    @ViewBuilder private func projectsTab(_ grid: CollectionsGrid) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: grid.gap, alignment: .top), count: grid.columns)
+        let maxWidth = grid.columns == 1 ? CollectionsGrid.singleColumnMax : .infinity
+        if let projects {
+            if projects.projects.isEmpty {
+                CollectionsEmpty(
+                    title: "Start your first project",
+                    message: "A playlist of your own tracks, for a set, a show or a mood.",
+                    action: ("Create a project", canCreateProject, { add(.project) }),
+                    footer: canCreateProject ? nil : ("Make one on the website for now", openWebsite)
+                )
+            } else {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
+                    ForEach(projects.sorted) { ProjectCard(project: $0) }
+                }
+                .frame(maxWidth: maxWidth, alignment: .leading)
+                // A project's own page isn't in the app yet, so the tiles don't open; this says where they do.
+                Button("Open a project on the website", action: openWebsite)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.mute)
+                    .frame(minHeight: 44)
+            }
+        } else if projectsFailed {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Your projects couldn't load. Check your connection and try again.")
+                    .foregroundStyle(Color.mute)
+                Button("Try again") { Task { await load() } }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
+            }
+        } else {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
+                ForEach(0..<4, id: \.self) { _ in SleeveSkeleton() }
+            }
+            .frame(maxWidth: maxWidth, alignment: .leading)
+        }
+    }
+
+    // MARK: + Add
+
+    private var canCreateCallout: Bool { CollectionsAbilities.createCallout }
+    private var canCreateProject: Bool { CollectionsAbilities.createProject && projects?.canCreate == true }
+
+    private var addItems: [CollectionsAddItem] {
+        // Only once the tab has something in it: an empty tab has its own create page.
+        let filled = tab == .callouts ? collections?.isEmpty == false : projects?.projects.isEmpty == false
+        guard filled else { return [] }
+        return CollectionsAddItem.items(callouts: tab == .callouts, canCreateCallout: canCreateCallout,
+                                        canCreateProject: canCreateProject, canImport: CollectionsAbilities.importAudio)
+    }
+
+    /// The centred pill (owner's reference, 6 Dec), opening a menu of what this tab can make.
+    @ViewBuilder private var addButton: some View {
+        if !addItems.isEmpty {
+            Menu {
+                ForEach(addItems) { item in
+                    Button { add(item) } label: { Label(item.rawValue, systemImage: item.symbol) }
+                        .accessibilityHint(item.line)
+                }
+            } label: {
+                Label("Add", systemImage: "plus")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.onPrimary)
+                    .padding(.horizontal, 28)
+                    .frame(minHeight: 52)
+                    .background(Capsule().fill(Color.primary))
+                    .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            }
+            .padding(.bottom, 16)
+            .accessibilityLabel("Add")
+        }
+    }
+
+    /// Each item's sheet arrives with its server route; until then nothing here is reachable (its switch is off).
+    private func add(_ item: CollectionsAddItem) { openWebsite() }
+
     // MARK: Loading and playing
 
     private func load() async {
@@ -142,6 +219,12 @@ struct CollectionsView: View {
             if collections == nil { failed = true }
         }
         queue = (try? await session.access { try await APIClient.shared.queue(token: $0) }) ?? queue
+        do {
+            projects = try await session.access { try await APIClient.shared.projects(token: $0) }
+            projectsFailed = false
+        } catch {
+            if projects == nil { projectsFailed = true }
+        }
     }
 
     private func isPlaying(_ c: CollectionSummary) -> Bool {
@@ -365,6 +448,59 @@ private struct SleeveFace: View {
 
     private func load(side: CGFloat) async {
         guard let url = coverURL else { cover = nil; return }
+        guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
+              !Task.isCancelled
+        else { return }
+        cover = QueueArtLoader.image(data, side: side, scale: displayScale)
+    }
+}
+
+/// One project: its cover or initials on the sleeve, then the name and "14 tracks · 1 h 32 min".
+private struct ProjectCard: View {
+    let project: ProjectSummary
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var cover: UIImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Color.boothRaised
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    GeometryReader { geo in
+                        ZStack {
+                            if let cover {
+                                Image(uiImage: cover).resizable().scaledToFill()
+                                    .frame(width: geo.size.width, height: geo.size.height).clipped()
+                            } else {
+                                Text(project.initials)
+                                    .font(.system(size: 34, weight: .semibold))
+                                    .foregroundStyle(Color.faint)
+                                    .minimumScaleFactor(0.5)
+                            }
+                        }
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .task(id: project.art) { await load(side: geo.size.width) }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(project.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.bone)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(project.note).font(.readout(.caption)).foregroundStyle(Color.faint)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(project.name), \(project.note)")
+    }
+
+    private func load(side: CGFloat) async {
+        guard let url = APIClient.shared.artURL(project.art) else { cover = nil; return }
         guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
               !Task.isCancelled
         else { return }

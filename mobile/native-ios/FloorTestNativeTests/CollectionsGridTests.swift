@@ -57,7 +57,37 @@ final class CollectionsGridTests: XCTestCase {
         XCTAssertEqual(CollectionsWebsite.url(host: nil).host, "floortest.app")
     }
 
-    func testCreateStaysOffUntilTheAppCanMakeACallout() {
-        XCTAssertFalse(CollectionsCreate.enabled)
+    func testNothingToMakeUntilTheAppCan() {
+        XCTAssertFalse(CollectionsAbilities.createCallout)
+        XCTAssertFalse(CollectionsAbilities.createProject)
+        XCTAssertFalse(CollectionsAbilities.importAudio)
+    }
+
+    func testAddMenuOffersOnlyWhatTheAppCanDo() {
+        XCTAssertEqual(CollectionsAddItem.items(callouts: true, canCreateCallout: true, canCreateProject: true, canImport: true), [.callout])
+        XCTAssertEqual(CollectionsAddItem.items(callouts: true, canCreateCallout: false, canCreateProject: true, canImport: true), [])
+        XCTAssertEqual(CollectionsAddItem.items(callouts: false, canCreateCallout: true, canCreateProject: true, canImport: true), [.importAudio, .project])
+        XCTAssertEqual(CollectionsAddItem.items(callouts: false, canCreateCallout: true, canCreateProject: true, canImport: false), [.project])
+        XCTAssertEqual(CollectionsAddItem.project.line, "A playlist of your own tracks")
+    }
+
+    func testProjectNoteAndInitials() {
+        func p(_ name: String, _ tracks: Int, _ seconds: Double) -> ProjectSummary {
+            ProjectSummary(id: 1, name: name, tracks: tracks, duration: seconds, createdAt: 0, art: nil)
+        }
+        XCTAssertEqual(p("Warehouse set", 14, 5520).note, "14 tracks · 1 h 32 min")
+        XCTAssertEqual(p("Sunday", 6, 2280).note, "6 tracks · 38 min")
+        XCTAssertEqual(p("Keepers", 1, 30).note, "1 track")
+        XCTAssertEqual(p("Empty", 0, 0).note, "0 tracks")
+        XCTAssertEqual(p("Warehouse set", 1, 0).initials, "WS")
+    }
+
+    func testProjectsPageReadsOldAndNewShapesNewestFirst() throws {
+        let old = #"{"projects":[{"id":1,"name":"A","tracks":0,"duration":0,"createdAt":1,"art":null},{"id":2,"name":"B","tracks":3,"duration":200,"createdAt":5,"art":"/api/v1/projects/2/art?v=x"}],"loose":2,"used":3,"limit":20}"#
+        let page = try JSONDecoder().decode(ProjectsPage.self, from: Data(old.utf8))
+        XCTAssertNil(page.canCreate)
+        XCTAssertEqual(page.sorted.map(\.id), [2, 1])
+        let new = #"{"projects":[],"canCreate":true,"maxProjects":100}"#
+        XCTAssertEqual(try JSONDecoder().decode(ProjectsPage.self, from: Data(new.utf8)).canCreate, true)
     }
 }
