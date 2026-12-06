@@ -239,6 +239,14 @@ actor APIClient {
         return result.first
     }
 
+    /// Tracks and contacts matching the words typed on the Search screen (GET /api/v1/search).
+    func search(_ query: String, token: String) async throws -> SearchResults {
+        try await send(
+            "/api/v1/search", method: "GET", body: Optional<String>.none, token: token,
+            timeout: SearchQuery.timeout, percentEncodedQuery: SearchQuery.percentEncodedQuery(query)
+        )
+    }
+
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
 
@@ -466,9 +474,12 @@ actor APIClient {
         body: Body?,
         token: String?,
         signedOutOn401: Bool? = nil,
-        timeout: TimeInterval = 30
+        timeout: TimeInterval = 30,
+        percentEncodedQuery: String? = nil
     ) async throws -> Response {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
+        parts.percentEncodedQuery = percentEncodedQuery
+        var request = URLRequest(url: parts.url!)
         request.httpMethod = method
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -1649,4 +1660,104 @@ enum ShareCardRequest {
         case .callout(_, let name): "Sending me music for \(name)? Send the track here: \(link). You'll know when I've listened."
         }
     }
+}
+
+// MARK: Search
+
+/// What the Search screen gets back (GET /api/v1/search): up to 6 tracks then up to 4 contacts, already in order.
+/// `query` is the words searched, trimmed and lower-cased, so a late answer to older typing can be told apart.
+struct SearchResults: Decodable, Equatable {
+    /// One result as the server sends it; `title` and `detail` are already worded for the row.
+    struct Item: Decodable, Identifiable, Equatable {
+        let kind: String
+        let id: Int
+        let title: String
+        let detail: String
+
+        /// Enough of a track for the shared player; the audio link is asked for when it plays.
+        var floorTrack: FloorTrack {
+            FloorTrack(id: id, title: title, artist: "", genre: "", bpm: nil, duration: nil, setsOk: false,
+                       createdAt: 0, sender: detail, collection: nil, audio: "/api/v1/tracks/\(id)/audio")
+        }
+    }
+
+    let query: String
+    let results: [Item]
+
+    var tracks: [Item] { results.filter { $0.kind == "track" } }
+    /// Text only: contacts don't open anything yet (the contacts screen is parked).
+    var contacts: [Item] { results.filter { $0.kind == "contact" } }
+    /// Kinds this app doesn't know are left out, so "empty" means nothing it can show.
+    var isEmpty: Bool { tracks.isEmpty && contacts.isEmpty }
+
+    /// True when this answer is for the words now in the field (replies to older typing are dropped).
+    func answers(_ fieldText: String) -> Bool {
+        query == fieldText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
+/// The chips under the search field (owner's reference, 6 Dec): all results, or one section only.
+enum SearchScope: String, CaseIterable, Identifiable {
+    case all = "All", tracks = "Tracks", contacts = "Contacts"
+    var id: String { rawValue }
+
+    func tracks(_ results: SearchResults) -> [SearchResults.Item] { self == .contacts ? [] : results.tracks }
+    func contacts(_ results: SearchResults) -> [SearchResults.Item] { self == .tracks ? [] : results.contacts }
+}
+
+/// The Search screen's rules, kept out of the view so they can be tested (design spec, 6 Dec).
+enum SearchQuery {
+    /// Fewer letters than this ask nothing of the server.
+    static let minimumLength = 2
+    /// Wait after the last keystroke before asking (search-as-you-type is the one place a debounce is allowed).
+    static let debounceNanoseconds: UInt64 = 300_000_000
+    static let timeout: TimeInterval = 15
+    /// The server refuses more than this after trimming ("Search is too long."), so the field stops here.
+    static let maximumLength = 100
+
+    /// The field text, cut to the longest search the server takes.
+    static func capped(_ text: String) -> String { String(text.prefix(maximumLength)) }
+
+    /// The words when a search fails: the server's own (busy, too many, too long) when it sent some, otherwise the
+    /// connection wording.
+    static func failureWords(_ error: Error) -> String {
+        if case FloorTestError.message(let words) = error, !words.isEmpty, words != FloorTestError.noWords { return words }
+        return "Search didn't load. Check your connection and try again."
+    }
+
+    /// The words to send, trimmed; nil when too short to search.
+    static func cleaned(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count >= minimumLength ? trimmed : nil
+    }
+
+    /// `q=` with everything but letters, digits and -._~ escaped, so "+" and "&" reach the server as typed.
+    static func percentEncodedQuery(_ query: String) -> String {
+        // ASCII only: CharacterSet.alphanumerics would leave "é" raw, and URLComponents refuses a raw "é".
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        return "q=" + (query.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+    }
+
+    /// Read out when results land.
+    static func announcement(_ results: SearchResults) -> String {
+        if results.isEmpty { return "No results" }
+        func count(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
+        return "\(count(results.tracks.count, "track")), \(count(results.contacts.count, "contact"))"
+    }
+
+    /// Where the typed words appear in a row's text, case and accents ignored, so they can be shown in bold.
+    static func matches(of query: String, in text: String) -> [Range<String.Index>] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        var found: [Range<String.Index>] = []
+        var from = text.startIndex
+        while from < text.endIndex,
+              let hit = text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
+            found.append(hit)
+            from = hit.upperBound
+        }
+        return found
+    }
+
+    static func noResults(_ query: String) -> String { "No tracks or contacts match \u{201C}\(query)\u{201D}." }
 }
