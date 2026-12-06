@@ -117,7 +117,8 @@ export async function getFolder(desk: Pick<User, "id" | "actor_id">, id: number)
 }
 
 const folderName = (raw: string) => {
-  const name = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+  // Control characters (NUL above all, which Postgres refuses) never reach a name.
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
   if (!name) throw new IntakeError("Give the project a name.", 400);
   return name;
 };
@@ -125,10 +126,13 @@ const folderName = (raw: string) => {
 /** A new project; its id. */
 export async function createFolder(desk: Pick<User, "id" | "actor_id">, raw: string) {
   const name = folderName(raw);
-  return asPerson(desk.actor_id, async () => {
-    if ((await q.count("SELECT COUNT(*) AS n FROM library_folders WHERE user_id = ?", desk.id)) >= MAX_FOLDERS) throw new IntakeError(`You can have up to ${MAX_FOLDERS} projects.`, 409);
-    return Number((await q.get<{ id: number }>("INSERT INTO library_folders (user_id, name, created_at) VALUES (?,?,?) RETURNING id", desk.id, name, now()))!.id);
-  });
+  // One desk's new projects are made one at a time (a lock on that desk), so two at once can't both pass the cap.
+  return asPerson(desk.actor_id, () => q.tx(async (db) => {
+    await db.get("SELECT pg_advisory_xact_lock(hashtext(?))", `library_folders:${desk.id}`);
+    const n = Number((await db.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM library_folders WHERE user_id = ?", desk.id))?.n ?? 0);
+    if (n >= MAX_FOLDERS) throw new IntakeError(`You can have up to ${MAX_FOLDERS} projects.`, 409);
+    return Number((await db.get<{ id: number }>("INSERT INTO library_folders (user_id, name, created_at) VALUES (?,?,?) RETURNING id", desk.id, name, now()))!.id);
+  }));
 }
 
 /** Renames a project. False when it isn't theirs. */

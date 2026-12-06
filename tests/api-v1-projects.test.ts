@@ -92,7 +92,7 @@ test("the list: own projects with counts, length and cover links, loose tracks, 
   const raw = await res.text();
   assert.ok(!raw.includes("folder-art/") && !raw.includes("audio/") && !raw.includes("B secret"), "no storage keys, nothing of B's");
   const body = JSON.parse(raw);
-  assert.deepEqual(Object.keys(body).sort(), ["limit", "loose", "projects", "used"]);
+  assert.deepEqual(Object.keys(body).sort(), ["canCreate", "limit", "loose", "maxProjects", "projects", "used"]);
   assert.equal(body.loose, 1);
   assert.equal(body.used, 3);
   assert.ok(body.limit > 0);
@@ -209,7 +209,9 @@ test("signed out 401, Terms not ticked 403 on every route; no write methods", as
     assert.equal((await getAudio(token, String(t.id))).status, want);
   }
   const r = await routes();
-  for (const mod of [r.list, r.tracks, r.art, r.audio]) assert.deepEqual(Object.keys(mod).filter((k) => /^(POST|PUT|PATCH|DELETE)$/.test(k)), []);
+  // The list takes POST to make a project (board #369, tested in api-v1-project-create); everything else stays read-only.
+  for (const mod of [r.tracks, r.art, r.audio]) assert.deepEqual(Object.keys(mod).filter((k) => /^(POST|PUT|PATCH|DELETE)$/.test(k)), []);
+  assert.deepEqual(Object.keys(r.list).filter((k) => /^(POST|PUT|PATCH|DELETE)$/.test(k)), ["POST"]);
 });
 
 test("each route has its own hourly cap", async () => {
