@@ -58,8 +58,6 @@ final class CollectionsGridTests: XCTestCase {
     }
 
     func testNothingToMakeUntilTheAppCan() {
-        XCTAssertFalse(CollectionsAbilities.createCallout)
-        XCTAssertFalse(CollectionsAbilities.createProject)
         XCTAssertFalse(CollectionsAbilities.importAudio)
     }
 

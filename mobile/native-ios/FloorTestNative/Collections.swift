@@ -199,12 +199,27 @@ enum CollectionsAddItem: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The app's own switches for what it can make: each turns on when its server route ships and its sheet is built
-/// (callouts #366, projects #369, Import later).
+/// Import from the phone waits for its upload route (board #376). Making callouts and projects is read from the
+/// routes themselves (`canCreate` on GET /api/v1/collections and GET /api/v1/projects).
 enum CollectionsAbilities {
-    static let createCallout = false
-    static let createProject = false
     static let importAudio = false
+}
+
+/// GET /api/v1/collections: the callouts, plus whether this person may make one. An older server sends no
+/// `canCreate`, which means no.
+struct CollectionsPage: Decodable, Sendable {
+    let collections: [CollectionSummary]
+    var canCreate: Bool? = nil
+}
+
+/// A new callout's or project's name, as the website takes it: trimmed, 1 to 60 characters.
+enum NewCollectionName {
+    static let maxLength = 60
+
+    static func valid(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (1...maxLength).contains(name.count) ? name : nil
+    }
 }
 
 

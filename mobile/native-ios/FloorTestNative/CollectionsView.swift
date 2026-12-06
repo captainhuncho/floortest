@@ -23,6 +23,10 @@ struct CollectionsView: View {
     @State private var playError: String?
     @State private var projects: ProjectsPage?
     @State private var projectsFailed = false
+    /// What the collections route says this person may make (nil until it answers, or from an older server).
+    @State private var calloutsCanCreate: Bool?
+    /// The create sheet open from + Add or an empty tab.
+    @State private var making: CollectionsAddItem?
 
     var body: some View {
         GeometryReader { geo in
@@ -61,6 +65,14 @@ struct CollectionsView: View {
         .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0) }
+        .sheet(item: $making) { item in
+            NewCollectionSheet(item: item) { made in
+                making = nil
+                tab = made
+                Task { await load() }
+            }
+            .presentationDetents([.medium])
+        }
         .refreshable { await load() }
         .task { if collections == nil { await load() } }
         // Coming back re-reads the counts, so a track played meanwhile stops being new.
@@ -111,8 +123,8 @@ struct CollectionsView: View {
                 CollectionsEmpty(
                     title: "Start your first callout",
                     message: "A callout gathers the tracks your link brings in, for a set time.",
-                    action: ("Create a callout", CollectionsAbilities.createCallout, {}),
-                    footer: CollectionsAbilities.createCallout ? nil : ("Make one on the website for now", openWebsite)
+                    action: ("Create a callout", canCreateCallout, { add(.callout) }),
+                    footer: canCreateCallout ? nil : ("Make one on the website for now", openWebsite)
                 )
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
@@ -184,8 +196,8 @@ struct CollectionsView: View {
 
     // MARK: + Add
 
-    private var canCreateCallout: Bool { CollectionsAbilities.createCallout }
-    private var canCreateProject: Bool { CollectionsAbilities.createProject && projects?.canCreate == true }
+    private var canCreateCallout: Bool { calloutsCanCreate == true }
+    private var canCreateProject: Bool { projects?.canCreate == true }
 
     private var addItems: [CollectionsAddItem] {
         // Only once the tab has something in it: an empty tab has its own create page.
@@ -217,14 +229,18 @@ struct CollectionsView: View {
         }
     }
 
-    /// Each item's sheet arrives with its server route; until then nothing here is reachable (its switch is off).
-    private func add(_ item: CollectionsAddItem) { openWebsite() }
+    /// Callout and Project open the app's own sheet; Import isn't offered until its route exists.
+    private func add(_ item: CollectionsAddItem) {
+        if item == .importAudio { openWebsite() } else { making = item }
+    }
 
     // MARK: Loading and playing
 
     private func load() async {
         do {
-            collections = try await session.access { try await APIClient.shared.collections(token: $0) }
+            let page = try await session.access { try await APIClient.shared.collectionsPage(token: $0) }
+            collections = page.collections
+            calloutsCanCreate = page.canCreate
             failed = false
         } catch {
             if collections == nil { failed = true }
@@ -575,5 +591,75 @@ struct CollectionSkeletonRow: View {
         }
         .padding(.vertical, 6)
         .accessibilityHidden(true)
+    }
+}
+
+/// Name a new callout or project, as the website asks for it. A callout can start taking tracks at once; its other
+/// settings come later on its own page. The server's own words show if it says no.
+private struct NewCollectionSheet: View {
+    let item: CollectionsAddItem
+    let onMade: (CollectionsTab) -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var receiving = true
+    @State private var saving = false
+    @State private var problem: String?
+    @FocusState private var focused: Bool
+
+    private var isCallout: Bool { item == .callout }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(isCallout ? "Callout name" : "Project name", text: $name)
+                        .font(.body)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await save() } }
+                        .onChange(of: name) { new in
+                            if new.count > NewCollectionName.maxLength { name = String(new.prefix(NewCollectionName.maxLength)) }
+                        }
+                } footer: {
+                    Text(isCallout ? "You can set the dates, genres and the rest after." : "Add tracks to it on the website for now.")
+                }
+                if isCallout {
+                    Toggle("Open for tracks now", isOn: $receiving)
+                }
+                if let problem {
+                    Text(problem).foregroundStyle(Color.danger)
+                }
+            }
+            .navigationTitle(isCallout ? "New callout" : "New project")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving { ProgressView() } else {
+                        Button("Create") { Task { await save() } }
+                            .disabled(NewCollectionName.valid(name) == nil)
+                    }
+                }
+            }
+        }
+        .onAppear { focused = true }
+    }
+
+    private func save() async {
+        guard !saving, let clean = NewCollectionName.valid(name) else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            if isCallout {
+                _ = try await session.access { try await APIClient.shared.createCallout(name: clean, receiving: receiving, token: $0) }
+                onMade(.callouts)
+            } else {
+                _ = try await session.access { try await APIClient.shared.createProject(name: clean, token: $0) }
+                onMade(.projects)
+            }
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 }
