@@ -125,4 +125,8 @@ final class ShareCardSaveTests: XCTestCase {
     func testFailedSaveNeverSaysSaved() {
         XCTAssertEqual(ShareCardRequest.saveWords(allowed: true, saved: false), "Couldn't save the card. Try again.")
     }
+
+    func testCaptionCopiedSaysWhatToDo() {
+        XCTAssertEqual(ShareCardRequest.captionCopied, "Caption copied. Paste it with the card.")
+    }
 }

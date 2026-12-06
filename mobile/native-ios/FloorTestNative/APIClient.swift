@@ -1649,6 +1649,9 @@ enum ShareCardRequest {
         return URL(string: "whatsapp://send?text=" + encoded)
     }
 
+    /// What More says when the caption went to the clipboard, so it never happens silently.
+    static let captionCopied = "Caption copied. Paste it with the card."
+
     static func linkCaption(_ link: String) -> String {
         "Send me your track here: \(link). You'll know when I've listened."
     }
