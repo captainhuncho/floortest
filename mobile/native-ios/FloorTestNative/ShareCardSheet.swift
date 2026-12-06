@@ -22,10 +22,13 @@ struct ShareCardSheet: View {
     @State private var status: String?
     @State private var pill: Pill?
     @State private var composing = false
+    /// What More hands to the system share sheet: the card picture alone, or the plain link.
+    @State private var sharing: SharedItem?
 
     private struct Key: Hashable { let target: ShareTarget; let format: CardFormat; let theme: CardTheme }
     private struct Card { let image: UIImage; let data: Data }
     private struct Pill: Equatable { var id = UUID(); let words: String }
+    private struct SharedItem: Identifiable { let id = UUID(); let item: Any; let copiedCaption: Bool }
 
     private var format: CardFormat { CardFormat(rawValue: formatRaw) ?? .story }
     private var theme: CardTheme { CardTheme(rawValue: themeRaw) ?? .night }
@@ -66,6 +69,16 @@ struct ShareCardSheet: View {
         .modifier(SheetCorners())
         .sheet(isPresented: $composing) {
             MessageComposer(body: caption, png: card?.data) { composing = false }.ignoresSafeArea()
+        }
+        .sheet(item: $sharing) { shared in
+            ActivitySheet(items: [shared.item]) { completed in
+                sharing = nil
+                if completed { onShared() }
+                // Said again once the sheet is gone, so it's seen even if the share sheet covered it.
+                if shared.copiedCaption { show(ShareCardRequest.captionCopied) }
+            }
+            .presentationDetents([.medium, .large])
+            .ignoresSafeArea()
         }
         .onAppear {
             guard targets.isEmpty else { return }
@@ -216,19 +229,12 @@ struct ShareCardSheet: View {
         more
     }
 
-    /// The system share sheet: the card with its words, or the plain link with them when there's no card.
-    @ViewBuilder private var more: some View {
-        Group {
-            if let card {
-                let image = Image(uiImage: card.image)
-                ShareLink(item: image, message: Text(verbatim: caption),
-                          preview: SharePreview(Self.name(selected), image: image)) { RoundLabel(symbol: "ellipsis", title: "More") }
-            } else {
-                ShareLink(item: link, message: Text(verbatim: caption)) { RoundLabel(symbol: "ellipsis", title: "More") }
-            }
-        }
-        .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture().onEnded { onShared() })
+    /// The system share sheet with the card picture alone, so every app that takes a picture lists itself
+    /// (Instagram, TikTok, X, Snapchat and the rest drop out when text rides along). The caption goes to the
+    /// clipboard, and the pill says so. With no card it shares the plain link.
+    private var more: some View {
+        RoundAction(symbol: "ellipsis", title: "More") { shareMore() }
+            .accessibilityHint(card == nil ? "Shares your link" : "Shares the card. The caption is copied to paste with it.")
     }
 
     @ViewBuilder private var pillView: some View {
@@ -292,6 +298,18 @@ struct ShareCardSheet: View {
         UIPasteboard.general.url = link
         show("Copied")
         onShared()
+    }
+
+    /// The card goes out as a picture (a UIImage) and nothing else: no text, title or link rides along, which is
+    /// what makes Instagram say "Content currently unavailable".
+    private func shareMore() {
+        guard let card else {
+            sharing = SharedItem(item: link, copiedCaption: false)
+            return
+        }
+        UIPasteboard.general.string = caption
+        show(ShareCardRequest.captionCopied)
+        sharing = SharedItem(item: card.image, copiedCaption: true)
     }
 
     private func message() {
@@ -445,4 +463,18 @@ private struct Shimmer: ViewModifier {
                 withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
             }
     }
+}
+
+/// UIKit's share sheet, for sharing a file on its own (SwiftUI's ShareLink always offers its text too).
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let items: [Any]
+    let done: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, _ in done(completed) }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
