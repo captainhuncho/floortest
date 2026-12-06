@@ -29,6 +29,8 @@ struct FloorStats: Decodable, Equatable, Sendable {
 
 /// The Floor's words, kept out of the view so they can be tested (floor-queue-spec.md, 29 Nov).
 enum FloorHome {
+    /// How often an open Floor re-reads itself in the background (owner, 5 Dec: every 60 seconds; live push later).
+    static let quietRefreshSeconds: Double = 60
     /// The website's hour bands (src/app/dashboard/floor/page.tsx).
     static func dayPart(hour: Int) -> String {
         hour < 5 ? "Late night" : hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening"
