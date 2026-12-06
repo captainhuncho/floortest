@@ -67,6 +67,23 @@ final class SearchQueryTests: XCTestCase {
         XCTAssertEqual(SearchQuery.noResults("dub"), "No tracks or contacts match \u{201C}dub\u{201D}.")
     }
 
+    func testMatchesFindTypedWordsIgnoringCaseAndAccents() {
+        let text = "Kojo Tetteh - Night Market"
+        XCTAssertEqual(SearchQuery.matches(of: "KOJO", in: text).map { String(text[$0]) }, ["Kojo"])
+        XCTAssertEqual(SearchQuery.matches(of: "e", in: "Tetteh").count, 2)
+        XCTAssertEqual(SearchQuery.matches(of: "beyonce", in: "Beyoncé").count, 1)
+        XCTAssertTrue(SearchQuery.matches(of: "nigth", in: text).isEmpty)
+        XCTAssertTrue(SearchQuery.matches(of: "  ", in: text).isEmpty)
+    }
+
+    func testScopeNarrowsToOneSection() {
+        let found = SearchResults(query: "k", results: [item("track", 1), item("contact", 2)])
+        XCTAssertEqual(SearchScope.all.tracks(found).count, 1)
+        XCTAssertEqual(SearchScope.all.contacts(found).count, 1)
+        XCTAssertTrue(SearchScope.tracks.contacts(found).isEmpty)
+        XCTAssertTrue(SearchScope.contacts.tracks(found).isEmpty)
+    }
+
     private func item(_ kind: String, _ id: Int) -> SearchResults.Item {
         SearchResults.Item(kind: kind, id: id, title: "T\(id)", detail: "from S")
     }

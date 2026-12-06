@@ -1,12 +1,17 @@
 import SwiftUI
 
-/// Search, from the magnifier at the top right of every tab: tracks and contacts as you type (design spec, 6 Dec).
+/// Search, from the magnifier at the top right of every tab. It opens full screen over the tabs and follows the owner's
+/// reference (6 Dec, Mobbin "[untitled] Searching library"): a back arrow and the field in one row, the keyboard up,
+/// All / Tracks / Contacts chips, then one plain list with the typed words in bold.
 /// A track plays in the shared player (the app has no track page); contacts are text only while their screen is parked.
 /// Only an answer for the words now in the field is shown, so a late reply to older typing never lands.
 struct SearchView: View {
+    let close: () -> Void
+
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
     @Environment(\.dynamicTypeSize) private var typeSize
+    @FocusState private var typing: Bool
 
     private enum Phase: Equatable { case idle, loading, loaded, failed, signedOut }
 
@@ -16,30 +21,74 @@ struct SearchView: View {
     @State private var resultsQuery = ""
     @State private var showSkeleton = false
     @State private var slow = false
-    /// Return and Retry search at once; typing waits for the debounce.
-    @State private var skipWait = false
-    @State private var attempt = 0
+    /// The search in flight or waiting out the debounce; a newer keystroke cancels it.
+    @State private var work: Task<Void, Never>?
     @State private var playError: String?
     @State private var failure = ""
+    @State private var scope = SearchScope.all
 
     private var lines: Int { typeSize.isAccessibilitySize ? 2 : 1 }
 
     var body: some View {
-        ScrollView {
-            content
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                content
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollDismissesKeyboard(.interactively)
         }
         .background(Color.boothBlack)
-        .navigationTitle("Search")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tracks and contacts")
-        .onSubmit(of: .search) { searchNow() }
+        .onAppear { typing = true }
+        // Every edit (typing, deleting, the clear button) starts over: wait out the debounce, then ask.
         .onChange(of: query) { text in
             let capped = SearchQuery.capped(text)
-            if capped != text { query = capped }
+            if capped != text { query = capped } else { schedule(wait: true) }
         }
-        .task(id: "\(attempt)|\(query)") { await search() }
+        .onDisappear { work?.cancel() }
+    }
+
+    // MARK: Header
+
+    /// Back arrow and the field in one row, as in the reference.
+    private var header: some View {
+        HStack(spacing: 8) {
+            Button(action: close) {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.bone)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Back")
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.mute).accessibilityHidden(true)
+                TextField("Search tracks and contacts", text: $query)
+                    .font(.body)
+                    .foregroundStyle(Color.bone)
+                    .focused($typing)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onSubmit { schedule(wait: false) }
+                    .accessibilityLabel("Search tracks and contacts")
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Color.mute)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.leading, 14)
+            .frame(minHeight: 48)
+            .background(Color.boothCard, in: Capsule())
+            .overlay(Capsule().stroke(Color.boothLine, lineWidth: 1))
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     // MARK: Content
@@ -56,7 +105,7 @@ struct SearchView: View {
         } else if phase == .failed {
             VStack(spacing: 16) {
                 message(failure, color: .danger)
-                Button("Retry") { searchNow() }
+                Button("Retry") { schedule(wait: false) }
                     .buttonStyle(FloorButtonStyle(prominent: false))
             }
         } else if let results {
@@ -71,50 +120,76 @@ struct SearchView: View {
     }
 
     private func found(_ results: SearchResults) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
+        let tracks = scope.tracks(results), contacts = scope.contacts(results)
+        return VStack(alignment: .leading, spacing: 16) {
+            chips
             if let playError {
                 Text(playError).font(.subheadline).foregroundStyle(Color.danger)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            if !results.tracks.isEmpty {
-                section("Tracks") {
-                    ForEach(Array(results.tracks.enumerated()), id: \.element.id) { i, t in trackRow(t).rowLine(i > 0) }
-                }
+            VStack(spacing: 4) {
+                ForEach(tracks) { trackRow($0) }
+                ForEach(contacts) { contactRow($0) }
             }
-            if !results.contacts.isEmpty {
-                section("Contacts") {
-                    ForEach(Array(results.contacts.enumerated()), id: \.element.id) { i, c in contactRow(c).rowLine(i > 0) }
+            if tracks.isEmpty && contacts.isEmpty {
+                message(scope == .tracks
+                        ? "No tracks match \u{201C}\(resultsQuery)\u{201D}."
+                        : "No contacts match \u{201C}\(resultsQuery)\u{201D}.")
+            }
+        }
+    }
+
+    /// All, Tracks, Contacts: narrows what is already loaded, no new request.
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(SearchScope.allCases) { option in
+                    let on = scope == option
+                    Button(option.rawValue) { scope = option }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(on ? Color.onPrimary : Color.bone)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background(on ? Color.primary : Color.boothCard, in: Capsule())
+                        .overlay(Capsule().stroke(on ? Color.clear : Color.boothLine, lineWidth: 1))
+                        .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }
     }
 
-    private func section<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Eyebrow(title)
-            VStack(spacing: 0) { rows() }
-            .background(Color.boothCard)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+    /// The row text with the typed words in bold.
+    private func highlighted(_ text: String) -> AttributedString {
+        var out = AttributedString(text)
+        for hit in SearchQuery.matches(of: resultsQuery, in: text) {
+            guard let lower = AttributedString.Index(hit.lowerBound, within: out),
+                  let upper = AttributedString.Index(hit.upperBound, within: out) else { continue }
+            out[lower..<upper].font = .body.weight(.bold)
         }
+        return out
     }
 
     private func trackRow(_ t: SearchResults.Item) -> some View {
         let playing = player.trackID == t.id && player.playing
         return Button { Task { await play(t) } } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.body).foregroundStyle(Color.bone).lineLimit(lines)
-                    Text(t.detail).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .foregroundStyle(Color.mute)
+            HStack(spacing: 14) {
+                // A square tile with a play badge in place of artwork (the search route sends none).
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .fill(Color.boothRaised)
+                    .frame(width: 56, height: 56)
+                    .overlay(alignment: .bottomTrailing) {
+                        // Fixed size: the badge sits on a fixed 56pt tile, so it must not grow with large text.
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color.onPrimary)
+                            .frame(width: 24, height: 24)
+                            .background(Color.primary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(4)
+                    }
                     .accessibilityHidden(true)
+                lineStack(title: t.title, detail: t.detail)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -123,32 +198,42 @@ struct SearchView: View {
     }
 
     private func contactRow(_ c: SearchResults.Item) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(c.title).font(.body).foregroundStyle(Color.bone).lineLimit(lines)
-            Text(c.detail).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
+        HStack(spacing: 14) {
+            Circle()
+                .fill(Color.boothRaised)
+                .frame(width: 56, height: 56)
+                .overlay(Image(systemName: "person.fill").foregroundStyle(Color.mute))
+                .accessibilityHidden(true)
+            lineStack(title: c.title, detail: c.detail)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    /// Still bars in the shape of the result rows: no movement, so nothing to turn off for Reduce Motion.
+    private func lineStack(title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(highlighted(title)).font(.body).foregroundStyle(Color.bone).lineLimit(lines)
+            Text(detail).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Still tiles and bars in the shape of the result rows: no movement, so nothing to turn off for Reduce Motion.
     private var skeleton: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 0) {
-                    ForEach(0..<5, id: \.self) { i in
+            VStack(spacing: 4) {
+                ForEach(0..<5, id: \.self) { _ in
+                    HStack(spacing: 14) {
+                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                            .fill(Color.boothRaised).frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 8) {
                             Capsule().fill(Color.boothRaised).frame(width: 180, height: 12)
                             Capsule().fill(Color.boothRaised).frame(width: 110, height: 10)
                         }
-                        .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                        .rowLine(i > 0)
                     }
+                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                }
             }
-            .background(Color.boothCard)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading results")
             if slow {
@@ -172,21 +257,19 @@ struct SearchView: View {
 
     // MARK: Work
 
-    private func searchNow() {
-        skipWait = true
-        attempt += 1
+    /// Return and Retry ask at once; typing waits for the debounce. Whatever was pending is cancelled first.
+    private func schedule(wait: Bool) {
+        work?.cancel()
+        work = Task { await search(wait: wait) }
     }
 
-    /// Runs per keystroke; a newer keystroke cancels this one, so a stale answer never lands.
-    private func search() async {
+    private func search(wait: Bool) async {
         guard let q = SearchQuery.cleaned(query) else {
             phase = .idle
             results = nil
             return
         }
-        if skipWait {
-            skipWait = false
-        } else {
+        if wait {
             try? await Task.sleep(nanoseconds: SearchQuery.debounceNanoseconds)
             if Task.isCancelled { return }
         }
@@ -229,15 +312,6 @@ struct SearchView: View {
             playError = nil
         } catch {
             playError = "That track couldn't play. Try again."
-        }
-    }
-}
-
-private extension View {
-    /// The hairline between rows: drawn above every row but the first.
-    func rowLine(_ show: Bool) -> some View {
-        overlay(alignment: .top) {
-            if show { Rectangle().fill(Color.boothLine).frame(height: 1) }
         }
     }
 }

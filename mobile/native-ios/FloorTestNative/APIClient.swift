@@ -1696,6 +1696,15 @@ struct SearchResults: Decodable, Equatable {
     }
 }
 
+/// The chips under the search field (owner's reference, 6 Dec): all results, or one section only.
+enum SearchScope: String, CaseIterable, Identifiable {
+    case all = "All", tracks = "Tracks", contacts = "Contacts"
+    var id: String { rawValue }
+
+    func tracks(_ results: SearchResults) -> [SearchResults.Item] { self == .contacts ? [] : results.tracks }
+    func contacts(_ results: SearchResults) -> [SearchResults.Item] { self == .tracks ? [] : results.contacts }
+}
+
 /// The Search screen's rules, kept out of the view so they can be tested (design spec, 6 Dec).
 enum SearchQuery {
     /// Fewer letters than this ask nothing of the server.
@@ -1734,6 +1743,20 @@ enum SearchQuery {
         if results.isEmpty { return "No results" }
         func count(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
         return "\(count(results.tracks.count, "track")), \(count(results.contacts.count, "contact"))"
+    }
+
+    /// Where the typed words appear in a row's text, case and accents ignored, so they can be shown in bold.
+    static func matches(of query: String, in text: String) -> [Range<String.Index>] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        var found: [Range<String.Index>] = []
+        var from = text.startIndex
+        while from < text.endIndex,
+              let hit = text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
+            found.append(hit)
+            from = hit.upperBound
+        }
+        return found
     }
 
     static func noResults(_ query: String) -> String { "No tracks or contacts match \u{201C}\(query)\u{201D}." }
