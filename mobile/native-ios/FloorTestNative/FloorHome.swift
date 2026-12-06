@@ -320,23 +320,14 @@ enum ShareTarget: Hashable, Sendable {
     case callout(id: Int, name: String)
 }
 
-/// The card preview's picker (owner, 6 Dec; Jessy's spec #345): each open callout closing soonest first (no end date
-/// last), then your link. It starts on the callout closing soonest, or on the link when none is open. Closed, paused and past
-/// callouts are never offered, as the card route refuses them.
+/// The card preview's picker (owner, 6 Dec: "Active one only"; board #347): at most two choices, the active callout if
+/// it is open, then your link. Your link opens only the active callout, so other callouts get no card. With no active open
+/// callout there is only the link card and no chip row.
 enum ShareCard {
     static func targets(_ collections: [CollectionSummary]?, now: Double) -> [ShareTarget] {
-        let open = (collections ?? []).filter { c in c.active && !c.closed && (c.closesAt.map { $0 > now } ?? true) }
-        let ordered = open.sorted { a, b in
-            switch (a.closesAt, b.closesAt) {
-            case let (x?, y?): return x < y
-            case (nil, _?): return false
-            case (_?, nil): return true
-            case (nil, nil): return a.name < b.name
-            }
-        }
-        return ordered.map { .callout(id: $0.id, name: $0.name) } + [.link]
+        let active = (collections ?? []).first { c in c.active && !c.closed && (c.closesAt.map { $0 > now } ?? true) }
+        return active.map { [.callout(id: $0.id, name: $0.name), .link] } ?? [.link]
     }
-
     static func start(_ targets: [ShareTarget]) -> ShareTarget {
         targets.first { if case .callout = $0 { true } else { false } } ?? .link
     }

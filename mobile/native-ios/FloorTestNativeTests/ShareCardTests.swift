@@ -20,28 +20,23 @@ final class ShareCardTests: XCTestCase {
         XCTAssertEqual(ShareCard.targets(nil, now: now), [.link])
     }
 
-    func testThePickerListsOpenCalloutsClosingSoonestFirstThenTheLink() {
+    func testOnlyTheActiveOpenCalloutIsOfferedThenTheLink() {
         let targets = ShareCard.targets([
-            callout(1, "No end date", closesIn: nil),
-            callout(2, "Later", closesIn: 9),
-            callout(3, "Sooner", closesIn: 2),
+            callout(1, "Other open", closesIn: 2, active: false),
+            callout(2, "Active", closesIn: 9),
         ], now: now)
-        XCTAssertEqual(targets, [.callout(id: 3, name: "Sooner"), .callout(id: 2, name: "Later"), .callout(id: 1, name: "No end date"), .link])
+        XCTAssertEqual(targets, [.callout(id: 2, name: "Active"), .link])
+        XCTAssertEqual(ShareCard.start(targets), .callout(id: 2, name: "Active"))
     }
 
-    func testThePreviewStartsOnTheCalloutClosingSoonest() {
-        let targets = ShareCard.targets([callout(2, "Later", closesIn: 9), callout(3, "Sooner", closesIn: 2)], now: now)
-        XCTAssertEqual(ShareCard.start(targets), .callout(id: 3, name: "Sooner"))
+    func testAnActiveCalloutThatIsClosedOrPastIsNotOffered() {
+        XCTAssertEqual(ShareCard.targets([callout(1, "Closed", closesIn: 3, closed: true)], now: now), [.link])
+        XCTAssertEqual(ShareCard.targets([callout(2, "Past date", closesIn: -1)], now: now), [.link])
+        XCTAssertEqual(ShareCard.targets([callout(3, "No end date", closesIn: nil)], now: now), [.callout(id: 3, name: "No end date"), .link])
     }
 
-    func testClosedPausedAndPastCalloutsAreNeverOffered() {
-        let targets = ShareCard.targets([
-            callout(1, "Closed", closesIn: 3, closed: true),
-            callout(2, "Paused", closesIn: 3, active: false),
-            callout(3, "Past date", closesIn: -1),
-            callout(4, "Open", closesIn: 3),
-        ], now: now)
-        XCTAssertEqual(targets, [.callout(id: 4, name: "Open"), .link])
+    func testOtherOpenCalloutsAloneGiveOnlyTheLink() {
+        XCTAssertEqual(ShareCard.targets([callout(1, "Not active", closesIn: 3, active: false)], now: now), [.link])
     }
 }
 
