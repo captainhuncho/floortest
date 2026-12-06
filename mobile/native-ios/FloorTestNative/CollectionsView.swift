@@ -1,40 +1,49 @@
 import SwiftUI
+import UIKit
 
-/// Your collections, as on the website: name, how many tracks, how many wait and how many you kept. Read-only:
-/// collections are made, closed and downloaded on the website for now.
+/// Your collections as a grid of sleeves: the square cover, then the status, name and one note under it. Tap a card
+/// to open it, tap its play button to hear the newest track. Callouts and Projects sit behind the website's boxed
+/// switch; Projects aren't in the app yet. Callouts are still made on the website (board #366).
 struct CollectionsView: View {
     @EnvironmentObject var session: SessionStore
+    @EnvironmentObject var player: PlayerStore
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var tab: CollectionsTab = .callouts
+    @State private var sort: CollectionSort = .receivingFirst
     @State private var collections: [CollectionSummary]?
     @State private var failed = false
-    /// The waiting tracks, only for the "3 new" counts; if they don't load, the rows show no count.
+    /// The waiting tracks, only for the "3 new" counts; if they don't load, the cards show no count.
     @State private var queue: [FloorTrack]?
+    /// The collection whose newest track the player started from here, and that track.
+    @State private var started: (collection: Int, track: Int)?
+    @State private var loadingPlay: Int?
+    @State private var playError: String?
 
     var body: some View {
-        List {
-            if let collections {
-                if collections.isEmpty {
-                    Text("No collections yet. Make one on the FloorTest website and it shows here.")
-                        .foregroundStyle(Color.mute)
-                        .listRowBackground(Color.boothBlack)
-                } else {
-                    ForEach(collections) { c in
-                        NavigationLink(value: c) { CollectionRow(collection: c, new: newCount(c)) }
-                            .listRowBackground(Color.boothCard)
+        GeometryReader { geo in
+            let grid = CollectionsGrid(width: geo.size.width, accessibilitySize: typeSize.isAccessibilitySize)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    controls
+                    if let playError {
+                        Text(playError).font(.footnote).foregroundStyle(Color.danger)
+                    }
+                    switch tab {
+                    case .callouts: callouts(grid)
+                    case .projects:
+                        CollectionsEmpty(
+                            title: "Projects aren't in the app yet",
+                            message: "Your projects, the tracks you keep together, are on the website for now.",
+                            action: ("Open the website", true, openWebsite)
+                        )
                     }
                 }
-            } else if failed {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Your collections couldn't load. Check your connection and try again.")
-                        .foregroundStyle(Color.mute)
-                    Button("Try again") { Task { await load() } }
-                        .buttonStyle(FloorButtonStyle(prominent: false))
-                }
-                .listRowBackground(Color.boothBlack)
-            } else {
-                ForEach(0..<4, id: \.self) { _ in CollectionSkeletonRow().listRowBackground(Color.boothCard) }
+                .padding(.horizontal, grid.gutter)
+                .padding(.vertical, 8)
             }
         }
-        .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
         .navigationTitle("Collections")
         .navigationBarTitleDisplayMode(.inline)
@@ -47,9 +56,83 @@ struct CollectionsView: View {
         .onAppear { if collections != nil { Task { await load() } } }
     }
 
-    private func newCount(_ c: CollectionSummary) -> Int {
-        FloorBanners.count(collection: c.name, queue: queue)
+    // MARK: Switch and sort
+
+    @ViewBuilder private var controls: some View {
+        let isPad = sizeClass == .regular
+        let layout = isPad && !typeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .center, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        layout {
+            CollectionSwitch(tab: $tab, counts: [.callouts: collections?.count])
+                .frame(maxWidth: isPad ? 260 : .infinity)
+            if tab == .callouts, collections?.isEmpty == false {
+                sortMenu
+            }
+        }
     }
+
+    /// Sort is a rare action, so it's a menu; its label always says the current order.
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort", selection: $sort) {
+                ForEach(CollectionSort.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.up.arrow.down")
+                Text(sort.rawValue)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.mute)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Sort, \(sort.rawValue)")
+    }
+
+    // MARK: Callouts
+
+    @ViewBuilder private func callouts(_ grid: CollectionsGrid) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: grid.gap, alignment: .top), count: grid.columns)
+        let maxWidth = grid.columns == 1 ? CollectionsGrid.singleColumnMax : .infinity
+        if let collections {
+            if collections.isEmpty {
+                CollectionsEmpty(
+                    title: "Start your first callout",
+                    message: "A callout gathers the tracks your link brings in, for a set time.",
+                    action: ("Create a callout", CollectionsCreate.enabled, {}),
+                    footer: CollectionsCreate.enabled ? nil : ("Make one on the website for now", openWebsite)
+                )
+            } else {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
+                    ForEach(sort.apply(collections)) { c in
+                        SleeveCard(
+                            collection: c,
+                            new: FloorBanners.count(collection: c.name, queue: queue),
+                            playing: isPlaying(c),
+                            loading: loadingPlay == c.id,
+                            onPlay: { Task { await play(c) } }
+                        )
+                    }
+                }
+                .frame(maxWidth: maxWidth, alignment: .leading)
+            }
+        } else if failed {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Your collections couldn't load. Check your connection and try again.")
+                    .foregroundStyle(Color.mute)
+                Button("Try again") { Task { await load() } }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
+            }
+        } else {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
+                ForEach(0..<6, id: \.self) { _ in SleeveSkeleton() }
+            }
+            .frame(maxWidth: maxWidth, alignment: .leading)
+        }
+    }
+
+    // MARK: Loading and playing
 
     private func load() async {
         do {
@@ -60,33 +143,268 @@ struct CollectionsView: View {
         }
         queue = (try? await session.access { try await APIClient.shared.queue(token: $0) }) ?? queue
     }
-}
 
-private struct CollectionRow: View {
-    let collection: CollectionSummary
-    let new: Int
-    @Environment(\.dynamicTypeSize) private var typeSize
-    var body: some View {
-        HStack(spacing: 12) {
-            details
-            if new > 0 { NewCountChip(text: "\(new) new") }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens its tracks")
+    private func isPlaying(_ c: CollectionSummary) -> Bool {
+        guard let started, started.collection == c.id else { return false }
+        return player.trackID == started.track && player.playing
     }
 
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // At the largest text sizes the whole name shows, so it isn't cut to a word or two.
-            Text(collection.name).font(.body.weight(.semibold)).foregroundStyle(Color.bone)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            Text(collection.summary).font(.footnote).foregroundStyle(Color.mute)
-            if let closesAt = collection.closesAt, !collection.closed {
-                Text("Closes \(ReceiptDate.day(closesAt))").font(.readout(.caption)).foregroundStyle(Color.faint)
+    /// One tap: pause or resume what this cover started, otherwise play the collection's newest track.
+    private func play(_ c: CollectionSummary) async {
+        if let started, started.collection == c.id, player.trackID == started.track {
+            player.playing ? player.pause() : player.resume()
+            return
+        }
+        loadingPlay = c.id
+        defer { loadingPlay = nil }
+        do {
+            let detail = try await session.access { try await APIClient.shared.collection(id: c.id, token: $0) }
+            guard let newest = detail.tracks.first else {
+                playError = "\(c.name) has no tracks yet."
+                return
+            }
+            let url = try await session.access { try await APIClient.shared.audioURL(trackID: newest.id, token: $0) }
+            player.toggle(newest.floorTrack, url: url)
+            started = (c.id, newest.id)
+            playError = nil
+        } catch {
+            playError = "\(c.name) couldn't play. Try again."
+        }
+    }
+
+    private func openWebsite() { openURL(CollectionsWebsite.url(host: APIClient.shared.host)) }
+}
+
+enum CollectionsTab: String, CaseIterable, Hashable {
+    case callouts = "Callouts"
+    case projects = "Projects"
+}
+
+/// The website's boxed Callouts / Projects switch: the selected segment a neutral raised fill, never green. Tap
+/// only; it slides in 0.2 s, or at once under Reduce Motion.
+private struct CollectionSwitch: View {
+    @Binding var tab: CollectionsTab
+    let counts: [CollectionsTab: Int?]
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(CollectionsTab.allCases, id: \.self) { item in
+                let selected = item == tab
+                Button {
+                    guard !selected else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { tab = item }
+                    let count = (counts[item] ?? nil).map { ", \($0)" } ?? ""
+                    UIAccessibility.post(notification: .announcement, argument: "\(item.rawValue)\(count)")
+                } label: {
+                    Text(item.rawValue)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? Color.bone : Color.mute)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.boothRaised)
+                                    .matchedGeometryEffect(id: "segment", in: selection)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityHint(selected ? "" : "Shows your \(item.rawValue.lowercased())")
             }
         }
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(3)
+        .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Collections")
+    }
+}
+
+/// One collection: a square sleeve, then the words under it. The sleeve shows the callout's cover when there is one,
+/// else how many tracks wait, else its initials. The play button sits at the sleeve's bottom right.
+private struct SleeveCard: View {
+    let collection: CollectionSummary
+    let new: Int
+    let playing: Bool
+    let loading: Bool
+    let onPlay: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        NavigationLink(value: collection) {
+            VStack(alignment: .leading, spacing: 10) {
+                sleeve
+                words
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            // Laid over the link (not inside it), so tapping play doesn't also open the collection.
+            if collection.tracks > 0 {
+                Color.clear.aspectRatio(1, contentMode: .fit)
+                    .overlay(alignment: .bottomTrailing) { playButton }
+                    .allowsHitTesting(true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(collection.spokenLabel(new: new, day: ReceiptDate.day))
+        .accessibilityHint("Opens its tracks")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: playing ? "Pause" : "Play") { if collection.tracks > 0 { onPlay() } }
+    }
+
+    private var sleeve: some View {
+        Color.boothRaised
+            .aspectRatio(1, contentMode: .fit)
+            .overlay { SleeveFace(collection: collection) }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .strokeBorder(playing ? Color.bone : Color.boothLine, lineWidth: playing ? 2 : 1)
+            )
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                if collection.status == .receiving {
+                    Circle().fill(Color.cueLimeText).frame(width: 7, height: 7)
+                }
+                Text(collection.status.label)
+                    .font(.readout(.caption2)).tracking(0.8)
+                    .foregroundStyle(collection.status == .closed ? Color.faint : Color.mute)
+            }
+            Text(collection.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.bone)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            // The "3 new" chip sits beside the note when it fits, else on its own line, so the note never wraps for it.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { note.lineLimit(1); newChip }
+                VStack(alignment: .leading, spacing: 6) { note; newChip }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var note: some View {
+        Text(collection.cardNote(day: ReceiptDate.day))
+            .font(.readout(.caption))
+            .foregroundStyle(Color.faint)
+    }
+
+    @ViewBuilder private var newChip: some View {
+        if new > 0 { NewCountChip(text: "\(new) new") }
+    }
+
+    /// 32 pt to the eye, 44 pt to the finger.
+    private var playButton: some View {
+        Button(action: onPlay) {
+            ZStack {
+                Circle().fill(Color.primary).frame(width: 32, height: 32)
+                if loading {
+                    ProgressView().tint(Color.onPrimary).scaleEffect(0.7)
+                } else {
+                    // Fixed size: the badge stays inside the circle at every text size.
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.onPrimary)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .padding(2)
+        .accessibilityLabel("\(playing ? "Pause" : "Play") \(collection.name)")
+    }
+}
+
+/// What's printed on a sleeve: the cover picture, or the waiting count, or the initials.
+private struct SleeveFace: View {
+    let collection: CollectionSummary
+
+    var body: some View {
+        if let path = collection.covers?.first, let url = APIClient.shared.artURL(path) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image { image.resizable().scaledToFill() } else { Color.boothRaised }
+            }
+            .overlay(alignment: .topLeading) {
+                if collection.waiting > 0 {
+                    NewCountChip(text: "\(collection.waiting) waiting").padding(8)
+                }
+            }
+        } else if collection.waiting > 0 {
+            VStack(spacing: 2) {
+                Text("\(collection.waiting)").font(.readout(.largeTitle)).foregroundStyle(Color.bone)
+                Text("waiting").font(.footnote).foregroundStyle(Color.mute)
+            }
+            .minimumScaleFactor(0.6)
+        } else {
+            Text(collection.initials)
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(Color.faint)
+                .minimumScaleFactor(0.5)
+        }
+    }
+}
+
+/// An empty tab: a plain sleeve, a title, one line, one button and, when there is one, a quiet link under it.
+private struct CollectionsEmpty: View {
+    let title: String
+    let message: String
+    let action: (label: String, enabled: Bool, run: () -> Void)
+    var footer: (label: String, run: () -> Void)?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .fill(Color.boothRaised)
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1))
+                .frame(width: 180, height: 180)
+                .accessibilityHidden(true)
+            Text(title).font(.title2.weight(.bold)).foregroundStyle(Color.bone)
+                .padding(.top, 32)
+            Text(message).font(.subheadline).foregroundStyle(Color.mute)
+                .padding(.top, 8)
+            Button(action.label, action: action.run)
+                .buttonStyle(FloorButtonStyle(prominent: true))
+                .disabled(!action.enabled)
+                .frame(maxWidth: 280)
+                .padding(.top, 24)
+                .accessibilityHint(action.enabled ? "" : "Coming soon to the app")
+            if let footer {
+                Button(footer.label, action: footer.run)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.mute)
+                    .frame(minHeight: 44)
+                    .padding(.top, 12)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 48)
+        .padding(.horizontal, 16)
+    }
+}
+
+/// A still grey square and two lines while the grid loads (no shimmer, so nothing moves under Reduce Motion).
+private struct SleeveSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .fill(Color.boothRaised)
+                .aspectRatio(1, contentMode: .fit)
+            RoundedRectangle(cornerRadius: 4).fill(Color.boothRaised).frame(width: 70, height: 10)
+            RoundedRectangle(cornerRadius: 4).fill(Color.boothRaised).frame(width: 120, height: 14)
+        }
+        .accessibilityHidden(true)
     }
 }
 
