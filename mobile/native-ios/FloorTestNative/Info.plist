@@ -10,7 +10,7 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
-	<!-- Proposed wording, waiting for the owner's yes (purpose strings are App Store copy). -->
+	<!-- Wording approved by the owner, 6 Dec (purpose strings are App Store copy). -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>FloorTest saves your share card to Photos.</string>
 	<key>CFBundleName</key>
