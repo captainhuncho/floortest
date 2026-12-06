@@ -180,7 +180,7 @@ struct FloorView: View {
     private var link: URL? { me?.handle.flatMap { PublicLink.url(host: APIClient.shared.host, handle: $0) } }
 
     @ViewBuilder private var linkCard: some View {
-        if let link { YourLink(url: link, onShared: noteShared) }
+        if let link { YourLink(url: link, onShared: noteShared, planLine: PlanLine.line(me)) }
     }
 
     private var howItWorksLink: some View {
@@ -369,6 +369,7 @@ struct StartHere: View {
 struct YourLink: View {
     let url: URL
     let onShared: () -> Void
+    var planLine: PlanLine.Line? = nil
     @State private var copied = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -378,6 +379,12 @@ struct YourLink: View {
                 .foregroundStyle(Color.bone)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+            if let planLine {
+                Text(verbatim: planLine.words)
+                    .font(.subheadline)
+                    .foregroundStyle(planLine.nearLimit ? Color.warn : Color.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { buttons }
                 VStack(spacing: 12) { buttons }
