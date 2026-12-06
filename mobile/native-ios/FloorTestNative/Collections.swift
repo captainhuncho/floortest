@@ -210,6 +210,115 @@ enum CollectionsAbilities {
 struct CollectionsPage: Decodable, Sendable {
     let collections: [CollectionSummary]
     var canCreate: Bool? = nil
+    /// May set a track cap (the plan decides).
+    var canStopAt: Bool? = nil
+    /// May switch on private sharing (a site switch).
+    var canShare: Bool? = nil
+    var genres: GenreChoice? = nil
+}
+
+/// The genres the website suggests for a callout, and how many a callout may have.
+struct GenreChoice: Decodable, Sendable, Equatable {
+    let suggested: [String]
+    let max: Int
+    let maxLength: Int
+}
+
+/// A new callout as the owner's sheet fills it (mock S1-create): kept as typed, checked and shaped only on save.
+struct CalloutDraft: Equatable, Sendable {
+    var name: String
+    var receiving = true
+    var closesOn: Date? = nil
+    var stopAt = ""
+    var wanted = ""
+    var bpmMin = ""
+    var bpmMax = ""
+    var vibe = ""
+    var genres: [String] = []
+    var sharePrivately = false
+
+    static let wantedMax = 120
+    static let vibeMax = 200
+    static let bpmRange = 40...250
+    static let stopAtRange = 1...100_000
+
+    init(name: String) { self.name = name }
+
+    /// The offset the website sends (JavaScript's getTimezoneOffset: minutes behind UTC, so UTC+1 is -60), which the
+    /// server uses to close the callout at the end of the receiver's own day.
+    static func browserOffset(_ zone: TimeZone, at date: Date = .now) -> Int { -zone.secondsFromGMT(for: date) / 60 }
+
+    private static func number(_ s: String) -> Int? { Int(s.trimmingCharacters(in: .whitespaces)) }
+    private static func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// The first thing that stops a save, in plain words; nil when it can be saved.
+    var problem: String? {
+        if NewCollectionName.valid(name) == nil { return "Name the callout." }
+        if !Self.blank(stopAt), !(Self.number(stopAt).map(Self.stopAtRange.contains) ?? false) {
+            return "Stop at takes a number from 1 to 100,000."
+        }
+        for b in [bpmMin, bpmMax] where !Self.blank(b) {
+            if !(Self.number(b).map(Self.bpmRange.contains) ?? false) { return "BPM goes from 40 to 250." }
+        }
+        if let lo = Self.number(bpmMin), let hi = Self.number(bpmMax), lo > hi { return "The lowest BPM is above the highest." }
+        return nil
+    }
+
+    /// Adds or removes a genre, never past the callout's limit.
+    mutating func toggle(genre: String, max: Int) {
+        if let i = genres.firstIndex(of: genre) { genres.remove(at: i) }
+        else if genres.count < max { genres.append(genre) }
+    }
+
+    /// The whole settings form, as PATCH /api/v1/collections/[id] takes it (every key, null clears).
+    func settings(tzOffsetMinutes: Int, calendar: Calendar = .current) -> CalloutSettings {
+        let day = closesOn.map { d -> String in
+            let c = calendar.dateComponents([.year, .month, .day], from: d)
+            return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+        }
+        return CalloutSettings(
+            name: NewCollectionName.valid(name) ?? "",
+            closesOn: day,
+            tzOffsetMinutes: tzOffsetMinutes,
+            stopAt: Self.number(stopAt),
+            wanted: String(wanted.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.wantedMax)),
+            bpmMin: Self.number(bpmMin),
+            bpmMax: Self.number(bpmMax),
+            vibe: String(vibe.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.vibeMax)),
+            genres: genres,
+            sharePrivately: sharePrivately
+        )
+    }
+}
+
+/// The body of PATCH /api/v1/collections/[id]. Every key is always sent, null included, so nothing is wiped by omission.
+struct CalloutSettings: Encodable, Equatable, Sendable {
+    let name: String
+    let closesOn: String?
+    let tzOffsetMinutes: Int
+    let stopAt: Int?
+    let wanted: String
+    let bpmMin: Int?
+    let bpmMax: Int?
+    let vibe: String
+    let genres: [String]
+    let sharePrivately: Bool
+
+    private enum Keys: String, CodingKey { case name, closesOn, tzOffsetMinutes, stopAt, wanted, bpmMin, bpmMax, vibe, genres, sharePrivately }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(closesOn, forKey: .closesOn)
+        try c.encode(tzOffsetMinutes, forKey: .tzOffsetMinutes)
+        try c.encode(stopAt, forKey: .stopAt)
+        try c.encode(wanted, forKey: .wanted)
+        try c.encode(bpmMin, forKey: .bpmMin)
+        try c.encode(bpmMax, forKey: .bpmMax)
+        try c.encode(vibe, forKey: .vibe)
+        try c.encode(genres, forKey: .genres)
+        try c.encode(sharePrivately, forKey: .sharePrivately)
+    }
 }
 
 /// A new callout's or project's name, as the website takes it: trimmed, 1 to 60 characters.

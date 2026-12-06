@@ -223,6 +223,13 @@ actor APIClient {
         return made.collection
     }
 
+    /// Saves a callout's whole settings form (PATCH /api/v1/collections/[id], #366).
+    func updateCallout(id: Int, settings: CalloutSettings, token: String) async throws -> CollectionSummary {
+        struct Saved: Decodable { let collection: CollectionSummary }
+        let saved: Saved = try await send("/api/v1/collections/\(id)", method: "PATCH", body: settings, token: token)
+        return saved.collection
+    }
+
     /// Makes an empty project (POST /api/v1/projects, #369).
     func createProject(name: String, token: String) async throws -> ProjectSummary {
         struct Body: Encodable { let name: String }

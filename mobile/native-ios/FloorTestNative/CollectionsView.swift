@@ -25,6 +25,8 @@ struct CollectionsView: View {
     @State private var projectsFailed = false
     /// What the collections route says this person may make (nil until it answers, or from an older server).
     @State private var calloutsCanCreate: Bool?
+    /// What else the route says this person may set on a callout (track cap, sharing) and the suggested genres.
+    @State private var calloutAbilities = NewCalloutSheet.CalloutAbilities()
     /// The create sheet open from + Add or an empty tab.
     @State private var making: CollectionsAddItem?
 
@@ -66,12 +68,20 @@ struct CollectionsView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0) }
         .sheet(item: $making) { item in
-            NewCollectionSheet(item: item) { made in
-                making = nil
-                tab = made
-                Task { await load() }
+            if item == .callout {
+                NewCalloutSheet(abilities: calloutAbilities) {
+                    making = nil
+                    tab = .callouts
+                    Task { await load() }
+                }
+            } else {
+                NewCollectionSheet(item: item) { made in
+                    making = nil
+                    tab = made
+                    Task { await load() }
+                }
+                .presentationDetents([.medium])
             }
-            .presentationDetents([.medium])
         }
         .refreshable { await load() }
         .task { if collections == nil { await load() } }
@@ -241,6 +251,7 @@ struct CollectionsView: View {
             let page = try await session.access { try await APIClient.shared.collectionsPage(token: $0) }
             collections = page.collections
             calloutsCanCreate = page.canCreate
+            calloutAbilities = .init(canStopAt: page.canStopAt == true, canShare: page.canShare == true, genres: page.genres)
             failed = false
         } catch {
             if collections == nil { failed = true }
