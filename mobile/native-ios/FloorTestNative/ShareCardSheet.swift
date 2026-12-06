@@ -22,7 +22,7 @@ struct ShareCardSheet: View {
     @State private var status: String?
     @State private var pill: Pill?
     @State private var composing = false
-    /// What More hands to the system share sheet: the card's PNG file, or the plain link.
+    /// What More hands to the system share sheet: the card picture alone, or the plain link.
     @State private var sharing: SharedItem?
 
     private struct Key: Hashable { let target: ShareTarget; let format: CardFormat; let theme: CardTheme }
@@ -229,7 +229,7 @@ struct ShareCardSheet: View {
         more
     }
 
-    /// The system share sheet with the card alone, as a PNG file, so every app that takes a picture lists itself
+    /// The system share sheet with the card picture alone, so every app that takes a picture lists itself
     /// (Instagram, TikTok, X, Snapchat and the rest drop out when text rides along). The caption goes to the
     /// clipboard, and the pill says so. With no card it shares the plain link.
     private var more: some View {
@@ -300,7 +300,8 @@ struct ShareCardSheet: View {
         onShared()
     }
 
-    /// The card goes out as a file named for the callout; if it can't be written, the plain link goes instead.
+    /// The card goes out as a picture (a UIImage) and nothing else: no text, title or link rides along, which is
+    /// what makes Instagram say "Content currently unavailable".
     private func shareMore() {
         guard let card else {
             sharing = SharedItem(item: link, copiedCaption: false)
@@ -308,13 +309,7 @@ struct ShareCardSheet: View {
         }
         UIPasteboard.general.string = caption
         show(ShareCardRequest.captionCopied)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(ShareCardRequest.fileName(selected, format: format))
-        do {
-            try card.data.write(to: file, options: .atomic)
-            sharing = SharedItem(item: file, copiedCaption: true)
-        } catch {
-            sharing = SharedItem(item: link, copiedCaption: true)
-        }
+        sharing = SharedItem(item: card.image, copiedCaption: true)
     }
 
     private func message() {
