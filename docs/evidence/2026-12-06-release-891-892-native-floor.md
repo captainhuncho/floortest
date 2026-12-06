@@ -158,7 +158,7 @@ Labelled `lane:auto`; it still waited for the owner's own "ship it", under the 1
 | Owner try | passed: "tried both" on the simulator against a local server with test data, so his real account was not touched |
 | Emails | reviewed by Safety: turning the link back on sends the real reopen email only to senders who confirmed, and each at most once |
 | Live API | passed: `/api/v1/settings/receiving` returns 401 signed out (Safety) |
-| mobile-next | `3c8a7cee` (parents `841a4911` and `634ce1f0`) |
+| mobile-next | `3c8a7cee` (parents `841a4911` and `634ce1f0`), tree `d59856e2`, preview `dpl_CaQJwe8a4FVrFNvNaEen45CUWu2V` |
 | Rollback | `d9f3f032` |
 
 ## Status
