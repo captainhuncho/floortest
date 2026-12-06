@@ -283,14 +283,23 @@ private struct SleeveCard: View {
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                Text(collection.cardNote(day: ReceiptDate.day))
-                    .font(.readout(.caption))
-                    .foregroundStyle(Color.faint)
-                if new > 0 { NewCountChip(text: "\(new) new") }
+            // The "3 new" chip sits beside the note when it fits, else on its own line, so the note never wraps for it.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { note.lineLimit(1); newChip }
+                VStack(alignment: .leading, spacing: 6) { note; newChip }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var note: some View {
+        Text(collection.cardNote(day: ReceiptDate.day))
+            .font(.readout(.caption))
+            .foregroundStyle(Color.faint)
+    }
+
+    @ViewBuilder private var newChip: some View {
+        if new > 0 { NewCountChip(text: "\(new) new") }
     }
 
     /// 32 pt to the eye, 44 pt to the finger.
