@@ -4,6 +4,8 @@
 
 ## SEO foundation (4 December 2026)
 
+**Receiver answer improvement, 6 December:** a clearly labelled example of a DJ collecting tracks for a set is drafted on the existing `/receive-new-music` page. It explains the callout, account-free send, private decision and Prepare using current product rules. No new URL or old tour screenshot was added. Check its render and release gates on the PR before any production change.
+
 Active sequence and acceptance checks: [seo/WORK_LOOP.md](seo/WORK_LOOP.md). The [guideline audit](seo/GUIDELINES-AUDIT-2026-12-04.md) identified ten public pages with generic inherited descriptions and no self-canonical. These repairs and one grounded receiver workflow page shipped in SEO-only PR #882 on 4 December. Production verification passed; Google indexing and performance follow-up remain open.
 
 Two four-week growth tracks are drafted for owner and team review: [search and AI discovery](seo/SEARCH-AI-DISCOVERY-DRAFT.md) and the [founding receiver push](rollout/founding-receiver-four-week-draft.md). Search and AI work has started with a dated visibility baseline and one evidence-led content improvement; the receiver push remains a proposal. External outreach, public release and any account-setting change still follow their existing gates.
