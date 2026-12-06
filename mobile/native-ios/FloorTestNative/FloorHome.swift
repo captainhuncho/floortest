@@ -313,3 +313,31 @@ enum HowItWorks {
         line: "Your first track arrives when someone has your link. Put it in your bio, a story or a callout."
     )
 }
+
+/// What a share button can send (owner, 6 Dec; board #347): every share in the app opens one card preview first.
+enum ShareTarget: Hashable, Sendable {
+    case link
+    case callout(id: Int, name: String)
+}
+
+/// The card preview's picker (owner, 6 Dec): your link, then each open callout closing soonest first (no end date
+/// last). It starts on the callout closing soonest, or on the link when none is open. Closed, paused and past
+/// callouts are never offered, as the card route refuses them.
+enum ShareCard {
+    static func targets(_ collections: [CollectionSummary]?, now: Double) -> [ShareTarget] {
+        let open = (collections ?? []).filter { c in c.active && !c.closed && (c.closesAt.map { $0 > now } ?? true) }
+        let ordered = open.sorted { a, b in
+            switch (a.closesAt, b.closesAt) {
+            case let (x?, y?): return x < y
+            case (nil, _?): return false
+            case (_?, nil): return true
+            case (nil, nil): return a.name < b.name
+            }
+        }
+        return [.link] + ordered.map { .callout(id: $0.id, name: $0.name) }
+    }
+
+    static func start(_ targets: [ShareTarget]) -> ShareTarget {
+        targets.first { if case .callout = $0 { true } else { false } } ?? .link
+    }
+}
