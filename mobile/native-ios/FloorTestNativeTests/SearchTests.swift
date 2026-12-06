@@ -21,33 +21,53 @@ final class SearchQueryTests: XCTestCase {
         XCTAssertEqual(parts.queryItems?.first { $0.name == "q" }?.value, "dub / tech?ño")
     }
 
+    func testDecodesTheContractAndGroupsByKind() throws {
+        let json = #"{"query":"hosue","results":[{"kind":"track","id":42,"title":"Artist - Title","detail":"from Sender Name"},{"kind":"contact","id":7,"title":"Sender Name","detail":"sender@example.com"},{"kind":"collection","id":3,"title":"Later","detail":"x"}]}"#
+        let found = try JSONDecoder().decode(SearchResults.self, from: Data(json.utf8))
+        XCTAssertEqual(found.tracks.map(\.id), [42])
+        XCTAssertEqual(found.contacts.map(\.title), ["Sender Name"])
+        XCTAssertEqual(found.tracks.first?.detail, "from Sender Name")
+        XCTAssertFalse(found.isEmpty)
+    }
+
+    func testBlankAnswerIsEmptyNotAnError() throws {
+        let found = try JSONDecoder().decode(SearchResults.self, from: Data(#"{"query":"","results":[]}"#.utf8))
+        XCTAssertTrue(found.isEmpty)
+    }
+
+    func testOnlyAnAnswerForTheCurrentFieldIsShown() {
+        let found = SearchResults(query: "hosue", results: [])
+        XCTAssertTrue(found.answers("  HoSue "))
+        XCTAssertFalse(found.answers("hosu"))
+        XCTAssertFalse(found.answers("hosue d"))
+    }
+
+    func testFieldStopsAtTheServerLimit() {
+        XCTAssertEqual(SearchQuery.capped(String(repeating: "a", count: 140)).count, 100)
+        XCTAssertEqual(SearchQuery.capped("dub"), "dub")
+    }
+
+    func testServerWordsShownOnFailureElseConnectionWords() {
+        XCTAssertEqual(SearchQuery.failureWords(FloorTestError.message("Search is busy. Try again.")), "Search is busy. Try again.")
+        XCTAssertEqual(SearchQuery.failureWords(FloorTestError.message(FloorTestError.noWords)),
+                       "Search didn't load. Check your connection and try again.")
+        XCTAssertEqual(SearchQuery.failureWords(URLError(.timedOut)),
+                       "Search didn't load. Check your connection and try again.")
+    }
+
     func testAnnouncementCountsEachSection() {
-        let one = SearchResults(tracks: [track(1)], contacts: [])
+        let one = SearchResults(query: "t", results: [item("track", 1)])
         XCTAssertEqual(SearchQuery.announcement(one), "1 track, 0 contacts")
-        let many = SearchResults(tracks: [track(1), track(2)], contacts: [SearchResults.Contact(email: "a@b.c", name: nil)])
+        let many = SearchResults(query: "t", results: [item("track", 1), item("track", 2), item("contact", 3)])
         XCTAssertEqual(SearchQuery.announcement(many), "2 tracks, 1 contact")
-        XCTAssertEqual(SearchQuery.announcement(SearchResults(tracks: [], contacts: [])), "No results")
+        XCTAssertEqual(SearchQuery.announcement(SearchResults(query: "t", results: [])), "No results")
     }
 
     func testNoResultsQuotesTheQuery() {
         XCTAssertEqual(SearchQuery.noResults("dub"), "No tracks or contacts match \u{201C}dub\u{201D}.")
     }
 
-    func testTrackSecondLineFallsBackToSender() {
-        XCTAssertEqual(track(1, artist: "Kode9").secondLine, "Kode9")
-        XCTAssertEqual(track(1, artist: "  ").secondLine, "sender@example.test")
-    }
-
-    func testContactShowsNameThenEmail() {
-        let named = SearchResults.Contact(email: "a@b.c", name: "Ama")
-        XCTAssertEqual(named.firstLine, "Ama")
-        XCTAssertEqual(named.secondLine, "a@b.c")
-        let bare = SearchResults.Contact(email: "a@b.c", name: " ")
-        XCTAssertEqual(bare.firstLine, "a@b.c")
-        XCTAssertNil(bare.secondLine)
-    }
-
-    private func track(_ id: Int, artist: String = "Artist") -> SearchResults.Track {
-        SearchResults.Track(id: id, title: "T\(id)", artist: artist, sender: "sender@example.test")
+    private func item(_ kind: String, _ id: Int) -> SearchResults.Item {
+        SearchResults.Item(kind: kind, id: id, title: "T\(id)", detail: "from S")
     }
 }

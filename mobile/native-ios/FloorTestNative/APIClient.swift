@@ -1664,46 +1664,36 @@ enum ShareCardRequest {
 
 // MARK: Search
 
-/// What the Search screen gets back (GET /api/v1/search): tracks first, then contacts. Only the fields the screen shows.
+/// What the Search screen gets back (GET /api/v1/search): up to 6 tracks then up to 4 contacts, already in order.
+/// `query` is the words searched, trimmed and lower-cased, so a late answer to older typing can be told apart.
 struct SearchResults: Decodable, Equatable {
-    struct Track: Decodable, Identifiable, Equatable {
+    /// One result as the server sends it; `title` and `detail` are already worded for the row.
+    struct Item: Decodable, Identifiable, Equatable {
+        let kind: String
         let id: Int
         let title: String
-        let artist: String
-        let sender: String
-
-        /// The row's second line: the artist, or the sender when the artist is blank.
-        var secondLine: String {
-            artist.trimmingCharacters(in: .whitespaces).isEmpty ? sender : artist
-        }
+        let detail: String
 
         /// Enough of a track for the shared player; the audio link is asked for when it plays.
         var floorTrack: FloorTrack {
-            FloorTrack(id: id, title: title, artist: artist, genre: "", bpm: nil, duration: nil, setsOk: false,
-                       createdAt: 0, sender: sender, collection: nil, audio: "/api/v1/tracks/\(id)/audio")
+            FloorTrack(id: id, title: title, artist: "", genre: "", bpm: nil, duration: nil, setsOk: false,
+                       createdAt: 0, sender: detail, collection: nil, audio: "/api/v1/tracks/\(id)/audio")
         }
     }
 
+    let query: String
+    let results: [Item]
+
+    var tracks: [Item] { results.filter { $0.kind == "track" } }
     /// Text only: contacts don't open anything yet (the contacts screen is parked).
-    struct Contact: Decodable, Identifiable, Equatable {
-        let email: String
-        let name: String?
-        var id: String { email }
-
-        /// The name, or the email when there is no name.
-        var firstLine: String {
-            let given = name?.trimmingCharacters(in: .whitespaces) ?? ""
-            return given.isEmpty ? email : given
-        }
-
-        /// The email under the name; nil when the email is already the first line.
-        var secondLine: String? { firstLine == email ? nil : email }
-    }
-
-    let tracks: [Track]
-    let contacts: [Contact]
-
+    var contacts: [Item] { results.filter { $0.kind == "contact" } }
+    /// Kinds this app doesn't know are left out, so "empty" means nothing it can show.
     var isEmpty: Bool { tracks.isEmpty && contacts.isEmpty }
+
+    /// True when this answer is for the words now in the field (replies to older typing are dropped).
+    func answers(_ fieldText: String) -> Bool {
+        query == fieldText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
 }
 
 /// The Search screen's rules, kept out of the view so they can be tested (design spec, 6 Dec).
@@ -1713,6 +1703,18 @@ enum SearchQuery {
     /// Wait after the last keystroke before asking (search-as-you-type is the one place a debounce is allowed).
     static let debounceNanoseconds: UInt64 = 300_000_000
     static let timeout: TimeInterval = 15
+    /// The server refuses more than this after trimming ("Search is too long."), so the field stops here.
+    static let maximumLength = 100
+
+    /// The field text, cut to the longest search the server takes.
+    static func capped(_ text: String) -> String { String(text.prefix(maximumLength)) }
+
+    /// The words when a search fails: the server's own (busy, too many, too long) when it sent some, otherwise the
+    /// connection wording.
+    static func failureWords(_ error: Error) -> String {
+        if case FloorTestError.message(let words) = error, !words.isEmpty, words != FloorTestError.noWords { return words }
+        return "Search didn't load. Check your connection and try again."
+    }
 
     /// The words to send, trimmed; nil when too short to search.
     static func cleaned(_ text: String) -> String? {

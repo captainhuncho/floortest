@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Search, from the magnifier at the top right of every tab: tracks and contacts as you type (design spec, 6 Dec).
 /// A track plays in the shared player (the app has no track page); contacts are text only while their screen is parked.
+/// Only an answer for the words now in the field is shown, so a late reply to older typing never lands.
 struct SearchView: View {
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
@@ -19,6 +20,7 @@ struct SearchView: View {
     @State private var skipWait = false
     @State private var attempt = 0
     @State private var playError: String?
+    @State private var failure = ""
 
     private var lines: Int { typeSize.isAccessibilitySize ? 2 : 1 }
 
@@ -33,6 +35,10 @@ struct SearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tracks and contacts")
         .onSubmit(of: .search) { searchNow() }
+        .onChange(of: query) { text in
+            let capped = SearchQuery.capped(text)
+            if capped != text { query = capped }
+        }
         .task(id: "\(attempt)|\(query)") { await search() }
     }
 
@@ -49,7 +55,7 @@ struct SearchView: View {
             }
         } else if phase == .failed {
             VStack(spacing: 16) {
-                message("Search didn't load. Check your connection and try again.", color: .danger)
+                message(failure, color: .danger)
                 Button("Retry") { searchNow() }
                     .buttonStyle(FloorButtonStyle(prominent: false))
             }
@@ -93,13 +99,13 @@ struct SearchView: View {
         }
     }
 
-    private func trackRow(_ t: SearchResults.Track) -> some View {
+    private func trackRow(_ t: SearchResults.Item) -> some View {
         let playing = player.trackID == t.id && player.playing
         return Button { Task { await play(t) } } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(.body).foregroundStyle(Color.bone).lineLimit(lines)
-                    Text(t.secondLine).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
+                    Text(t.detail).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: playing ? "pause.fill" : "play.fill")
@@ -112,16 +118,14 @@ struct SearchView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(t.title), \(t.secondLine)")
+        .accessibilityLabel("\(t.title), \(t.detail)")
         .accessibilityHint(playing ? "Pauses the track" : "Plays the track")
     }
 
-    private func contactRow(_ c: SearchResults.Contact) -> some View {
+    private func contactRow(_ c: SearchResults.Item) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(c.firstLine).font(.body).foregroundStyle(Color.bone).lineLimit(lines)
-            if let second = c.secondLine {
-                Text(second).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
-            }
+            Text(c.title).font(.body).foregroundStyle(Color.bone).lineLimit(lines)
+            Text(c.detail).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -203,7 +207,7 @@ struct SearchView: View {
         }
         do {
             let found = try await session.access { try await APIClient.shared.search(q, token: $0) }
-            if Task.isCancelled { return }
+            if Task.isCancelled || !found.answers(query) { return }
             results = found
             resultsQuery = q
             playError = nil
@@ -213,11 +217,12 @@ struct SearchView: View {
             phase = .signedOut
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled || error is CancellationError { return }
+            failure = SearchQuery.failureWords(error)
             phase = .failed
         }
     }
 
-    private func play(_ t: SearchResults.Track) async {
+    private func play(_ t: SearchResults.Item) async {
         do {
             let url = try await session.access { try await APIClient.shared.audioURL(trackID: t.id, token: $0) }
             player.toggle(t.floorTrack, url: url)
