@@ -40,7 +40,7 @@ export async function GET(req: Request) {
   if (!KINDS.includes(kind)) return fail("Unknown kind", 400);
   if (!FORMATS.includes(format)) return fail("Unknown format", 400);
   if (!(await allow("app-share-card", String(u.id), CARDS_PER_MINUTE, MINUTE))) {
-    const slow = fail("Too many tries. Try again shortly.", 429);
+    const slow = fail("Too many tries. Try again shortly.", 429, { retryAfter: 60 });
     slow.headers.set("Retry-After", "60");
     return slow;
   }
@@ -59,7 +59,10 @@ export async function GET(req: Request) {
   });
 }
 
-async function linkCard(u: User): Promise<{ fields: CardFields; photo: Buffer | null }> {
+/** A link that isn't taking tracks (not open yet, or on a break) gets no card: 409 with the same reason words as a callout. */
+async function linkCard(u: User): Promise<{ fields: CardFields; photo: Buffer | null } | Response> {
+  const block = calloutBlock(u, undefined, false);
+  if (block) return fail("Your link is closed for tracks.", 409, { reason: block });
   return { fields: linkCardFields(u), photo: await photoFrom(u.cover_key) };
 }
 

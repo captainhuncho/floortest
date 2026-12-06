@@ -133,4 +133,15 @@ test("20 cards a minute per person, then 429 with Retry-After", async () => {
   for (let i = 0; i < 21; i++) last = await card(token, "?kind=callout&format=story&id=1");
   assert.equal(last!.status, 429);
   assert.equal(last!.headers.get("retry-after"), "60");
+  assert.equal((await last!.json()).retryAfter, 60);
+});
+
+test("a link on a break gets 409 paused, not a card", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const a = await user();
+  const token = await signedIn(a);
+  await q.run("UPDATE users SET paused_at = ? WHERE id = ?", now(), a);
+  const res = await card(token, "?kind=link&format=story");
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).reason, "paused");
 });
