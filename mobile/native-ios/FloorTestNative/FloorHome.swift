@@ -176,10 +176,17 @@ enum LinkSwitch {
     static let dontAskButton = "Close link, don't ask again"
     /// "Don't ask again" shows from the second time the close question is asked (owner, 5 Dec).
     static func offersDontAsk(timesAsked: Int) -> Bool { timesAsked >= 1 }
-    static let closedNote = "Link closed."
     /// Opening sends the website's one email to anyone who asked to hear when the link reopens (owner, 5 Dec).
     static let openedNote = "Link open. Anyone waiting has been emailed."
     static let failed = "Couldn't change your link. Try again."
+    /// The line under an open link, so the card keeps its height whichever way the switch is.
+    static let openLine = "Open. Anyone with your link can send you tracks."
+
+    /// The one line under the switch: the emailed note for 5 seconds after opening, then `openLine`; `closedLine` when closed.
+    static func statusLine(_ link: LinkReceiving, justOpened: Bool, now: Double, calendar: Calendar) -> String {
+        if let closed = closedLine(link, now: now, calendar: calendar) { return closed }
+        return justOpened ? openedNote : openLine
+    }
 
     /// The server's own words when it sent some (a 429 says "Too many tries. Try again shortly."; owner, 5 Dec),
     /// else `failed`. FloorTest's "no words" fallback counts as none.

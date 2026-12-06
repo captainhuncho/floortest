@@ -69,6 +69,19 @@ final class LinkSwitchTests: XCTestCase {
         XCTAssertEqual(LinkSwitch.openedNote, "Link open. Anyone waiting has been emailed.")
     }
 
+    func testTheStatusLineIsAlwaysThereSoTheButtonsDontJump() {
+        let now = 1_765_000_000_000.0
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let open = LinkReceiving(paused: false), closed = LinkReceiving(paused: true)
+        XCTAssertEqual(LinkSwitch.statusLine(open, justOpened: true, now: now, calendar: utc), LinkSwitch.openedNote)
+        XCTAssertEqual(LinkSwitch.statusLine(open, justOpened: false, now: now, calendar: utc), LinkSwitch.openLine)
+        XCTAssertEqual(LinkSwitch.statusLine(closed, justOpened: false, now: now, calendar: utc),
+                       LinkSwitch.closedLine(closed, now: now, calendar: utc))
+        // A "no" from the server puts the link back closed; the closed line wins over the opened note.
+        XCTAssertEqual(LinkSwitch.statusLine(closed, justOpened: true, now: now, calendar: utc),
+                       LinkSwitch.closedLine(closed, now: now, calendar: utc))
+    }
+
     func testTheSwitchNamesTheStateItIsIn() {
         XCTAssertEqual(LinkSwitch.label(open: true), "Open for tracks")
         XCTAssertEqual(LinkSwitch.label(open: false), "Closed for tracks")
@@ -83,7 +96,7 @@ final class LinkSwitchTests: XCTestCase {
     func testWordsHaveNoExclamationMarks() {
         for words in [LinkSwitch.openLabel, LinkSwitch.closedLabel, LinkSwitch.confirmTitle, LinkSwitch.confirmMessage,
                       LinkSwitch.confirmButton, LinkSwitch.dontAskButton,
-                      LinkSwitch.closedNote, LinkSwitch.openedNote, LinkSwitch.failed] {
+                      LinkSwitch.openLine, LinkSwitch.openedNote, LinkSwitch.failed] {
             XCTAssertFalse(words.contains("!"), words)
         }
     }

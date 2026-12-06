@@ -28,7 +28,7 @@ struct FloorView: View {
     /// The Your link switch (board #308); nil hides it (not read yet, or the read failed).
     @State var receiving: LinkReceiving?
     @State var confirmClose = false
-    /// "Link closed." or "Link open." with Undo, for 5 seconds after the switch moves.
+    /// "Link open. Anyone waiting has been emailed." for 5 seconds after the link opens. No Undo: flipping back is the undo (owner, 5 Dec).
     @State var linkNote: LinkNote?
     /// How often the close question has been asked on this phone, and whether the person said not to ask again.
     @AppStorage("linkCloseAsked") private var closeAsked = 0
@@ -197,8 +197,7 @@ struct FloorView: View {
                 note: linkNote,
                 onSwitch: { open in
                     if open || closeDontAsk { setLinkOpen(open) } else { confirmClose = true }
-                },
-                onUndo: undoLink
+                }
             )
             .confirmationDialog(LinkSwitch.confirmTitle, isPresented: $confirmClose, titleVisibility: .visible) {
                 let offerDontAsk = LinkSwitch.offersDontAsk(timesAsked: closeAsked)
@@ -214,17 +213,17 @@ struct FloorView: View {
     }
 
     /// Moves the switch at once, then asks the server; a "no" puts it back with a message (App speed: optimistic taps).
-    func setLinkOpen(_ open: Bool, undoable: Bool = true) {
+    func setLinkOpen(_ open: Bool) {
         guard let before = receiving else { return }
-        let note = LinkNote(open: open, undoable: undoable, pending: true)
+        let note = LinkNote(open: open, pending: true)
         receiving = LinkReceiving(paused: !open)
         linkNote = note
-        UIAccessibility.post(notification: .announcement, argument: open ? LinkSwitch.openedNote : LinkSwitch.closedNote)
+        UIAccessibility.post(notification: .announcement, argument: open ? LinkSwitch.openedNote : "Link closed.")
         Task {
             do {
                 let after = try await session.access { try await APIClient.shared.setLinkOpen(open, token: $0) }
                 receiving = after
-                if linkNote?.id == note.id { linkNote = LinkNote(id: note.id, open: open, undoable: undoable, pending: false) }
+                if linkNote?.id == note.id { linkNote = LinkNote(id: note.id, open: open, pending: false) }
                 try? await Task.sleep(for: .seconds(5))
                 if linkNote?.id == note.id { linkNote = nil }
             } catch {
@@ -233,11 +232,6 @@ struct FloorView: View {
                 self.error = LinkSwitch.failure(error)
             }
         }
-    }
-
-    func undoLink() {
-        guard let note = linkNote, note.undoable, !note.pending else { return }
-        setLinkOpen(!note.open, undoable: false)
     }
 
     private var howItWorksLink: some View {
@@ -429,10 +423,8 @@ struct StartHere: View {
 struct LinkNote: Equatable {
     var id = UUID()
     let open: Bool
-    let undoable: Bool
-    /// Still waiting for the server; Undo waits too.
+    /// Still waiting for the server; the switch waits too.
     let pending: Bool
-    var words: String { open ? LinkSwitch.openedNote : LinkSwitch.closedNote }
 }
 
 /// Your link: the address, the open callout, the Open for tracks switch (board #308), Share link and Copy link.
@@ -445,7 +437,6 @@ struct YourLink: View {
     var receiving: LinkReceiving? = nil
     var note: LinkNote? = nil
     var onSwitch: (Bool) -> Void = { _ in }
-    var onUndo: () -> Void = {}
     @State private var copied = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -481,23 +472,12 @@ struct YourLink: View {
         .tint(Color.bannerFill) // dimmer white by night, so the white knob shows; black by day (owner, 4 Dec)
         .frame(minHeight: 44)
         .disabled(note?.pending == true)
-        if let note {
-            HStack(spacing: 12) {
-                Text(verbatim: note.words).font(.subheadline).foregroundStyle(Color.mute)
-                if note.undoable {
-                    Button("Undo", action: onUndo)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.bone)
-                        .frame(minHeight: 44)
-                        .disabled(note.pending)
-                }
-            }
-        } else if let closed = LinkSwitch.closedLine(link, now: Date().timeIntervalSince1970 * 1000, calendar: .current) {
-            Text(verbatim: closed)
-                .font(.subheadline)
-                .foregroundStyle(Color.warn)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        // One status line, always there, so Share link and Copy link never jump (owner, 5 Dec).
+        let status = LinkSwitch.statusLine(link, justOpened: note?.open == true, now: Date().timeIntervalSince1970 * 1000, calendar: .current)
+        Text(verbatim: status)
+            .font(.subheadline)
+            .foregroundStyle(link.paused ? Color.warn : Color.mute)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var buttons: some View {
