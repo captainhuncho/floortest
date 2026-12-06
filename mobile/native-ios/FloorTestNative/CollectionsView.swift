@@ -326,32 +326,49 @@ private struct SleeveCard: View {
     }
 }
 
-/// What's printed on a sleeve: the cover picture, or the waiting count, or the initials.
+/// What's printed on a sleeve: the cover picture, or the waiting count, or the initials. The cover loads with the
+/// person's sign-in (the art route needs it); until it arrives, or if it can't, the sleeve shows the count or initials.
 private struct SleeveFace: View {
     let collection: CollectionSummary
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.displayScale) private var displayScale
+    @State private var cover: UIImage?
+
+    private var coverURL: URL? { APIClient.shared.artURL(collection.covers?.first) }
 
     var body: some View {
-        if let path = collection.covers?.first, let url = APIClient.shared.artURL(path) {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image { image.resizable().scaledToFill() } else { Color.boothRaised }
-            }
-            .overlay(alignment: .topLeading) {
-                if collection.waiting > 0 {
-                    NewCountChip(text: "\(collection.waiting) waiting").padding(8)
+        GeometryReader { geo in
+            ZStack {
+                if let cover {
+                    Image(uiImage: cover).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height).clipped()
+                        .overlay(alignment: .topLeading) {
+                            if collection.waiting > 0 { NewCountChip(text: "\(collection.waiting) waiting").padding(8) }
+                        }
+                } else if collection.waiting > 0 {
+                    VStack(spacing: 2) {
+                        Text("\(collection.waiting)").font(.readout(.largeTitle)).foregroundStyle(Color.bone)
+                        Text("waiting").font(.footnote).foregroundStyle(Color.mute)
+                    }
+                    .minimumScaleFactor(0.6)
+                } else {
+                    Text(collection.initials)
+                        .font(.system(size: 34, weight: .semibold))
+                        .foregroundStyle(Color.faint)
+                        .minimumScaleFactor(0.5)
                 }
             }
-        } else if collection.waiting > 0 {
-            VStack(spacing: 2) {
-                Text("\(collection.waiting)").font(.readout(.largeTitle)).foregroundStyle(Color.bone)
-                Text("waiting").font(.footnote).foregroundStyle(Color.mute)
-            }
-            .minimumScaleFactor(0.6)
-        } else {
-            Text(collection.initials)
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(Color.faint)
-                .minimumScaleFactor(0.5)
+            .frame(width: geo.size.width, height: geo.size.height)
+            .task(id: coverURL) { await load(side: geo.size.width) }
         }
+    }
+
+    private func load(side: CGFloat) async {
+        guard let url = coverURL else { cover = nil; return }
+        guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
+              !Task.isCancelled
+        else { return }
+        cover = QueueArtLoader.image(data, side: side, scale: displayScale)
     }
 }
 
