@@ -7,7 +7,7 @@ import { layoutText, shortenGraphemes, TEXT_BLEED, type CjkFont } from "./shape"
 export type CardFormat = "story" | "square";
 export type CardTheme = "night" | "day";
 /** `closes` is the closing day as "12 Dec" (the pill prints it in capitals); empty when there's no closing date. */
-export type CardFields = { name: string; handle: string; callout: string; note?: string; details: string; bpm?: string; closes: string; link: string; target: string; cjk?: CjkFont };
+export type CardFields = { name: string; handle: string; callout: string; note?: string; details: string; genres?: string[]; bpm?: string; closes: string; link: string; target: string; cjk?: CjkFont };
 /** A photo ready for the card: upright, at most PHOTO_MAX on its longer side. `small` means under the card's width, so it's drawn blurred. */
 export type FittedPhoto = { data: Buffer; small: boolean };
 
@@ -41,16 +41,16 @@ type Box = { x: number; y: number; w: number; h: number };
 type Pill = Box & { r: number; size: number; tracking: number };
 type Panel = Box & { r: number; qr: { dx: number; dy: number; size: number }; scan: { dx: number; dy: number; size: number }; link: { dx: number; dy: number; size: number }; brand: { dx: number; dy: number; mark: number; size: number } };
 /**
- * Boxes from the owner's locked hero spec ("smaller by a third", 6 Dec). y is the top of each text box; the name grows
+ * Boxes from the owner's locked hero spec ("smaller by a third", 6 Dec). The name is a third smaller again (owner, 6 Dec try: "cut it down 1/3"). y is the top of each text box; the name grows
  * upward from its bottom line, so a two-line name never pushes the rest down.
  */
 const LAYOUT = {
   story: {
     width: 1080, height: 1920, margin: 64, scrim: { y: 550, h: 1370 },
-    name: { bottom: 942, size: 112, min: 96, tracking: -2.5 },
-    linkName: { bottom: 1108, size: 128, min: 96, tracking: -2.5 },
+    name: { bottom: 942, size: 75, min: 64, tracking: -1.67 },
+    linkName: { bottom: 1108, size: 85, min: 64, tracking: -1.67 },
     callout: { y: 960, size: 40 },
-    details: { y: 1016, size: 32 },
+    details: { y: 1016, size: 32, cap: 840 },
     pill: { x: 380, y: 1066, w: 320, h: 52, r: 26, size: 23, tracking: 2 } as Pill,
     linkLine: { y: 1130, size: 38 },
     note: { y: 1150, size: 32 },
@@ -60,10 +60,10 @@ const LAYOUT = {
   },
   square: {
     width: 1080, height: 1080, margin: 56, scrim: { y: 300, h: 780 },
-    name: { bottom: 521, size: 91, min: 76, tracking: -2 },
-    linkName: { bottom: 521, size: 104, min: 76, tracking: -2 },
+    name: { bottom: 521, size: 61, min: 51, tracking: -1.33 },
+    linkName: { bottom: 521, size: 69, min: 51, tracking: -1.33 },
     callout: null,
-    details: { y: 540, size: 27 },
+    details: { y: 540, size: 27, cap: 900 },
     pill: { x: 390, y: 590, w: 300, h: 44, r: 22, size: 20, tracking: 2 } as Pill,
     linkLine: { y: 540, size: 27 },
     note: null,
@@ -198,6 +198,15 @@ async function drawName(text: string, spec: { size: number; min: number; trackin
 const drawLine = (text: string, font: Font, size: number, colour: string, width: number, cjk?: CjkFont) =>
   drawText(text, font, size, colour, { width, maxLines: 1, cjk, centre: true });
 
+/** The first text that fits on one line within `cap`, whole, or null. */
+async function firstThatFits(texts: string[], font: Font, size: number, colour: string, cap: number, cjk?: CjkFont) {
+  for (const text of texts) {
+    const drawn = await drawText(text, font, size, colour, { cjk });
+    if (drawn && inkWidth(drawn) <= cap) return drawn;
+  }
+  return null;
+}
+
 export type Placed = { what: string; drawn: Drawn; left: number; top: number };
 export type Shape = { what: string; box: Box; r: number; fill: string };
 
@@ -227,21 +236,27 @@ export async function stackText(format: CardFormat, fields: CardFields, theme: C
     put("line", await drawLine(LINK_ONLY_LINE, SANS.regular, l.linkLine.size, t.mute, width), l.linkLine.y);
   } else {
     const note = fields.note ? await drawText(shortenGraphemes(fields.note, NOTE_MAX), FONTS.serif, l.note?.size ?? l.details.size, t.accent, { width, maxLines: 1, cjk, centre: true }) : null;
-    // The details text that can be drawn on its own: the full line, else just its BPM, else nothing.
-    const fullDetails = fields.details ? await drawLine(fields.details, SANS.regular, l.details.size, t.mute, width, cjk) : null;
-    const bpmDetails = fields.details && !fullDetails && fields.bpm ? await drawLine(fields.bpm, SANS.regular, l.details.size, t.mute, width) : null;
-    const details = fullDetails ?? bpmDetails;
-    const detailsText = fullDetails ? fields.details : bpmDetails ? fields.bpm : "";
+    // What the details line may say, longest first: every genre, then the first two and "+N" (with, then without, the
+    // BPM), then just the BPM.
+    const genres = fields.genres ?? [];
+    const twoPlus = genres.length > 2 ? `${genres[0]}, ${genres[1]} +${genres.length - 2}` : "";
+    const short = twoPlus ? [twoPlus, fields.bpm].filter(Boolean).join(" · ") : "";
+    const options = fields.details ? [...new Set([fields.details, short, twoPlus, fields.bpm].filter((o): o is string => Boolean(o)))] : [];
+    const cap = Math.min(width, l.details.cap);
     if (l.callout) {
       put("callout", fields.callout ? await drawLine(fields.callout, SANS.semibold, l.callout.size, t.text, width, cjk) : null, l.callout.y);
+      // Plain text with no genre list (what the receiver wants) may still end in "…".
+      const details = (await firstThatFits(options, SANS.regular, l.details.size, t.mute, cap, cjk))
+        ?? (!genres.length && fields.details ? await drawLine(fields.details, SANS.regular, l.details.size, t.mute, cap, cjk) : null);
       put("details", details, l.details.y);
       if (l.note) put("note", note, l.note.y);
     } else if (note) {
       // Square: no room for both, so the person's own words take the line (as they win over the brief line today).
       put("note", note, l.details.y);
     } else {
-      const line = [fields.callout, detailsText].filter(Boolean).join(" · ");
-      const drawn = line ? ((await drawLine(line, SANS.medium, l.details.size, t.mute, width, cjk)) ?? (fields.callout ? await drawLine(fields.callout, SANS.medium, l.details.size, t.mute, width, cjk) : null)) : null;
+      const lines = options.map((o) => [fields.callout, o].filter(Boolean).join(" · "));
+      const drawn = (await firstThatFits(lines, SANS.medium, l.details.size, t.mute, cap, cjk))
+        ?? (fields.callout ? await drawLine(fields.callout, SANS.medium, l.details.size, t.mute, cap, cjk) : null);
       put("line", drawn, l.details.y);
     }
     if (fields.closes) {

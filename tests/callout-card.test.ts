@@ -433,14 +433,15 @@ test("a long name shrinks to the minimum, then wraps to two centred lines; a lin
   const { stackText, LINK_ONLY_LINE } = await import("../src/lib/callout-card/render");
   const short = (await stackText("story", fields)).texts[0].drawn;
   const long = (await stackText("story", { ...fields, name: "Wolfgang Amadeus Mozart Wolfgang Amadeus" })).texts[0].drawn;
-  assert.equal(short.height, 112, "a short name is one line at 112");
-  assert.equal(long.height, 96 * 2, "a long one is two lines at the 96 minimum");
+  assert.equal(short.height, 75, "a short name is one line at 75");
+  assert.equal(long.height, 64 * 2, "a long one is two lines at the 64 minimum");
   const square = (await stackText("square", { ...fields, name: "Wolfgang Amadeus Mozart Wolfgang Amadeus" })).texts[0].drawn;
-  assert.equal(square.height, 76 * 2);
+  assert.equal(square.height, 51 * 2);
   const link = await stackText("story", fields, "night", true);
   assert.deepEqual(link.texts.map((t) => t.what), ["name", "line"]);
   assert.equal(link.shapes.length, 0);
-  assert.equal(link.texts[0].drawn.height, 128);
+  assert.equal(link.texts[0].drawn.height, 85);
+  assert.equal((await stackText("square", fields, "night", true)).texts[0].drawn.height, 69);
   assert.equal(LINK_ONLY_LINE, "Send me your tracks");
 });
 
@@ -450,4 +451,24 @@ test("the card with no photo, in day and night, still reads as the printed link"
     assert.equal(await decode(await renderCard(format, fields, null, theme), 1080), fields.target, `${format} ${theme}`);
     assert.equal(await decode(await renderCard(format, fields, null, theme, true), 1080), fields.target, `${format} ${theme} link card`);
   }
+});
+
+test("a genre list too long for its line shows the first two and +N, centred within the cap", async () => {
+  const { stackText } = await import("../src/lib/callout-card/render");
+  const genres = ["Afro House", "Amapiano", "Deep House", "Tech House", "Melodic Techno", "Organic House"];
+  const long = { ...fields, genres, bpm: "118–124 BPM", details: `${genres.join(", ")} · 118–124 BPM` };
+  const story = (await stackText("story", long)).texts.find((t) => t.what === "details")!;
+  const square = (await stackText("square", long)).texts.find((t) => t.what === "line")!;
+  const twoPlus = (await stackText("story", { ...long, genres: [], details: "Afro House, Amapiano +4 · 118–124 BPM" })).texts.find((t) => t.what === "details")!;
+  assert.ok((await sharp(story.drawn.input).raw().toBuffer()).equals(await sharp(twoPlus.drawn.input).raw().toBuffer()), "story shows the first two genres and +4");
+  const squareTwoPlus = (await stackText("square", { ...long, genres: [], bpm: "", details: "Afro House, Amapiano +4" })).texts.find((t) => t.what === "line")!;
+  assert.ok((await sharp(square.drawn.input).raw().toBuffer()).equals(await sharp(squareTwoPlus.drawn.input).raw().toBuffer()), "square keeps the callout and the first two genres, +4, and drops the BPM before the genres");
+  for (const [line, cap, width] of [[story, 840, 1080], [square, 900, 1080]] as const) {
+    const ink = line.drawn.width - 8; // TEXT_BLEED
+    assert.ok(ink <= cap, `${line.what} stays within ${cap}px`);
+    assert.ok(Math.abs(line.left - (width - ink) / 2) <= 1, "centred");
+  }
+  const fits = (await stackText("story", { ...fields, genres: ["Afro house", "Amapiano"], details: "Afro house, Amapiano · 118–124 BPM" })).texts.find((t) => t.what === "details")!;
+  const whole = (await stackText("story", { ...fields, details: "Afro house, Amapiano · 118–124 BPM" })).texts.find((t) => t.what === "details")!;
+  assert.ok((await sharp(fits.drawn.input).raw().toBuffer()).equals(await sharp(whole.drawn.input).raw().toBuffer()), "a line that fits is drawn whole");
 });
