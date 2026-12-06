@@ -408,9 +408,9 @@ actor APIClient {
 
     /// One share card as the server draws it (GET /api/v1/share-card; board #346): a PNG, story 1080x1920 or square
     /// 1080x1080. 15 seconds at most. A refusal comes back as a ShareCardFailure in plain words.
-    func shareCard(_ target: ShareTarget, format: CardFormat, token: String) async throws -> Data {
+    func shareCard(_ target: ShareTarget, format: CardFormat, theme: CardTheme, token: String) async throws -> Data {
         var parts = URLComponents(url: baseURL.appending(path: "/api/v1/share-card"), resolvingAgainstBaseURL: false)!
-        parts.percentEncodedQuery = ShareCardRequest.query(target, format: format)
+        parts.percentEncodedQuery = ShareCardRequest.query(target, format: format, theme: theme)
         var request = URLRequest(url: parts.url!)
         request.timeoutInterval = ShareCardRequest.timeout
         request.setValue("image/png, application/json", forHTTPHeaderField: "Accept")
@@ -1585,6 +1585,9 @@ struct WaitlistForm: Encodable, Equatable, Sendable {
 /// The share card's two shapes (Jessy's spec #345): Story is the default and is remembered.
 enum CardFormat: String, CaseIterable, Sendable { case story, square }
 
+/// The card's colourway (owner, 6 Dec, direction A): Night by default, Day on the dots under the preview.
+enum CardTheme: String, CaseIterable, Sendable { case night, day }
+
 /// Why a card didn't come (board #346, Jessy's spec #345). `dropped` means that choice can't be shared, so the picker
 /// drops it and moves on; `retry` keeps it, with a line to try again.
 enum ShareCardFailure: Error, Equatable {
@@ -1599,10 +1602,11 @@ enum ShareCardFailure: Error, Equatable {
 enum ShareCardRequest {
     static let timeout: TimeInterval = 15
 
-    static func query(_ target: ShareTarget, format: CardFormat) -> String {
+    static func query(_ target: ShareTarget, format: CardFormat, theme: CardTheme) -> String {
+        let base = "format=\(format.rawValue)&theme=\(theme.rawValue)"
         switch target {
-        case .link: "kind=link&format=\(format.rawValue)"
-        case .callout(let id, _): "kind=callout&format=\(format.rawValue)&id=\(id)"
+        case .link: return "kind=link&" + base
+        case .callout(let id, _): return "kind=callout&" + base + "&id=\(id)"
         }
     }
 
@@ -1618,6 +1622,14 @@ enum ShareCardRequest {
         case (429, _): .retry("Too many cards just now. Try again in a minute.")
         default: .retry("Couldn't make the card. Check your connection and try again.")
         }
+    }
+
+    /// WhatsApp's own link: it opens a new chat with the words and the link filled in (no image; More sends the card).
+    static func whatsAppURL(_ text: String) -> URL? {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~'")
+        guard let encoded = text.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "whatsapp://send?text=" + encoded)
     }
 
     static func linkCaption(_ link: String) -> String {

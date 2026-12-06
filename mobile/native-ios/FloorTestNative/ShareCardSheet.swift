@@ -1,9 +1,10 @@
+import MessageUI
 import SwiftUI
 import UIKit
 
-/// The share card preview (owner, 6 Dec; board #347; Jessy's spec #345). Every Share button in the app opens this first:
-/// pick a callout or your link, Story or Square, see the card the server draws, then Share, Save image or Copy link.
-/// The plain link works whatever happens to the card.
+/// The share card preview (owner, 6 Dec; board #347; direction A). Every Share button in the app opens this first.
+/// Spotify-style: the card big at the top, swipe between Story and Square, Night/Day dots under it, then one row of round
+/// buttons: Copy link, Messages, WhatsApp, Save, More. The plain link works whatever happens to the card.
 struct ShareCardSheet: View {
     let link: URL
     let collections: [CollectionSummary]?
@@ -12,18 +13,23 @@ struct ShareCardSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("shareCardFormat") private var formatRaw = CardFormat.story.rawValue
+    @AppStorage("shareCardTheme") private var themeRaw = CardTheme.night.rawValue
     @State private var targets: [ShareTarget] = []
     @State private var selected: ShareTarget = .link
-    @State private var cards: [Key: UIImage] = [:]
+    @State private var cards: [Key: Card] = [:]
     @State private var failure: ShareCardFailure?
     @State private var status: String?
-    @State private var copied = false
+    @State private var pill: Pill?
+    @State private var composing = false
 
-    private struct Key: Hashable { let target: ShareTarget; let format: CardFormat }
+    private struct Key: Hashable { let target: ShareTarget; let format: CardFormat; let theme: CardTheme }
+    private struct Card { let image: UIImage; let data: Data }
+    private struct Pill: Equatable { var id = UUID(); let words: String }
 
     private var format: CardFormat { CardFormat(rawValue: formatRaw) ?? .story }
-    private var key: Key { Key(target: selected, format: format) }
-    private var card: UIImage? { cards[key] }
+    private var theme: CardTheme { CardTheme(rawValue: themeRaw) ?? .night }
+    private var key: Key { Key(target: selected, format: format, theme: theme) }
+    private var card: Card? { cards[key] }
     private var caption: String { ShareCardRequest.caption(selected, link: link.absoluteString) }
 
     var body: some View {
@@ -31,32 +37,33 @@ struct ShareCardSheet: View {
             VStack(spacing: 0) {
                 topBar
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(spacing: 16) {
                         if targets.count > 1 { chips }
-                        Picker("Card shape", selection: $formatRaw) {
-                            Text("Story").tag(CardFormat.story.rawValue)
-                            Text("Square").tag(CardFormat.square.rawValue)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(minHeight: 44)
-                        preview(maxHeight: geo.size.height * 0.5)
+                        pages(height: max(240, geo.size.height * 0.5))
+                        formatLabels
+                        themeDots
                         Text(verbatim: status ?? " ")
                             .font(.subheadline)
                             .foregroundStyle(failure == nil ? Color.mute : Color.warn)
-                            .frame(minHeight: 20, alignment: .topLeading)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 20)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityHidden(status == nil)
+                        actions
                     }
                     .padding(16)
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                 }
-                actions
             }
         }
         .background(Color.boothBlack)
+        .overlay(alignment: .bottom) { pillView }
         .presentationDetents([.large])
         .modifier(SheetCorners())
+        .sheet(isPresented: $composing) {
+            MessageComposer(body: caption, png: card?.data) { composing = false }.ignoresSafeArea()
+        }
         .onAppear {
             guard targets.isEmpty else { return }
             targets = ShareCard.targets(collections, now: Date.now.timeIntervalSince1970 * 1000)
@@ -64,6 +71,8 @@ struct ShareCardSheet: View {
         }
         .task(id: key) { await fetch(key) }
     }
+
+    // MARK: Parts
 
     private var topBar: some View {
         ZStack {
@@ -74,48 +83,59 @@ struct ShareCardSheet: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .padding(.top, 8)
     }
 
     private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(targets, id: \.self) { target in
-                    let on = target == selected
-                    Button { selected = target } label: {
-                        Text(verbatim: Self.name(target))
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .foregroundStyle(on ? Color.onPrimary : Color.bone)
-                            .background(on ? Color.primary : Color.boothCard)
-                            .overlay(Capsule().stroke(on ? Color.clear : Color.boothLine, lineWidth: 1))
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Self.chipLabel(target))
-                    .accessibilityAddTraits(on ? .isSelected : [])
+        HStack(spacing: 8) {
+            ForEach(targets, id: \.self) { target in
+                let on = target == selected
+                Button { selected = target } label: {
+                    Text(verbatim: Self.name(target))
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(on ? Color.onPrimary : Color.bone)
+                        .background(on ? Color.primary : Color.boothCard)
+                        .overlay(Capsule().stroke(on ? Color.clear : Color.boothLine, lineWidth: 1))
+                        .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.chipLabel(target))
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    @ViewBuilder private func preview(maxHeight: CGFloat) -> some View {
-        let ratio: CGFloat = format == .story ? 9.0 / 16.0 : 1
+    /// Story and Square side by side; a sideways swipe moves between them.
+    private func pages(height: CGFloat) -> some View {
+        TabView(selection: $formatRaw) {
+            ForEach(CardFormat.allCases, id: \.self) { shape in
+                preview(Key(target: selected, format: shape, theme: theme))
+                    .padding(.horizontal, 8)
+                    .tag(shape.rawValue)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .frame(height: height)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func preview(_ key: Key) -> some View {
+        let ratio: CGFloat = key.format == .story ? 9.0 / 16.0 : 1
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         Group {
-            if let card {
-                Image(uiImage: card).resizable().scaledToFit()
-                    .accessibilityLabel(Self.cardLabel(selected, format: format))
-            } else if failure != nil, case .retry = failure {
-                VStack(spacing: 12) {
-                    Button("Try again") { Task { await fetch(key) } }
-                        .buttonStyle(FloorButtonStyle(prominent: false, onCard: true))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.boothCard)
+            if let card = cards[key] {
+                Image(uiImage: card.image).resizable().scaledToFit()
+                    .accessibilityLabel(Self.cardLabel(key.target, format: key.format, theme: key.theme))
+            } else if key == self.key, case .retry = failure {
+                Button("Try again") { Task { await fetch(key) } }
+                    .buttonStyle(FloorButtonStyle(prominent: false, onCard: true))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.boothCard)
             } else {
                 shape.fill(Color.boothRaised)
                     .modifier(Shimmer(still: reduceMotion))
@@ -123,48 +143,97 @@ struct ShareCardSheet: View {
             }
         }
         .aspectRatio(ratio, contentMode: .fit)
-        .frame(maxWidth: .infinity, maxHeight: maxHeight)
         .clipShape(shape)
         .overlay(shape.stroke(Color.boothLine, lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var actions: some View {
-        VStack(spacing: 12) {
-            shareButton
-            HStack(spacing: 12) {
-                Button { save() } label: { Label("Save image", systemImage: "square.and.arrow.down") }
-                    .buttonStyle(FloorButtonStyle(prominent: false, onCard: true))
-                    .disabled(card == nil)
-                Button { copy() } label: {
-                    Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
+    /// Story · Square under the card: shows which one is up, and a tap moves there without swiping.
+    private var formatLabels: some View {
+        HStack(spacing: 8) {
+            ForEach(CardFormat.allCases, id: \.self) { shape in
+                let on = shape == format
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { formatRaw = shape.rawValue }
+                } label: {
+                    Text(shape == .story ? "Story" : "Square")
+                        .font(.subheadline.weight(on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.bone : Color.mute)
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
-                .buttonStyle(FloorButtonStyle(prominent: false, onCard: true))
+                .buttonStyle(.plain)
+                .accessibilityLabel(shape == .story ? "Story card" : "Square card")
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(16)
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity)
-        .background(Color.boothBlack)
-        .overlay(alignment: .top) { Color.boothLine.frame(height: 1) }
     }
 
-    /// The card with its words when there is one; the plain link with the same words when there isn't.
-    @ViewBuilder private var shareButton: some View {
+    /// Night / Day: two dots, Night first and the default.
+    private var themeDots: some View {
+        HStack(spacing: 16) {
+            ForEach(CardTheme.allCases, id: \.self) { colour in
+                let on = colour == theme
+                Button { themeRaw = colour.rawValue } label: {
+                    Circle()
+                        .fill(colour == .night ? Color(white: 0.07) : Color(white: 0.97))
+                        .overlay(Circle().stroke(Color.boothField, lineWidth: 1))
+                        .frame(width: 22, height: 22)
+                        .padding(4)
+                        .overlay(Circle().stroke(on ? Color.bone : Color.clear, lineWidth: 2))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(colour == .night ? "Night card" : "Day card")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    /// One row of round buttons; at the largest text sizes it wraps to rows of three.
+    private var actions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 12) { actionButtons }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 3), spacing: 16) { actionButtons }
+        }
+    }
+
+    @ViewBuilder private var actionButtons: some View {
+        RoundAction(symbol: "link", title: "Copy link") { copy() }
+        RoundAction(symbol: "message.fill", title: "Messages") { message() }
+        RoundAction(symbol: "paperplane.fill", title: "WhatsApp") { whatsApp() }
+        RoundAction(symbol: "arrow.down.to.line", title: "Save", enabled: card != nil) { save() }
+        more
+    }
+
+    /// The system share sheet: the card with its words, or the plain link with them when there's no card.
+    @ViewBuilder private var more: some View {
         Group {
             if let card {
-                let image = Image(uiImage: card)
+                let image = Image(uiImage: card.image)
                 ShareLink(item: image, message: Text(verbatim: caption),
-                          preview: SharePreview(Self.name(selected), image: image)) {
-                    Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 48)
-                }
+                          preview: SharePreview(Self.name(selected), image: image)) { RoundLabel(symbol: "ellipsis", title: "More") }
             } else {
-                ShareLink(item: link, message: Text(verbatim: caption)) {
-                    Label("Share link", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 48)
-                }
+                ShareLink(item: link, message: Text(verbatim: caption)) { RoundLabel(symbol: "ellipsis", title: "More") }
             }
         }
-        .buttonStyle(FloorButtonStyle(prominent: true))
+        .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded { onShared() })
+    }
+
+    @ViewBuilder private var pillView: some View {
+        if let pill {
+            Text(verbatim: pill.words)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.onPrimary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(Color.primary))
+                .padding(.bottom, 24)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .id(pill.id)
+                .accessibilityHidden(true)
+        }
     }
 
     // MARK: Doing
@@ -175,10 +244,10 @@ struct ShareCardSheet: View {
         status = nil
         do {
             let data = try await session.access {
-                try await APIClient.shared.shareCard(key.target, format: key.format, token: $0)
+                try await APIClient.shared.shareCard(key.target, format: key.format, theme: key.theme, token: $0)
             }
             guard !Task.isCancelled, let image = UIImage(data: data) else { return }
-            cards[key] = image
+            cards[key] = Card(image: image, data: data)
         } catch is CancellationError {
             return
         } catch let refused as ShareCardFailure {
@@ -200,23 +269,41 @@ struct ShareCardSheet: View {
         }
     }
 
-    private func save() {
-        guard let card else { return }
-        UIImageWriteToSavedPhotosAlbum(card, nil, nil, nil)
-        status = "Saved to Photos."
-        UIAccessibility.post(notification: .announcement, argument: "Saved to Photos")
-        onShared()
+    private func show(_ words: String) {
+        let next = Pill(words: words)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { pill = next }
+        UIAccessibility.post(notification: .announcement, argument: words)
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if pill?.id == next.id { withAnimation(reduceMotion ? nil : .easeIn(duration: 0.2)) { pill = nil } }
+        }
     }
 
     private func copy() {
         UIPasteboard.general.url = link
-        copied = true
-        UIAccessibility.post(notification: .announcement, argument: "Link copied")
+        show("Copied")
         onShared()
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
+    }
+
+    private func message() {
+        guard MFMessageComposeViewController.canSendText() else { show("Messages isn't set up on this phone."); return }
+        composing = true
+        onShared()
+    }
+
+    /// WhatsApp takes the words and the link; the card itself goes through More.
+    private func whatsApp() {
+        guard let url = ShareCardRequest.whatsAppURL(caption) else { return }
+        UIApplication.shared.open(url) { opened in
+            if opened { onShared() } else { show("WhatsApp isn't on this phone.") }
         }
+    }
+
+    private func save() {
+        guard let card else { return }
+        UIImageWriteToSavedPhotosAlbum(card.image, nil, nil, nil)
+        show("Saved to Photos")
+        onShared()
     }
 
     // MARK: Words
@@ -235,11 +322,79 @@ struct ShareCardSheet: View {
         }
     }
 
-    static func cardLabel(_ target: ShareTarget, format: CardFormat) -> String {
-        let shape = format == .story ? "Story card" : "Square card"
+    static func cardLabel(_ target: ShareTarget, format: CardFormat, theme: CardTheme) -> String {
+        let shape = format == .story ? "Story" : "Square"
+        let colour = theme == .night ? "night" : "day"
         switch target {
-        case .link: return "\(shape) for your link"
-        case .callout(_, let name): return "\(shape) for \(name)"
+        case .link: return "\(shape) card for your link, \(colour)"
+        case .callout(_, let name): return "\(shape) card for \(name), \(colour)"
+        }
+    }
+}
+
+/// A round share button with its name under it; 56 pt circle, so the tap target is well over 44 pt.
+private struct RoundAction: View {
+    let symbol: String
+    let title: String
+    var enabled = true
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { RoundLabel(symbol: symbol, title: title) }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.4)
+    }
+}
+
+private struct RoundLabel: View {
+    let symbol: String
+    let title: String
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 56
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color.bone)
+                .frame(width: side, height: side)
+                .background(Circle().fill(Color.boothCard))
+                .overlay(Circle().stroke(Color.boothLine, lineWidth: 1))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(Color.bone)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minWidth: 56)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Messages with the card attached and the words in the body.
+private struct MessageComposer: UIViewControllerRepresentable {
+    let body: String
+    let png: Data?
+    let done: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
+        let controller = MFMessageComposeViewController()
+        controller.messageComposeDelegate = context.coordinator
+        controller.body = body
+        if let png { controller.addAttachmentData(png, typeIdentifier: "public.png", filename: "floortest-card.png") }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
+
+    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
+        let done: () -> Void
+        init(done: @escaping () -> Void) { self.done = done }
+        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
+            done()
         }
     }
 }

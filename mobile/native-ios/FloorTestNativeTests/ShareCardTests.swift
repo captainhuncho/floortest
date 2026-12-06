@@ -42,11 +42,11 @@ final class ShareCardTests: XCTestCase {
 
 final class ShareCardFetchTests: XCTestCase {
     func testTheLinkCardAsksForTheCallersOwnLinkWithNoId() {
-        XCTAssertEqual(ShareCardRequest.query(.link, format: .story), "kind=link&format=story")
+        XCTAssertEqual(ShareCardRequest.query(.link, format: .story, theme: .night), "kind=link&format=story&theme=night")
     }
 
     func testACalloutCardNamesTheCallout() {
-        XCTAssertEqual(ShareCardRequest.query(.callout(id: 42, name: "Villagers"), format: .square), "kind=callout&format=square&id=42")
+        XCTAssertEqual(ShareCardRequest.query(.callout(id: 42, name: "Villagers"), format: .square, theme: .day), "kind=callout&format=square&theme=day&id=42")
     }
 
     func testEachRefusalReadsInPlainWords() {
@@ -102,5 +102,13 @@ final class ShareCardPickerTests: XCTestCase {
         let (left, next) = ShareCard.drop(.link, from: [a, .link])
         XCTAssertEqual(left, [a, .link])
         XCTAssertEqual(next, .link)
+    }
+}
+
+final class ShareCardWhatsAppTests: XCTestCase {
+    func testWhatsAppGetsTheWordsAndLinkEncoded() {
+        let url = ShareCardRequest.whatsAppURL("Send me your track here: https://floortest.app/kofi. You'll know & more?")
+        XCTAssertEqual(url?.absoluteString,
+                       "whatsapp://send?text=Send%20me%20your%20track%20here%3A%20https%3A%2F%2Ffloortest.app%2Fkofi.%20You'll%20know%20%26%20more%3F")
     }
 }
