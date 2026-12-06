@@ -20,15 +20,16 @@ final class PlayerStore: ObservableObject {
     private var lastReportedPlaybackTime: Double = 0
 
     init() {
-        let audio = AVAudioSession.sharedInstance()
-        try? audio.setCategory(.playback, mode: .default)
-        try? audio.setActive(true)
+        // The session goes active on first play, off the main thread (board #154), not at launch.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         configureRemoteCommands()
         configureAudioInterruptions()
     }
 
     deinit {
         listenTask?.cancel()
+        player?.pause()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
@@ -80,7 +81,7 @@ final class PlayerStore: ObservableObject {
 
     func resume() {
         guard let player else { return }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        Task.detached(priority: .userInitiated) { try? AVAudioSession.sharedInstance().setActive(true) }
         player.play()
         playing = true
         updatePlaybackState()
