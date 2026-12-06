@@ -21,6 +21,9 @@ struct NewCalloutSheet: View {
         var genres: GenreChoice?
     }
 
+    /// Chip width grows with the person's text size, so large type gets fewer, wider chips instead of cut-off names.
+    @ScaledMetric(relativeTo: .subheadline) private var chipMinWidth: CGFloat = 104
+
     var body: some View {
         NavigationStack {
             Form {
@@ -93,11 +96,19 @@ struct NewCalloutSheet: View {
                     .listRowBackground(Color.clear)
                 }
             }
+            // Scrolling puts the keyboard away, and Done above it does too (the number pads have no return key).
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("New callout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(madeID == nil ? "Cancel" : "Done") { madeID == nil ? dismiss() : onMade() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
                 }
             }
         }
@@ -166,18 +177,23 @@ struct NewCalloutSheet: View {
     }
 
     private func genreChips(_ choice: GenreChoice) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: chipMinWidth), spacing: 8)], alignment: .leading, spacing: 8) {
             ForEach(choice.suggested, id: \.self) { genre in
                 let on = draft.genres.contains(genre)
                 Button { draft.toggle(genre: genre, max: choice.max) } label: {
+                    // Long names wrap to a second line rather than being cut off; the Field edge keeps an unpicked
+                    // chip visible against the row at night.
                     Text(genre)
                         .font(.subheadline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(on ? Color.boothBlack : Color.bone)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(on ? Color.onPrimary : Color.bone)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Capsule().fill(on ? Color.bone : Color.clear))
-                        .overlay(Capsule().strokeBorder(Color.boothLine, lineWidth: on ? 0 : 1))
+                        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(on ? Color.primary : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.boothField, lineWidth: on ? 0 : 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
