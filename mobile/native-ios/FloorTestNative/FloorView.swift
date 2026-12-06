@@ -199,7 +199,7 @@ struct FloorView: View {
                     if open || closeDontAsk { setLinkOpen(open) } else { confirmClose = true }
                 }
             )
-            .confirmationDialog(LinkSwitch.confirmTitle, isPresented: $confirmClose, titleVisibility: .visible) {
+            .alert(LinkSwitch.confirmTitle, isPresented: $confirmClose) {
                 let offerDontAsk = LinkSwitch.offersDontAsk(timesAsked: closeAsked)
                 Button(LinkSwitch.confirmButton, role: .destructive) { closeAsked += 1; setLinkOpen(false) }
                 if offerDontAsk {
