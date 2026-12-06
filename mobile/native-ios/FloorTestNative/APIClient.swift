@@ -394,6 +394,18 @@ actor APIClient {
         let _: Done = try await send("/api/v1/link-shared", method: "POST", body: Optional<String>.none, token: token)
     }
 
+    /// Whether the person's own link takes tracks (GET /api/v1/settings/receiving), for the Your link switch.
+    func receiving(token: String) async throws -> LinkReceiving {
+        try await send("/api/v1/settings/receiving", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Opens or closes the person's own link, as Settings does on the website: POST /api/v1/settings/resume or
+    /// /api/v1/settings/pause (no message, no end date). Answers with the link's state afterwards.
+    func setLinkOpen(_ open: Bool, token: String) async throws -> LinkReceiving {
+        if open { return try await send("/api/v1/settings/resume", method: "POST", body: Optional<String>.none, token: token) }
+        return try await send("/api/v1/settings/pause", method: "POST", body: [String: String](), token: token)
+    }
+
     /// The signed-in person's handle (GET /api/v1/me), for their public link.
     func myHandle(token: String) async throws -> String {
         struct Mine: Decodable { let handle: String }

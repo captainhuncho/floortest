@@ -21,6 +21,13 @@ struct CollectionSummary: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// Whether the person's own link takes tracks (GET /api/v1/settings/receiving). Other fields in the answer are ignored.
+struct LinkReceiving: Decodable, Equatable, Sendable {
+    let paused: Bool
+    /// When a pause set on the website ends, in ms; nil for no end date.
+    var pauseUntil: Double? = nil
+}
+
 /// One collection's tracks (GET /api/v1/collections/[id]), newest first.
 struct CollectionDetail: Decodable, Sendable {
     struct Info: Decodable, Sendable { let id: Int; let name: String }

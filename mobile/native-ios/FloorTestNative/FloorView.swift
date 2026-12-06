@@ -25,6 +25,14 @@ struct FloorView: View {
     @State var stillLoading = false
     /// The closing callout's cover, shown in its row's square; nil keeps the calendar icon.
     @State var calloutArt: UIImage?
+    /// The Your link switch (board #308); nil hides it (not read yet, or the read failed).
+    @State var receiving: LinkReceiving?
+    @State var confirmClose = false
+    /// "Link open. Anyone waiting will get an email." for 5 seconds after the link opens. No Undo: flipping back is the undo (owner, 5 Dec).
+    @State var linkNote: LinkNote?
+    /// How often the close question has been asked on this phone, and whether the person said not to ask again.
+    @AppStorage("linkCloseAsked") private var closeAsked = 0
+    @AppStorage("linkCloseDontAsk") private var closeDontAsk = false
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -180,7 +188,51 @@ struct FloorView: View {
     private var link: URL? { me?.handle.flatMap { PublicLink.url(host: APIClient.shared.host, handle: $0) } }
 
     @ViewBuilder private var linkCard: some View {
-        if let link { YourLink(url: link, onShared: noteShared, planLine: PlanLine.line(me)) }
+        if let link {
+            YourLink(
+                url: link,
+                onShared: noteShared,
+                planLine: PlanLine.line(me),
+                calloutLine: LinkSwitch.calloutLine(collections, now: Date().timeIntervalSince1970 * 1000, calendar: .current),
+                receiving: receiving,
+                note: linkNote,
+                onSwitch: { open in
+                    if open || closeDontAsk { setLinkOpen(open) } else { confirmClose = true }
+                }
+            )
+            .alert(LinkSwitch.confirmTitle, isPresented: $confirmClose) {
+                let offerDontAsk = LinkSwitch.offersDontAsk(timesAsked: closeAsked)
+                Button(LinkSwitch.confirmButton, role: .destructive) { closeAsked += 1; setLinkOpen(false) }
+                if offerDontAsk {
+                    Button(LinkSwitch.dontAskButton, role: .destructive) { closeDontAsk = true; setLinkOpen(false) }
+                }
+                Button("Cancel", role: .cancel) { closeAsked += 1 }
+            } message: {
+                Text(LinkSwitch.confirmMessage)
+            }
+        }
+    }
+
+    /// Moves the switch at once, then asks the server; a "no" puts it back with a message (App speed: optimistic taps).
+    func setLinkOpen(_ open: Bool) {
+        guard let before = receiving else { return }
+        let note = LinkNote(open: open, pending: true)
+        receiving = LinkReceiving(paused: !open)
+        linkNote = note
+        UIAccessibility.post(notification: .announcement, argument: open ? LinkSwitch.openedNote : "Link closed.")
+        Task {
+            do {
+                let after = try await session.access { try await APIClient.shared.setLinkOpen(open, token: $0) }
+                receiving = after
+                if linkNote?.id == note.id { linkNote = LinkNote(id: note.id, open: open, pending: false) }
+                try? await Task.sleep(for: .seconds(5))
+                if linkNote?.id == note.id { linkNote = nil }
+            } catch {
+                receiving = before
+                if linkNote?.id == note.id { linkNote = nil }
+                self.error = LinkSwitch.failure(error)
+            }
+        }
     }
 
     private var howItWorksLink: some View {
@@ -235,8 +287,11 @@ struct FloorView: View {
         async let crateRead = read { try await APIClient.shared.prepare(token: $0) }
         async let queueRead = read { try await APIClient.shared.queue(token: $0) }
         async let collectionsRead = read { try await APIClient.shared.collections(token: $0) }
+        async let receivingRead = read { try await APIClient.shared.receiving(token: $0) }
         let (floor, person, kept) = await (floorRead, meRead, crateRead)
-        let (waiting, callouts) = await (queueRead, collectionsRead)
+        let (waiting, callouts, linkState) = await (queueRead, collectionsRead, receivingRead)
+        // A switch mid-change keeps what's on screen until the server answers.
+        if case .success(let value) = linkState, linkNote?.pending != true { receiving = value }
         // Counts roll to their new value when you come back from Queue (behaviour 1).
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) {
             if case .success(let value) = person { me = value }
@@ -365,11 +420,25 @@ struct StartHere: View {
     }
 }
 
-/// Your link: the address, Share link and Copy link. Either one counts as sharing it.
+/// What the Your link card says for 5 seconds after its switch moves.
+struct LinkNote: Equatable {
+    var id = UUID()
+    let open: Bool
+    /// Still waiting for the server; the switch waits too.
+    let pending: Bool
+}
+
+/// Your link: the address, the open callout, the Open for tracks switch (board #308), Share link and Copy link.
+/// Sharing or copying counts as sharing it.
 struct YourLink: View {
     let url: URL
     let onShared: () -> Void
     var planLine: PlanLine.Line? = nil
+    var calloutLine: String? = nil
+    /// Nil hides the switch.
+    var receiving: LinkReceiving? = nil
+    var note: LinkNote? = nil
+    var onSwitch: (Bool) -> Void = { _ in }
     @State private var copied = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -385,6 +454,13 @@ struct YourLink: View {
                     .foregroundStyle(planLine.nearLimit ? Color.warn : Color.mute)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let calloutLine {
+                Text(verbatim: calloutLine)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let receiving { linkSwitch(receiving) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { buttons }
                 VStack(spacing: 12) { buttons }
@@ -395,6 +471,21 @@ struct YourLink: View {
         .background(Color.boothCard)
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+
+    @ViewBuilder private func linkSwitch(_ link: LinkReceiving) -> some View {
+        Toggle(isOn: Binding(get: { !link.paused }, set: { onSwitch($0) })) {
+            Text(LinkSwitch.label(open: !link.paused)).font(.body.weight(.semibold)).foregroundStyle(Color.bone)
+        }
+        .tint(Color.bannerFill) // dimmer white by night, so the white knob shows; black by day (owner, 4 Dec)
+        .frame(minHeight: 44)
+        .disabled(note?.pending == true)
+        // One status line, always there, so Share link and Copy link never jump (owner, 5 Dec).
+        let status = LinkSwitch.statusLine(link, justOpened: note?.open == true, now: Date().timeIntervalSince1970 * 1000, calendar: .current)
+        Text(verbatim: status)
+            .font(.subheadline)
+            .foregroundStyle(link.paused ? Color.warn : Color.mute)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var buttons: some View {
