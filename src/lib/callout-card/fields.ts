@@ -38,7 +38,8 @@ export function cardFields(receiver: Receiver, callout: Callout, note = ""): Car
   const { list, custom } = genresFor(callout);
   const items = briefItems(callout, custom ? list : [], receiver.tz);
   const text = (key: string) => items.find((b) => b.key === key)?.text ?? "";
-  const genres = custom ? list.map(cleanText).filter(Boolean).join(", ") : "";
+  const genreList = custom ? list.map(cleanText).filter(Boolean) : [];
+  const genres = genreList.join(", ");
   const bpm = text("bpm") ? `${text("bpm")} BPM` : "";
   const target = `${APP_URL}/${receiver.handle}`;
   const name = cleanText(receiver.name);
@@ -51,6 +52,7 @@ export function cardFields(receiver: Receiver, callout: Callout, note = ""): Car
     callout: title,
     note: words,
     details,
+    genres: genreList,
     bpm,
     closes: callout.closes_at ? new Date(callout.closes_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: receiver.tz }) : "",
     link: target.replace(/^https?:\/\//, ""),
