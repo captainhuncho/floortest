@@ -364,7 +364,9 @@ test("the route is owner-only, has fixed inputs, and asks for named columns", ()
   assert.match(route, /\["story", "square"\]/);
   assert.match(route, /allow\("callout-card", String\(user\.id\)/);
   assert.match(route, /private, no-store/);
-  assert.match(route, /quarantined\(key\)/);
+  // The photo read (held-back check, size cap, timeout) lives in photo.ts, shared with the app's card route.
+  assert.match(route, /import \{ photoFrom \} from "@\/lib\/callout-card\/photo"/);
+  assert.match(fs.readFileSync(path.join(process.cwd(), "src/lib/callout-card/photo.ts"), "utf8"), /quarantined\(key\)/);
   assert.ok(!/withMetadata|keepMetadata/.test(fs.readFileSync(path.join(process.cwd(), "src/lib/callout-card/render.ts"), "utf8")));
 });
 
