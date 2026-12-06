@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
 
@@ -97,4 +98,34 @@ test("making projects is limited per person: the 31st in an hour is refused with
   const res = await make(token, { name: "again" });
   assert.equal(res.status, 429);
   assert.equal(res.headers.get("retry-after"), "3600");
+});
+
+test("control characters in a name are dropped, never a server error; a name of only those is refused", async () => {
+  const token = await signedIn(await desk());
+  const res = await make(token, { name: "a\u0000b\u0007\u001fc\u007f" });
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).project.name, "a b c");
+  for (const name of ["\u0000", "\u0000\u001f\u007f", " \t\n "]) {
+    const bad = await make(token, { name });
+    assert.equal(bad.status, 400, JSON.stringify(name));
+    assert.deepEqual(await bad.json(), { error: "Give the project a name." });
+  }
+});
+
+test("projects made at the same moment can't pass the cap of 100", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { createFolder } = await import("../src/lib/library");
+  const me = await desk();
+  for (let i = 0; i < 98; i++) await q.run("INSERT INTO library_folders (user_id, name, created_at) VALUES (?, ?, ?)", me, `p${i}`, now());
+  const results = await Promise.allSettled([1, 2, 3, 4].map((i) => createFolder({ id: me, actor_id: me }, `race ${i}`)));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_folders WHERE user_id = ?", me), 100);
+});
+
+test("the answer after making a project never assumes the row is still there", () => {
+  // A teammate can delete it between the save and the re-read; the route answers 404 then, never 201 with nothing.
+  const src = fs.readFileSync(new URL("../src/app/api/v1/projects/route.ts", import.meta.url), "utf8");
+  const post = src.slice(src.indexOf("export async function POST"));
+  assert.doesNotMatch(post, /\.find\([^)]*\)\)?!/, "no non-null assertion on the re-read");
+  assert.match(post, /if \(!project\) return fail\("That project isn't there any more\.", 404\)/);
 });

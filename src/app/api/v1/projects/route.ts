@@ -45,7 +45,9 @@ export async function POST(req: Request) {
   if (b === "too big") return fail("That's too much to send.", 413);
   try {
     const id = await createFolder(u, b && typeof b.name === "string" ? b.name : "");
-    const project = (await appProjects(u)).projects.find((p) => p.id === id)!;
+    const project = (await appProjects(u)).projects.find((p) => p.id === id);
+    // Deleted by a teammate between the save and this read: it was made, but there's nothing left to show.
+    if (!project) return fail("That project isn't there any more.", 404);
     return json({ project }, 201);
   } catch (e) {
     // The website's own words: "Give the project a name." (400) and "You can have up to 100 projects." (409).
