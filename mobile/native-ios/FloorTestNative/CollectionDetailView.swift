@@ -96,6 +96,16 @@ struct CollectionDetailView: View {
 /// Library tracks play from their own route and use the player's library slot, so they never count as listens.
 struct ProjectDetailView: View {
     let project: ProjectSummary
+    /// The desk's project folders, for Move to folder.
+    var folders: [ProjectFolder] = []
+    /// Rename and Move to folder: the owner and A&R / Admin, once the server sends folders (#382).
+    var canOrganise = false
+    /// The name and folder after a change on this page; until then the list's.
+    @State private var saved: ProjectSummary?
+    @State private var renaming = false
+    @State private var draftName = ""
+    @State private var organiseProblem: String?
+    private var current: ProjectSummary { saved ?? project }
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
     @State private var tracks: [ProjectTrack]?
@@ -108,6 +118,10 @@ struct ProjectDetailView: View {
             Section {
                 Text(project.note).font(.footnote).foregroundStyle(Color.faint)
                     .listRowBackground(Color.boothBlack)
+                if let organiseProblem {
+                    Text(organiseProblem).font(.footnote).foregroundStyle(Color.danger)
+                        .listRowBackground(Color.boothBlack)
+                }
                 if let playError {
                     Text(playError).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
@@ -137,9 +151,39 @@ struct ProjectDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
-        .navigationTitle(project.name)
+        .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        .toolbar {
+            if canOrganise {
+                // Tap the name to rename it (owner, 6 Dec).
+                ToolbarItem(placement: .principal) {
+                    Button { draftName = current.name; renaming = true } label: {
+                        Text(current.name).font(.headline).foregroundStyle(Color.bone).lineLimit(1)
+                    }
+                    .accessibilityHint("Renames the project")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { draftName = current.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
+                        Menu {
+                            Picker("Folder", selection: Binding(get: { current.folderId }, set: { id in Task { await move(to: id) } })) {
+                                Text("No folder").tag(Int?.none)
+                                ForEach(folders) { Text($0.name).tag(Int?.some($0.id)) }
+                            }
+                        } label: { Label("Move to folder", systemImage: "folder") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Project options")
+                }
+            }
+        }
+        .alert("Rename project", isPresented: $renaming) {
+            TextField("Project name", text: $draftName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { Task { await rename() } }
+        }
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
@@ -160,6 +204,25 @@ struct ProjectDetailView: View {
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityHint(isPlaying ? "Pauses this track" : "Starts this track")
+    }
+
+    private func rename() async {
+        guard let clean = NewCollectionName.valid(draftName), clean != current.name else { return }
+        await save(ProjectChange(name: clean))
+    }
+
+    private func move(to folder: Int?) async {
+        guard folder != current.folderId else { return }
+        await save(ProjectChange(folder: .some(folder)))
+    }
+
+    private func save(_ change: ProjectChange) async {
+        do {
+            saved = try await session.access { try await APIClient.shared.updateProject(id: project.id, change: change, token: $0) }
+            organiseProblem = nil
+        } catch {
+            organiseProblem = error.localizedDescription
+        }
     }
 
     private func load() async {

@@ -140,6 +140,8 @@ struct ProjectSummary: Decodable, Identifiable, Hashable, Sendable {
     let createdAt: Double
     /// The project's own cover link, or nil.
     let art: String?
+    /// The project folder it sits in, or nil (GET /api/v1/projects `folderId`; older servers send none).
+    var folderId: Int? = nil
 
     var initials: String {
         let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
@@ -187,8 +189,47 @@ struct ProjectTrack: Decodable, Identifiable, Equatable, Sendable {
 struct ProjectsPage: Decodable, Sendable {
     let projects: [ProjectSummary]
     var canCreate: Bool? = nil
+    /// The desk's project folders, oldest first (#375). Older servers send none.
+    var folders: [ProjectFolder]? = nil
 
     var sorted: [ProjectSummary] { projects.sorted { $0.createdAt > $1.createdAt } }
+    /// Projects in no folder (or in a folder the list doesn't carry), newest first: the ones shown loose on the tab.
+    var loose: [ProjectSummary] {
+        let known = Set((folders ?? []).map(\.id))
+        return sorted.filter { $0.folderId.map { !known.contains($0) } ?? true }
+    }
+    /// One folder's projects, newest first.
+    func projects(in folder: ProjectFolder) -> [ProjectSummary] { sorted.filter { $0.folderId == folder.id } }
+}
+
+/// A folder of projects (GET /api/v1/projects `folders`, #375): only the owner and A&R / Admin make and fill them.
+struct ProjectFolder: Decodable, Identifiable, Hashable, Sendable {
+    let id: Int
+    let name: String
+    /// How many projects are in it.
+    let count: Int
+    let createdAt: Double
+    /// The folder's own cover link, or nil.
+    let art: String?
+
+    var note: String { "\(count) \(count == 1 ? "project" : "projects")" }
+}
+
+/// PATCH /api/v1/projects/[id] (#382): a new name, a move into or out of a folder, or both. A key left nil isn't sent;
+/// `folder: .some(nil)` sends null, which takes the project out of its folder.
+struct ProjectChange: Encodable, Equatable, Sendable {
+    var name: String? = nil
+    var folder: Int?? = nil
+
+    enum CodingKeys: String, CodingKey { case name, folderId }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(name, forKey: .name)
+        if let folder {
+            if let id = folder { try c.encode(id, forKey: .folderId) } else { try c.encodeNil(forKey: .folderId) }
+        }
+    }
 }
 
 /// What the centred + Add offers on each tab, with the website's words. An item shows only once the app can do it,
@@ -197,6 +238,7 @@ enum CollectionsAddItem: String, CaseIterable, Identifiable, Sendable {
     case callout = "Callout"
     case project = "Project"
     case importAudio = "Import"
+    case folder = "Folder"
 
     var id: String { rawValue }
 
@@ -205,6 +247,7 @@ enum CollectionsAddItem: String, CaseIterable, Identifiable, Sendable {
         case .callout: "A playlist people send tracks into"
         case .project: "A playlist of your own tracks"
         case .importAudio: "Bring in tracks from your files"
+        case .folder: "A folder to keep projects together"
         }
     }
 
@@ -213,14 +256,17 @@ enum CollectionsAddItem: String, CaseIterable, Identifiable, Sendable {
         case .callout: "dot.radiowaves.left.and.right"
         case .project: "music.note.list"
         case .importAudio: "square.and.arrow.down"
+        case .folder: "folder.badge.plus"
         }
     }
 
     /// The items for one tab, given what the app and the person can do.
-    static func items(callouts: Bool, canCreateCallout: Bool, canCreateProject: Bool, canImport: Bool) -> [CollectionsAddItem] {
+    /// Folder shows only when the server sends folders (#375), so an older server never offers a button that fails.
+    static func items(callouts: Bool, canCreateCallout: Bool, canCreateProject: Bool, canImport: Bool,
+                      canCreateFolder: Bool = false) -> [CollectionsAddItem] {
         callouts
             ? (canCreateCallout ? [.callout] : [])
-            : (canImport ? [.importAudio] : []) + (canCreateProject ? [.project] : [])
+            : (canImport ? [.importAudio] : []) + (canCreateProject ? [.project] : []) + (canCreateFolder ? [.folder] : [])
     }
 }
 

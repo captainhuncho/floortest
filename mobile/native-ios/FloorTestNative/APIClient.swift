@@ -238,6 +238,21 @@ actor APIClient {
         return made.project
     }
 
+    /// Makes an empty project folder (POST /api/v1/project-folders, #375).
+    func createProjectFolder(name: String, token: String) async throws -> ProjectFolder {
+        struct Body: Encodable { let name: String }
+        struct Made: Decodable { let folder: ProjectFolder }
+        let made: Made = try await send("/api/v1/project-folders", method: "POST", body: Body(name: name), token: token)
+        return made.folder
+    }
+
+    /// Renames a project and/or moves it into or out of a folder (PATCH /api/v1/projects/[id], #382).
+    func updateProject(id: Int, change: ProjectChange, token: String) async throws -> ProjectSummary {
+        struct Saved: Decodable { let project: ProjectSummary }
+        let saved: Saved = try await send("/api/v1/projects/\(id)", method: "PATCH", body: change, token: token)
+        return saved.project
+    }
+
     /// Your projects (GET /api/v1/projects). Read-only.
     func projects(token: String) async throws -> ProjectsPage {
         try await send("/api/v1/projects", method: "GET", body: Optional<String>.none, token: token)
