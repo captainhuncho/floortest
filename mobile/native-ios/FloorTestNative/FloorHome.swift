@@ -5,24 +5,19 @@ import Foundation
 struct FloorStats: Decodable, Equatable, Sendable {
     var waiting = 0
     var stale = 0
-    var keptWeek = 0
-    var receivedWeek = 0
     /// A desk that has never had a track: sharing the link is the first job.
     var fresh = false
 
-    enum CodingKeys: String, CodingKey { case waiting, stale, keptWeek, receivedWeek, fresh }
+    enum CodingKeys: String, CodingKey { case waiting, stale, fresh }
 
-    init(waiting: Int = 0, stale: Int = 0, keptWeek: Int = 0, receivedWeek: Int = 0, fresh: Bool = false) {
-        self.waiting = waiting; self.stale = stale; self.keptWeek = keptWeek; self.receivedWeek = receivedWeek
-        self.fresh = fresh
+    init(waiting: Int = 0, stale: Int = 0, fresh: Bool = false) {
+        self.waiting = waiting; self.stale = stale; self.fresh = fresh
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         waiting = (try? c.decodeIfPresent(Int.self, forKey: .waiting)) ?? 0
         stale = (try? c.decodeIfPresent(Int.self, forKey: .stale)) ?? 0
-        keptWeek = (try? c.decodeIfPresent(Int.self, forKey: .keptWeek)) ?? 0
-        receivedWeek = (try? c.decodeIfPresent(Int.self, forKey: .receivedWeek)) ?? 0
         fresh = (try? c.decodeIfPresent(Bool.self, forKey: .fresh)) == true
     }
 }
@@ -87,7 +82,7 @@ enum FloorBrief {
     static let dayMS = 86_400_000.0
     static let staleDays = 7.0
 
-    static func rows(stats: FloorStats, queue: [FloorTrack]?, collections: [CollectionSummary]?, crate: Int,
+    static func rows(stats: FloorStats, collections: [CollectionSummary]?, crate: Int,
                      now: Double, calendar: Calendar = .current) -> [Row] {
         var rows: [Row] = []
         // A track waiting over a week counts only in its own row, never in both (owner, 2 Dec).
