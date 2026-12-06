@@ -77,7 +77,7 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
 
 ## What is live
 
-- **Website (`floortest.app`, `main` at `b32dcd82`):** sending, review, collections, Prepare and downloads, plans by
+- **Website (`floortest.app`, `main` at `b6f486cd`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
   PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
   ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
@@ -90,18 +90,19 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
   covers, settings, profile picture, server-counted Listened.
 - **Native SwiftUI app (`mobile/native-ios/`):** merged on `main`, but it reaches nobody through a store. It runs only
   as an internal build on the owner's devices. Merged: sign-in and two-step sign-in, welcome and sign-up, terms, tab bar
-  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), Queue card with swipe
+  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), the new-track banners and counts (#890; a track stays new until played), Queue card with swipe
   and held Undo (#867), Prepare and Send (#848), log-out confirm, Played out read as a status by VoiceOver (#870).
 - **Capacitor wrapper (`mobile/`)** stays as the backup store path. Do not remove it.
 - **SEO foundation (#882, live since 4 Dec):** the `/receive-new-music` page, page descriptions and canonical links on
-  the public and legal pages (metadata only), JSON-LD, sitemap and search index, a remembered visitor source, and an
+  the public and legal pages (metadata only), JSON-LD, sitemap and search index, a remembered visitor source (only after
+  Accept on the cookie banner since #887, 5 Dec), the sender page `/after-you-send-a-track` (#888, merged outside the
+  Desk and kept on the owner's word), and an
   Ops search-acquisition section. Merged by the owner on GitHub (`00aa1af4`) without the Desk or a Safety clear; kept
   on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
-- **Last ships:** the logo on every tab (#885, `b32dcd82`, 4 Dec) and, before it, the native Floor catch-up list
-  (#873, `cee1d658`), each on the owner's own "ship it" in the Desk
-  ([report](evidence/2026-12-04-release-873-native-floor-catch-up.md)); before it, evidence only: #880 and #881, and the docs
-  releases #884 and #886 ("Codex works through pull requests", `5165d67f`), each with its own section in that report. Rollback target `cee1d658` (for #885). `mobile-next` has `main` merged in
-  (`e465bc82`).
+- **Last ships:** source tracking waits for Accept (#887, `b6f486cd`, 5 Dec) and, before it, the native new-track
+  banners (#890, `315fcf7f`), each on the owner's own "ship it" in the Desk
+  ([report](evidence/2026-12-05-release-890-887-floor-banners-consent.md), which also covers #888 and #889).
+  Rollback target `315fcf7f` (for #887). `mobile-next` has `main` merged in (`2883630d`).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
 
@@ -127,6 +128,7 @@ not on the phone. Before beta sign-off, repeat these on the iPhone 13, with the 
 | --- | --- | --- |
 | Floor catch-up list (#873, owner's pick B), head `dab5744b` | Draft. `main` merged in. Swift tests 218/218. Safety clear and GitHub checks green at `dab5744b`. | iPhone 17 install and night/day renders, Sam's look-only check, the owner's try, his own "ship it 873" in the Desk. Rollback `40b18cb9`. |
 | Queue card shows the sender's message (#872; API in #869 is live) | Draft, paused | Merge `main` in, Safety re-clear, install, owner's try |
+| Source tracking waits for Accept (owner, 4 Dec; branch `backend/source-after-consent`) | Draft. `floortest-source` is stored only after Accept; Not now removes it. Unit test 5/5, typecheck, lint, perms, audit passed | Safety clear, one e2e (hub slot, includes `e2e/source-consent.spec.ts`), owner's try, "ship it" |
 | Native Settings 1 to 10 (#852 to #864, incl. profile picture, Delete account, edit names) | Drafts, stacked | Next in the owner's order after the Floor; each needs Safety, a try and "ship it" |
 | Native Collections (#809, #858 Sleeve), player session (#838), signed-out edge-swipe back (#836) | Drafts | Merge current `main` into each branch (no rebase or force-push), then the same gates |
 | StoreKit test config (#705), desktop app plan (#700) | Drafts | Owner's order; not in the current native order |
@@ -186,6 +188,10 @@ marks Played out. Download is never a third verdict, and Downloaded stays sender
 - One release report per release in `docs/evidence/` (docs-evidence-only releases are listed in the next report).
 - Simulator and internal builds point at production: agents may launch, screenshot, change tabs and toggle appearance,
   but never drag, swipe or tap decision controls, rows or cards.
+- Recovery and smoke (Safety, 5 Dec): restore drill passed on the 5 Dec 03:30 backup, 65 of 65 tables (next due by
+  4 Jan 2027, `docs/operations.md`). `scripts/smoke.ts` was rewritten for today's send rules; on the preview it passes
+  health, the receiver page and the code gate, and skips the send itself (the preview has no email key). A full send
+  runs locally with a stand-in inbox (`SMOKE_MAIL_URL`). The drill report is `docs/evidence/2026-12-05-restore-drill.md` (#897, `ed980043`).
 - No secrets, tokens, receipt links, private links or production data in Git, docs, logs, screenshots or chat. No
   production database, production log or production env reads by agents. Signing, bundle IDs and entitlements are the
   owner's.
