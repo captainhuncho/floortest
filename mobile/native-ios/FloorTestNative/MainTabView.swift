@@ -7,6 +7,8 @@ struct MainTabView<Floor: View>: View {
     @EnvironmentObject var session: SessionStore
     @StateObject private var player = PlayerStore()
     @State private var tab: AppTab = .floor
+    /// The Collections tab's pages, so the Floor can open a collection there (back returns to the list).
+    @State private var collectionsPath = NavigationPath()
     @Environment(\.scenePhase) private var scenePhase
     // Read from the server when the menu opens; "off" until then, so Send never shows by mistake.
     @State private var sendOn = false
@@ -30,6 +32,14 @@ struct MainTabView<Floor: View>: View {
         .toolbarBackground(.visible, for: .tabBar)
         // The Floor's tiles open Queue or Prepare.
         .environment(\.switchTab) { tab = $0 }
+        // A collection tapped on the Floor opens in the Collections tab, over its list (owner, 5 Dec).
+        .environment(\.openCollection) { c in
+            var path = NavigationPath()
+            path.append(c)
+            collectionsPath = path
+            tab = .collections
+            UIAccessibility.post(notification: .announcement, argument: "Collections, \(c.name)")
+        }
         // Leaving the menu (signed out, or a refused refresh) stops the sound and clears the lock screen.
         .onDisappear { player.stop() }
         .task { await refreshSendOn() }
@@ -64,7 +74,7 @@ struct MainTabView<Floor: View>: View {
     @ViewBuilder private func content(_ item: AppTab) -> some View {
         switch item {
         case .floor: floor
-        case .collections: NavigationStack { CollectionsView().toolbar { AppLogoItem(); TopRightButtons() } }
+        case .collections: NavigationStack(path: $collectionsPath) { CollectionsView().toolbar { AppLogoItem(); TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
         case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }).toolbar { AppLogoItem(); TopRightButtons() } }
         case .prepare: NavigationStack { PrepareView().toolbar { AppLogoItem(); TopRightButtons() } }
