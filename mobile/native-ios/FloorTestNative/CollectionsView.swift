@@ -67,6 +67,7 @@ struct CollectionsView: View {
         .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0) }
+        .navigationDestination(for: ProjectSummary.self) { ProjectDetailView(project: $0) }
         .sheet(item: $making) { item in
             if item == .callout {
                 NewCalloutSheet(abilities: calloutAbilities) {
@@ -183,11 +184,6 @@ struct CollectionsView: View {
                     ForEach(projects.sorted) { ProjectCard(project: $0) }
                 }
                 .frame(maxWidth: maxWidth, alignment: .leading)
-                // A project's own page isn't in the app yet, so the tiles don't open; this says where they do.
-                Button("Open a project on the website", action: openWebsite)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.mute)
-                    .frame(minHeight: 44)
             }
         } else if projectsFailed {
             VStack(alignment: .leading, spacing: 12) {
@@ -488,7 +484,8 @@ private struct SleeveFace: View {
     }
 }
 
-/// One project: its cover or initials on the sleeve, then the name and "14 tracks · 1 h 32 min".
+/// One project: its cover or initials on the sleeve, then the name and "14 tracks · 1 h 32 min". Tap it to open the
+/// project's tracks.
 private struct ProjectCard: View {
     let project: ProjectSummary
     @EnvironmentObject var session: SessionStore
@@ -497,6 +494,15 @@ private struct ProjectCard: View {
     @State private var cover: UIImage?
 
     var body: some View {
+        NavigationLink(value: project) { card }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(project.name), \(project.note)")
+            .accessibilityHint("Opens the project")
+            .accessibilityAddTraits(.isButton)
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             Color.boothRaised
                 .aspectRatio(1, contentMode: .fit)
@@ -528,8 +534,7 @@ private struct ProjectCard: View {
                 Text(project.note).font(.readout(.caption)).foregroundStyle(Color.faint)
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(project.name), \(project.note)")
+        .contentShape(Rectangle())
     }
 
     private func load(side: CGFloat) async {
