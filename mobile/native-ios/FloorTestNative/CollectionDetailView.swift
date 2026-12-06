@@ -91,3 +91,93 @@ struct CollectionDetailView: View {
         }
     }
 }
+
+/// One project's tracks, newest first: the desk's own files. Tap a track to play or pause it on the shared player.
+/// Library tracks play from their own route and use the player's library slot, so they never count as listens.
+struct ProjectDetailView: View {
+    let project: ProjectSummary
+    @EnvironmentObject var session: SessionStore
+    @EnvironmentObject var player: PlayerStore
+    @State private var tracks: [ProjectTrack]?
+    @State private var failed = false
+    @State private var playError: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        List {
+            Section {
+                Text(project.note).font(.footnote).foregroundStyle(Color.faint)
+                    .listRowBackground(Color.boothBlack)
+                if let playError {
+                    Text(playError).font(.footnote).foregroundStyle(Color.danger)
+                        .listRowBackground(Color.boothBlack)
+                }
+            }
+            if let tracks {
+                if tracks.isEmpty {
+                    Text("Nothing in this project yet.").foregroundStyle(Color.mute)
+                        .listRowBackground(Color.boothBlack)
+                } else {
+                    ForEach(tracks) { t in
+                        Button { Task { await play(t) } } label: { row(t) }
+                            .listRowBackground(Color.boothCard)
+                    }
+                }
+            } else if failed {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("This project couldn't load. Check your connection and try again.")
+                        .foregroundStyle(Color.mute)
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(FloorButtonStyle(prominent: false))
+                }
+                .listRowBackground(Color.boothBlack)
+            } else {
+                ForEach(0..<4, id: \.self) { _ in CollectionSkeletonRow().listRowBackground(Color.boothCard) }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.boothBlack)
+        .navigationTitle(project.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        .refreshable { await load() }
+        .task { if tracks == nil { await load() } }
+    }
+
+    private func row(_ t: ProjectTrack) -> some View {
+        let isPlaying = player.libraryTrackID == t.id && player.playing
+        let lines = typeSize.isAccessibilitySize ? nil : 1
+        return HStack(spacing: 12) {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .foregroundStyle(Color.bone)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(t.title).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
+                Text(t.line).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(isPlaying ? "Pauses this track" : "Starts this track")
+    }
+
+    private func load() async {
+        do {
+            tracks = try await session.access { try await APIClient.shared.projectTracks(id: project.id, token: $0) }
+            failed = false
+        } catch {
+            if tracks == nil { failed = true }
+        }
+    }
+
+    private func play(_ t: ProjectTrack) async {
+        do {
+            let url = try await session.access { try await APIClient.shared.projectAudioURL(trackID: t.id, token: $0) }
+            player.toggle(t.floorTrack, url: url, library: true)
+            playError = nil
+        } catch {
+            playError = "That track couldn't play. Try again."
+        }
+    }
+}
