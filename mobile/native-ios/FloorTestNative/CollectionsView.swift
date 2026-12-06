@@ -75,9 +75,9 @@ struct CollectionsView: View {
                     Task { await load() }
                 }
             } else {
-                NewCollectionSheet(item: item) { made in
+                NewProjectSheet(existing: projects?.projects.map(\.name) ?? []) {
                     making = nil
-                    tab = made
+                    tab = .projects
                     Task { await load() }
                 }
                 .presentationDetents([.medium])
@@ -605,26 +605,25 @@ struct CollectionSkeletonRow: View {
     }
 }
 
-/// Name a new callout or project, as the website asks for it. A callout can start taking tracks at once; its other
-/// settings come later on its own page. The server's own words show if it says no.
-private struct NewCollectionSheet: View {
-    let item: CollectionsAddItem
-    let onMade: (CollectionsTab) -> Void
+/// A new project, as the website makes it. The name can be left blank: the project then takes the next
+/// "FloorTest Project NN" and can be renamed later. The server's own words show if it says no.
+private struct NewProjectSheet: View {
+    let existing: [String]
+    let onMade: () -> Void
     @EnvironmentObject var session: SessionStore
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var receiving = true
     @State private var saving = false
     @State private var problem: String?
     @FocusState private var focused: Bool
 
-    private var isCallout: Bool { item == .callout }
+    private var fallback: String { NewCollectionName.defaultProject(existing: existing) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(isCallout ? "Callout name" : "Project name", text: $name)
+                    TextField(fallback, text: $name)
                         .font(.body)
                         .focused($focused)
                         .submitLabel(.done)
@@ -633,23 +632,19 @@ private struct NewCollectionSheet: View {
                             if new.count > NewCollectionName.maxLength { name = String(new.prefix(NewCollectionName.maxLength)) }
                         }
                 } footer: {
-                    Text(isCallout ? "You can set the dates, genres and the rest after." : "Add tracks to it on the website for now.")
-                }
-                if isCallout {
-                    Toggle("Open for tracks now", isOn: $receiving)
+                    Text("Leave it blank to call it \(fallback). You can rename it later.")
                 }
                 if let problem {
                     Text(problem).foregroundStyle(Color.danger)
                 }
             }
-            .navigationTitle(isCallout ? "New callout" : "New project")
+            .navigationTitle("New project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
                         Button("Create") { Task { await save() } }
-                            .disabled(NewCollectionName.valid(name) == nil)
                     }
                 }
             }
@@ -658,17 +653,13 @@ private struct NewCollectionSheet: View {
     }
 
     private func save() async {
-        guard !saving, let clean = NewCollectionName.valid(name) else { return }
+        guard !saving else { return }
+        let clean = NewCollectionName.valid(name) ?? fallback
         saving = true
         defer { saving = false }
         do {
-            if isCallout {
-                _ = try await session.access { try await APIClient.shared.createCallout(name: clean, receiving: receiving, token: $0) }
-                onMade(.callouts)
-            } else {
-                _ = try await session.access { try await APIClient.shared.createProject(name: clean, token: $0) }
-                onMade(.projects)
-            }
+            _ = try await session.access { try await APIClient.shared.createProject(name: clean, token: $0) }
+            onMade()
         } catch {
             problem = error.localizedDescription
         }

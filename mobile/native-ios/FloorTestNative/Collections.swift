@@ -329,6 +329,17 @@ enum NewCollectionName {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return (1...maxLength).contains(name.count) ? name : nil
     }
+
+    /// The name a project gets when the person leaves it blank: "FloorTest Project 01", then 02 and on, one past the
+    /// highest number already used that way, so each unnamed project can still be told apart.
+    static func defaultProject(existing: [String]) -> String {
+        let prefix = "FloorTest Project "
+        let used = existing.compactMap { name -> Int? in
+            guard name.hasPrefix(prefix) else { return nil }
+            return Int(name.dropFirst(prefix.count))
+        }
+        return prefix + String(format: "%02d", (used.max() ?? 0) + 1)
+    }
 }
 
 

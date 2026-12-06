@@ -86,4 +86,13 @@ final class CollectionsCreateTests: XCTestCase {
         XCTAssertNil(NewCollectionName.valid(String(repeating: "a", count: 61)))
         XCTAssertEqual(NewCollectionName.valid(String(repeating: "a", count: 60))?.count, 60)
     }
+
+    func testBlankProjectTakesTheNextDefaultName() {
+        XCTAssertEqual(NewCollectionName.defaultProject(existing: []), "FloorTest Project 01")
+        XCTAssertEqual(NewCollectionName.defaultProject(existing: ["Closing set", "FloorTest Project 01"]), "FloorTest Project 02")
+        // One past the highest, even with gaps or a renamed one in between.
+        XCTAssertEqual(NewCollectionName.defaultProject(existing: ["FloorTest Project 03", "FloorTest Project 01"]), "FloorTest Project 04")
+        XCTAssertEqual(NewCollectionName.defaultProject(existing: ["FloorTest Project 09"]), "FloorTest Project 10")
+        XCTAssertEqual(NewCollectionName.defaultProject(existing: ["FloorTest Project Draft"]), "FloorTest Project 01")
+    }
 }
