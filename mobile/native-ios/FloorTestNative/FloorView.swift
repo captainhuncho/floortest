@@ -28,7 +28,7 @@ struct FloorView: View {
     /// The Your link switch (board #308); nil hides it (not read yet, or the read failed).
     @State var receiving: LinkReceiving?
     @State var confirmClose = false
-    /// "Link open. Anyone waiting has been emailed." for 5 seconds after the link opens. No Undo: flipping back is the undo (owner, 5 Dec).
+    /// "Link open. Anyone waiting will get an email." for 5 seconds after the link opens. No Undo: flipping back is the undo (owner, 5 Dec).
     @State var linkNote: LinkNote?
     /// How often the close question has been asked on this phone, and whether the person said not to ask again.
     @AppStorage("linkCloseAsked") private var closeAsked = 0

@@ -177,7 +177,7 @@ enum LinkSwitch {
     /// "Don't ask again" shows from the second time the close question is asked (owner, 5 Dec).
     static func offersDontAsk(timesAsked: Int) -> Bool { timesAsked >= 1 }
     /// Opening sends the website's one email to anyone who asked to hear when the link reopens (owner, 5 Dec).
-    static let openedNote = "Link open. Anyone waiting has been emailed."
+    static let openedNote = "Link open. Anyone waiting will get an email."
     static let failed = "Couldn't change your link. Try again."
     /// The line under an open link, so the card keeps its height whichever way the switch is.
     static let openLine = "Open. Anyone with your link can send you tracks."

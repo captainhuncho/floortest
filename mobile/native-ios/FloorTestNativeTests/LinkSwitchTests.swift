@@ -66,7 +66,7 @@ final class LinkSwitchTests: XCTestCase {
     }
 
     func testOpeningSaysWaitingSendersWereEmailed() {
-        XCTAssertEqual(LinkSwitch.openedNote, "Link open. Anyone waiting has been emailed.")
+        XCTAssertEqual(LinkSwitch.openedNote, "Link open. Anyone waiting will get an email.")
     }
 
     func testTheStatusLineIsAlwaysThereSoTheButtonsDontJump() {
