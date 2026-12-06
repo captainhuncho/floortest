@@ -320,8 +320,8 @@ enum ShareTarget: Hashable, Sendable {
     case callout(id: Int, name: String)
 }
 
-/// The card preview's picker (owner, 6 Dec): your link, then each open callout closing soonest first (no end date
-/// last). It starts on the callout closing soonest, or on the link when none is open. Closed, paused and past
+/// The card preview's picker (owner, 6 Dec; Jessy's spec #345): each open callout closing soonest first (no end date
+/// last), then your link. It starts on the callout closing soonest, or on the link when none is open. Closed, paused and past
 /// callouts are never offered, as the card route refuses them.
 enum ShareCard {
     static func targets(_ collections: [CollectionSummary]?, now: Double) -> [ShareTarget] {
@@ -334,7 +334,7 @@ enum ShareCard {
             case (nil, nil): return a.name < b.name
             }
         }
-        return [.link] + ordered.map { .callout(id: $0.id, name: $0.name) }
+        return ordered.map { .callout(id: $0.id, name: $0.name) } + [.link]
     }
 
     static func start(_ targets: [ShareTarget]) -> ShareTarget {
