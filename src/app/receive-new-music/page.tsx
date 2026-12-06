@@ -49,6 +49,16 @@ export default function ReceiveNewMusic() {
         </ol>
       </section>
 
+      <section aria-labelledby="example-title" className={`${CARD} p-5 sm:p-7`}>
+        <h2 id="example-title" className="text-xl font-semibold tracking-[-0.02em]">An example: music for Friday&apos;s set</h2>
+        <p className="mt-3 max-w-[70ch] text-[13.5px] leading-6 text-mute">
+          Say you want Afro house between 118 and 130 BPM. Put that in a callout with a closing date, then share your receiving link in your bio or a post. An artist opens the link, sees the brief and sends a WAV or MP3 without making an account. The track arrives in your Review Queue with their details and message.
+        </p>
+        <p className="mt-3 max-w-[70ch] text-[13.5px] leading-6 text-mute">
+          Listen when you have time. Keep the tracks you might play and mark the others Not for me; those choices stay private. Before the set, open Prepare to download the kept tracks together or export a playlist. If you play one, mark it Played out so the sender&apos;s private receipt reflects what happened.
+        </p>
+      </section>
+
       <section aria-labelledby="sender-title" className={`${CARD} p-5 sm:p-7`}>
         <h2 id="sender-title" className="text-xl font-semibold tracking-[-0.02em]">What the sender sees</h2>
         <p className="mt-3 max-w-[70ch] text-[13.5px] leading-6 text-mute">
