@@ -30,6 +30,7 @@ Last updated 13 Oct 2026.
 | **UptimeRobot** | Checks the site every 5 minutes and emails if it's down. | Monitors `https://floortest.app/api/health`, which replies `"ok": true` when the site and database are working. |
 | **Sentry** | Crash and error reports from the site, sent through the app's own `/api/monitoring` route; private link keys are removed first. | Free Developer plan; `NEXT_PUBLIC_SENTRY_DSN` |
 | **Vercel Analytics** | Page views. | On the Vercel project |
+| **Google Analytics 4** | FloorTest property and web stream created 6 Dec 2026; linked to Search Console. No site tag installed, so no GA4 traffic is collected. Activation awaits legal review of analytics cookies and an Accept-only public-page implementation. | Account `418816845`, property `567618697`, stream `16492500871`, measurement ID `G-6NM7ZMB40D` |
 | **FloorTest ops** | In-app monitoring: incidents (errors), email log, metrics, storage checks, weekly admin digest email. | `ops.floortest.app`, its own sign-in with two-factor every time; needs an address in `ADMIN_EMAILS`. |
 
 ## Code
