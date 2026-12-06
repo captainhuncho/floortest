@@ -9,6 +9,7 @@ struct FloorView: View {
     @Environment(\.switchTab) private var switchTab
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State var stats: FloorStats?
     @State var me: Me?
     @State var crate = 0
@@ -50,6 +51,21 @@ struct FloorView: View {
             .task { await load(showLoading: true) }
             // Coming back re-reads the Floor, so a track played meanwhile stops counting as new (owner, 4 Dec; board #306).
             .onAppear { if queue != nil { Task { await load() } } }
+            // Coming back to the app from another one re-reads it too, so counts changed on the website or by new sends
+            // while the app sat in the background show at once (Floor list, owner 5 Dec). Quiet: no skeleton.
+            .onChange(of: scenePhase) { phase in
+                if phase == .active, queue != nil { Task { await load() } }
+            }
+            // While the Floor is on screen and the app is in front, it re-reads quietly every minute, so new tracks
+            // show without a pull (owner, 5 Dec). The task stops when the Floor goes off screen or the app leaves the front.
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(FloorHome.quietRefreshSeconds))
+                    guard !Task.isCancelled, queue != nil else { continue }
+                    await load()
+                }
+            }
             .task(id: calloutCover) { await loadCalloutArt() }
             .task(id: loading) {
                 guard loading else { showSkeleton = false; stillLoading = false; return }
