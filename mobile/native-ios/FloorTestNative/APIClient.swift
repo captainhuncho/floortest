@@ -1649,6 +1649,20 @@ enum ShareCardRequest {
         return URL(string: "whatsapp://send?text=" + encoded)
     }
 
+    /// What More says when the caption went to the clipboard, so it never happens silently.
+    static let captionCopied = "Caption copied. Paste it with the card."
+
+    /// The card's file name in the share sheet: "FloorTest-summer-edits-story.png", letters and digits only, so every
+    /// app accepts it as a plain picture.
+    static func fileName(_ target: ShareTarget, format: CardFormat) -> String {
+        let name: String = switch target {
+        case .link: "link"
+        case .callout(_, let name): name
+        }
+        let slug = name.lowercased().split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).prefix(6).joined(separator: "-")
+        return "FloorTest-\(slug.isEmpty ? "callout" : slug)-\(format.rawValue).png"
+    }
+
     static func linkCaption(_ link: String) -> String {
         "Send me your track here: \(link). You'll know when I've listened."
     }

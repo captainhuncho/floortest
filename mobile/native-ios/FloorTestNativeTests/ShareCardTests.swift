@@ -125,4 +125,17 @@ final class ShareCardSaveTests: XCTestCase {
     func testFailedSaveNeverSaysSaved() {
         XCTAssertEqual(ShareCardRequest.saveWords(allowed: true, saved: false), "Couldn't save the card. Try again.")
     }
+
+    func testFileNameIsAPlainPngNameForEveryApp() {
+        XCTAssertEqual(ShareCardRequest.fileName(.link, format: .story), "FloorTest-link-story.png")
+        XCTAssertEqual(ShareCardRequest.fileName(.callout(id: 4, name: "Summer Edits 2026"), format: .square),
+                       "FloorTest-summer-edits-2026-square.png")
+        XCTAssertEqual(ShareCardRequest.fileName(.callout(id: 4, name: "Été / Late night!"), format: .story),
+                       "FloorTest-t-late-night-story.png")
+        XCTAssertEqual(ShareCardRequest.fileName(.callout(id: 4, name: "★★"), format: .story), "FloorTest-callout-story.png")
+    }
+
+    func testCaptionCopiedSaysWhatToDo() {
+        XCTAssertEqual(ShareCardRequest.captionCopied, "Caption copied. Paste it with the card.")
+    }
 }
