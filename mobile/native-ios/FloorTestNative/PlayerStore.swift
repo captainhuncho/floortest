@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 final class PlayerStore: ObservableObject {
     @Published var trackID: Int?; @Published var playing = false
+    /// A project track (the desk's own library) playing. Kept apart from `trackID`: library ids are their own numbers,
+    /// so they never mark a received track as playing and never send listens or finishes for one.
+    @Published private(set) var libraryTrackID: Int?
     @Published var elapsed: Double = 0
     @Published var duration: Double?
     var listenReporter: ((Int, String) async -> Void)?
@@ -38,8 +41,8 @@ final class PlayerStore: ObservableObject {
         if remoteTargets.indices.contains(2) { commands.togglePlayPauseCommand.removeTarget(remoteTargets[2]) }
     }
 
-    func toggle(_ track: FloorTrack, url: URL) {
-        if trackID == track.id, player != nil {
+    func toggle(_ track: FloorTrack, url: URL, library: Bool = false) {
+        if (library ? libraryTrackID : trackID) == track.id, player != nil {
             playing ? pause() : resume()
             return
         }
@@ -48,7 +51,8 @@ final class PlayerStore: ObservableObject {
         timeObserver = nil
         let item = AVPlayerItem(url: url)
         player = AVPlayer(playerItem: item)
-        trackID = track.id
+        trackID = library ? nil : track.id
+        libraryTrackID = library ? track.id : nil
         elapsed = 0
         duration = track.duration
         lastReportedPlaybackTime = 0
@@ -115,6 +119,7 @@ final class PlayerStore: ObservableObject {
         timeObserver = nil
         player = nil
         trackID = nil
+        libraryTrackID = nil
         playing = false
         elapsed = 0
         duration = nil

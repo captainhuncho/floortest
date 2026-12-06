@@ -243,6 +243,20 @@ actor APIClient {
         try await send("/api/v1/projects", method: "GET", body: Optional<String>.none, token: token)
     }
 
+    /// One of your projects' tracks, newest first (GET /api/v1/projects/[id]/tracks). Read-only.
+    func projectTracks(id: Int, token: String) async throws -> [ProjectTrack] {
+        struct Page: Decodable { let tracks: [ProjectTrack] }
+        let page: Page = try await send("/api/v1/projects/\(id)/tracks", method: "GET", body: Optional<String>.none, token: token)
+        return page.tracks
+    }
+
+    /// A short-lived link to one of your own project tracks (GET /api/v1/projects/tracks/[id]/audio).
+    func projectAudioURL(trackID: Int, token: String) async throws -> URL {
+        struct Link: Decodable { let url: URL }
+        let link: Link = try await send("/api/v1/projects/tracks/\(trackID)/audio", method: "GET", body: Optional<String>.none, token: token)
+        return link.url
+    }
+
     /// One of your collections and its tracks (GET /api/v1/collections/[id]). Read-only.
     func collection(id: Int, token: String) async throws -> CollectionDetail {
         try await send("/api/v1/collections/\(id)", method: "GET", body: Optional<String>.none, token: token)

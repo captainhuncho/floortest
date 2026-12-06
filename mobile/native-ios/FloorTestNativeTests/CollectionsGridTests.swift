@@ -88,4 +88,21 @@ final class CollectionsGridTests: XCTestCase {
         let new = #"{"projects":[],"canCreate":true,"maxProjects":100}"#
         XCTAssertEqual(try JSONDecoder().decode(ProjectsPage.self, from: Data(new.utf8)).canCreate, true)
     }
+
+    func testProjectTracksDecodeFromTheRouteAndShowArtistAndLength() throws {
+        let json = #"{"tracks":[{"id":7,"title":"Night Bus","artist":"Kofi","genre":"Afro House","duration":252.4,"createdAt":1700000000000},{"id":8,"title":"Demo","artist":"Ama","genre":"","duration":null,"createdAt":1700000000001}]}"#
+        struct Page: Decodable { let tracks: [ProjectTrack] }
+        let tracks = try JSONDecoder().decode(Page.self, from: Data(json.utf8)).tracks
+        XCTAssertEqual(tracks.map(\.id), [7, 8])
+        XCTAssertEqual(tracks[0].line, "Kofi · 4:12")
+        XCTAssertEqual(tracks[1].line, "Ama")
+    }
+
+    func testAProjectTrackPlaysWithoutASender() {
+        let t = ProjectTrack(id: 7, title: "Night Bus", artist: "Kofi", genre: nil, duration: 60, createdAt: 1)
+        XCTAssertEqual(t.floorTrack.id, 7)
+        XCTAssertEqual(t.floorTrack.sender, "")
+        XCTAssertEqual(t.floorTrack.genre, "")
+        XCTAssertNil(t.floorTrack.collection)
+    }
 }
