@@ -252,3 +252,25 @@ struct CollectionDetail: Decodable, Sendable {
     let collection: Info
     let tracks: [Track]
 }
+
+/// The two halves of Collections, in the order the switch shows them.
+enum CollectionsTab: String, CaseIterable, Hashable {
+    case callouts = "Callouts"
+    case projects = "Projects"
+}
+
+/// Swiping across Collections moves to the neighbouring tab (#379), but only on a clear sideways swipe: long enough,
+/// at least twice as wide as it is tall (so the grid's scroll wins), and not from the screen's left edge (the
+/// system's back swipe). Swiping past either end does nothing.
+enum CollectionsSwipe {
+    static let minDistance: CGFloat = 60
+    static let edge: CGFloat = 24
+
+    static func target(from tab: CollectionsTab, dx: CGFloat, dy: CGFloat, startX: CGFloat) -> CollectionsTab? {
+        guard startX > edge, abs(dx) >= minDistance, abs(dx) >= 2 * abs(dy) else { return nil }
+        let all = CollectionsTab.allCases
+        guard let i = all.firstIndex(of: tab) else { return nil }
+        let next = dx < 0 ? i + 1 : i - 1
+        return all.indices.contains(next) ? all[next] : nil
+    }
+}

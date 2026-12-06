@@ -10,6 +10,7 @@ struct CollectionsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: CollectionsTab = .callouts
     @State private var sort: CollectionSort = .receivingFirst
     @State private var collections: [CollectionSummary]?
@@ -42,6 +43,16 @@ struct CollectionsView: View {
                 // Room under the last row, so + Add never covers it.
                 .padding(.bottom, addItems.isEmpty ? 8 : 88)
             }
+            // Swipe sideways to move between Callouts and Projects (#379); the switch above still taps, and
+            // VoiceOver uses its buttons. Simultaneous, so the grid keeps scrolling; it acts only on release.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24).onEnded { drag in
+                    guard let next = CollectionsSwipe.target(from: tab, dx: drag.translation.width,
+                                                             dy: drag.translation.height, startX: drag.startLocation.x)
+                    else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { tab = next }
+                }
+            )
             .overlay(alignment: .bottom) { addButton }
         }
         .background(Color.boothBlack)
@@ -258,13 +269,8 @@ struct CollectionsView: View {
     private func openWebsite() { openURL(CollectionsWebsite.url(host: APIClient.shared.host)) }
 }
 
-enum CollectionsTab: String, CaseIterable, Hashable {
-    case callouts = "Callouts"
-    case projects = "Projects"
-}
-
 /// The website's boxed Callouts / Projects switch: the selected segment a neutral raised fill, never green. Tap
-/// only; it slides in 0.2 s, or at once under Reduce Motion.
+/// it, or swipe sideways across the grid (#379); it slides in 0.2 s, or at once under Reduce Motion.
 private struct CollectionSwitch: View {
     @Binding var tab: CollectionsTab
     let counts: [CollectionsTab: Int?]
