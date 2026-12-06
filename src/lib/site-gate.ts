@@ -53,8 +53,8 @@ const UNREADABLE = "unreadable";
 type LockMemory = {
   cached: { read: LockRead; at: number; ok: boolean } | null;
   lastGood: { read: LockRead; at: number } | null;
-  /** One read at a time, shared by every request that arrives while it runs. */
-  inflight: { epoch: number; read: Promise<LockRead> } | null;
+  /** One read at a time, shared by every request that arrives while it runs; `at` is when it started. */
+  inflight: { epoch: number; at: number; read: Promise<LockRead> } | null;
   /** Bumped by forgetGateLock(): a read that started before a flip never caches the old state. */
   epoch: number;
   /** How many times the switch was read from the database (tests check reads are shared and failures cached). */
@@ -109,11 +109,17 @@ function lockState(): Promise<LockRead> {
 
 /** One read of the switch at a time, shared by every caller; caches a good result and remembers a failure briefly. */
 function freshRead(): Promise<LockRead> {
-  if (mem.inflight && mem.inflight.epoch === mem.epoch) return mem.inflight.read;
+  const started = Date.now();
+  // A read older than its own timeout began before this server was paused between requests (Vercel freezes idle
+  // instances, timers included). Its timer fires the moment the server wakes, so joining it failed at once and showed
+  // visitors the lock while it was off (6 Dec: errors 26 ms into the request). Start a fresh read instead.
+  if (mem.inflight && mem.inflight.epoch === mem.epoch && started - mem.inflight.at < LOCK_READ_TIMEOUT_MS) return mem.inflight.read;
   const mine = mem.epoch;
+  // Only the read in charge writes the memory: one dropped as above, or by forgetGateLock(), settles quietly.
+  const current = () => mine === mem.epoch && mem.inflight?.read === read;
   const read: Promise<LockRead> = readWithTimeout().then(
     (r) => {
-      if (mine === mem.epoch) {
+      if (current()) {
         mem.cached = { read: r, at: Date.now(), ok: true };
         mem.lastGood = { read: r, at: Date.now() };
       }
@@ -121,13 +127,15 @@ function freshRead(): Promise<LockRead> {
     },
     (e) => {
       const recent = mem.lastGood && Date.now() - mem.lastGood.at < LOCK_LAST_GOOD_MS ? mem.lastGood.read : null;
-      console.error(`[site-gate] couldn't read site_lock, ${recent ? "using the last good read" : "keeping the site locked"}`, e);
       const r = recent ?? { on: true, gen: UNREADABLE };
-      if (mine === mem.epoch) mem.cached = { read: r, at: Date.now(), ok: false };
+      if (current()) {
+        console.error(`[site-gate] couldn't read site_lock, ${recent ? "using the last good read" : "keeping the site locked"}`, e);
+        mem.cached = { read: r, at: Date.now(), ok: false };
+      }
       return r;
     },
   );
-  mem.inflight = { epoch: mine, read };
+  mem.inflight = { epoch: mine, at: started, read };
   void read.finally(() => {
     if (mem.inflight?.read === read) mem.inflight = null;
   });
