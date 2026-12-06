@@ -406,6 +406,30 @@ actor APIClient {
         return try await send("/api/v1/settings/pause", method: "POST", body: [String: String](), token: token)
     }
 
+    /// One share card as the server draws it (GET /api/v1/share-card; board #346): a PNG, story 1080x1920 or square
+    /// 1080x1080. 15 seconds at most. A refusal comes back as a ShareCardFailure in plain words.
+    func shareCard(_ target: ShareTarget, format: CardFormat, theme: CardTheme, token: String) async throws -> Data {
+        var parts = URLComponents(url: baseURL.appending(path: "/api/v1/share-card"), resolvingAgainstBaseURL: false)!
+        parts.percentEncodedQuery = ShareCardRequest.query(target, format: format, theme: theme)
+        var request = URLRequest(url: parts.url!)
+        request.timeoutInterval = ShareCardRequest.timeout
+        request.setValue("image/png, application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: request) }
+        catch is CancellationError { throw CancellationError() }
+        catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+        catch { throw ShareCardRequest.failure(status: 0, reason: nil) }
+        guard let http = response as? HTTPURLResponse else { throw ShareCardRequest.failure(status: 0, reason: nil) }
+        if http.statusCode == 401 { throw FloorTestError.signedOut }
+        guard http.statusCode == 200, http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("image/png") == true else {
+            struct Problem: Decodable { let reason: String? }
+            let reason = (try? JSONDecoder().decode(Problem.self, from: data))?.reason
+            throw ShareCardRequest.failure(status: http.statusCode, reason: reason, link: target == .link)
+        }
+        return data
+    }
+
     /// The signed-in person's handle (GET /api/v1/me), for their public link.
     func myHandle(token: String) async throws -> String {
         struct Mine: Decodable { let handle: String }
@@ -1554,6 +1578,75 @@ struct WaitlistForm: Encodable, Equatable, Sendable {
         try c.encode(email, forKey: .email)
         for (key, value) in [(CodingKeys.name, name), (.role, role), (.handle, handle), (.link, link), (.deviceId, deviceId)] where !value.isEmpty {
             try c.encode(value, forKey: key)
+        }
+    }
+}
+
+/// The share card's two shapes (Jessy's spec #345): Story is the default and is remembered.
+enum CardFormat: String, CaseIterable, Sendable { case story, square }
+
+/// The card's colourway (owner, 6 Dec, direction A): Night by default, Day on the dots under the preview.
+enum CardTheme: String, CaseIterable, Sendable { case night, day }
+
+/// Why a card didn't come (board #346, Jessy's spec #345). `dropped` means that choice can't be shared, so the picker
+/// drops it and moves on; `retry` keeps it, with a line to try again.
+enum ShareCardFailure: Error, Equatable {
+    case dropped(String)
+    case retry(String)
+
+    var words: String {
+        switch self { case .dropped(let words), .retry(let words): words }
+    }
+}
+
+enum ShareCardRequest {
+    static let timeout: TimeInterval = 15
+
+    /// What Save says once Photos has answered: success only when the card really landed.
+    static func saveWords(allowed: Bool, saved: Bool) -> String {
+        guard allowed else { return "Couldn't save. Allow Photos access in Settings." }
+        return saved ? "Saved to Photos" : "Couldn't save the card. Try again."
+    }
+
+    static func query(_ target: ShareTarget, format: CardFormat, theme: CardTheme) -> String {
+        let base = "format=\(format.rawValue)&theme=\(theme.rawValue)"
+        switch target {
+        case .link: return "kind=link&" + base
+        case .callout(let id, _): return "kind=callout&" + base + "&id=\(id)"
+        }
+    }
+
+    /// 409 reasons are the website's: not_open, paused, closed, full, unavailable (BACKEND, 6 Dec).
+    static func failure(status: Int, reason: String?, link: Bool = false) -> ShareCardFailure {
+        if link, status == 409, reason == "paused" || reason == "not_open" { return .dropped("Your link is closed for tracks.") }
+        return switch (status, reason) {
+        case (409, "closed"): .dropped("This callout has closed, so there's no card to share.")
+        case (409, "full"): .dropped("This callout is full, so there's no card to share.")
+        case (409, "paused"): .dropped("This callout is paused. Open it again to share a card.")
+        case (409, "invite-only"): .dropped("Cards are off while FloorTest is invite-only. Share the link instead.")
+        case (409, _), (404, _), (400, _), (403, _): .dropped("This callout can't be shared right now.")
+        case (429, _): .retry("Too many cards just now. Try again in a minute.")
+        default: .retry("Couldn't make the card. Check your connection and try again.")
+        }
+    }
+
+    /// WhatsApp's own link: it opens a new chat with the words and the link filled in (no image; More sends the card).
+    static func whatsAppURL(_ text: String) -> URL? {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~'")
+        guard let encoded = text.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "whatsapp://send?text=" + encoded)
+    }
+
+    static func linkCaption(_ link: String) -> String {
+        "Send me your track here: \(link). You'll know when I've listened."
+    }
+
+    /// The words posted with the card; a callout's match the website's cardCaption. The link is the one printed on the card.
+    static func caption(_ target: ShareTarget, link: String) -> String {
+        switch target {
+        case .link: linkCaption(link)
+        case .callout(_, let name): "Sending me music for \(name)? Send the track here: \(link). You'll know when I've listened."
         }
     }
 }

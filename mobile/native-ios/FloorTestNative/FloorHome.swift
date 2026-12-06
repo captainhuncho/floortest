@@ -313,3 +313,30 @@ enum HowItWorks {
         line: "Your first track arrives when someone has your link. Put it in your bio, a story or a callout."
     )
 }
+
+/// What a share button can send (owner, 6 Dec; board #347): every share in the app opens one card preview first.
+enum ShareTarget: Hashable, Sendable {
+    case link
+    case callout(id: Int, name: String)
+}
+
+/// The card preview's picker (owner, 6 Dec: "Active one only"; board #347): at most two choices, the active callout if
+/// it is open, then your link. Your link opens only the active callout, so other callouts get no card. With no active open
+/// callout there is only the link card and no chip row.
+enum ShareCard {
+    static func targets(_ collections: [CollectionSummary]?, now: Double) -> [ShareTarget] {
+        let active = (collections ?? []).first { c in c.active && !c.closed && (c.closesAt.map { $0 > now } ?? true) }
+        return active.map { [.callout(id: $0.id, name: $0.name), .link] } ?? [.link]
+    }
+    static func start(_ targets: [ShareTarget]) -> ShareTarget {
+        targets.first { if case .callout = $0 { true } else { false } } ?? .link
+    }
+
+    /// A callout the server won't draw (closed, full, paused) leaves the picker and the next one is chosen, or your link
+    /// when none is left. Your link always stays.
+    static func drop(_ target: ShareTarget, from targets: [ShareTarget]) -> (targets: [ShareTarget], next: ShareTarget) {
+        guard target != .link, let index = targets.firstIndex(of: target) else { return (targets, target) }
+        let left = targets.filter { $0 != target }
+        return (left, left.indices.contains(index) ? left[index] : .link)
+    }
+}
