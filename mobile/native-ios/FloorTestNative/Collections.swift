@@ -434,3 +434,33 @@ enum CollectionsSwipe {
         return all.indices.contains(next) ? all[next] : nil
     }
 }
+
+/// Covers set from the app (POST and DELETE /api/v1/collections|projects/[id]/art, board #385). The server re-encodes
+/// every upload to a 1000 px WebP; the app only turns the photo into a JPEG it accepts (iPhone photos are often HEIC)
+/// and keeps it well under the server's 8 MB.
+enum CoverUpload {
+    enum Kind: String, Sendable { case callout = "collections", project = "projects" }
+
+    /// The longest side sent. Big enough for the server's 1000 px, small enough to stay far under 8 MB as a JPEG.
+    static let maxSide: Double = 2000
+    static let maxBytes = 8 * 1024 * 1024
+
+    /// The size to draw a picked photo at: never larger than it is, the longest side at most `maxSide`.
+    static func fitted(width: Double, height: Double) -> (width: Double, height: Double) {
+        let longest = max(width, height)
+        guard longest > maxSide, longest > 0 else { return (width.rounded(), height.rounded()) }
+        let k = maxSide / longest
+        return ((width * k).rounded(), (height * k).rounded())
+    }
+
+    /// One "file" part, as the route reads it.
+    static func multipart(jpeg: Data, boundary: String) -> Data {
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"cover.jpg\"\r\n".utf8))
+        body.append(Data("Content-Type: image/jpeg\r\n\r\n".utf8))
+        body.append(jpeg)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return body
+    }
+}
