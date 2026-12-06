@@ -54,7 +54,7 @@ const LAYOUT = {
     pill: { x: 380, y: 1066, w: 320, h: 52, r: 26, size: 23, tracking: 2 } as Pill,
     linkLine: { y: 1130, size: 38 },
     note: { y: 1150, size: 32 },
-    panel: { x: 64, y: 1250, w: 952, h: 330, r: 44, qr: { dx: 40, dy: 40, size: 250 }, scan: { dx: 330, dy: 80, size: 40 }, link: { dx: 330, dy: 150, size: 30 }, brand: { dx: 330, dy: 230, mark: 27, size: 27 } } as Panel,
+    panel: { x: 64, y: 1250, w: 952, h: 330, r: 44, qr: { dx: 40, dy: 40, size: 250 }, scan: { dx: 330, dy: 80, size: 40 }, link: { dx: 330, dy: 150, size: 30 }, brand: { dx: 330, dy: 225, mark: 38, size: 27 } } as Panel,
     initials: { y: 150, size: 700 },
     glow: { cy: 640, r: 720 },
   },
@@ -67,13 +67,15 @@ const LAYOUT = {
     pill: { x: 390, y: 590, w: 300, h: 44, r: 22, size: 20, tracking: 2 } as Pill,
     linkLine: { y: 540, size: 27 },
     note: null,
-    panel: { x: 56, y: 720, w: 968, h: 304, r: 44, qr: { dx: 26, dy: 26, size: 252 }, scan: { dx: 320, dy: 70, size: 36 }, link: { dx: 320, dy: 136, size: 26 }, brand: { dx: 320, dy: 210, mark: 24, size: 24 } } as Panel,
+    panel: { x: 56, y: 720, w: 968, h: 304, r: 44, qr: { dx: 26, dy: 26, size: 252 }, scan: { dx: 320, dy: 70, size: 36 }, link: { dx: 320, dy: 136, size: 26 }, brand: { dx: 320, dy: 205, mark: 34, size: 24 } } as Panel,
     initials: { y: 40, size: 480 },
     glow: { cy: 330, r: 520 },
   },
 };
 
 const CARD_DIR = path.join(process.cwd(), "src/lib/callout-card");
+/** The real FloorTest crest, the same file the site's logo uses. */
+const CREST = path.join(process.cwd(), "public/brand/crest.svg");
 const FONTS = {
   serif: { file: path.join(CARD_DIR, "fonts/instrument-serif-italic-latin.ttf") },
   mono: { file: path.join(CARD_DIR, "fonts/jetbrains-mono-400-latin.ttf") },
@@ -332,7 +334,7 @@ async function panelLayers(p: Panel, fields: CardFields, t: Theme): Promise<Over
   if (!link) throw new Error("the card's link can't be drawn");
   const brand = await drawFixed("FloorTest", FONTS.sansBold, p.brand.size, t.mute);
   const markTop = p.y + p.brand.dy;
-  const mark = svg(p.brand.mark, p.brand.mark, `<rect width="${p.brand.mark}" height="${p.brand.mark}" rx="${p.brand.mark / 4}" fill="${LIME}"/>`);
+  const mark = await sharp(CREST).resize(p.brand.mark, p.brand.mark, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
   return [
     { input: qr, left: p.x + p.qr.dx, top: p.y + p.qr.dy },
     at(scan, textLeft, p.y + p.scan.dy),
