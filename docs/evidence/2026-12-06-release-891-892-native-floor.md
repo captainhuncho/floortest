@@ -155,7 +155,7 @@ Labelled `lane:auto`; it still waited for the owner's own "ship it", under the 1
 | CI `checks` | passed on `9824c48c` (run 47640584599) |
 | Swift tests | passed: 242 (BUILD) |
 | e2e | no web code, no e2e (Safety) |
-| Owner try | passed: "tried both" on the simulator against a local server with test data, so his real account was not touched |
+| Owner try | The hub reported the owner tried `363eb533`'s native code on the localhost sim ("tried both"). An earlier BUILD try, `b2dde2e0`, pointed at production on the owner's test account (mawuko). Which was final is not verified by Safety |
 | Emails | reviewed by Safety: turning the link back on sends the real reopen email only to senders who confirmed, and each at most once |
 | Live API | passed: `/api/v1/settings/receiving` returns 401 signed out (Safety) |
 | mobile-next | `3c8a7cee` (parents `841a4911` and `634ce1f0`), tree `d59856e2`, preview `dpl_CaQJwe8a4FVrFNvNaEen45CUWu2V` |
