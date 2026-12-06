@@ -13,7 +13,7 @@ delete process.env.RESEND_API_KEY;
 
 const fields = {
   name: "Nadia Okoye", handle: "nadia", callout: "Villagers callout", details: "Afro house, Amapiano. 118–124 BPM",
-  closes: "Open until 30 Nov", link: "floortest.app/nadia", target: "https://floortest.app/nadia",
+  closes: "30 Nov", link: "floortest.app/nadia", target: "https://floortest.app/nadia",
 };
 const callout = { name: "Villagers", bpm_min: 118, bpm_max: 124, brief_wanted: "Warm rollers", brief_note: "private-looking note", closes_at: null, genres: "" };
 const receiver = { name: "Nadia", handle: "nadia", tz: "UTC" };
@@ -118,7 +118,8 @@ test("one wide unbreakable character can't run off the card", async () => {
   for (const format of ["story", "square"] as const) {
     const withWide = await renderCard(format, { ...fields, details: wide }, null);
     const without = await renderCard(format, { ...fields, details: "" }, null);
-    assert.deepEqual(await sharp(withWide).raw().toBuffer(), await sharp(without).raw().toBuffer(), "the field is left out");
+    // Buffer.equals, not deepEqual: a diff of two full-size bitmaps takes minutes to print.
+    assert.ok((await sharp(withWide).raw().toBuffer()).equals(await sharp(without).raw().toBuffer()), `the field is left out (${format})`);
   }
 });
 
@@ -162,23 +163,22 @@ test("in right-to-left text a mark that doesn't sit on a right-to-left letter fa
   assert.ok(await shaped("\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f"));
 });
 
-test("no block's ink touches another block, the QR row or the card's edges", async () => {
+test("no block's ink touches another block, the glass panel or the card's edges, in every format, theme and kind", async () => {
   const { stackText } = await import("../src/lib/callout-card/render");
   const { cardFields } = await import("../src/lib/callout-card/fields");
-  const QRCode = (await import("qrcode")).default;
-  const heavy = ["\u1ed6\u0303\u0303", "\u01fa\u0344", "\u1eaa\u0303\u0301", "\u00c1\u0302\u0303\u0308", "\u0e01\u0e31\u0e49\u0e4a\u0e4b",
-    "a\u0302\u0303\u0335\u0319\u032d \u1eb6\u0347\u0326\u033e\u030f g\u0302 A\u0304\u0320", "\u1ea0 P\u015e\u1ec0\u0119t\u0324\u036d \u0100\u032d\u033c\u0341\u0305 o\u0303\u0322\u031b\u034e\u032f", "Jacob Jeff", "Nadia"];
-  const sizes = { story: { width: 1080, height: 1920, scale: 4 }, square: { width: 1080, height: 1080, scale: 3 } } as const;
-  for (const format of ["story", "square"] as const) {
-    const { width, height, scale } = sizes[format];
+  const heavy = ["Ỗ̃̃", "Ǻ̈́", "Ẫ̃́", "Á̂̃̈", "กั้๊๋",
+    "ẫ̵̙̭ Ặ͇̦̾̏ ĝ Ā̠", "Ạ PŞỀęt̤ͭ Ā̭̼́̅ ỡ̢͎̯", "Jacob Jeff", "Nadia", "W".repeat(60)];
+  const sizes = { story: { width: 1080, height: 1920 }, square: { width: 1080, height: 1080 } } as const;
+  for (const format of ["story", "square"] as const) for (const theme of ["night", "day"] as const) for (const linkOnly of [false, true]) {
+    const { width, height } = sizes[format];
     for (const text of heavy) for (const [name, title, wanted, bpm, note] of [[text, "", "", null, ""], [text, text, text, 120, ""], ["Nadia", text, text, 120, ""], ["Nadia", text, text, 120, text], [text, text, text, 120, NOTE_80]] as const) {
-      const card = cardFields({ ...receiver, name }, { ...callout, name: title, brief_wanted: wanted, bpm_min: bpm, bpm_max: bpm }, note);
-      const qr = await QRCode.toBuffer(card.target, { errorCorrectionLevel: "M", margin: 4, scale });
-      const qrSize = (await sharp(qr).metadata()).width!;
-      const { layers, qrTop } = await stackText(format, card, qrSize);
-      assert.ok(qrTop + qrSize <= height, `${format} ${text}: QR off the card`);
-      const owner = new Uint8Array(width * height);
-      for (const [index, { drawn, left, top }] of layers.entries()) {
+      const card = cardFields({ ...receiver, name }, { ...callout, name: title, brief_wanted: wanted, bpm_min: bpm, bpm_max: bpm, closes_at: Date.UTC(2026, 11, 12) }, note);
+      const { texts, shapes, panel } = await stackText(format, card, theme, linkOnly);
+      const owner = new Uint16Array(width * height);
+      shapes.forEach((sh, i) => {
+        for (let y = sh.box.y; y < sh.box.y + sh.box.h; y++) for (let x = sh.box.x; x < sh.box.x + sh.box.w; x++) owner[y * width + x] = 1000 + i;
+      });
+      for (const [index, { what, drawn, left, top }] of texts.entries()) {
         const { data, info } = await sharp(drawn.input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
         const x0 = Math.round(left - drawn.padLeft);
         const y0 = Math.round(top - drawn.padTop);
@@ -186,10 +186,13 @@ test("no block's ink touches another block, the QR row or the card's edges", asy
           if (data[(y * info.width + x) * 4 + 3] === 0) continue;
           const cx = x0 + x;
           const cy = y0 + y;
-          const where = `${format} ${JSON.stringify([name, title, wanted])} block ${index} at ${cx},${cy}`;
-          assert.ok(cx >= 0 && cx < width && cy >= 0, `${where}: off the card`);
-          assert.ok(cy < qrTop, `${where}: in the QR row (from ${qrTop})`);
-          assert.ok(owner[cy * width + cx] === 0 || owner[cy * width + cx] === index + 1, `${where}: on block ${owner[cy * width + cx] - 1}`);
+          const where = `${format} ${theme} ${linkOnly ? "link" : "callout"} ${JSON.stringify([name, title, wanted])} ${what} at ${cx},${cy}`;
+          assert.ok(cx >= 0 && cx < width && cy >= 0 && cy < height, `${where}: off the card`);
+          assert.ok(cy < panel.y, `${where}: on the glass panel (from ${panel.y})`);
+          if (format === "story") assert.ok(cy >= 250, `${where}: above the story's safe area (y250)`);
+          const was = owner[cy * width + cx];
+          const onItsPill = what === "pill-text" && was >= 1000;
+          assert.ok(was === 0 || was === index + 1 || onItsPill, `${where}: on ${was >= 1000 ? "the pill" : texts[was - 1]?.what}`);
           owner[cy * width + cx] = index + 1;
         }
       }
@@ -212,7 +215,7 @@ test("a field that can't be drawn keeps its BPM", async () => {
   const { renderCard } = await import("../src/lib/callout-card/render");
   const mixed = await renderCard("story", { ...fields, details: "أفرو 118–124 BPM", bpm: "118–124 BPM" }, null);
   const plain = await renderCard("story", { ...fields, details: "118–124 BPM", bpm: "118–124 BPM" }, null);
-  assert.deepEqual(await sharp(mixed).raw().toBuffer(), await sharp(plain).raw().toBuffer());
+  assert.ok((await sharp(mixed).raw().toBuffer()).equals(await sharp(plain).raw().toBuffer()));
 });
 
 test("shared punctuation and marks in a non-Latin line draw from a font that has them", async () => {
@@ -286,7 +289,7 @@ test("a name that can't be drawn prints the handle, an RTL name leaves link and 
   const { renderCard } = await import("../src/lib/callout-card/render");
   const handleOnly = await renderCard("story", { ...fields, name: fields.handle }, null);
   const undrawable = await renderCard("story", { ...fields, name: "ᚠᚢᚦ" }, null);
-  assert.deepEqual(await sharp(undrawable).raw().toBuffer(), await sharp(handleOnly).raw().toBuffer());
+  assert.ok((await sharp(undrawable).raw().toBuffer()).equals(await sharp(handleOnly).raw().toBuffer()));
   const footer = (png: Buffer) => sharp(png).extract({ left: 0, top: 1500, width: 1080, height: 420 }).raw().toBuffer();
   const rtl = await renderCard("story", { ...fields, name: "نادية", callout: fields.callout }, null);
   assert.equal(await decode(rtl, 1080), fields.target);
@@ -329,7 +332,7 @@ test("the card prints only what the public page shows, and one link", async () =
   assert.equal(plain.details, "118–124 BPM");
   assert.equal(`https://${plain.link}`.replace("https://", ""), plain.target.replace(/^https?:\/\//, ""));
   const own = cardFields(receiver, { ...callout, genres: JSON.stringify(["Afro house", "Amapiano"]) });
-  assert.equal(own.details, "Afro house, Amapiano. 118–124 BPM");
+  assert.equal(own.details, "Afro house, Amapiano · 118–124 BPM");
 });
 
 test("a photo that's too small or not an image is skipped", async () => {
@@ -364,7 +367,9 @@ test("the route is owner-only, has fixed inputs, and asks for named columns", ()
   assert.match(route, /\["story", "square"\]/);
   assert.match(route, /allow\("callout-card", String\(user\.id\)/);
   assert.match(route, /private, no-store/);
-  assert.match(route, /quarantined\(key\)/);
+  // The photo read (held-back check, size cap, timeout) lives in photo.ts, shared with the app's card route.
+  assert.match(route, /import \{ photoFrom \} from "@\/lib\/callout-card\/photo"/);
+  assert.match(fs.readFileSync(path.join(process.cwd(), "src/lib/callout-card/photo.ts"), "utf8"), /quarantined\(key\)/);
   assert.ok(!/withMetadata|keepMetadata/.test(fs.readFileSync(path.join(process.cwd(), "src/lib/callout-card/render.ts"), "utf8")));
 });
 
@@ -383,32 +388,66 @@ test("Inter is used only by the server renderer and never served", () => {
   assert.match(fs.readFileSync(path.join(process.cwd(), "src/lib/callout-card/render.ts"), "utf8"), /^import "server-only";/);
 });
 
-test("the owner's note prints under the title on both cards, cleaned, and still leaves the QR readable", async () => {
+test("the owner's note prints on both cards, cleaned, and still leaves the QR readable", async () => {
   const { renderCard, stackText, NOTE_MAX } = await import("../src/lib/callout-card/render");
   const { cardFields } = await import("../src/lib/callout-card/fields");
   const client = await import("../src/app/dashboard/collections/callout-card");
   assert.equal(client.NOTE_MAX, NOTE_MAX, "the sheet and the route allow the same length");
   assert.equal(NOTE_80.length, NOTE_MAX);
   const plain = cardFields(receiver, callout);
-  const noted = cardFields(receiver, callout, "  Out Friday \u202e🔥 send rollers\n ");
+  const noted = cardFields(receiver, callout, "  Out Friday ‮🔥 send rollers\n ");
   assert.equal(plain.note, "");
   assert.equal(noted.note, "Out Friday send rollers", "emoji, controls and direction overrides out, spaces tidied");
   for (const format of ["story", "square"] as const) {
-    const without = await stackText(format, plain, 132);
-    const withNote = await stackText(format, cardFields(receiver, callout, NOTE_80), 132);
-    assert.equal(withNote.layers.length >= without.layers.length, true, `${format}: the note is a block of its own`);
+    const withNote = await stackText(format, cardFields(receiver, callout, NOTE_80));
+    assert.ok(withNote.texts.some((t) => t.what === "note"), `${format}: the note is placed`);
     const png = await renderCard(format, cardFields(receiver, callout, NOTE_80), null);
     assert.equal(await decode(png, 1080), plain.target, `${format}: QR still reads with the longest note`);
   }
 });
 
-test("on the square card a long note wins over the brief line when both can't fit", async () => {
+test("on the square card the note takes the callout line; on the story it has its own line", async () => {
   const { stackText } = await import("../src/lib/callout-card/render");
-  const QRCode = (await import("qrcode")).default;
   const crowded = { ...fields, name: "W".repeat(40), callout: "W".repeat(60), details: "W".repeat(200), note: NOTE_80 };
-  const qr = await QRCode.toBuffer(crowded.target, { errorCorrectionLevel: "M", margin: 4, scale: 3 });
-  const qrSize = (await sharp(qr).metadata()).width!;
-  const { layers, qrTop } = await stackText("square", crowded, qrSize);
-  assert.ok(qrTop + qrSize <= 1080 - 48, "everything placed above the bottom margin");
-  assert.ok(layers.length >= 4, "kicker, name, callout and note all placed");
+  assert.deepEqual((await stackText("square", crowded)).texts.map((t) => t.what), ["name", "note", "pill-text"]);
+  assert.deepEqual((await stackText("story", crowded)).texts.map((t) => t.what), ["name", "callout", "details", "note", "pill-text"]);
+  const story = await stackText("story", crowded);
+  const note = story.texts.find((t) => t.what === "note")!;
+  assert.equal(note.top, 1150, "the story note sits between the pill and the panel");
+  assert.ok(note.top + note.drawn.height <= story.panel.y);
+});
+
+test("no closing date drops the pill, no genres drops the details line, and the rest stay where they are", async () => {
+  const { stackText } = await import("../src/lib/callout-card/render");
+  const full = await stackText("story", fields);
+  const bare = await stackText("story", { ...fields, closes: "", details: "" });
+  assert.deepEqual(full.texts.map((t) => t.what), ["name", "callout", "details", "pill-text"]);
+  assert.deepEqual(bare.texts.map((t) => t.what), ["name", "callout"]);
+  assert.equal(bare.shapes.length, 0, "no pill");
+  const top = (r: typeof full, what: string) => r.texts.find((t) => t.what === what)!.top;
+  assert.equal(top(bare, "name"), top(full, "name"));
+  assert.equal(top(bare, "callout"), top(full, "callout"));
+});
+
+test("a long name shrinks to the minimum, then wraps to two centred lines; a link card has one line instead of the callout", async () => {
+  const { stackText, LINK_ONLY_LINE } = await import("../src/lib/callout-card/render");
+  const short = (await stackText("story", fields)).texts[0].drawn;
+  const long = (await stackText("story", { ...fields, name: "Wolfgang Amadeus Mozart Wolfgang Amadeus" })).texts[0].drawn;
+  assert.equal(short.height, 112, "a short name is one line at 112");
+  assert.equal(long.height, 96 * 2, "a long one is two lines at the 96 minimum");
+  const square = (await stackText("square", { ...fields, name: "Wolfgang Amadeus Mozart Wolfgang Amadeus" })).texts[0].drawn;
+  assert.equal(square.height, 76 * 2);
+  const link = await stackText("story", fields, "night", true);
+  assert.deepEqual(link.texts.map((t) => t.what), ["name", "line"]);
+  assert.equal(link.shapes.length, 0);
+  assert.equal(link.texts[0].drawn.height, 128);
+  assert.equal(LINK_ONLY_LINE, "Send me your tracks");
+});
+
+test("the card with no photo, in day and night, still reads as the printed link", async () => {
+  const { renderCard } = await import("../src/lib/callout-card/render");
+  for (const theme of ["night", "day"] as const) for (const format of ["story", "square"] as const) {
+    assert.equal(await decode(await renderCard(format, fields, null, theme), 1080), fields.target, `${format} ${theme}`);
+    assert.equal(await decode(await renderCard(format, fields, null, theme, true), 1080), fields.target, `${format} ${theme} link card`);
+  }
 });

@@ -17,6 +17,22 @@ function cjkFont(text: string, tz: string): CjkFont {
   return TZ_CJK[tz] ?? "sc";
 }
 
+/** The link card: name, and the link in words and in the QR, nothing else (the profile picture comes in as the photo). All of it is on the public link page. */
+export function linkCardFields(receiver: Receiver): CardFields {
+  const target = `${APP_URL}/${receiver.handle}`;
+  const name = cleanText(receiver.name);
+  return {
+    name: name || receiver.handle,
+    handle: receiver.handle,
+    callout: "",
+    details: "",
+    closes: "",
+    link: target.replace(/^https?:\/\//, ""),
+    target,
+    cjk: cjkFont(name, receiver.tz),
+  };
+}
+
 /** What the card prints: only what the public link page already shows, the owner's own note if they typed one, and the same link in words and in the QR. */
 export function cardFields(receiver: Receiver, callout: Callout, note = ""): CardFields {
   const { list, custom } = genresFor(callout);
@@ -28,7 +44,7 @@ export function cardFields(receiver: Receiver, callout: Callout, note = ""): Car
   const name = cleanText(receiver.name);
   const title = cleanText(callout.name);
   const words = cleanText(note);
-  const details = [genres, bpm].filter(Boolean).join(". ") || cleanText(text("wanted"));
+  const details = [genres, bpm].filter(Boolean).join(" · ") || cleanText(text("wanted"));
   return {
     name: name || receiver.handle,
     handle: receiver.handle,
@@ -36,7 +52,7 @@ export function cardFields(receiver: Receiver, callout: Callout, note = ""): Car
     note: words,
     details,
     bpm,
-    closes: text("deadline"),
+    closes: callout.closes_at ? new Date(callout.closes_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: receiver.tz }) : "",
     link: target.replace(/^https?:\/\//, ""),
     target,
     cjk: cjkFont(`${name}${title}${words}${details}`, receiver.tz),
