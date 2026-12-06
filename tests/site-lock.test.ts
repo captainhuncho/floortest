@@ -149,6 +149,40 @@ test("a database waking from sleep (a 3 s read) still answers, so an open site i
   }
 });
 
+test("a read left over from before the server was paused isn't joined, so an open site isn't shown as locked", async () => {
+  // 6 Dec: production logged "site_lock read timed out" 26 ms into requests. A refresh started in an earlier request
+  // hung while Vercel froze the idle server; on wake its 6 s timer had already passed, and the next request joined it.
+  const g = await gate();
+  await flip(false);
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const realNow = Date.now;
+  const quiet = console.error;
+  let skew = 0;
+  try {
+    Date.now = () => realNow() + skew;
+    console.error = () => {};
+    g.forgetGateLock();
+    assert.equal(await g.gateLock(), null, "a good read: open");
+    // Past the cache window but inside the cap: the answer comes from the good read, and a refresh starts behind it.
+    skew += g.LOCK_CACHE_MS + 1_000;
+    q.get = (() => new Promise(() => {})) as typeof q.get;
+    assert.equal(await g.gateLock(), null, "still open, refresh running behind");
+    // The server is paused with that refresh hanging, and wakes after the cap has passed.
+    skew += g.LOCK_LAST_GOOD_MS + 10_000;
+    q.get = real;
+    const t = realNow();
+    assert.equal(await g.gateLock(), null, "a fresh read answers: still open");
+    assert.ok(realNow() - t < 2_000, "didn't wait on the hung read");
+  } finally {
+    Date.now = realNow;
+    q.get = real;
+    console.error = quiet;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
 test("the proxy reads the switch at most once per cache window", async () => {
   const g = await gate();
   const { q } = await import("../src/lib/db");
