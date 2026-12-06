@@ -83,14 +83,13 @@ struct MainTabView<Floor: View>: View {
     }
 }
 
-/// Search, Notifications and Settings, top right on every tab. Search and Notifications aren't in the app yet, so
-/// they open a page that says so.
+/// Search, Notifications and Settings, top right on every tab. Notifications isn't in the app yet, so it opens a page
+/// that says so. Search opens over the whole app, not inside the tab it was opened from (owner, 6 Dec: "when you
+/// select search, it shouldn't pick a menu"), so no tab is highlighted while searching.
 struct TopRightButtons: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            NavigationLink { PlaceholderView(title: "Search", icon: "magnifyingglass") } label: {
-                Label("Search", systemImage: "magnifyingglass")
-            }
+            SearchButton()
             NavigationLink { PlaceholderView(title: "Notifications", icon: "bell") } label: {
                 Label("Notifications", systemImage: "bell")
             }
@@ -98,5 +97,21 @@ struct TopRightButtons: ToolbarContent {
                 Label("Settings", systemImage: "gearshape")
             }
         }
+    }
+}
+
+/// The magnifier: opens Search full screen, over the tabs, with its own way back.
+private struct SearchButton: View {
+    @EnvironmentObject var session: SessionStore
+    @EnvironmentObject var player: PlayerStore
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: { Label("Search", systemImage: "magnifyingglass") }
+            .fullScreenCover(isPresented: $open) {
+                SearchView(close: { open = false })
+                .environmentObject(session)
+                .environmentObject(player)
+            }
     }
 }
