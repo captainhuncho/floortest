@@ -155,6 +155,25 @@ test("20 cards a minute per person, then 429 with Retry-After", async () => {
   assert.equal((await last!.json()).retryAfter, 60);
 });
 
+test("theme is night by default, day on request, and anything else is refused", async () => {
+  const token = await signedIn(await user());
+  const pixel = async (res: Response) => {
+    const { data } = await sharp(Buffer.from(await res.arrayBuffer())).extract({ left: 540, top: 1900, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+    return data[0];
+  };
+  const plain = await card(token, "?kind=link&format=story");
+  const night = await card(token, "?kind=link&format=story&theme=night");
+  const day = await card(token, "?kind=link&format=story&theme=day");
+  assert.equal(plain.status, 200);
+  assert.equal(night.status, 200);
+  assert.equal(day.status, 200);
+  assert.ok((await pixel(plain)) < 60, "missing theme draws night (dark bottom)");
+  assert.ok((await pixel(night)) < 60, "night is dark");
+  assert.ok((await pixel(day)) > 200, "day is light");
+  assert.equal((await card(token, "?kind=link&format=story&theme=dusk")).status, 400);
+  assert.equal((await card(token, "?kind=link&format=story&theme=")).status, 400);
+});
+
 test("a link on a break gets 409 paused, not a card", async () => {
   const { q, now } = await import("../src/lib/db");
   const a = await user();

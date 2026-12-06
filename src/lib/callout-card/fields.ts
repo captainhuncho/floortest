@@ -44,7 +44,7 @@ export function cardFields(receiver: Receiver, callout: Callout, note = ""): Car
   const name = cleanText(receiver.name);
   const title = cleanText(callout.name);
   const words = cleanText(note);
-  const details = [genres, bpm].filter(Boolean).join(". ") || cleanText(text("wanted"));
+  const details = [genres, bpm].filter(Boolean).join(" · ") || cleanText(text("wanted"));
   return {
     name: name || receiver.handle,
     handle: receiver.handle,
@@ -52,7 +52,7 @@ export function cardFields(receiver: Receiver, callout: Callout, note = ""): Car
     note: words,
     details,
     bpm,
-    closes: text("deadline"),
+    closes: callout.closes_at ? new Date(callout.closes_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: receiver.tz }) : "",
     link: target.replace(/^https?:\/\//, ""),
     target,
     cjk: cjkFont(`${name}${title}${words}${details}`, receiver.tz),
