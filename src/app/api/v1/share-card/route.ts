@@ -71,7 +71,7 @@ async function calloutCard(u: User, raw: string): Promise<{ fields: CardFields; 
   const collection = await asPerson(u.actor_id, () =>
     q.get<CardCollection>(`SELECT ${COLLECTION_FIELDS} FROM collections WHERE id = ? AND user_id = ?`, Number(raw), u.id));
   if (!collection) return notFound();
-  if (u.active_collection_id !== collection.id) return fail("This callout isn't open.", 409, { reason: "unavailable" });
+  // Any of the person's own open callouts, not only the active one (owner, decision 4, 6 Dec). calloutBlock is the open rule.
   const block = calloutBlock(u, collection, (await capacity(u)).full);
   if (block) return fail("This callout isn't open.", 409, { reason: block });
   return { fields: cardFields(u, collection), photo: (await photoFrom(collection.art_key)) ?? (await photoFrom(u.cover_key)) };

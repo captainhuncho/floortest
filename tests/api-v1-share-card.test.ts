@@ -97,14 +97,32 @@ test("A can render A's open callout; B's callout and a missing one get the same 
   assert.deepEqual(await other.json(), await missing.json(), "the same answer whether or not the callout exists");
 });
 
-test("a callout that isn't open answers 409 unavailable, only to its owner", async () => {
+test("any of the owner's open callouts renders, not only the active one; another account's still 404s", async () => {
+  const a = await user();
+  const b = await user();
+  const token = await signedIn(a);
+  const second = await callout(a, false);
+  await callout(a); // a different one is the active one
+  const theirs = await callout(b, false);
+  const ok = await card(token, `?kind=callout&format=story&id=${second}`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("content-type"), "image/png");
+  assert.equal((await card(token, `?kind=callout&format=story&id=${theirs}`)).status, 404);
+});
+
+test("a closed or full callout answers 409 with its reason", async () => {
+  const { q, now } = await import("../src/lib/db");
   const a = await user();
   const token = await signedIn(a);
   const closed = await callout(a, false);
-  await callout(a); // a different one is the open one
+  const full = await callout(a, false);
+  await q.run("UPDATE collections SET closes_at = ? WHERE id = ?", now() - 60_000, closed);
+  await q.run("UPDATE collections SET full_at = ? WHERE id = ?", now(), full);
   const res = await card(token, `?kind=callout&format=story&id=${closed}`);
   assert.equal(res.status, 409);
   assert.deepEqual(Object.keys(await res.json()).sort(), ["error", "reason"]);
+  assert.equal((await (await card(token, `?kind=callout&format=story&id=${closed}`)).json()).reason, "closed");
+  assert.equal((await (await card(token, `?kind=callout&format=story&id=${full}`)).json()).reason, "full");
 });
 
 test("bad kind, format or id are refused, and a long query is refused before it's read", async () => {
