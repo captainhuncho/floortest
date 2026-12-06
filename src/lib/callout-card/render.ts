@@ -32,8 +32,8 @@ export const LINK_ONLY_LINE = "Send me your tracks";
 const LIME = "#d5ff48";
 const ON_LIME = "#10110f";
 const THEMES = {
-  night: { field: "#10110f", scrim: "10,11,9", text: "#f1f1eb", mute: "rgba(241,241,235,0.72)", accent: LIME, initials: "rgba(241,241,235,0.08)", glass: "rgba(30,31,27,0.55)", edge: "rgba(255,255,255,0.14)" },
-  day: { field: "#fafaf6", scrim: "250,250,246", text: "#0d0e0b", mute: "rgba(13,14,11,0.66)", accent: "#4a6400", initials: "rgba(13,14,11,0.08)", glass: "rgba(255,255,255,0.6)", edge: "rgba(0,0,0,0.08)" },
+  night: { field: "#10110f", scrim: "10,11,9", text: "#f1f1eb", mute: "rgba(241,241,235,0.72)", accent: LIME, glass: "rgba(30,31,27,0.55)", edge: "rgba(255,255,255,0.14)" },
+  day: { field: "#fafaf6", scrim: "250,250,246", text: "#0d0e0b", mute: "rgba(13,14,11,0.66)", accent: "#4a6400", glass: "rgba(255,255,255,0.6)", edge: "rgba(0,0,0,0.08)" },
 } as const;
 type Theme = (typeof THEMES)[CardTheme];
 
@@ -55,8 +55,6 @@ const LAYOUT = {
     linkLine: { y: 1130, size: 38 },
     note: { y: 1150, size: 32 },
     panel: { x: 64, y: 1250, w: 952, h: 330, r: 44, qr: { dx: 40, dy: 40, size: 250 }, scan: { dx: 330, dy: 80, size: 40 }, link: { dx: 330, dy: 150, size: 30 }, brand: { dx: 330, dy: 225, mark: 38, size: 27 } } as Panel,
-    initials: { y: 150, size: 700 },
-    glow: { cy: 640, r: 720 },
   },
   square: {
     width: 1080, height: 1080, margin: 56, scrim: { y: 300, h: 780 },
@@ -68,8 +66,6 @@ const LAYOUT = {
     linkLine: { y: 540, size: 27 },
     note: null,
     panel: { x: 56, y: 720, w: 968, h: 304, r: 44, qr: { dx: 26, dy: 26, size: 252 }, scan: { dx: 320, dy: 70, size: 36 }, link: { dx: 320, dy: 136, size: 26 }, brand: { dx: 320, dy: 205, mark: 34, size: 24 } } as Panel,
-    initials: { y: 40, size: 480 },
-    glow: { cy: 330, r: 520 },
   },
 };
 
@@ -270,7 +266,7 @@ export async function stackText(format: CardFormat, fields: CardFields, theme: C
       }
     }
   }
-  return { texts, shapes, panel: l.panel, nameText: ownName ? fields.name : fields.handle };
+  return { texts, shapes, panel: l.panel };
 }
 
 /** Black on white with a full quiet zone and whole pixels per module (6 or more), centred on a white rounded plate. */
@@ -284,19 +280,14 @@ async function drawQrPlate(target: string, plate: number) {
   return sharp(svg(plate, plate, `<rect width="${plate}" height="${plate}" rx="16" fill="#ffffff"/>`)).composite([{ input: code, left: offset, top: offset }]).png().toBuffer();
 }
 
-/** The photo full-bleed (blurred if small), or the plain field with a lime glow and the initials. Then the scrim. */
-async function drawBackdrop(format: CardFormat, nameText: string, photo: FittedPhoto | null, t: Theme) {
+/** The photo full-bleed (blurred if small), or just the plain field. Then the scrim. */
+async function drawBackdrop(format: CardFormat, photo: FittedPhoto | null, t: Theme) {
   const l = LAYOUT[format];
   const layers: OverlayOptions[] = [];
   if (photo) {
     let hero = sharp(photo.data).resize(l.width, l.height, { fit: "cover", position: "centre" });
     if (photo.small) hero = hero.blur(SHARP_BLUR_SMALL);
     layers.push({ input: await hero.png().toBuffer(), left: 0, top: 0 });
-  } else {
-    layers.push({ input: svg(l.width, l.height, `<defs><radialGradient id="g" cx="${l.width / 2}" cy="${l.glow.cy}" r="${l.glow.r}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${LIME}" stop-opacity="0.22"/><stop offset="1" stop-color="${LIME}" stop-opacity="0"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>`), left: 0, top: 0 });
-    const letters = initials(nameText);
-    const drawn = letters ? await drawText(letters, FONTS.serif, l.initials.size, t.initials) : null;
-    if (drawn && inkWidth(drawn) <= l.width) layers.push(at(drawn, centreLeft(l.width, drawn), l.initials.y));
   }
   const s = l.scrim;
   layers.push({
@@ -304,12 +295,6 @@ async function drawBackdrop(format: CardFormat, nameText: string, photo: FittedP
     left: 0, top: s.y,
   });
   return sharp({ create: { width: l.width, height: l.height, channels: 4, background: t.field } }).composite(layers).flatten({ background: t.field }).png().toBuffer();
-}
-
-/** Up to two first letters, from words in any script the serif can draw; drawText leaves out what it can't. */
-function initials(text: string) {
-  const words = text.split(" ").filter(Boolean).slice(0, 2);
-  return words.map((w) => Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(w), (s) => s.segment)[0] ?? "").join("").toUpperCase();
 }
 
 /** The glass panel: the backdrop under it blurred, the tint, a hairline edge, rounded corners. */
@@ -345,14 +330,14 @@ async function panelLayers(p: Panel, fields: CardFields, t: Theme): Promise<Over
 }
 
 /**
- * Draws the card. `photo` comes from fitPhoto; null draws the plain field with initials. A link card (no callout)
+ * Draws the card. `photo` comes from fitPhoto; null draws the plain black field, Night look even on a Day card (owner, 6 Dec). A link card (no callout)
  * has the bigger name and one line instead of the callout, details and pill. Nothing is fetched.
  */
 export async function renderCard(format: CardFormat, fields: CardFields, photo: FittedPhoto | null, theme: CardTheme = "night", linkOnly = false) {
-  const t = THEMES[theme];
-  const { texts, shapes, panel, nameText } = await stackText(format, fields, theme, linkOnly);
-  // The initials come from the name the card prints: the handle when the name itself can't be drawn.
-  const backdrop = await drawBackdrop(format, nameText, photo, t);
+  const look: CardTheme = photo ? theme : "night";
+  const t = THEMES[look];
+  const { texts, shapes, panel } = await stackText(format, fields, look, linkOnly);
+  const backdrop = await drawBackdrop(format, photo, t);
   const [glass, inside] = await Promise.all([drawGlass(backdrop, panel, t), panelLayers(panel, fields, t)]);
   const layers: OverlayOptions[] = [
     ...shapes.map((s) => ({ input: svg(s.box.w, s.box.h, `<rect width="${s.box.w}" height="${s.box.h}" rx="${s.r}" fill="${s.fill}"/>`), left: s.box.x, top: s.box.y })),
