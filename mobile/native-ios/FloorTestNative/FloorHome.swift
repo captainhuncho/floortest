@@ -158,6 +158,68 @@ enum FloorBrief {
     }
 }
 
+/// The Your link card's switch and callout line (owner, 4 Dec; board #308). Closing asks first; opening is instant.
+/// Both change at once on screen and undo themselves, with a message, if the server says no.
+enum LinkSwitch {
+    /// The switch names the state it is in: "Open for tracks" or "Closed for tracks" (owner, 5 Dec).
+    static let openLabel = "Open for tracks"
+    static let closedLabel = "Closed for tracks"
+    static func label(open: Bool) -> String { open ? openLabel : closedLabel }
+    static let confirmTitle = "Close your link?"
+    static let confirmMessage = "Senders will see that you're not taking music right now. You can open it again any time."
+    static let confirmButton = "Close link"
+    static let dontAskButton = "Close link, don't ask again"
+    /// "Don't ask again" shows from the second time the close question is asked (owner, 5 Dec).
+    static func offersDontAsk(timesAsked: Int) -> Bool { timesAsked >= 1 }
+    /// Opening sends the website's one email to anyone who asked to hear when the link reopens (owner, 5 Dec).
+    static let openedNote = "Link open. Anyone waiting will get an email."
+    static let failed = "Couldn't change your link. Try again."
+    /// The line under an open link, so the card keeps its height whichever way the switch is.
+    static let openLine = "Open. Anyone with your link can send you tracks."
+
+    /// The one line under the switch: the emailed note for 5 seconds after opening, then `openLine`; `closedLine` when closed.
+    static func statusLine(_ link: LinkReceiving, justOpened: Bool, now: Double, calendar: Calendar) -> String {
+        if let closed = closedLine(link, now: now, calendar: calendar) { return closed }
+        return justOpened ? openedNote : openLine
+    }
+
+    /// The server's own words when it sent some (a 429 says "Too many tries. Try again shortly."; owner, 5 Dec),
+    /// else `failed`. FloorTest's "no words" fallback counts as none.
+    static func failure(_ error: Error) -> String {
+        guard case FloorTestError.message(let words) = error, !words.isEmpty, words != FloorTestError.noWords else { return failed }
+        return words
+    }
+
+    /// The line under a closed link: "Closed until 12 December." for a pause with an end date set on the website,
+    /// else "Closed. Senders see you're not taking music right now.". Nil while the link is open.
+    static func closedLine(_ link: LinkReceiving, now: Double, calendar: Calendar) -> String? {
+        guard link.paused else { return nil }
+        guard let until = link.pauseUntil, until > now else { return "Closed. Senders see you're not taking music right now." }
+        return "Closed until \(dayMonth(until, calendar: calendar))."
+    }
+
+    /// "Harmattan Callout open until Friday" for the open callout that closes soonest ("closes today" on its last day;
+    /// a date when it's over a week away). Nil when no open callout has a closing date.
+    static func calloutLine(_ collections: [CollectionSummary]?, now: Double, calendar: Calendar) -> String? {
+        let open = (collections ?? []).filter { c in
+            guard c.active, !c.closed, let at = c.closesAt else { return false }
+            return at > now
+        }
+        guard let c = open.min(by: { ($0.closesAt ?? 0) < ($1.closesAt ?? 0) }), let at = c.closesAt else { return nil }
+        let day = FloorBrief.closingDay(at, now: now, calendar: calendar)
+        if day == "today" { return "\(c.name) closes today" }
+        let soon = at - now <= FloorBrief.staleDays * FloorBrief.dayMS
+        return "\(c.name) open until \(soon ? day : dayMonth(at, calendar: calendar))"
+    }
+
+    private static func dayMonth(_ at: Double, calendar: Calendar) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "d MMMM"
+        return f.string(from: Date(timeIntervalSince1970: at / 1000))
+    }
+}
+
 /// New-track counts (owner, 4 Dec; board #306): a waiting track stays new until it has been played (heard past the
 /// listen threshold, on the website or in the app; owner, 4 Dec), so every device agrees and a fresh install isn't blank.
 /// Each collection, and the main link, counts its unplayed waiting tracks. The Floor shows one banner, for the place
