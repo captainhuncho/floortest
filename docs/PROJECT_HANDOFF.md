@@ -77,7 +77,7 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
 
 ## What is live
 
-- **Website (`floortest.app`, `main` at `b6f486cd`):** sending, review, collections, Prepare and downloads, plans by
+- **Website (`floortest.app`, `main` at `634ce1f0`):** sending, review, collections, Prepare and downloads, plans by
   request, Google sign-in, sign-up with a human check, waitlist, Ops with roles, and the Ops database panel reading live
   PostgreSQL plus fixed GET-only Neon status calls. The production site lock (Coming soon) has been off since 25 Nov
   ([#827 and #828 report](evidence/2026-11-27-release-827-828-waitlist-no-thanks.md)); the five-person pre-beta (B0)
@@ -87,10 +87,11 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
   ClamAV container with held-upload recovery. Customer and Ops sign-in are separate.
 - **App API (`/api/v1`, live):** sign-in and sign-up, Floor numbers, queue with the sender's message, artwork, Played
   out, Prepare (crate status, clear, reply, download), send switch and send guards, Projects (read only), collection
-  covers, settings, profile picture, server-counted Listened.
+  covers, settings, profile picture, server-counted Listened, and the plan's display name in `/api/v1/me` (`planName`,
+  #900).
 - **Native SwiftUI app (`mobile/native-ios/`):** merged on `main`, but it reaches nobody through a store. It runs only
   as an internal build on the owner's devices. Merged: sign-in and two-step sign-in, welcome and sign-up, terms, tab bar
-  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), the new-track banners and counts (#890; a track stays new until played), Queue card with swipe
+  (Floor, Collections, Queue, Prepare, Send), Floor home and its load-failure screen (#865, #871), the Floor catch-up list (#873), the logo top left on every tab (#885), the new-track banners and counts (#890; a track stays new until played), the bold banner, one-line week summary and link card (#891), Floor re-reads on return and every minute (#899), collections opening in the Collections tab (#903), no Beta tag in the app (#895; the website keeps it), the plan line (#900) and the Open for tracks switch (#892) on Your link, the standard Prepare button with Played it out in the ••• menu (#902), Queue card with swipe
   and held Undo (#867), Prepare and Send (#848), log-out confirm, Played out read as a status by VoiceOver (#870).
 - **Capacitor wrapper (`mobile/`)** stays as the backup store path. Do not remove it.
 - **SEO foundation (#882, live since 4 Dec):** the `/receive-new-music` page, page descriptions and canonical links on
@@ -99,10 +100,11 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
   Desk and kept on the owner's word), and an
   Ops search-acquisition section. Merged by the owner on GitHub (`00aa1af4`) without the Desk or a Safety clear; kept
   on his word ([#882 report](evidence/2026-12-04-release-882-seo-foundation.md)).
-- **Last ships:** source tracking waits for Accept (#887, `b6f486cd`, 5 Dec) and, before it, the native new-track
-  banners (#890, `315fcf7f`), each on the owner's own "ship it" in the Desk
-  ([report](evidence/2026-12-05-release-890-887-floor-banners-consent.md), which also covers #888 and #889).
-  Rollback target `315fcf7f` (for #887). `mobile-next` has `main` merged in (`2883630d`).
+- **Last ships:** the native Floor round on 5–6 Dec: link card and week summary (#891), the smoke script and drill
+  record (#896), Floor re-reads (#899), Collection tab (#903), app-only Beta removal (#895), crate button (#902), plan
+  line (#900, red lane), Floor tidy (#901) and the Open for tracks switch (#892, `634ce1f0`, red lane), each on the
+  owner's own "ship it" in the Desk ([report](evidence/2026-12-06-release-891-892-native-floor.md), which also lists
+  #897 and #898). Rollback target `d9f3f032` (for #892). `mobile-next` has `main` merged in (`3c8a7cee`).
 
 ## Passed on the physical iPhone (owner's iPhone 13)
 
@@ -128,7 +130,7 @@ not on the phone. Before beta sign-off, repeat these on the iPhone 13, with the 
 | --- | --- | --- |
 | Floor catch-up list (#873, owner's pick B), head `dab5744b` | Draft. `main` merged in. Swift tests 218/218. Safety clear and GitHub checks green at `dab5744b`. | iPhone 17 install and night/day renders, Sam's look-only check, the owner's try, his own "ship it 873" in the Desk. Rollback `40b18cb9`. |
 | Queue card shows the sender's message (#872; API in #869 is live) | Draft, paused | Merge `main` in, Safety re-clear, install, owner's try |
-| Source tracking waits for Accept (owner, 4 Dec; branch `backend/source-after-consent`) | Draft. `floortest-source` is stored only after Accept; Not now removes it. Unit test 5/5, typecheck, lint, perms, audit passed | Safety clear, one e2e (hub slot, includes `e2e/source-consent.spec.ts`), owner's try, "ship it" |
+| App share card route (board #346, for BUILD's native ShareCard #347; branch `backend/v1-share-card`, base `634ce1f0`) | Committed locally, not pushed. `GET /api/v1/share-card` (link or own active callout, story or square, `theme=night|day`, bearer only), redrawn to the owner's full-bleed hero card (6 Dec); the website card got the same look in Night. Card, v1 and route tests 63/63, typecheck, lint passed | Safety re-clears the exact head; owner pushes; Safety review (new API surface); full npm test and e2e on the hub's slot; owner's try with the native card, then "ship it" (yellow lane) |
 | Native Settings 1 to 10 (#852 to #864, incl. profile picture, Delete account, edit names) | Drafts, stacked | Next in the owner's order after the Floor; each needs Safety, a try and "ship it" |
 | Native Collections (#809, #858 Sleeve), player session (#838), signed-out edge-swipe back (#836) | Drafts | Merge current `main` into each branch (no rebase or force-push), then the same gates |
 | StoreKit test config (#705), desktop app plan (#700) | Drafts | Owner's order; not in the current native order |
