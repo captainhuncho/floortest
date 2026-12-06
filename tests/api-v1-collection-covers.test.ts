@@ -101,7 +101,7 @@ test("covers: own artwork first, then the newest tracks with artwork, at most fo
   assert.ok(got.every((u) => hash.test(u)));
   assert.ok(!got.some((u) => u.includes(`/tracks/${t1}/`)), "the fifth falls off");
   assert.deepEqual(rows.find((r) => r.id === empty)!.covers, []);
-  assert.deepEqual(Object.keys(rows[0]).sort(), ["active", "closed", "closesAt", "covers", "id", "kept", "name", "tracks", "waiting"]);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ["active", "bpmMax", "bpmMin", "closed", "closesAt", "covers", "genres", "id", "kept", "name", "sharePrivately", "stopAt", "tracks", "vibe", "waiting", "wanted"]);
 });
 
 test("no leak across desks: the database refuses a track in another desk's collection, and each side sees only its own", async () => {
