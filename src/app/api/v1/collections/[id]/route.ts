@@ -23,11 +23,20 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const INT4_MAX = 2 ** 31 - 1;
 const words = (v: unknown) => (typeof v === "string" ? v : "");
+/** Every key the settings form saves. All must be present (null clears one), so a partial body can't wipe the rest. */
+const KEYS = ["name", "closesOn", "tzOffsetMinutes", "stopAt", "wanted", "bpmMin", "bpmMax", "vibe", "genres", "sharePrivately"] as const;
+/** A callout id: plain digits within the database's integer range, else none (the same 404 as a missing one). */
+const calloutId = (raw: string) => {
+  if (!/^\d{1,10}$/.test(raw)) return null;
+  const n = Number(raw);
+  return n >= 1 && n <= INT4_MAX ? n : null;
+};
 
 /**
- * PATCH the settings of one of your callouts, as the website's settings form saves them: the whole form each time, so
- * a missing or null field is cleared (a blank name keeps the old one). Keys read: name, closesOn, tzOffsetMinutes,
+ * PATCH the settings of one of your callouts, as the website's settings form saves them: the whole form each time.
+ * Every key must be present (400 otherwise); null clears that setting, and a blank name keeps the old one. Keys read: name, closesOn, tzOffsetMinutes,
  * stopAt, wanted, bpmMin, bpmMax, vibe, genres, sharePrivately. Out-of-range values are dropped, as on the website.
  */
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/collections/[id]">) {
@@ -38,12 +47,13 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/collections
   if (!(await allow("app_callout_write", String(u.actor_id), CALLOUT_WRITES_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
   const b = await readJsonObject(req, V1_MAX_BODY);
   if (b === "too big") return fail("That's too much to send.", 413);
-  if (!b) return fail("Check the callout's settings.", 400);
+  if (!b || KEYS.some((k) => !(k in b))) return fail("Check the callout's settings.", 400);
   const closesOn = b.closesOn ?? null;
   if (closesOn !== null && (typeof closesOn !== "string" || !DATE.test(closesOn) || Number.isNaN(Date.parse(`${closesOn}T00:00:00Z`)))) {
     return fail("Use a date like 2026-12-31.", 400);
   }
-  const id = Number((await ctx.params).id);
+  const id = calloutId((await ctx.params).id);
+  if (id === null) return fail("Callout not found.", 404);
   const saved = await saveCalloutSettings(u, id, {
     name: words(b.name),
     closesOn: closesOn ?? "",
@@ -56,7 +66,8 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/collections
     genres: b.genres,
     sharePrivately: b.sharePrivately === true,
   });
-  if (!saved) return fail("Callout not found.", 404);
-  const row = (await collectionsFor(u.id)).find((c) => Number(c.id) === id)!;
+  const row = saved ? (await collectionsFor(u.id)).find((c) => Number(c.id) === id) : undefined;
+  // Not this desk's, missing, or deleted by a teammate a moment ago: the same answer.
+  if (!row) return fail("Callout not found.", 404);
   return json({ collection: calloutView(u, row, []) });
 }

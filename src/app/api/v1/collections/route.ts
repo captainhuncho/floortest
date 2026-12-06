@@ -37,6 +37,8 @@ export async function POST(req: Request) {
   if (b === "too big") return fail("That's too much to send.", 413);
   const made = b && typeof b.name === "string" ? await createCallout(u, b.name, b.receiving === true) : null;
   if (!made) return fail("Name the callout.", 400);
-  const row = (await collectionsFor(u.id)).find((c) => Number(c.id) === made.id)!;
+  const row = (await collectionsFor(u.id)).find((c) => Number(c.id) === made.id);
+  // Deleted by a teammate between the save and this read: it was made, but there's nothing left to show.
+  if (!row) return fail("Callout not found.", 404);
   return json({ collection: calloutView({ active_collection_id: made.routed ? made.id : u.active_collection_id }, row, []) }, 201);
 }

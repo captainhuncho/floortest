@@ -15,6 +15,14 @@ export const CALLOUT_NAME_MAX = 60;
 export const WANTED_MAX = 120;
 export const VIBE_MAX = 200;
 export const STOP_AT_MAX = 100_000;
+/** The widest real timezone offsets are UTC-12 and UTC+14. */
+export const TZ_OFFSET_MAX = 14 * 60;
+
+/** A timezone offset in whole minutes within ±14 hours; anything else counts as 0 (UTC). */
+export const tzOffset = (raw: unknown) => {
+  const n = Number(raw);
+  return Number.isInteger(n) && Math.abs(n) <= TZ_OFFSET_MAX ? n : 0;
+};
 
 type Desk = Pick<User, "id" | "actor_id" | "role" | "plan" | "active_collection_id">;
 
@@ -75,15 +83,15 @@ export async function saveCalloutSettings(u: Desk, id: number, s: CalloutSetting
   if (!c) return false;
   const sharing = await switchOn("sharing");
   const name = calloutName(s.name);
-  const offset = Number(s.tzOffsetMinutes || 0);
-  const closesAt = /^\d{4}-\d{2}-\d{2}$/.test(s.closesOn) ? Date.parse(`${s.closesOn}T23:59:59Z`) + (Number.isFinite(offset) ? offset : 0) * 60_000 : null;
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(s.closesOn) ? Date.parse(`${s.closesOn}T23:59:59Z`) : Number.NaN;
+  const closesAt = Number.isFinite(day) ? day + tzOffset(s.tzOffsetMinutes) * 60_000 : null;
   const text = (v: string, max: number) => String(v ?? "").trim().slice(0, max);
   let [lo, hi] = [bpm(s.bpmMin), bpm(s.bpmMax)];
   if (lo && hi && lo > hi) [lo, hi] = [hi, lo];
   const genres = calloutGenres(s.genres);
   await asMe(() => q.run(
     `UPDATE collections SET name = COALESCE(NULLIF(?, ''), name), closes_at = ?, brief_wanted = ?, bpm_min = ?, bpm_max = ?, brief_note = ?, genres = ?, allow_sharing = ?
-     WHERE id = ?`,
+     WHERE id = ? AND user_id = ?`,
     name,
     closesAt,
     text(s.wanted, WANTED_MAX),
@@ -94,6 +102,7 @@ export async function saveCalloutSettings(u: Desk, id: number, s: CalloutSetting
     // Sharing privately can only be on while the sharing switch is on; otherwise it is always saved off.
     sharing && s.sharePrivately ? 1 : 0,
     id,
+    u.id,
   ));
   // What changed that decides whether the link takes tracks, named in the log (who did it shows beside it).
   const changes: string[] = [];
@@ -104,8 +113,8 @@ export async function saveCalloutSettings(u: Desk, id: number, s: CalloutSetting
     const n = Math.round(Number(raw));
     const max = raw !== null && raw !== undefined && raw !== "" && n >= 1 && n <= STOP_AT_MAX ? n : null;
     if ((c.max_tracks ?? null) !== max) changes.push(max ? `cap ${max} tracks` : "no cap");
-    const received = Number((await asMe(() => q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM tracks WHERE collection_id = ? AND deleted_at IS NULL", id)))?.n ?? 0);
-    await asMe(() => q.run("UPDATE collections SET max_tracks = ?, full_at = CASE WHEN ? THEN COALESCE(full_at, ?) ELSE NULL END WHERE id = ?", max, !!max && received >= max, now(), id));
+    const received = Number((await asMe(() => q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM tracks WHERE collection_id = ? AND user_id = ? AND deleted_at IS NULL", id, u.id)))?.n ?? 0);
+    await asMe(() => q.run("UPDATE collections SET max_tracks = ?, full_at = CASE WHEN ? THEN COALESCE(full_at, ?) ELSE NULL END WHERE id = ? AND user_id = ?", max, !!max && received >= max, now(), id, u.id));
   }
   await audit(u.id, "collection_updated", changes.length ? `${name || c.name}: ${changes.join(", ")}` : name || c.name);
   // A new closing date or a raised cap can reopen the link: senders who asked to hear about it get their email.

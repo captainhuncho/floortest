@@ -168,3 +168,46 @@ test("creates and saves are limited per person: the 31st in a minute is refused 
   assert.equal(res.headers.get("retry-after"), "60");
   assert.deepEqual(await res.json(), { error: "Too many changes. Try again shortly.", retryAfter: 60 });
 });
+
+test("a timezone offset outside ±14 hours, or not whole minutes, counts as UTC instead of failing after the write", async () => {
+  const { q } = await import("../src/lib/db");
+  const token = await signedIn(await desk());
+  const { collection } = await (await create(token, { name: "Offsets" })).json();
+  const day = Date.parse("2031-06-30T23:59:59Z");
+  for (const tzOffsetMinutes of [1e308, 2e11, -1e9, 1.5, 841]) {
+    const res = await patch(token, collection.id, form({ closesOn: "2031-06-30", tzOffsetMinutes }));
+    assert.equal(res.status, 200, `offset ${tzOffsetMinutes}`);
+    assert.equal((await res.json()).collection.closesAt, day);
+  }
+  const edge = await (await patch(token, collection.id, form({ closesOn: "2031-06-30", tzOffsetMinutes: -840 }))).json();
+  assert.equal(edge.collection.closesAt, day - 840 * 60_000, "UTC-14 is still a real offset");
+  const { tzOffset } = await import("../src/lib/callout-save");
+  assert.deepEqual([tzOffset("60"), tzOffset("x"), tzOffset(null), tzOffset(840)], [60, 0, 0, 840], "the website's form string is read the same way");
+  assert.ok(await q.get("SELECT id FROM collections WHERE id = ?", collection.id));
+});
+
+test("only plain whole-number ids in range reach the database; the rest get the same 404", async () => {
+  const token = await signedIn(await desk());
+  const { collection } = await (await create(token, { name: "Ids" })).json();
+  const { PATCH } = await import("../src/app/api/v1/collections/[id]/route");
+  for (const id of ["1e3", "0x10", ` ${collection.id} `, "99999999999", "2147483648", "0", "-1", `${collection.id}.0`, ""]) {
+    const res = await run(async () => PATCH(req(token, "/api/v1/collections/x", "PATCH", form({ name: "No" })), { params: Promise.resolve({ id }) } as never));
+    assert.equal(res.status, 404, `id ${JSON.stringify(id)}`);
+    assert.deepEqual(await res.json(), { error: "Callout not found." });
+  }
+});
+
+test("a settings body missing any key is refused, so a partial save can't wipe the rest", async () => {
+  const token = await signedIn(await desk("pro"));
+  const { collection } = await (await create(token, { name: "Partial" })).json();
+  await patch(token, collection.id, form({ stopAt: 20, wanted: "Deep house" }));
+  const noGenres: Record<string, unknown> = form();
+  delete noGenres.genres;
+  for (const body of [{ name: "Only a name" }, noGenres]) {
+    const res = await patch(token, collection.id, body);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: "Check the callout's settings." });
+  }
+  const now = (await (await list(token)).json()).collections.find((c: { id: number }) => c.id === collection.id);
+  assert.deepEqual([now.stopAt, now.wanted], [20, "Deep house"], "nothing was cleared");
+});
