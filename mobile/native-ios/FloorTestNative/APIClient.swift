@@ -239,6 +239,14 @@ actor APIClient {
         return result.first
     }
 
+    /// Tracks and contacts matching the words typed on the Search screen (GET /api/v1/search).
+    func search(_ query: String, token: String) async throws -> SearchResults {
+        try await send(
+            "/api/v1/search", method: "GET", body: Optional<String>.none, token: token,
+            timeout: SearchQuery.timeout, percentEncodedQuery: SearchQuery.percentEncodedQuery(query)
+        )
+    }
+
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
 
@@ -466,9 +474,12 @@ actor APIClient {
         body: Body?,
         token: String?,
         signedOutOn401: Bool? = nil,
-        timeout: TimeInterval = 30
+        timeout: TimeInterval = 30,
+        percentEncodedQuery: String? = nil
     ) async throws -> Response {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
+        parts.percentEncodedQuery = percentEncodedQuery
+        var request = URLRequest(url: parts.url!)
         request.httpMethod = method
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -1649,4 +1660,79 @@ enum ShareCardRequest {
         case .callout(_, let name): "Sending me music for \(name)? Send the track here: \(link). You'll know when I've listened."
         }
     }
+}
+
+// MARK: Search
+
+/// What the Search screen gets back (GET /api/v1/search): tracks first, then contacts. Only the fields the screen shows.
+struct SearchResults: Decodable, Equatable {
+    struct Track: Decodable, Identifiable, Equatable {
+        let id: Int
+        let title: String
+        let artist: String
+        let sender: String
+
+        /// The row's second line: the artist, or the sender when the artist is blank.
+        var secondLine: String {
+            artist.trimmingCharacters(in: .whitespaces).isEmpty ? sender : artist
+        }
+
+        /// Enough of a track for the shared player; the audio link is asked for when it plays.
+        var floorTrack: FloorTrack {
+            FloorTrack(id: id, title: title, artist: artist, genre: "", bpm: nil, duration: nil, setsOk: false,
+                       createdAt: 0, sender: sender, collection: nil, audio: "/api/v1/tracks/\(id)/audio")
+        }
+    }
+
+    /// Text only: contacts don't open anything yet (the contacts screen is parked).
+    struct Contact: Decodable, Identifiable, Equatable {
+        let email: String
+        let name: String?
+        var id: String { email }
+
+        /// The name, or the email when there is no name.
+        var firstLine: String {
+            let given = name?.trimmingCharacters(in: .whitespaces) ?? ""
+            return given.isEmpty ? email : given
+        }
+
+        /// The email under the name; nil when the email is already the first line.
+        var secondLine: String? { firstLine == email ? nil : email }
+    }
+
+    let tracks: [Track]
+    let contacts: [Contact]
+
+    var isEmpty: Bool { tracks.isEmpty && contacts.isEmpty }
+}
+
+/// The Search screen's rules, kept out of the view so they can be tested (design spec, 6 Dec).
+enum SearchQuery {
+    /// Fewer letters than this ask nothing of the server.
+    static let minimumLength = 2
+    /// Wait after the last keystroke before asking (search-as-you-type is the one place a debounce is allowed).
+    static let debounceNanoseconds: UInt64 = 300_000_000
+    static let timeout: TimeInterval = 15
+
+    /// The words to send, trimmed; nil when too short to search.
+    static func cleaned(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count >= minimumLength ? trimmed : nil
+    }
+
+    /// `q=` with everything but letters, digits and -._~ escaped, so "+" and "&" reach the server as typed.
+    static func percentEncodedQuery(_ query: String) -> String {
+        // ASCII only: CharacterSet.alphanumerics would leave "é" raw, and URLComponents refuses a raw "é".
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        return "q=" + (query.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+    }
+
+    /// Read out when results land.
+    static func announcement(_ results: SearchResults) -> String {
+        if results.isEmpty { return "No results" }
+        func count(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
+        return "\(count(results.tracks.count, "track")), \(count(results.contacts.count, "contact"))"
+    }
+
+    static func noResults(_ query: String) -> String { "No tracks or contacts match \u{201C}\(query)\u{201D}." }
 }

@@ -83,12 +83,12 @@ struct MainTabView<Floor: View>: View {
     }
 }
 
-/// Search, Notifications and Settings, top right on every tab. Search and Notifications aren't in the app yet, so
-/// they open a page that says so.
+/// Search, Notifications and Settings, top right on every tab. Notifications isn't in the app yet, so it opens a page
+/// that says so.
 struct TopRightButtons: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            NavigationLink { PlaceholderView(title: "Search", icon: "magnifyingglass") } label: {
+            NavigationLink { SearchView() } label: {
                 Label("Search", systemImage: "magnifyingglass")
             }
             NavigationLink { PlaceholderView(title: "Notifications", icon: "bell") } label: {
