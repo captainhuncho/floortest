@@ -22,32 +22,36 @@ export const tracksShown = (n: unknown) => Math.min(MAX_TRACKS, Math.max(TRACK_P
  * The sender must already be checked as this desk's (ownedSender). The numbers count every track they sent, the list is
  * the newest `shown`, and the conversation the newest MAX_MESSAGES (oldest first), with `olderMessages` when there are more.
  * Read as `actor`, the signed-in person (per-person rules, B8), so the database itself shows nothing from a desk they
- * don't work, whatever sender id reaches it.
+ * don't work, whatever sender id reaches it; every read also names `desk`, the desk being worked.
  */
-export async function contactHistory(actor: number, senderId: number, shown: number) {
+export async function contactHistory(actor: number, desk: number, senderId: number, shown: number) {
   const [stats, tracks, latest] = await asPerson(actor, () => Promise.all([
     q.get<{ sent: number; kept: number; downloaded: number; first_at: number | null; last_at: number | null }>(
       `SELECT COUNT(*)::int AS sent, (COUNT(*) FILTER (WHERE decision = 'kept'))::int AS kept,
          (COUNT(*) FILTER (WHERE downloaded_at IS NOT NULL))::int AS downloaded, MIN(created_at) AS first_at, MAX(created_at) AS last_at
-       FROM tracks WHERE sender_id = ?`,
+       FROM tracks WHERE sender_id = ? AND user_id = ?`,
       senderId,
+      desk,
     ),
     q.all<ContactTrack>(
       `SELECT t.id, t.title, t.duration, t.decision, t.played_at, t.downloaded_at, t.deleted_at, t.created_at, c.name AS collection_name
-         FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id WHERE t.sender_id = ? ORDER BY t.created_at DESC, t.id DESC LIMIT ?`,
+         FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id WHERE t.sender_id = ? AND t.user_id = ? ORDER BY t.created_at DESC, t.id DESC LIMIT ?`,
       senderId,
+      desk,
       shown,
     ),
     q.all<{ kind: ContactMessage["kind"]; at: number; text: string; track: string | null; track_id: number | null }>(
       `SELECT kind, at, text, track, track_id FROM (
          SELECT 'message' AS kind, t.created_at AS at, t.message AS text, t.title AS track, t.id AS track_id FROM tracks t
-           WHERE t.sender_id = ? AND t.message != ''
+           WHERE t.sender_id = ? AND t.user_id = ? AND t.message != ''
          UNION ALL
-         SELECT e.type, e.created_at, e.detail, t.title, e.track_id FROM events e LEFT JOIN tracks t ON t.id = e.track_id
-           WHERE e.sender_id = ? AND e.type IN ('reply', 'note')
+         SELECT e.type, e.created_at, e.detail, t.title, e.track_id FROM events e LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
+           WHERE e.sender_id = ? AND e.user_id = ? AND e.type IN ('reply', 'note')
        ) m ORDER BY at DESC LIMIT ?`,
       senderId,
+      desk,
       senderId,
+      desk,
       MAX_MESSAGES + 1,
     ),
   ]));
