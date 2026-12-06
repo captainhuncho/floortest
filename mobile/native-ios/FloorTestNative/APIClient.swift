@@ -207,9 +207,40 @@ actor APIClient {
 
     /// Your collections (GET /api/v1/collections). Read-only.
     func collections(token: String) async throws -> [CollectionSummary] {
-        struct List: Decodable { let collections: [CollectionSummary] }
-        let list: List = try await send("/api/v1/collections", method: "GET", body: Optional<String>.none, token: token)
-        return list.collections
+        try await collectionsPage(token: token).collections
+    }
+
+    /// The callouts and whether this person may make one (GET /api/v1/collections).
+    func collectionsPage(token: String) async throws -> CollectionsPage {
+        try await send("/api/v1/collections", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Makes a callout (POST /api/v1/collections, #366): its name, and whether it takes tracks straight away.
+    func createCallout(name: String, receiving: Bool, token: String) async throws -> CollectionSummary {
+        struct Body: Encodable { let name: String; let receiving: Bool }
+        struct Made: Decodable { let collection: CollectionSummary }
+        let made: Made = try await send("/api/v1/collections", method: "POST", body: Body(name: name, receiving: receiving), token: token)
+        return made.collection
+    }
+
+    /// Saves a callout's whole settings form (PATCH /api/v1/collections/[id], #366).
+    func updateCallout(id: Int, settings: CalloutSettings, token: String) async throws -> CollectionSummary {
+        struct Saved: Decodable { let collection: CollectionSummary }
+        let saved: Saved = try await send("/api/v1/collections/\(id)", method: "PATCH", body: settings, token: token)
+        return saved.collection
+    }
+
+    /// Makes an empty project (POST /api/v1/projects, #369).
+    func createProject(name: String, token: String) async throws -> ProjectSummary {
+        struct Body: Encodable { let name: String }
+        struct Made: Decodable { let project: ProjectSummary }
+        let made: Made = try await send("/api/v1/projects", method: "POST", body: Body(name: name), token: token)
+        return made.project
+    }
+
+    /// Your projects (GET /api/v1/projects). Read-only.
+    func projects(token: String) async throws -> ProjectsPage {
+        try await send("/api/v1/projects", method: "GET", body: Optional<String>.none, token: token)
     }
 
     /// One of your collections and its tracks (GET /api/v1/collections/[id]). Read-only.
