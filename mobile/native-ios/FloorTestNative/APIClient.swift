@@ -1621,4 +1621,12 @@ enum ShareCardRequest {
     static func linkCaption(_ link: String) -> String {
         "Send me your track here: \(link). You'll know when I've listened."
     }
+
+    /// The words posted with the card; a callout's match the website's cardCaption. The link is the one printed on the card.
+    static func caption(_ target: ShareTarget, link: String) -> String {
+        switch target {
+        case .link: linkCaption(link)
+        case .callout(_, let name): "Sending me music for \(name)? Send the track here: \(link). You'll know when I've listened."
+        }
+    }
 }

@@ -340,4 +340,12 @@ enum ShareCard {
     static func start(_ targets: [ShareTarget]) -> ShareTarget {
         targets.first { if case .callout = $0 { true } else { false } } ?? .link
     }
+
+    /// A callout the server won't draw (closed, full, paused) leaves the picker and the next one is chosen, or your link
+    /// when none is left. Your link always stays.
+    static func drop(_ target: ShareTarget, from targets: [ShareTarget]) -> (targets: [ShareTarget], next: ShareTarget) {
+        guard target != .link, let index = targets.firstIndex(of: target) else { return (targets, target) }
+        let left = targets.filter { $0 != target }
+        return (left, left.indices.contains(index) ? left[index] : .link)
+    }
 }

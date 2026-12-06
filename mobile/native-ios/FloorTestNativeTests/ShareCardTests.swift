@@ -70,3 +70,37 @@ final class ShareCardFetchTests: XCTestCase {
                        "Send me your track here: https://floortest.app/kofi. You'll know when I've listened.")
     }
 }
+
+final class ShareCardPickerTests: XCTestCase {
+    func testCalloutCaptionMatchesTheWebsite() {
+        XCTAssertEqual(
+            ShareCardRequest.caption(.callout(id: 7, name: "Villagers"), link: "https://floortest.app/kofi"),
+            "Sending me music for Villagers? Send the track here: https://floortest.app/kofi. You'll know when I've listened."
+        )
+        XCTAssertEqual(
+            ShareCardRequest.caption(.link, link: "https://floortest.app/kofi"),
+            ShareCardRequest.linkCaption("https://floortest.app/kofi")
+        )
+    }
+
+    func testDroppingACalloutMovesToTheNextOne() {
+        let a = ShareTarget.callout(id: 1, name: "A"), b = ShareTarget.callout(id: 2, name: "B")
+        let (left, next) = ShareCard.drop(a, from: [a, b, .link])
+        XCTAssertEqual(left, [b, .link])
+        XCTAssertEqual(next, b)
+    }
+
+    func testDroppingTheLastCalloutFallsBackToTheLink() {
+        let a = ShareTarget.callout(id: 1, name: "A")
+        let (left, next) = ShareCard.drop(a, from: [a, .link])
+        XCTAssertEqual(left, [.link])
+        XCTAssertEqual(next, .link)
+    }
+
+    func testTheLinkIsNeverDropped() {
+        let a = ShareTarget.callout(id: 1, name: "A")
+        let (left, next) = ShareCard.drop(.link, from: [a, .link])
+        XCTAssertEqual(left, [a, .link])
+        XCTAssertEqual(next, .link)
+    }
+}
