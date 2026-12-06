@@ -157,6 +157,31 @@ struct ProjectSummary: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// One track in a project (GET /api/v1/projects/[id]/tracks): one of the desk's own files, not a received track.
+struct ProjectTrack: Decodable, Identifiable, Equatable, Sendable {
+    let id: Int
+    let title: String
+    let artist: String
+    let genre: String?
+    let duration: Double?
+    let createdAt: Double
+
+    /// The shared player plays FloorTrack; a library track has no sender, BPM or sets.
+    var floorTrack: FloorTrack {
+        FloorTrack(
+            id: id, title: title, artist: artist, genre: genre ?? "", bpm: nil, duration: duration,
+            setsOk: false, createdAt: createdAt, sender: "", collection: nil, audio: ""
+        )
+    }
+
+    /// "Artist · 4:12", the length left out when it isn't known.
+    var line: String {
+        guard let duration, duration > 0 else { return artist }
+        let s = Int(duration.rounded())
+        return "\(artist) · \(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
+
 /// Your projects, newest first, and whether you may make one. `canCreate` arrives with board #369; until then it's
 /// absent and read as false.
 struct ProjectsPage: Decodable, Sendable {
