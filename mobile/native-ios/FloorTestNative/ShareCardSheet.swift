@@ -40,7 +40,7 @@ struct ShareCardSheet: View {
                     VStack(spacing: 16) {
                         if targets.count > 1 { chips }
                         pages(height: max(240, geo.size.height * 0.5))
-                        formatLabels
+                        pager
                         themeDots
                         Text(verbatim: status ?? " ")
                             .font(.subheadline)
@@ -57,9 +57,10 @@ struct ShareCardSheet: View {
                 }
             }
         }
-        .background(Color.boothBlack)
+        .background(Color(uiColor: .secondarySystemBackground))
         .overlay(alignment: .bottom) { pillView }
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .modifier(SheetCorners())
         .sheet(isPresented: $composing) {
             MessageComposer(body: caption, png: card?.data) { composing = false }.ignoresSafeArea()
@@ -74,17 +75,27 @@ struct ShareCardSheet: View {
 
     // MARK: Parts
 
+    /// "Share" centred, a round close button on the right (owner's mockup, 6 Dec).
     private var topBar: some View {
         ZStack {
             Text("Share").font(.headline).foregroundStyle(Color.bone).accessibilityAddTraits(.isHeader)
             HStack {
-                Button("Cancel") { dismiss() }.frame(minWidth: 44, minHeight: 44).foregroundStyle(Color.bone)
                 Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(Color.bone)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.boothRaised))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .frame(minHeight: 44)
-        .padding(.top, 8)
+        .padding(.top, 12)
     }
 
     private var chips: some View {
@@ -148,19 +159,16 @@ struct ShareCardSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Story · Square under the card: shows which one is up, and a tap moves there without swiping.
-    private var formatLabels: some View {
-        HStack(spacing: 8) {
+    /// Two small page dots under the card: which shape is up. Each is a 44 pt tap that moves there without swiping,
+    /// and VoiceOver reads them as Story card and Square card.
+    private var pager: some View {
+        HStack(spacing: 0) {
             ForEach(CardFormat.allCases, id: \.self) { shape in
                 let on = shape == format
                 Button {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { formatRaw = shape.rawValue }
                 } label: {
-                    Text(shape == .story ? "Story" : "Square")
-                        .font(.subheadline.weight(on ? .semibold : .regular))
-                        .foregroundStyle(on ? Color.bone : Color.mute)
-                        .padding(.horizontal, 12)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Circle().fill(on ? Color.bone : Color.faint).frame(width: 7, height: 7).frame(width: 28, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(shape == .story ? "Story card" : "Square card")
@@ -200,8 +208,8 @@ struct ShareCardSheet: View {
 
     @ViewBuilder private var actionButtons: some View {
         RoundAction(symbol: "link", title: "Copy link") { copy() }
-        RoundAction(symbol: "message.fill", title: "Messages") { message() }
-        RoundAction(symbol: "paperplane.fill", title: "WhatsApp") { whatsApp() }
+        RoundAction(symbol: "message.fill", title: "Messages", fill: Self.messagesGreen) { message() }
+        RoundAction(symbol: "phone.fill", title: "WhatsApp", fill: Self.whatsAppGreen) { whatsApp() }
         RoundAction(symbol: "arrow.down.to.line", title: "Save", enabled: card != nil) { save() }
         more
     }
@@ -306,6 +314,10 @@ struct ShareCardSheet: View {
         onShared()
     }
 
+    /// The two app colours on the round buttons (owner's mockup): Messages and WhatsApp green, white glyphs.
+    static let messagesGreen = Color(red: 0x34 / 255, green: 0xC7 / 255, blue: 0x59 / 255)
+    static let whatsAppGreen = Color(red: 0x25 / 255, green: 0xD3 / 255, blue: 0x66 / 255)
+
     // MARK: Words
 
     static func name(_ target: ShareTarget) -> String {
@@ -336,10 +348,11 @@ struct ShareCardSheet: View {
 private struct RoundAction: View {
     let symbol: String
     let title: String
+    var fill: Color? = nil
     var enabled = true
     let action: () -> Void
     var body: some View {
-        Button(action: action) { RoundLabel(symbol: symbol, title: title) }
+        Button(action: action) { RoundLabel(symbol: symbol, title: title, fill: fill) }
             .buttonStyle(.plain)
             .disabled(!enabled)
             .opacity(enabled ? 1 : 0.4)
@@ -349,15 +362,15 @@ private struct RoundAction: View {
 private struct RoundLabel: View {
     let symbol: String
     let title: String
+    var fill: Color? = nil
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 56
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(Color.bone)
+                .foregroundStyle(fill == nil ? Color.bone : Color.white)
                 .frame(width: side, height: side)
-                .background(Circle().fill(Color.boothCard))
-                .overlay(Circle().stroke(Color.boothLine, lineWidth: 1))
+                .background(Circle().fill(fill ?? Color.boothRaised))
                 .accessibilityHidden(true)
             Text(title)
                 .font(.caption)
