@@ -63,9 +63,9 @@ export type CollectionSummary = Collection & { count: number; needs_review: numb
 export async function collectionsFor(userId: number) {
   return q.all<CollectionSummary>(
     `SELECT c.*,
-            (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.deleted_at IS NULL) AS count,
-            (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.deleted_at IS NULL AND t.decision IS NULL) AS needs_review,
-            (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.deleted_at IS NULL AND t.decision = 'kept') AS kept
+            (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.user_id = c.user_id AND t.deleted_at IS NULL) AS count,
+            (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.user_id = c.user_id AND t.deleted_at IS NULL AND t.decision IS NULL) AS needs_review,
+            (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.user_id = c.user_id AND t.deleted_at IS NULL AND t.decision = 'kept') AS kept
      FROM collections c WHERE c.user_id = ? ORDER BY c.created_at`,
     userId,
   );
@@ -86,7 +86,7 @@ export const isFull = (c: Collection | undefined) => !!c?.full_at;
 export async function reopenCallouts(db: Queryable = q) {
   await db.run(
     `UPDATE collections c SET full_at = NULL WHERE c.full_at IS NOT NULL
-       AND c.max_tracks > (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.deleted_at IS NULL)`,
+       AND c.max_tracks > (SELECT COUNT(*) FROM tracks t WHERE t.collection_id = c.id AND t.user_id = c.user_id AND t.deleted_at IS NULL)`,
   );
 }
 /** Whether this account's plan can cap callouts (Pro and Team). */
@@ -161,7 +161,7 @@ export async function playerTrackState(desk: DeskActor, trackId: number) {
   if (!Number.isSafeInteger(trackId) || trackId <= 0) return undefined;
   const r = await asPerson(desk.actor_id, () =>
     q.get<{ sets_ok: number; played_out_at: number | null; decision: string | null; sender: string | null }>(
-      `SELECT t.sets_ok, t.played_out_at, t.decision, s.name AS sender FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id
+      `SELECT t.sets_ok, t.played_out_at, t.decision, s.name AS sender FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
        WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`,
       trackId, desk.id,
     ),

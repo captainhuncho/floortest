@@ -56,7 +56,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
   const tracks = await asMe(() =>
     q.all<ListTrack & { art_key: string | null; sender_name: string; sender_email: string; sender_verified: number | null }>(
       `SELECT ${LIST_COLUMNS}, t.art_key, s.name AS sender_name, s.email AS sender_email, s.verified_at AS sender_verified
-         FROM tracks t JOIN senders s ON s.id = t.sender_id
+         FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
          WHERE t.user_id = ? AND t.collection_id = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC LIMIT 500`,
       user.id,
       c.id,
