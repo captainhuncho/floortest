@@ -32,7 +32,7 @@ final class FloorHomeTests: XCTestCase {
     func testFloorStatsDecodeAndToleratesMissingFields() throws {
         let full = #"{"waiting":5,"stale":2,"keptWeek":1,"receivedWeek":7,"fresh":false,"activeCollection":null}"#
         let stats = try JSONDecoder().decode(FloorStats.self, from: Data(full.utf8))
-        XCTAssertEqual(stats, FloorStats(waiting: 5, stale: 2, keptWeek: 1, receivedWeek: 7, fresh: false))
+        XCTAssertEqual(stats, FloorStats(waiting: 5, stale: 2, fresh: false))
         let thin = try JSONDecoder().decode(FloorStats.self, from: Data(#"{"waiting":1}"#.utf8))
         XCTAssertEqual(thin, FloorStats(waiting: 1))
     }
