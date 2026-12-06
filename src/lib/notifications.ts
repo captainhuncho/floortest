@@ -61,8 +61,8 @@ export async function notificationsFor(user: User) {
   const events = await q.all<BellEvent>(
     `SELECT e.id, e.type, e.track_id, e.created_at, t.title, s.name AS sender, c.name AS collection,
        COALESCE('r:' || t.release_id, 'b:' || t.batch_id) AS send
-     FROM events e JOIN senders s ON s.id = e.sender_id LEFT JOIN tracks t ON t.id = e.track_id
-     LEFT JOIN collections c ON c.id = t.collection_id
+     FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
+     LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = e.user_id
      WHERE e.user_id = ? AND e.created_at > ? AND e.type IN ('submitted', 'expired') ORDER BY e.created_at DESC LIMIT 20`,
     user.id,
     cleared,
