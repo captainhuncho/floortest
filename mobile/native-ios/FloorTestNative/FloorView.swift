@@ -30,6 +30,8 @@ struct FloorView: View {
     @State var confirmClose = false
     /// "Link open. Anyone waiting will get an email." for 5 seconds after the link opens. No Undo: flipping back is the undo (owner, 5 Dec).
     @State var linkNote: LinkNote?
+    /// Every Share button opens the card preview first (owner, 6 Dec; board #347).
+    @State var sharing = false
     /// How often the close question has been asked on this phone, and whether the person said not to ask again.
     @AppStorage("linkCloseAsked") private var closeAsked = 0
     @AppStorage("linkCloseDontAsk") private var closeDontAsk = false
@@ -52,6 +54,9 @@ struct FloorView: View {
             // The title stays for the back button on pages opened from here.
             .toolbar { AppLogoItem(); TopRightButtons() }
             .hidingBarTitle()
+            .sheet(isPresented: $sharing) {
+                if let link { ShareCardSheet(link: link, collections: collections, onShared: noteShared).environmentObject(session) }
+            }
             .task { await load(showLoading: true) }
             // Coming back re-reads the Floor, so a track played meanwhile stops counting as new (owner, 4 Dec; board #306).
             .onAppear { if queue != nil { Task { await load() } } }
@@ -103,7 +108,7 @@ struct FloorView: View {
             if let error { Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger) }
             if stats.fresh {
                 linkCard
-                StartHere(link: link, onShared: noteShared)
+                StartHere(link: link, onShare: { sharing = true })
             } else {
                 if let banner = topBanner { NewTracksBanner(banner: banner, open: openBanner) }
                 FloorBriefList(rows: rows(stats), calloutArt: calloutArt, open: open)
@@ -192,6 +197,7 @@ struct FloorView: View {
             YourLink(
                 url: link,
                 onShared: noteShared,
+                onShare: { sharing = true },
                 planLine: PlanLine.line(me),
                 calloutLine: LinkSwitch.calloutLine(collections, now: Date().timeIntervalSince1970 * 1000, calendar: .current),
                 receiving: receiving,
@@ -395,7 +401,7 @@ private struct HowItWorksLabel: View {
 /// New accounts only: three steps, the first one a real Share button.
 struct StartHere: View {
     let link: URL?
-    let onShared: () -> Void
+    let onShare: () -> Void
     var body: some View {
         Tile {
             VStack(alignment: .leading, spacing: 12) {
@@ -408,10 +414,9 @@ struct StartHere: View {
                     .frame(minHeight: 44, alignment: .leading)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Step \(index + 1) of \(FloorHome.startSteps.count): \(text)")
-                    if index == 0, let link {
-                        ShareLink(item: link) { Label("Share your link", systemImage: "square.and.arrow.up") }
+                    if index == 0, link != nil {
+                        Button(action: onShare) { Label("Share your link", systemImage: "square.and.arrow.up") }
                             .buttonStyle(FloorButtonStyle(prominent: true))
-                            .simultaneousGesture(TapGesture().onEnded { onShared() })
                     }
                 }
                 NavigationLink { HowItWorksView() } label: { HowItWorksLabel() }
@@ -433,6 +438,8 @@ struct LinkNote: Equatable {
 struct YourLink: View {
     let url: URL
     let onShared: () -> Void
+    /// Opens the card preview; Copy link stays right here.
+    let onShare: () -> Void
     var planLine: PlanLine.Line? = nil
     var calloutLine: String? = nil
     /// Nil hides the switch.
@@ -489,9 +496,8 @@ struct YourLink: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        ShareLink(item: url) { Label("Share link", systemImage: "square.and.arrow.up") }
+        Button(action: onShare) { Label("Share link", systemImage: "square.and.arrow.up") }
             .buttonStyle(FloorButtonStyle(prominent: true))
-            .simultaneousGesture(TapGesture().onEnded { onShared() })
         Button {
             UIPasteboard.general.url = url
             copied = true
