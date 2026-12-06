@@ -25,7 +25,7 @@ test("a sender's history never says when a track left the desk", async () => {
   // Not for me 31 days ago (removed after 30), and one undecided for 40 days (still on the desk).
   await track("passed", "passed", t - 31 * DAY, t - 32 * DAY, t - DAY);
   await track("waiting", null, null, t - 40 * DAY, null);
-  const rows = await sentBy({ id: me, actor_id: me, email: "me@x.io", email_verified_at: t });
+  const rows = await sentBy({ id: me, email: "me@x.io", email_verified_at: t });
   assert.equal(rows.length, 2);
   for (const r of rows) assert.equal("deleted_at" in r, false, "removal date is never returned");
   // The two rows differ only in which track they are (id, receipt token, title, when sent): nothing in them separates the
