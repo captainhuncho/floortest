@@ -63,6 +63,11 @@ final class ShareCardFetchTests: XCTestCase {
         XCTAssertEqual(ShareCardRequest.failure(status: 429, reason: nil), .retry("Too many cards just now. Try again in a minute."))
         XCTAssertEqual(ShareCardRequest.failure(status: 500, reason: nil), .retry("Couldn't make the card. Check your connection and try again."))
         XCTAssertEqual(ShareCardRequest.failure(status: 404, reason: nil), .dropped("This callout can't be shared right now."))
+        XCTAssertEqual(ShareCardRequest.failure(status: 409, reason: "not_open"), .dropped("This callout can't be shared right now."))
+        XCTAssertEqual(ShareCardRequest.failure(status: 409, reason: "unavailable"), .dropped("This callout can't be shared right now."))
+        // BACKEND (6 Dec): a closed link answers 409 paused or not_open, not a card.
+        XCTAssertEqual(ShareCardRequest.failure(status: 409, reason: "paused", link: true), .dropped("Your link is closed for tracks."))
+        XCTAssertEqual(ShareCardRequest.failure(status: 409, reason: "not_open", link: true), .dropped("Your link is closed for tracks."))
     }
 
     func testTheCaptionForTheLinkCard() {

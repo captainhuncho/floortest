@@ -425,7 +425,7 @@ actor APIClient {
         guard http.statusCode == 200, http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("image/png") == true else {
             struct Problem: Decodable { let reason: String? }
             let reason = (try? JSONDecoder().decode(Problem.self, from: data))?.reason
-            throw ShareCardRequest.failure(status: http.statusCode, reason: reason)
+            throw ShareCardRequest.failure(status: http.statusCode, reason: reason, link: target == .link)
         }
         return data
     }
@@ -1606,8 +1606,10 @@ enum ShareCardRequest {
         }
     }
 
-    static func failure(status: Int, reason: String?) -> ShareCardFailure {
-        switch (status, reason) {
+    /// 409 reasons are the website's: not_open, paused, closed, full, unavailable (BACKEND, 6 Dec).
+    static func failure(status: Int, reason: String?, link: Bool = false) -> ShareCardFailure {
+        if link, status == 409, reason == "paused" || reason == "not_open" { return .dropped("Your link is closed for tracks.") }
+        return switch (status, reason) {
         case (409, "closed"): .dropped("This callout has closed, so there's no card to share.")
         case (409, "full"): .dropped("This callout is full, so there's no card to share.")
         case (409, "paused"): .dropped("This callout is paused. Open it again to share a card.")
