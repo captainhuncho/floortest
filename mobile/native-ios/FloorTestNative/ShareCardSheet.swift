@@ -1,4 +1,5 @@
 import MessageUI
+import Photos
 import SwiftUI
 import UIKit
 
@@ -50,6 +51,8 @@ struct ShareCardSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityHidden(status == nil)
                         actions
+                            // The pill sits just above the buttons, never on them.
+                            .overlay(alignment: .top) { pillView.alignmentGuide(.top) { $0[.bottom] + 8 } }
                     }
                     .padding(16)
                     .frame(maxWidth: 560)
@@ -58,7 +61,6 @@ struct ShareCardSheet: View {
             }
         }
         .background(Color(uiColor: .secondarySystemBackground))
-        .overlay(alignment: .bottom) { pillView }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .modifier(SheetCorners())
@@ -237,7 +239,6 @@ struct ShareCardSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(Capsule().fill(Color.primary))
-                .padding(.bottom, 24)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .id(pill.id)
                 .accessibilityHidden(true)
@@ -307,11 +308,24 @@ struct ShareCardSheet: View {
         }
     }
 
+    /// Add-only Photos access; the message waits for Photos' answer, so a refusal or failure never says "Saved".
     private func save() {
         guard let card else { return }
-        UIImageWriteToSavedPhotosAlbum(card.image, nil, nil, nil)
-        show("Saved to Photos")
-        onShared()
+        let image = card.image
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { access in
+            guard access == .authorized || access == .limited else {
+                Task { @MainActor in show(ShareCardRequest.saveWords(allowed: false, saved: false)) }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }) { saved, _ in
+                Task { @MainActor in
+                    show(ShareCardRequest.saveWords(allowed: true, saved: saved))
+                    if saved { onShared() }
+                }
+            }
+        }
     }
 
     /// The two app colours on the round buttons (owner's mockup): Messages and WhatsApp green, white glyphs.

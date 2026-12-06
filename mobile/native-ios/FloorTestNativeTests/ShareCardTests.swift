@@ -112,3 +112,17 @@ final class ShareCardWhatsAppTests: XCTestCase {
                        "whatsapp://send?text=Send%20me%20your%20track%20here%3A%20https%3A%2F%2Ffloortest.app%2Fkofi.%20You'll%20know%20%26%20more%3F")
     }
 }
+
+final class ShareCardSaveTests: XCTestCase {
+    func testSaysSavedOnlyWhenPhotosSaved() {
+        XCTAssertEqual(ShareCardRequest.saveWords(allowed: true, saved: true), "Saved to Photos")
+    }
+
+    func testRefusedAccessPointsToSettings() {
+        XCTAssertEqual(ShareCardRequest.saveWords(allowed: false, saved: false), "Couldn't save. Allow Photos access in Settings.")
+    }
+
+    func testFailedSaveNeverSaysSaved() {
+        XCTAssertEqual(ShareCardRequest.saveWords(allowed: true, saved: false), "Couldn't save the card. Try again.")
+    }
+}

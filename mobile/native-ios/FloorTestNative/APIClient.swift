@@ -1602,6 +1602,12 @@ enum ShareCardFailure: Error, Equatable {
 enum ShareCardRequest {
     static let timeout: TimeInterval = 15
 
+    /// What Save says once Photos has answered: success only when the card really landed.
+    static func saveWords(allowed: Bool, saved: Bool) -> String {
+        guard allowed else { return "Couldn't save. Allow Photos access in Settings." }
+        return saved ? "Saved to Photos" : "Couldn't save the card. Try again."
+    }
+
     static func query(_ target: ShareTarget, format: CardFormat, theme: CardTheme) -> String {
         let base = "format=\(format.rawValue)&theme=\(theme.rawValue)"
         switch target {
