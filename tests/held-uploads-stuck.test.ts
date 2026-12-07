@@ -70,3 +70,15 @@ test("when a daily scan budget is spent, the stuck alert says so", async () => {
   assert.equal(rows.length, 2);
   assert.match(rows[1].detail, /1 daily scan budget is spent today \(uploads from those senders wait for tomorrow\)/);
 });
+
+test("when the site-wide scan budget is spent, the stuck alert says every upload waits", async () => {
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { q } = await import("../src/lib/db");
+  const at = Date.now();
+  await q.run("DELETE FROM app_state WHERE key = 'once:held_uploads_stuck'");
+  await q.run("INSERT INTO scanner_budget (day, scope, spent_at) VALUES (?, 'all', ?)", new Date(at).toISOString().slice(0, 10), at);
+  await scanHeldUploads(at, { until: Date.now() });
+  const rows = await stuckIncidents();
+  assert.equal(rows.length, 3);
+  assert.match(rows[2].detail, /the site-wide daily scan budget is spent \(every upload waits for tomorrow\)/);
+});

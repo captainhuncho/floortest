@@ -62,6 +62,13 @@ export async function recordIncidentOnce(key: string, every: number, kind: Incid
     console.error("[incident] could not claim", e);
     return false;
   }
+  // Also raise it in Sentry, so it alerts outside the admin panel. Message and key only: no people, no paths.
+  try {
+    const Sentry = await import("@sentry/nextjs");
+    Sentry.captureMessage(message, { level: "error", tags: { incident: key } });
+  } catch (e) {
+    console.error("[incident] could not report to Sentry", e);
+  }
   return recordIncident(kind, message, detail, path, { urgent: true });
 }
 
