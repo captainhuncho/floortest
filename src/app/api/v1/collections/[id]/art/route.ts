@@ -1,10 +1,15 @@
+import { canRunCallouts } from "@/lib/account-members";
 import { appUserAgreed } from "@/lib/app-auth";
+import { appCollectionArt } from "@/lib/app-covers";
+import { CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
 import { appTrackId } from "@/lib/app-track-id";
-import { fail, unauthorized } from "@/lib/api-v1";
+import { fail, json, unauthorized } from "@/lib/api-v1";
 import { thumbResponse, wantsThumb } from "@/lib/art-thumb";
-import { asPerson, q } from "@/lib/db";
+import { clearCollectionArt, COVER_UPLOADS_PER_MINUTE, readCover, storeCollectionArt } from "@/lib/cover-upload";
+import { asPerson, q, type Collection } from "@/lib/db";
 import { quarantined } from "@/lib/file-digests";
 import { IMAGE_TYPES, type ImageKind } from "@/lib/images";
+import { allow } from "@/lib/ratelimit";
 import { storage } from "@/lib/storage";
 
 export const runtime = "nodejs";
@@ -47,4 +52,41 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[
       "Cache-Control": `private, max-age=${keep}`,
     },
   });
+}
+
+const GONE = "Callout not found.";
+
+/** The person's own callout, for changing its cover: the same rule as editing it (owner, A&R / Admin, or a Member let run callouts). */
+async function ownCallout(req: Request, raw: string) {
+  const u = await appUserAgreed(req);
+  if (u instanceof Response) return u;
+  if (!u) return unauthorized();
+  if (!(await canRunCallouts(u))) return fail(CALLOUTS_DENIED, 403);
+  if (!(await allow("app_cover_art", String(u.actor_id), COVER_UPLOADS_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
+  const id = appTrackId(raw);
+  const c = id
+    ? await asPerson(u.actor_id, () => q.get<Pick<Collection, "id" | "name" | "art_key">>("SELECT id, name, art_key FROM collections WHERE id = ? AND user_id = ?", id, u.id))
+    : undefined;
+  return c ? { u, c } : fail(GONE, 404);
+}
+
+/**
+ * POST a multipart `file`: the callout's cover. The website's rules (src/lib/cover-upload.ts): 8 MB read with a hard
+ * cap, JPG/PNG/WebP by its bytes, re-encoded to WebP, fingerprint recorded. Answers the new `art` link.
+ */
+export async function POST(req: Request, ctx: RouteContext<"/api/v1/collections/[id]/art">) {
+  const own = await ownCallout(req, (await ctx.params).id);
+  if (own instanceof Response) return own;
+  const opt = await readCover(req);
+  if (!(opt instanceof Uint8Array)) return fail(opt.error, opt.status);
+  const key = await storeCollectionArt(own.c, own.u.id, opt);
+  return json({ art: appCollectionArt(own.c.id, key) });
+}
+
+/** DELETE takes the cover off; the file goes through the deletion queue. */
+export async function DELETE(req: Request, ctx: RouteContext<"/api/v1/collections/[id]/art">) {
+  const own = await ownCallout(req, (await ctx.params).id);
+  if (own instanceof Response) return own;
+  await clearCollectionArt(own.c, own.u.id);
+  return json({ art: null });
 }

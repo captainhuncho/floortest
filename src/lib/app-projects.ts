@@ -13,6 +13,9 @@ import { libraryLimit, libraryUsed, listFolders, listLibrary } from "./library";
  */
 type Desk = Pick<User, "id" | "actor_id" | "plan">;
 
+/** The app link to a project's cover, as the list gives it. */
+export const appProjectArt = (id: number, key: string) => `/api/v1/projects/${id}/art?v=${artVersion(key)}`;
+
 export const artVersion = (key: string) => createHash("sha256").update(key).digest("hex").slice(0, 12);
 /** Only keys the art route will serve (JPG, PNG, WebP), so no cover link always answers "Not found". */
 export const servableArt = (key: string) => Object.hasOwn(IMAGE_TYPES, key.split(".").pop() ?? "");
@@ -36,7 +39,7 @@ export async function appProjects(desk: Desk) {
   const projects: AppProject[] = folders.map((f) => {
     const raw = keys.get(f.id);
     const key = raw && servableArt(raw) ? raw : null;
-    return { id: f.id, name: f.name, tracks: f.count, duration: f.duration, createdAt: f.created_at, art: key ? `/api/v1/projects/${f.id}/art?v=${artVersion(key)}` : null, folderId: f.desk_folder_id };
+    return { id: f.id, name: f.name, tracks: f.count, duration: f.duration, createdAt: f.created_at, art: key ? appProjectArt(f.id, key) : null, folderId: f.desk_folder_id };
   });
   const projectFolders: AppProjectFolder[] = groups.map((g) => ({ id: g.id, name: g.name, count: g.count, createdAt: g.created_at, art: null }));
   return { projects, folders: projectFolders, loose: loose.length, used, limit };

@@ -209,8 +209,10 @@ test("signed out 401, Terms not ticked 403 on every route; no write methods", as
     assert.equal((await getAudio(token, String(t.id))).status, want);
   }
   const r = await routes();
-  // The list takes POST to make a project (board #369, tested in api-v1-project-create); everything else stays read-only.
-  for (const mod of [r.tracks, r.art, r.audio]) assert.deepEqual(Object.keys(mod).filter((k) => /^(POST|PUT|PATCH|DELETE)$/.test(k)), []);
+  // The list takes POST to make a project (board #369, tested in api-v1-project-create) and the cover takes POST and
+  // DELETE (board #385, tested in api-v1-cover-upload); everything else stays read-only.
+  for (const mod of [r.tracks, r.audio]) assert.deepEqual(Object.keys(mod).filter((k) => /^(POST|PUT|PATCH|DELETE)$/.test(k)), []);
+  assert.deepEqual(Object.keys(r.art).filter((k) => /^(POST|PUT|PATCH|DELETE)$/.test(k)).sort(), ["DELETE", "POST"]);
   assert.deepEqual(Object.keys(r.list).filter((k) => /^(POST|PUT|PATCH|DELETE)$/.test(k)), ["POST"]);
 });
 
