@@ -1,0 +1,39 @@
+# One self-check run: %i is "health" (the service's /health) or "eicar" (EICAR + clean file, YARA-X too when on).
+# Started by floortest-scanner-check-health.timer and floortest-scanner-check-eicar.timer.
+[Unit]
+Description=FloorTest virus scanner self-check (%i)
+After=floortest-scanner.service
+
+[Service]
+Type=oneshot
+User=floortest-scanner
+Group=floortest-scanner
+SupplementaryGroups=clamav
+WorkingDirectory=/opt/floortest-scanner
+EnvironmentFile=/etc/floortest-scanner/scanner.env
+ExecStart=/usr/local/bin/node /opt/floortest-scanner/check.mjs %i
+TimeoutStartSec=180
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+UMask=0077
