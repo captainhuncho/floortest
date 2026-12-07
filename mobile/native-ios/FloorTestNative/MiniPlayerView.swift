@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The mini player (spec 5): art, title and artist, play or pause, and a thin progress line. On iOS 26.1+ it sits in
-/// the system's bottom accessory over the tab bar (decision 2A), with no background of its own; earlier it is a 56 pt
-/// bar above the tab bar. Tapping or swiping up on the row opens the full player when there is one (`open`).
+/// the system's bottom accessory over the tab bar (decision 2A), with no background of its own; earlier it draws the
+/// same floating capsule itself, just above the tab bar, so it sits where Apple Music's does on every iOS version. Tapping or swiping up on the row opens the full player when there is one (`open`).
 struct MiniPlayerView: View {
     @EnvironmentObject var player: PlayerStore
-    /// True inside the iOS 26 accessory: no own background, wider padding, progress as a short capsule.
+    /// True inside the iOS 26 accessory, which supplies the capsule; otherwise the view draws its own.
     var inAccessory = false
     var open: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -14,23 +14,25 @@ struct MiniPlayerView: View {
 
     var body: some View {
         if let track = player.current {
-            ZStack(alignment: inAccessory ? .bottom : .top) {
+            ZStack(alignment: .bottom) {
                 HStack(spacing: 8) {
                     row(track)
                     playButton
                 }
-                .padding(.horizontal, inAccessory ? 16 : 12)
+                .padding(.horizontal, 16)
                 .frame(minHeight: 56)
                 progressLine
             }
             .frame(maxHeight: typeSize >= .accessibility1 ? 72 : nil)
             .background {
                 if !inAccessory {
-                    Color.boothPanel
-                        .overlay(alignment: .top) { Rectangle().fill(Color.boothLine).frame(height: 1) }
-                        .ignoresSafeArea(edges: .horizontal)
+                    Capsule(style: .continuous)
+                        .fill(Color.boothPanel)
+                        .overlay { Capsule(style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1) }
                 }
             }
+            .padding(.horizontal, inAccessory ? 0 : 12)
+            .padding(.bottom, inAccessory ? 0 : 8)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text(verbatim: "Now playing"))
@@ -159,7 +161,7 @@ struct MiniPlayerView: View {
     /// Decorative, never interactive (spec 5.2).
     private var progressLine: some View {
         GeometryReader { geo in
-            let width = inAccessory ? max(geo.size.width - 40, 0) : geo.size.width
+            let width = max(geo.size.width - 40, 0)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.boothLine)
                 Capsule().fill(Color.bone).frame(width: width * fraction)
@@ -168,7 +170,7 @@ struct MiniPlayerView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(height: 2)
-        .padding(.bottom, inAccessory ? 3 : 0)
+        .padding(.bottom, 3)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
