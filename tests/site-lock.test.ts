@@ -122,7 +122,8 @@ test("a slow read times out and keeps the site locked", async () => {
     g.forgetGateLock();
     const t = Date.now();
     assert.ok(await g.gateLock());
-    assert.ok(Date.now() - t < g.LOCK_READ_TIMEOUT_MS + 1_000, "gives up after the timeout");
+    // No good read yet (a new server): it waits the longer first-read timeout, then stays locked.
+    assert.ok(Date.now() - t < g.LOCK_COLD_READ_TIMEOUT_MS + 1_000, "gives up after the timeout");
   } finally {
     q.get = real;
     console.error = quiet;
@@ -146,6 +147,51 @@ test("a database waking from sleep (a 3 s read) still answers, so an open site i
     q.get = real;
     g.forgetGateLock();
     await flip(true);
+  }
+});
+
+test("a database slow to wake (a 7 s read) on a server with no good read yet still answers: open, not locked", async () => {
+  // 7 Dec: three "keeping the site locked" timeouts at 10:12 UTC and one at 10:51, each a new server meeting a database
+  // that took over 6 s to wake. With no earlier read to fall back on, visitors got the coming-soon page while it was off.
+  const g = await gate();
+  await flip(false);
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  try {
+    q.get = ((...args: Parameters<typeof real>) => new Promise((r) => setTimeout(() => r(real(...args)), 7_000))) as typeof q.get;
+    g.forgetGateLock();
+    assert.equal(await g.gateLock(), null, "open once the database answers");
+  } finally {
+    q.get = real;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
+test("the longer timeout is only for a read with no recent good read behind it, and is capped", async () => {
+  const g = await gate();
+  assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS > g.LOCK_READ_TIMEOUT_MS);
+  assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS <= 15_000, "a cap, so a request never waits long on the gate");
+  g.forgetGateLock();
+  assert.equal(g.lockReadTimeout(), g.LOCK_COLD_READ_TIMEOUT_MS, "no good read yet: the longer wait");
+  await g.gateLock();
+  assert.equal(g.lockReadTimeout(), g.LOCK_READ_TIMEOUT_MS, "after a good read: the normal wait (a failure falls back to that read)");
+  g.forgetGateLock();
+});
+
+test("requests arriving together on a new server share one slow first read", async () => {
+  const g = await gate();
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  try {
+    q.get = ((...args: Parameters<typeof real>) => new Promise((r) => setTimeout(() => r(real(...args)), 1_000))) as typeof q.get;
+    g.forgetGateLock();
+    const before = g.lockReads();
+    await Promise.all([g.gateLock(), g.gateLock(), shownComingSoon(), shownComingSoon()]);
+    assert.equal(g.lockReads() - before, 1, "one database read for all four");
+  } finally {
+    q.get = real;
+    g.forgetGateLock();
   }
 });
 
