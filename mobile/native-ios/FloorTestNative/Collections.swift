@@ -22,6 +22,17 @@ struct CollectionSummary: Decodable, Identifiable, Hashable, Sendable {
 
     var status: CollectionStatus { closed ? .closed : (active ? .receiving : .notReceiving) }
 
+    /// "Receiving", "Not receiving" or "Closed": the line under a callout page's name.
+    var stateWords: String {
+        let spoken = status.spoken
+        return spoken.prefix(1).uppercased() + spoken.dropFirst()
+    }
+
+    /// "12 tracks · 3 waiting · 4 kept": the callout page's counts, its state said on the line above.
+    var countsLine: String {
+        "\(tracks) \(tracks == 1 ? "track" : "tracks") · \(waiting) waiting · \(kept) kept"
+    }
+
     /// Up to two letters for a sleeve with no picture and nothing waiting: the first letters of the first two words
     /// ("Summer Edits" is "SE"), or the first two letters of a one-word name.
     var initials: String {
@@ -181,6 +192,26 @@ struct ProjectTrack: Decodable, Identifiable, Equatable, Sendable {
         guard let duration, duration > 0 else { return artist }
         let s = Int(duration.rounded())
         return "\(artist) · \(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
+
+/// A track's length as "4:12", or nil when it isn't known.
+enum TrackLength {
+    static func text(_ duration: Double?) -> String? {
+        guard let duration, duration > 0 else { return nil }
+        let s = Int(duration.rounded())
+        return "\(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
+
+/// The search on a project or callout page: the words typed, found in a track's title or artist, case and accents
+/// ignored. Nothing typed shows every track.
+enum FolderSearch {
+    static func matches(_ query: String, title: String, artist: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return true }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return title.range(of: q, options: options) != nil || artist.range(of: q, options: options) != nil
     }
 }
 
