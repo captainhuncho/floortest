@@ -40,7 +40,7 @@ enum CoverRender {
 }
 
 /// Tapping a callout's or project's cover opens this sheet: the cover large and square, Options (Export, Delete) or
-/// Export under it, and Add photo, which opens Camera, Library and FloorSelect (no preview strip, owner 7 Dec). Changes upload at once;
+/// Export under it, and Add photo, which opens Camera, Library and Featured (no preview strip, owner 7 Dec). Changes upload at once;
 /// the server checks who may and its words show if it says no.
 struct CoverSheet: View {
     let kind: CoverUpload.Kind
@@ -60,7 +60,7 @@ struct CoverSheet: View {
     @State private var item: PhotosPickerItem?
     @State private var libraryOpen = false
     @State private var cameraOpen = false
-    @State private var floorSelectOpen = false
+    @State private var featuredOpen = false
     @State private var optionsOpen = false
     @State private var deleteAfterOptions = false
     @State private var confirmDelete = false
@@ -116,8 +116,8 @@ struct CoverSheet: View {
             }
             .ignoresSafeArea()
         }
-        .sheet(isPresented: $floorSelectOpen) {
-            FloorSelectCovers { index in Task { await upload(CoverRender.jpeg(gradient: index)) } }
+        .sheet(isPresented: $featuredOpen) {
+            FeaturedCovers { index in Task { await upload(CoverRender.jpeg(gradient: index)) } }
         }
         .sheet(isPresented: $optionsOpen, onDismiss: {
             if deleteAfterOptions { deleteAfterOptions = false; withoutSlide { confirmDelete = true } }
@@ -171,7 +171,7 @@ struct CoverSheet: View {
                     Button { cameraOpen = true } label: { Label("Camera", systemImage: "camera").coverPill() }
                 }
                 Button { libraryOpen = true } label: { Label("Library", systemImage: "photo.on.rectangle").coverPill() }
-                Button { floorSelectOpen = true } label: { Label("FloorSelect", systemImage: "star").coverPill() }
+                Button { featuredOpen = true } label: { Label("Featured", systemImage: "star").coverPill() }
             }
             .buttonStyle(.plain)
             .disabled(busy)
@@ -247,8 +247,8 @@ struct CoverSheet: View {
     }
 }
 
-/// FloorSelect (owner, 7 Dec; was "Featured"): the colour covers in a grid. Tapping one shows it large with Select.
-struct FloorSelectCovers: View {
+/// Featured: the colour covers in a grid. Tapping one shows it large with Select.
+struct FeaturedCovers: View {
     let onSelect: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var previewing: Int?
@@ -258,7 +258,7 @@ struct FloorSelectCovers: View {
         ZStack {
             VStack(spacing: 20) {
                 ZStack {
-                    Text("FloorSelect").font(.headline).foregroundStyle(Color.bone).accessibilityAddTraits(.isHeader)
+                    Text("Featured").font(.headline).foregroundStyle(Color.bone).accessibilityAddTraits(.isHeader)
                     HStack { Spacer(); closeButton { dismiss() } }
                 }
                 ScrollView {
