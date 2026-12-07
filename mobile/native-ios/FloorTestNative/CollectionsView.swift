@@ -280,8 +280,16 @@ struct CollectionsView: View {
                 playError = "\(c.name) has no tracks yet."
                 return
             }
-            let url = try await session.access { try await APIClient.shared.audioURL(trackID: newest.id, token: $0) }
-            player.toggle(newest.floorTrack, url: url)
+            // Newest first, with the rest of the collection after it for Next.
+            let items = detail.tracks.map { track in
+                PlayerItem(track: track.floorTrack) {
+                    try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
+                }
+            }
+            guard await player.play(items, at: 0, origin: .collection) else {
+                playError = "\(c.name) couldn't play. Try again."
+                return
+            }
             started = (c.id, newest.id)
             playError = nil
         } catch {

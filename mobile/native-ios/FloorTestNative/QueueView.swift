@@ -287,12 +287,10 @@ struct QueueView: View {
     }
 
     private func play(_ track: FloorTrack) async {
-        do {
-            let url = try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
-            player.toggle(track, url: url)
-        } catch {
-            self.error = error.localizedDescription
+        let item = PlayerItem(track: track) {
+            try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
         }
+        if !(await player.play(item, origin: .queue)) { error = "That track couldn't play. Try again." }
     }
 
     // MARK: States

@@ -53,6 +53,14 @@ struct MainTabView<Floor: View>: View {
                     try await APIClient.shared.reportListen(trackID: trackID, event: event, token: $0)
                 }
             }
+            // Lock-screen artwork, through the same signed loader as the Queue's covers (never AsyncImage).
+            player.artLoader = { path in
+                guard let url = APIClient.shared.artURL(path) else { return nil }
+                return try? await session.access { try await QueueArtLoader.data(from: url, token: $0) }
+            }
+            #if DEBUG
+            player.seedFixtureFromLaunchArguments()
+            #endif
         }
     }
 
