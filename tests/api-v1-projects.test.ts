@@ -92,12 +92,12 @@ test("the list: own projects with counts, length and cover links, loose tracks, 
   const raw = await res.text();
   assert.ok(!raw.includes("folder-art/") && !raw.includes("audio/") && !raw.includes("B secret"), "no storage keys, nothing of B's");
   const body = JSON.parse(raw);
-  assert.deepEqual(Object.keys(body).sort(), ["canCreate", "limit", "loose", "maxProjects", "projects", "used"]);
+  assert.deepEqual(Object.keys(body).sort(), ["canCreate", "folders", "limit", "loose", "maxProjects", "projects", "used"]);
   assert.equal(body.loose, 1);
   assert.equal(body.used, 3);
   assert.ok(body.limit > 0);
   assert.deepEqual(body.projects.map((p: { id: number }) => p.id), [withCover, odd]);
-  for (const p of body.projects) assert.deepEqual(Object.keys(p).sort(), ["art", "createdAt", "duration", "id", "name", "tracks"]);
+  for (const p of body.projects) assert.deepEqual(Object.keys(p).sort(), ["art", "createdAt", "duration", "folderId", "id", "name", "tracks"]);
   const [ep, oddOne] = body.projects;
   assert.equal(ep.tracks, 2);
   assert.equal(ep.duration, 400);
