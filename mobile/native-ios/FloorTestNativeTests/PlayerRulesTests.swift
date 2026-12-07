@@ -94,6 +94,15 @@ final class PlayerRulesTests: XCTestCase {
         XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: false, queueTopID: 7)))
     }
 
+    func testMiniShowsForAProjectTrackToo() {
+        typealias C = MiniPlayerRules.Context
+        // A project (library) track plays in its own slot; the mini player still shows for it.
+        XCTAssertTrue(MiniPlayerRules.isShown(C(libraryTrackID: 7)))
+        XCTAssertFalse(MiniPlayerRules.isShown(C(libraryTrackID: 7, keyboardUp: true)))
+        // Library and received ids are different tracks, so a Queue card with the same number doesn't hide it.
+        XCTAssertTrue(MiniPlayerRules.isShown(C(libraryTrackID: 7, onQueueTab: true, queueTopID: 7)))
+    }
+
     func testMiniButtonPerState() {
         XCTAssertEqual(MiniPlayerRules.button(for: .playing)?.label, "Pause")
         XCTAssertEqual(MiniPlayerRules.button(for: .paused)?.label, "Play")
