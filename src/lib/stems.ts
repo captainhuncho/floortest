@@ -7,6 +7,7 @@ import { now, q, type Sender, type Track, type User } from "./db";
 import { APP_URL, sendMail, sendMailLater } from "./mail";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { featureOn } from "./features";
+import { isProjectCopy } from "./project-track-actions";
 import { recentCount, record } from "./ratelimit";
 import { sealUpload, storage } from "./storage";
 import { validateAudio } from "./validate";
@@ -50,6 +51,8 @@ export function stemsSent(t: Pick<Track, "stems_sent">): string[] {
 /** The receiver asks for stems: marks the track and emails the sender a link to their receipt. */
 export async function requestStems(user: User, t: Track) {
   if (!(await featureOn("stems", user))) return;
+  // A copy added from Projects (board #406) has no sender to ask; the email would reach the desk's own address.
+  if (await isProjectCopy(t.id)) return;
   const s = await q.get<Sender>("SELECT * FROM senders WHERE id = ?", t.sender_id);
   if (!s || t.deleted_at) return;
   const first = !t.stems_requested_at;

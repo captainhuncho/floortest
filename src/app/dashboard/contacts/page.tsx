@@ -88,7 +88,8 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
               SUM(COUNT(t.id)) OVER () AS total_sent,
               SUM(CASE WHEN COUNT(CASE WHEN t.decision = 'kept' THEN 1 END) > 0 OR lm.kind = 'reply' THEN 1 ELSE 0 END) OVER () AS total_engaged
        FROM senders s
-       LEFT JOIN tracks t ON t.sender_id = s.id AND t.user_id = s.user_id AND t.deleted_at IS NULL
+       -- Copies added from Projects (board #406) aren't sends from anyone.
+       LEFT JOIN tracks t ON t.sender_id = s.id AND t.user_id = s.user_id AND t.deleted_at IS NULL AND t.project_track_id IS NULL
        LEFT JOIN lm ON lm.sender_id = s.id AND lm.rn = 1
        WHERE s.user_id = ? AND ${show[2]} ${search ? "AND (s.name ILIKE ? OR s.email ILIKE ?)" : ""}
        GROUP BY s.id, lm.text, lm.kind ORDER BY ${sort[2]} LIMIT ?`, user.id, user.id, user.id, ...(search ? [likeContains(search), likeContains(search)] : []), shown));
@@ -101,7 +102,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
         q.all<{ sender_id: number; title: string; collection: string | null; created_at: number }>(
           `SELECT DISTINCT ON (t.sender_id) t.sender_id, t.title, c.name AS collection, t.created_at
              FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-             WHERE t.user_id = ? AND t.sender_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.sender_id, t.created_at DESC`,
+             WHERE t.user_id = ? AND t.project_track_id IS NULL AND t.sender_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.sender_id, t.created_at DESC`,
           user.id,
           ...ids,
         ),

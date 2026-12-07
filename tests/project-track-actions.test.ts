@@ -270,3 +270,58 @@ test("two quick adds of the same track make one copy; the second says it's alrea
   const spare = await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM storage_deletions WHERE reason = 'project track already added'");
   assert.ok(spare && spare.n >= 1, "the unused file copy is queued for deletion");
 });
+
+test("a Projects copy gets no digest, no 14-day reminder and no stems request: nothing is emailed", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { sendDigest } = await import("../src/lib/notify");
+  const { runNudges } = await import("../src/lib/jobs");
+  const { requestStems } = await import("../src/lib/stems");
+  const a = await desk();
+  await q.run("INSERT INTO feature_switches (feature, plans, users, updated_at) VALUES ('stems', '[\"pro\"]', '[]', ?) ON CONFLICT (feature) DO UPDATE SET plans = '[\"pro\"]'", now());
+  const tok = await signedIn(a);
+  const { trackId } = await (await add(tok, "review", await libraryTrack(a, "Quiet Copy"))).json();
+  await q.run("UPDATE tracks SET created_at = ? WHERE id = ?", now() - 15 * 86_400_000, trackId);
+  const mailFor = async () => (await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM outbox WHERE user_id = ? OR body LIKE '%Quiet Copy%'", a))!.n;
+  const before = await mailFor();
+
+  assert.equal(await sendDigest(a), 0, "the digest has nothing to say about it");
+  await runNudges(now());
+  const row = await q.get<{ nudged_at: number | null; stems_requested_at: number | null }>("SELECT nudged_at, stems_requested_at FROM tracks WHERE id = ?", trackId);
+  assert.equal(row!.nudged_at, null, "no reminder");
+  const user = { ...(await q.get<object>("SELECT id, name, email, plan FROM users WHERE id = ?", a)), actor_id: a, role: "owner" } as never;
+  await requestStems(user, (await q.get<never>("SELECT * FROM tracks WHERE id = ?", trackId))!);
+  assert.equal((await q.get<{ stems_requested_at: number | null }>("SELECT stems_requested_at FROM tracks WHERE id = ?", trackId))!.stems_requested_at, null, "no stems request");
+  assert.equal(await mailFor(), before, "no email at all");
+});
+
+test("a Projects copy is never counted or named as the owner's send: bell, search, analytics, contacts, Sent, Move all", async () => {
+  const { q } = await import("../src/lib/db");
+  const { notificationsFor } = await import("../src/lib/notifications");
+  const { searchDesk } = await import("../src/lib/search");
+  const { perDay, whoSent } = await import("../src/lib/analytics");
+  const { contactHistory } = await import("../src/lib/contact");
+  const { sentBy } = await import("../src/lib/sent");
+  const { ownCollectionTrackCount } = await import("../src/lib/library");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const owner = (await q.get<{ id: number; name: string; email: string; email_verified_at: number }>("SELECT id, name, email, email_verified_at FROM users WHERE id = ?", a))!;
+  const { trackId } = await (await add(tok, "review", await libraryTrack(a, "Zanzibar Copy"))).json();
+  const me = { ...(await q.get<object>("SELECT * FROM users WHERE id = ?", a)), actor_id: a, role: "owner" } as never;
+
+  const bell = await notificationsFor(me);
+  const ring = bell.items.find((n) => String(n.title).includes("Zanzibar Copy"))!;
+  assert.equal(ring.detail, "from your projects");
+  const hits = await searchDesk({ id: a, actor_id: a }, "Zanzibar");
+  assert.equal(hits.find((h) => h.kind === "track" && h.id === trackId)!.detail, "from your projects");
+
+  const day = 86_400_000;
+  const range = { from: Date.now() - day, to: Date.now() + day, prev: null } as never;
+  assert.equal((await perDay(me, range)).totals.in, 0, "not counted as a track in");
+  assert.equal((await whoSent(me, range)).total, 0, "the owner isn't listed as a sender");
+  const sender = (await q.get<{ sender_id: number }>("SELECT sender_id FROM tracks WHERE id = ?", trackId))!.sender_id;
+  const history = await contactHistory(a, a, sender, 10);
+  assert.equal(history.sent, 0, "not in the owner's contact history");
+  assert.equal(history.tracks.length, 0);
+  assert.equal((await sentBy(owner)).length, 0, "not in the owner's Sent");
+  assert.equal(await ownCollectionTrackCount(me), 0, "Move all can't copy it back into Projects");
+});

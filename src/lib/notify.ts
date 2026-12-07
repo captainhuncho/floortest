@@ -208,6 +208,7 @@ export async function sendDigest(userId: number) {
   const items = await q.all<Pending>(
     `SELECT t.id, t.title, t.artist, s.name AS sender FROM tracks t JOIN senders s ON s.id = t.sender_id
      WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.receiver_notified_at IS NULL AND t.decision IS NULL
+       AND t.project_track_id IS NULL
      ORDER BY t.created_at`,
     userId,
   );

@@ -275,7 +275,7 @@ export async function ReviewPanel({
         </>
       )}
 
-      {stemsOn && <StemsBox track={t} senderName={sender.name} />}
+      {stemsOn && !fromProjects && <StemsBox track={t} senderName={sender.name} />}
 
       <PanelDetails
         summary={
@@ -366,7 +366,7 @@ export async function ReviewPanel({
           {ownUpload && <MoveToProjects trackId={t.id} title={t.title} folders={projects.map((f) => ({ id: f.id, name: f.name }))} after={next?.href ?? "/dashboard/projects"} />}
         </div>
         <div className="mt-1.5 flex flex-wrap items-start justify-between gap-x-2">
-          <ReportTrack action={reportTrack.bind(null, t.id)} senderName={sender.name} canBlock={!!desk && atLeast(desk.role, "admin") && !sender.blocked_at} />
+          <ReportTrack action={reportTrack.bind(null, t.id)} senderName={sender.name} canBlock={!fromProjects && !!desk && atLeast(desk.role, "admin") && !sender.blocked_at} />
           {desk?.role !== "member" && (
             <ConfirmButton
               action={deleteTrack.bind(null, t.id, next?.href ?? "/dashboard/review")}
