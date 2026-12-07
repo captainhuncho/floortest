@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import fs from "node:fs";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 // @ts-expect-error -- plain JS module shipped with the scanner container
@@ -234,4 +235,46 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
     server.closeAllConnections();
     delete process.env.SCAN_URL;
   }
+});
+
+test("a 400 from the scanner (it refused the request, e.g. a key it won't read) counts as this file failing, asked once", async () => {
+  // Safety P2, 7 Dec: Projects files were refused with 400 "Bad key"; without `file` the held upload never used up its
+  // tries, so every batch woke the scanner for it again and spent the sender's daily budget.
+  let asks = 0;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      asks++;
+      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Bad key" }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const r = await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] });
+    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400", file: true });
+    assert.equal(asks, 1, "asked once");
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("the scanner accepts every storage key the upload paths scan", () => {
+  const src = fs.readFileSync("scanner/server.mjs", "utf8");
+  const line = /const validKey = (\(k\) => [^\n]+);/.exec(src);
+  assert.ok(line, "validKey found in scanner/server.mjs");
+  const validKey = new Function(`return ${line![1]}`)() as (k: string) => boolean;
+  // Every upload path that calls scanStored names its file `<prefix>/...` with `const key = \``; each prefix must pass.
+  const prefixes = new Set<string>();
+  for (const f of ["src/lib/intake.ts", "src/lib/library.ts", "src/lib/stems.ts"]) {
+    const code = fs.readFileSync(f, "utf8");
+    assert.match(code, /scanStored\(/, `${f} still scans`);
+    for (const m of code.matchAll(/const key = `([a-z][a-z-]*)\/\$\{/g)) prefixes.add(m[1]);
+  }
+  assert.ok(prefixes.has("audio") && prefixes.has("stems") && prefixes.has("library"), `found ${[...prefixes].join(", ")}`);
+  for (const p of prefixes) assert.ok(validKey(`${p}/12/3f2c9a1e-7b7d-4a51-9e3e-2b8f0c1d4e5a.wav`), `scanner refuses ${p}/ keys`);
+  for (const bad of ["audio/../x.wav", "folder-art/1/x.webp", "/audio/1/x.wav", ""]) assert.equal(validKey(bad), false, bad);
 });

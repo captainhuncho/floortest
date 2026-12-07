@@ -97,6 +97,12 @@ export async function scanStored(key: string, timing: ScanTiming = {}): Promise<
       await pause(attempt);
       continue;
     }
+    // 400: the scanner refused this request (a key it won't read). Asking again gives the same answer, so it counts as
+    // this file failing: a held upload uses up its tries instead of waking the scanner every batch forever.
+    if (r.status === 400) {
+      await r.body?.cancel().catch(() => {});
+      return { verdict: "unavailable", error: "scanner answered 400", file: true };
+    }
     if (!r.ok) return { verdict: "unavailable", error: `scanner answered ${r.status}` };
     const body = (await r.json().catch(() => ({}))) as { clean?: boolean; signature?: string };
     if (body.clean === true) return { verdict: "clean" };
