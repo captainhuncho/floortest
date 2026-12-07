@@ -195,3 +195,14 @@ enum ExpandedPlayerRules {
     /// Decision 3A: after Keep or Not for me the player stops and closes, and the Queue tab shows the next card.
     static let decisionOpensQueue = true
 }
+
+extension FloorTrack {
+    /// Played from a project or a callout: the player shows that project's or callout's cover. With no cover set,
+    /// the track keeps its own art (and with none of either, the player shows the Crest).
+    func showingCover(_ cover: String?) -> FloorTrack {
+        guard let cover else { return self }
+        var track = self
+        track.art = cover
+        return track
+    }
+}
