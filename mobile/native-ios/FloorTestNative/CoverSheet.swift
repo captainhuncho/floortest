@@ -39,8 +39,8 @@ enum CoverRender {
     }
 }
 
-/// Tapping a callout's or project's cover opens this sheet: the cover large, Options (Export, Delete) or Export under
-/// it, the covers to pick between, and Add photo, which opens Camera, Library and Featured. Changes upload at once;
+/// Tapping a callout's or project's cover opens this sheet: the cover large and square, Options (Export, Delete) or
+/// Export under it, and Add photo, which opens Camera, Library and Featured (no preview strip, owner 7 Dec). Changes upload at once;
 /// the server checks who may and its words show if it says no.
 struct CoverSheet: View {
     let kind: CoverUpload.Kind
@@ -54,6 +54,8 @@ struct CoverSheet: View {
     /// A change made in this sheet (nil inside: deleted); until then `art`.
     @State private var changed: String??
     @State private var artData: Data?
+    /// The photo just uploaded here, full size: the server's copy for the app is a small one (board #411).
+    @State private var uploadedJPEG: Data?
     @State private var adding = false
     @State private var item: PhotosPickerItem?
     @State private var libraryOpen = false
@@ -69,9 +71,10 @@ struct CoverSheet: View {
     /// A callout's list cover may be a track's art, which isn't the callout's to delete; one set here always is.
     private var canDelete: Bool { hasArt && (canRemove || changed != nil) }
     private var seedIndex: Int { CoverGradient.index(for: id) }
-    private var shownImage: UIImage? { artData.flatMap(UIImage.init(data:)) }
+    private var shownImage: UIImage? { (uploadedJPEG ?? artData).flatMap(UIImage.init(data:)) }
 
     var body: some View {
+        GeometryReader { space in
         VStack(spacing: 0) {
             HStack {
                 Text("Cover").font(.largeTitle.weight(.bold)).foregroundStyle(Color.bone)
@@ -85,18 +88,18 @@ struct CoverSheet: View {
                     .background(Color.boothRaised, in: Capsule())
             }
             Spacer(minLength: 16)
-            preview
+            preview(side: max(120, min(space.size.width - 48, space.size.height - 300, 360)))
             caption.padding(.top, 14)
             if let problem {
                 Text(problem).font(.footnote).foregroundStyle(Color.danger)
                     .multilineTextAlignment(.center).padding(.top, 8)
             }
             Spacer(minLength: 16)
-            strip.padding(.bottom, 20)
             addButtons
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         .background(Color.boothPanel.ignoresSafeArea())
         .task(id: current) { await loadArt() }
         .photosPicker(isPresented: $libraryOpen, selection: $item, matching: .images)
@@ -129,19 +132,19 @@ struct CoverSheet: View {
         }
     }
 
-    private var preview: some View {
-        ZStack {
-            if hasArt {
-                Color.boothRaised
-                if let shownImage { Image(uiImage: shownImage).resizable().scaledToFill() }
-            } else {
-                CoverGradientView(index: seedIndex)
+    /// Always a square of `side`: a photo fills it and is cropped, never stretched or let to grow.
+    private func preview(side: CGFloat) -> some View {
+        Color.boothRaised
+            .frame(width: side, height: side)
+            .overlay {
+                if hasArt {
+                    if let shownImage { Image(uiImage: shownImage).resizable().scaledToFill() }
+                } else {
+                    CoverGradientView(index: seedIndex)
+                }
             }
-            if busy { ProgressView().tint(Color.bone) }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: 340)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
+            .overlay { if busy { ProgressView().tint(Color.bone) } }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
         .accessibilityElement()
         .accessibilityLabel(hasArt ? "Your cover" : "Colour cover")
@@ -159,42 +162,6 @@ struct CoverSheet: View {
             }
         }
         .font(.subheadline)
-    }
-
-    /// The covers to pick between: yours (if any), then the colour cover this page always falls back to.
-    private var strip: some View {
-        HStack(spacing: 12) {
-            if hasArt {
-                thumb(selected: true) {
-                    ZStack {
-                        Color.boothRaised
-                        if let shownImage { Image(uiImage: shownImage).resizable().scaledToFill() }
-                    }
-                }
-                .accessibilityLabel("Your cover, chosen")
-            }
-            Button {
-                if canDelete { withoutSlide { confirmDelete = true } }
-            } label: {
-                thumb(selected: !hasArt) { CoverGradientView(index: seedIndex) }
-            }
-            .buttonStyle(.plain)
-            .disabled(hasArt && !canDelete)
-            .accessibilityLabel(hasArt ? "Colour cover. Deletes your cover to use it" : "Colour cover, chosen")
-        }
-    }
-
-    private func thumb<Face: View>(selected: Bool, @ViewBuilder face: () -> Face) -> some View {
-        face()
-            .frame(width: 44, height: 44)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .padding(4)
-            .overlay {
-                if selected {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.bone, lineWidth: 3)
-                }
-            }
-            .frame(minWidth: 52, minHeight: 52)
     }
 
     @ViewBuilder private var addButtons: some View {
@@ -255,6 +222,7 @@ struct CoverSheet: View {
             let new = try await session.access { try await APIClient.shared.setCover(kind, id: id, jpeg: jpeg, token: $0) }
             problem = nil
             adding = false
+            uploadedJPEG = jpeg
             changed = .some(new)
             onChange(new)
         } catch {
@@ -268,6 +236,7 @@ struct CoverSheet: View {
         do {
             try await session.access { try await APIClient.shared.removeCover(kind, id: id, token: $0) }
             problem = nil
+            uploadedJPEG = nil
             changed = .some(nil)
             onChange(nil)
             withoutSlide { confirmDelete = false }
