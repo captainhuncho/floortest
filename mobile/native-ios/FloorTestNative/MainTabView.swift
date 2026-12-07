@@ -12,6 +12,10 @@ struct MainTabView<Floor: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     // Read from the server when the menu opens; "off" until then, so Send never shows by mistake.
     @State private var sendOn = false
+    // What the mini player's hide rules need (spec 5.4).
+    @State private var keyboardUp = false
+    @State private var queueTopID: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let floor: Floor
 
     init(@ViewBuilder floor: () -> Floor) { self.floor = floor() }
@@ -20,14 +24,18 @@ struct MainTabView<Floor: View>: View {
         TabView(selection: $tab) {
             ForEach(AppTab.shown(sendOn: sendOn)) { item in
                 content(item)
+                    .modifier(MiniInsetBar(shown: miniShown && !MiniPlacement.usesAccessory, reduceMotion: reduceMotion))
                     // Green belongs to the selected tab only (owner, 29 Nov); the pages and their toolbars stay neutral.
                     .tint(Color.bone)
                     .tabItem { Label(item.title, systemImage: item.icon) }
                     .tag(item)
             }
         }
+        .modifier(MiniAccessory(shown: miniShown, player: player))
         .environmentObject(player)
         .tint(Color.cueLimeText)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .toolbarBackground(Color.boothPanel, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         // The Floor's tiles open Queue or Prepare.
@@ -64,6 +72,11 @@ struct MainTabView<Floor: View>: View {
         }
     }
 
+    private var miniShown: Bool {
+        MiniPlayerRules.isShown(.init(trackID: player.trackID, keyboardUp: keyboardUp, onQueueTab: tab == .queue,
+                                      queueTopID: queueTopID))
+    }
+
     /// A first request can stall (a slow network, or a firewall asking first), so a failed read is tried again twice
     /// before the menu gives up until the app next comes to the front.
     private func refreshSendOn() async {
@@ -84,9 +97,53 @@ struct MainTabView<Floor: View>: View {
         case .floor: floor
         case .collections: NavigationStack(path: $collectionsPath) { CollectionsView().toolbar { AppLogoItem(); TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
-        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }).toolbar { AppLogoItem(); TopRightButtons() } }
+        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }, onTopCard: { queueTopID = $0 }).toolbar { AppLogoItem(); TopRightButtons() } }
         case .prepare: NavigationStack { PrepareView().toolbar { AppLogoItem(); TopRightButtons() } }
         case .send: NavigationStack { SendView().toolbar { AppLogoItem(); TopRightButtons() } }
+        }
+    }
+}
+
+/// Where the mini player goes (decision 2A): the system's bottom accessory on iOS 26.1+ (the first release that can
+/// hide it), a bar above the tab bar before that. A DEBUG launch argument forces the bar, for renders on a new simulator.
+enum MiniPlacement {
+    static var usesAccessory: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-FTMiniInsetBar") { return false }
+        #endif
+        if #available(iOS 26.1, *) { return true }
+        return false
+    }
+}
+
+/// iOS 16-25: the bar sits in each tab root's bottom safe area, so pushed pages and scroll views end above it.
+private struct MiniInsetBar: ViewModifier {
+    let shown: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if shown {
+                MiniPlayerView()
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.22), value: shown)
+    }
+}
+
+/// iOS 26.1+: the system accessory, with its own capsule, motion and placement.
+private struct MiniAccessory: ViewModifier {
+    let shown: Bool
+    let player: PlayerStore
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *), MiniPlacement.usesAccessory {
+            content.tabViewBottomAccessory(isEnabled: shown) {
+                MiniPlayerView(inAccessory: true).environmentObject(player)
+            }
+        } else {
+            content
         }
     }
 }
