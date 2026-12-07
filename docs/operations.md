@@ -95,6 +95,7 @@ Normal page visits also run light cleanup (sessions, rate limits, abandoned uplo
 
 From the restore and deletion code (`src/lib/backup.ts`, `src/lib/privacy.ts`, `src/lib/deletion-core.ts`, `src/lib/mail.ts`). T is the moment of the backup or the point-in-time branch.
 
+1. **Projects listen links misused (a leaked link, abuse):** Admin → Feature switches → **Pause all Projects links** (`music_links_paused`): every link answers that it isn't available at once, nothing is cancelled, turning it off brings them back. A single link: its owner cancels it.
 1. **Pause uploads:** Admin → Feature switches → pause all uploads (`uploads_paused`). The switch is restored to its state at T, so set it again on the new database before going live.
 2. **Write down what happened after T**, from the current production database if it can still be read:
    - accounts deleted since T: `released_handles` rows with `released_at` after T (every deleted account's link names go there; `purgeAccount`);
