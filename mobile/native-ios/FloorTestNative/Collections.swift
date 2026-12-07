@@ -510,3 +510,19 @@ enum CoverUpload {
         return body
     }
 }
+
+/// Which pictures the app fetches as it opens (owner, 7 Dec: "artworks pre loaded on everything"), in the order they
+/// are most likely seen: the Queue's next cards, then callout covers, then projects and their folders. Each once.
+enum ArtWarmUp {
+    /// The Queue can be long; only the cards coming up next are fetched ahead.
+    static let queueAhead = 20
+
+    static func paths(queue: [String?], callouts: [CollectionSummary], projects: [ProjectSummary], folders: [ProjectFolder]) -> [String] {
+        let all = queue.prefix(queueAhead).compactMap { $0 }
+            + callouts.flatMap { $0.covers ?? [] }
+            + projects.compactMap(\.art)
+            + folders.compactMap(\.art)
+        var seen = Set<String>()
+        return all.filter { seen.insert($0).inserted }
+    }
+}

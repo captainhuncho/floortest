@@ -66,8 +66,10 @@ struct MainTabView<Floor: View>: View {
         .task { await refreshSendOn() }
         // The send switch lives on the website too, so it's read again each time the app comes back to the front.
         .onChange(of: scenePhase) { phase in
-            if phase == .active { Task { await refreshSendOn() } }
+            if phase == .active { Task { await refreshSendOn() }; Task { await warmArtwork() } }
         }
+        // Artwork is fetched as the app opens, so every screen shows its pictures at once (owner, 7 Dec).
+        .task { await warmArtwork() }
         .task {
             player.listenReporter = { trackID, event in
                 _ = try? await session.access {
@@ -83,6 +85,17 @@ struct MainTabView<Floor: View>: View {
             player.seedFixtureFromLaunchArguments()
             #endif
         }
+    }
+
+    /// Reads the lists that carry pictures, then fetches their artwork into the memory cache. A list that fails is
+    /// left out; its screen loads its own pictures when it shows.
+    private func warmArtwork() async {
+        async let queue = try? session.access { try await APIClient.shared.queue(token: $0) }
+        async let callouts = try? session.access { try await APIClient.shared.collections(token: $0) }
+        async let projects = try? session.access { try await APIClient.shared.projects(token: $0) }
+        let (q, c, p) = await (queue, callouts, projects)
+        let paths = ArtWarmUp.paths(queue: (q ?? []).map(\.art), callouts: c ?? [], projects: p?.projects ?? [], folders: p?.folders ?? [])
+        await QueueArtLoader.warm(paths, session: session)
     }
 
     private var miniShown: Bool {
