@@ -37,7 +37,7 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 		<key>UIImageName</key>
-		<string>Crest</string>
+		<string>CrestLarge</string>
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<true/>
 	</dict>
