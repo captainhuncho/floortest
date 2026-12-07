@@ -491,7 +491,7 @@ struct CoverHeader: View {
     }
 }
 
-/// Changing a callout's or project's cover: tapping the cover asks Change cover / Remove cover (or opens the photos at
+/// Changing a callout's or project's cover: tapping the cover opens the centred pop-up (Change cover / Remove cover) (or opens the photos at
 /// once while there is none to remove), then uploads. The server checks who may and its words show if it says no.
 struct CoverChanging: ViewModifier {
     let kind: CoverUpload.Kind
@@ -504,6 +504,8 @@ struct CoverChanging: ViewModifier {
     @EnvironmentObject var session: SessionStore
     @State private var choosing = false
     @State private var dialog = false
+    /// Set by Change cover: the photos open once the pop-up has gone (two full-screen views can't show at once).
+    @State private var pickAfterDialog = false
     @State private var item: PhotosPickerItem?
 
     func body(content: Content) -> some View {
@@ -512,12 +514,16 @@ struct CoverChanging: ViewModifier {
                 guard ask else { return }
                 asking = false
                 guard !busy else { return }
-                if canRemove { dialog = true } else { choosing = true }
+                if canRemove { withoutSlide { dialog = true } } else { choosing = true }
             }
-            .confirmationDialog("Cover", isPresented: $dialog, titleVisibility: .hidden) {
-                Button("Change cover") { choosing = true }
-                Button("Remove cover", role: .destructive) { Task { await remove() } }
-                Button("Cancel", role: .cancel) {}
+            .ftDialog(isPresented: $dialog, onDismiss: {
+                if pickAfterDialog { pickAfterDialog = false; choosing = true }
+            }) {
+                FTDialogCard(title: "Cover", primaryTitle: "Change cover",
+                             secondaryTitle: "Remove cover",
+                             onSecondary: { withoutSlide { dialog = false }; Task { await remove() } },
+                             onPrimary: { pickAfterDialog = true; withoutSlide { dialog = false } },
+                             onCancel: { withoutSlide { dialog = false } }) { EmptyView() }
             }
             .photosPicker(isPresented: $choosing, selection: $item, matching: .images)
             .onChange(of: item) { new in
