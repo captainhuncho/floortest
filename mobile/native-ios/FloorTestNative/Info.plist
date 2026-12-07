@@ -11,6 +11,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<!-- Wording approved by the owner, 6 Dec (purpose strings are App Store copy). -->
+	<!-- Draft, waiting for the owner's wording (7 Dec). -->
+	<key>NSCameraUsageDescription</key>
+	<string>FloorTest uses the camera when you take a photo for a cover.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>FloorTest saves your share card to Photos.</string>
 	<key>CFBundleName</key>

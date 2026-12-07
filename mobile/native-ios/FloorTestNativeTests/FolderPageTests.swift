@@ -35,4 +35,13 @@ final class FolderPageTests: XCTestCase {
         XCTAssertEqual(callout().countsLine, "12 tracks · 3 waiting · 4 kept")
         XCTAssertEqual(callout(tracks: 1).countsLine, "1 track · 3 waiting · 4 kept")
     }
+
+    func testDefaultCoverIsSteadyForAnIdAndAlwaysInRange() {
+        XCTAssertEqual(CoverGradient.palette.count, 24)
+        XCTAssertEqual(CoverGradient.index(for: 7), CoverGradient.index(for: 7))
+        XCTAssertEqual(CoverGradient.index(for: 25), 1)
+        for seed in [-30, -1, 0, 1, 23, 24, 99_999] {
+            XCTAssertTrue((0..<24).contains(CoverGradient.index(for: seed)))
+        }
+    }
 }

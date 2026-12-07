@@ -10,7 +10,6 @@ struct CollectionDetailView: View {
     var canEditCover = false
     /// A cover changed on this page (nil inside: removed); until then the list's own covers[0].
     @State private var changedCover: String??
-    @State private var coverProblem: String?
     @State private var askingCover = false
     @State private var coverBusy = false
     @EnvironmentObject var session: SessionStore
@@ -38,7 +37,7 @@ struct CollectionDetailView: View {
             if !searching {
             Section {
                 FolderHeader(
-                    art: cover, initials: summary.initials, kind: "Callout", name: summary.name,
+                    art: cover, initials: summary.initials, seed: summary.id, kind: "Callout", name: summary.name,
                     line: summary.stateWords, meta: summary.countsLine,
                     canChangeCover: canEditCover, coverBusy: coverBusy, canPlay: !(tracks ?? []).isEmpty,
                     playing: playingHere, onCover: { askingCover = true },
@@ -54,7 +53,7 @@ struct CollectionDetailView: View {
                 }
                 .listRowBackground(Color.boothBlack)
                 .listRowSeparator(.hidden)
-                ForEach([coverProblem, playError].compactMap { $0 }, id: \.self) { problem in
+                ForEach([playError].compactMap { $0 }, id: \.self) { problem in
                     Text(problem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
@@ -98,8 +97,8 @@ struct CollectionDetailView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .toolbar { FolderSearchButton(searching: $searching, query: $query) }
         // The list's covers[0] may be a track's art, not the callout's own, so Remove shows once one is set here.
-        .modifier(CoverChanging(kind: .callout, id: summary.id, canRemove: (changedCover ?? nil) != nil,
-                                asking: $askingCover, busy: $coverBusy, onChange: { changedCover = .some($0) }, problem: $coverProblem))
+        .modifier(CoverChanging(kind: .callout, id: summary.id, art: cover, canRemove: (changedCover ?? nil) != nil,
+                                asking: $askingCover, busy: $coverBusy, onChange: { changedCover = .some($0) }))
         .sheet(isPresented: $sharing) {
             if let shareLink { ShareCardSheet(link: shareLink, collections: [summary], onShared: {}).environmentObject(session) }
         }
@@ -195,7 +194,6 @@ struct ProjectDetailView: View {
     var canEditCover = false
     /// A cover changed on this page (nil inside: removed); until then the list's own art.
     @State private var changedArt: String??
-    @State private var coverProblem: String?
     @State private var askingCover = false
     @State private var coverBusy = false
     private var art: String? { changedArt ?? project.art }
@@ -220,7 +218,7 @@ struct ProjectDetailView: View {
             if !searching {
             Section {
                 FolderHeader(
-                    art: art, initials: project.initials, kind: "Project", name: current.name,
+                    art: art, initials: project.initials, seed: project.id, kind: "Project", name: current.name,
                     line: "Your project", meta: current.note,
                     canChangeCover: canEditCover, coverBusy: coverBusy, canPlay: !(tracks ?? []).isEmpty,
                     playing: playingHere, onCover: { askingCover = true },
@@ -236,7 +234,7 @@ struct ProjectDetailView: View {
                 }
                 .listRowBackground(Color.boothBlack)
                 .listRowSeparator(.hidden)
-                ForEach([organiseProblem, coverProblem, playError].compactMap { $0 }, id: \.self) { problem in
+                ForEach([organiseProblem, playError].compactMap { $0 }, id: \.self) { problem in
                     Text(problem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
@@ -289,8 +287,8 @@ struct ProjectDetailView: View {
             }
         }
         // A project's art is only ever its own cover (the server builds none from tracks), so Remove shows with it.
-        .modifier(CoverChanging(kind: .project, id: project.id, canRemove: art != nil,
-                                asking: $askingCover, busy: $coverBusy, onChange: { changedArt = .some($0) }, problem: $coverProblem))
+        .modifier(CoverChanging(kind: .project, id: project.id, art: art, canRemove: art != nil,
+                                asking: $askingCover, busy: $coverBusy, onChange: { changedArt = .some($0) }))
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
@@ -457,10 +455,12 @@ struct CoverPickRow: View {
     }
 }
 
-/// The square cover at the top of a callout or project page, or its initials while there is none.
+/// The square cover at the top of a callout or project page; with no cover of its own, its colour cover (or initials
+/// where no seed is given).
 struct CoverHeader: View {
     let art: String?
     let initials: String
+    var seed: Int?
     var side: CGFloat = 232
     @EnvironmentObject var session: SessionStore
     @Environment(\.displayScale) private var displayScale
@@ -471,7 +471,9 @@ struct CoverHeader: View {
             Color.boothRaised
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else {
+            } else if art == nil, let seed {
+                CoverGradientView(index: CoverGradient.index(for: seed))
+            } else if art == nil {
                 Text(initials).font(.system(size: 44, weight: .semibold)).foregroundStyle(Color.faint)
             }
         }
@@ -491,71 +493,29 @@ struct CoverHeader: View {
     }
 }
 
-/// Changing a callout's or project's cover: tapping the cover opens the centred pop-up (Change cover / Remove cover) (or opens the photos at
-/// once while there is none to remove), then uploads. The server checks who may and its words show if it says no.
+/// Changing a callout's or project's cover: tapping the cover (or Change cover in the menu) opens the Cover sheet.
 struct CoverChanging: ViewModifier {
     let kind: CoverUpload.Kind
     let id: Int
+    let art: String?
     let canRemove: Bool
     @Binding var asking: Bool
     @Binding var busy: Bool
     let onChange: (String?) -> Void
-    @Binding var problem: String?
     @EnvironmentObject var session: SessionStore
-    @State private var choosing = false
-    @State private var dialog = false
-    /// Set by Change cover: the photos open once the pop-up has gone (two full-screen views can't show at once).
-    @State private var pickAfterDialog = false
-    @State private var item: PhotosPickerItem?
+    @State private var open = false
 
     func body(content: Content) -> some View {
         content
             .onChange(of: asking) { ask in
                 guard ask else { return }
                 asking = false
-                guard !busy else { return }
-                if canRemove { withoutSlide { dialog = true } } else { choosing = true }
+                open = true
             }
-            .ftDialog(isPresented: $dialog, onDismiss: {
-                if pickAfterDialog { pickAfterDialog = false; choosing = true }
-            }) {
-                FTDialogCard(title: "Cover", primaryTitle: "Change cover",
-                             secondaryTitle: "Remove cover",
-                             onSecondary: { withoutSlide { dialog = false }; Task { await remove() } },
-                             onPrimary: { pickAfterDialog = true; withoutSlide { dialog = false } },
-                             onCancel: { withoutSlide { dialog = false } }) { EmptyView() }
+            .sheet(isPresented: $open) {
+                CoverSheet(kind: kind, id: id, art: art, canRemove: canRemove, busy: $busy, onChange: onChange)
+                    .environmentObject(session)
             }
-            .photosPicker(isPresented: $choosing, selection: $item, matching: .images)
-            .onChange(of: item) { new in
-                guard let new else { return }
-                item = nil
-                Task { await upload(new) }
-            }
-    }
-
-    private func upload(_ picked: PhotosPickerItem) async {
-        busy = true
-        defer { busy = false }
-        guard let jpeg = await CoverPhoto.load(picked) else { problem = CoverPhoto.unreadable; return }
-        do {
-            let art = try await session.access { try await APIClient.shared.setCover(kind, id: id, jpeg: jpeg, token: $0) }
-            problem = nil
-            onChange(art)
-        } catch {
-            problem = error.localizedDescription
-        }
-    }
-
-    private func remove() async {
-        busy = true
-        defer { busy = false }
-        do {
-            try await session.access { try await APIClient.shared.removeCover(kind, id: id, token: $0) }
-            problem = nil
-            onChange(nil)
-        } catch {
-            problem = error.localizedDescription
-        }
     }
 }
 
@@ -566,6 +526,8 @@ struct CoverChanging: ViewModifier {
 struct FolderHeader<Extra: View>: View {
     let art: String?
     let initials: String
+    /// Picks the colour cover shown while there is no cover of its own.
+    let seed: Int
     let kind: String
     let name: String
     let line: String
@@ -613,7 +575,7 @@ struct FolderHeader<Extra: View>: View {
     }
 
     @ViewBuilder private var cover: some View {
-        let picture = CoverHeader(art: art, initials: initials)
+        let picture = CoverHeader(art: art, initials: initials, seed: seed)
             .overlay { if coverBusy { ProgressView().tint(Color.bone) } }
         if canChangeCover {
             Button(action: onCover) { picture }

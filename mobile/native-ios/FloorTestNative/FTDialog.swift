@@ -12,9 +12,6 @@ struct FTDialogCard<Field: View>: View {
     var primaryEnabled = true
     var busy = false
     var problem: String?
-    /// An optional second choice under the main one, shown as a destructive pill (e.g. Remove cover).
-    var secondaryTitle: String?
-    var onSecondary: (() -> Void)?
     let onPrimary: () -> Void
     let onCancel: () -> Void
     @ViewBuilder var field: () -> Field
@@ -46,11 +43,6 @@ struct FTDialogCard<Field: View>: View {
                 }
                 .disabled(!primaryEnabled || busy)
                 .opacity(primaryEnabled ? 1 : 0.45)
-                if let secondaryTitle, let onSecondary {
-                    Button(secondaryTitle, action: onSecondary)
-                        .dialogPill(fill: Color.danger.opacity(0.14), text: Color.danger)
-                        .disabled(busy)
-                }
                 Button("Cancel", action: onCancel)
                     .dialogPill(fill: Color.boothRaised, text: Color.bone)
                     .disabled(busy)
@@ -102,10 +94,8 @@ private extension View {
 
 extension View {
     /// Shows `card` centred over a dimmed screen, above the navigation and tab bars.
-    /// `onDismiss` runs once the dialog has gone, e.g. to open the photo picker it asked for.
-    func ftDialog<Card: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
-                              @ViewBuilder card: @escaping () -> Card) -> some View {
-        modifier(FTDialogPresenter(isPresented: isPresented, onDismiss: onDismiss, card: card))
+    func ftDialog<Card: View>(isPresented: Binding<Bool>, @ViewBuilder card: @escaping () -> Card) -> some View {
+        modifier(FTDialogPresenter(isPresented: isPresented, card: card))
     }
 }
 
@@ -118,11 +108,10 @@ func withoutSlide(_ change: () -> Void) {
 
 private struct FTDialogPresenter<Card: View>: ViewModifier {
     @Binding var isPresented: Bool
-    let onDismiss: (() -> Void)?
     let card: () -> Card
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: $isPresented, onDismiss: onDismiss) {
+        content.fullScreenCover(isPresented: $isPresented) {
             FTDialogBackdrop(card: card)
         }
     }
