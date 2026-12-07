@@ -1,8 +1,16 @@
 // A stand-in for the virus scanner's Worker (scanner/cloudflare/index.js) for the end-to-end copy: every file is clean,
 // but a test can make it sleep (until woken, or for a while: answers "starting" like a waking container) or stay down.
+// It refuses keys the real scanner refuses (400 "Bad key"), using the real scanner's own rule, so an upload stored in a
+// folder the scanner won't read fails here too (Projects uploads under library/ were stuck in production, 6 Dec).
 //   POST /__mode { asleepMs?: number, down?: boolean }   sets the behaviour (test only)
 //   GET  /__seen                                         what it was asked since the last /__mode
+import fs from "node:fs";
 import http from "node:http";
+
+// The real rule, read from scanner/server.mjs (importing it would start the real server). Fails loudly if it moves.
+const rule = /const validKey = (\(k\) => [^\n]+);/.exec(fs.readFileSync(new URL("../scanner/server.mjs", import.meta.url), "utf8"));
+if (!rule) throw new Error("fake-scanner: validKey not found in scanner/server.mjs");
+const validKey = new Function(`return ${rule[1]}`)();
 
 const PORT = Number(process.env.FAKE_SCANNER_PORT || 3211);
 const SECRET = process.env.SCAN_SECRET || "";
@@ -36,7 +44,16 @@ http
         if (!down && Date.now() < asleepUntil) asleepUntil = Date.now() + 1_500;
         return send(res, 202, { waking: true });
       }
-      if (route === "POST /scan") return waking ? send(res, 503, { error: "Scanner starting" }, { "Retry-After": "10" }) : send(res, 200, { clean: true });
+      if (route === "POST /scan") {
+        if (waking) return send(res, 503, { error: "Scanner starting" }, { "Retry-After": "10" });
+        let key = "";
+        try {
+          key = JSON.parse(raw || "{}").key;
+        } catch {}
+        // As the real container answers (scanner/server.mjs), after it has woken.
+        if (!validKey(key)) return send(res, 400, { error: "Bad key" });
+        return send(res, 200, { clean: true });
+      }
       send(res, 404, { error: "Not found" });
     });
   })
