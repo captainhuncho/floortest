@@ -220,6 +220,9 @@ enum QueueArtLoader {
         return data
     }
 
+    /// A sign-in that ends takes its pictures with it, so the next person on this phone never sees them.
+    static func clear() { cache.removeAllObjects() }
+
     /// Fetches `paths` into the memory cache as the app opens, four at a time. A picture that fails is skipped; its
     /// screen asks again when it shows.
     static func warm(_ paths: [String], session: SessionStore) async {
