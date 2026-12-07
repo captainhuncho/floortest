@@ -250,7 +250,7 @@ test("a Projects copy offers no Reply: Prepare, the app, the List and the review
 test("no sender may call themselves From your projects, however it's typed", async () => {
   const { q } = await import("../src/lib/db");
   const { isReservedSenderName, readSubmission } = await import("../src/lib/submission");
-  for (const name of ["From your projects", "  from YOUR projects ", "From​ your projects", "Frоm yоur prоjеcts", "Ｆｒｏｍ ｙｏｕｒ ｐｒｏｊｅｃｔｓ", "Fróm your projects", "From-your-projects.", "Fr0m y0ur pr0j3ct5", "Frøm yøur prøjects", "From y\u057dur projects", "Fro\u043c your p\u0433ojects", "\ua730\u0280\u1d0f\u1d0d \u028f\u1d0f\u1d1c\u0280 \u1d18\u0280\u1d0f\u1d0a\u1d07\u1d04\u1d1b\ua731", "\u0192rom your projects", "Frorn your projects", "From your projects (Ama)", "Ama - From Your Projects", "Fr\u00f0m y\u00f0ur pr\u00f0jects"]) {
+  for (const name of ["From your projects", "  from YOUR projects ", "From​ your projects", "Frоm yоur prоjеcts", "Ｆｒｏｍ ｙｏｕｒ ｐｒｏｊｅｃｔｓ", "Fróm your projects", "From-your-projects.", "Fr0m y0ur pr0j3ct5", "Frøm yøur prøjects", "From yo\u057dr projects", "Fro\u043c your p\u0433ojects", "\ua730\u0280\u1d0f\u1d0d \u028f\u1d0f\u1d1c\u0280 \u1d18\u0280\u1d0f\u1d0a\u1d07\u1d04\u1d1b\ua731", "\u0192rom your projects", "Frorn your projects", "From your projects (Ama)", "Ama - From Your Projects", "Fr\u00f0m y\u00f0ur pr\u00f0jects"]) {
     assert.equal(isReservedSenderName(name), true, JSON.stringify(name));
   }
   for (const name of ["Ama", "From Accra", "Your projects crew", "From your project", "Фёдор Михайлович Достоевский", "山田太郎 プロジェクト", "Kofi from your prom", "Projects from your town"]) assert.equal(isReservedSenderName(name), false, name);
