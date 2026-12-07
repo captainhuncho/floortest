@@ -310,7 +310,7 @@ struct CollectionsView: View {
             }
             // Newest first, with the rest of the collection after it for Next.
             let items = detail.tracks.map { track in
-                PlayerItem(track: track.floorTrack) {
+                PlayerItem(track: track.floorTrack.showingCover(c.covers?.first)) {
                     try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
                 }
             }
