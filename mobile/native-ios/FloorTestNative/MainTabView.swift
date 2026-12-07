@@ -15,6 +15,9 @@ struct MainTabView<Floor: View>: View {
     // What the mini player's hide rules need (spec 5.4).
     @State private var keyboardUp = false
     @State private var queueTopID: Int?
+    @State private var expandedOpen = false
+    /// Keep or Not for me from the full player, for the Queue's own handler to carry out (decision 3A).
+    @State private var queueDecision: QueueDecisionRequest?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let floor: Floor
 
@@ -24,14 +27,24 @@ struct MainTabView<Floor: View>: View {
         TabView(selection: $tab) {
             ForEach(AppTab.shown(sendOn: sendOn)) { item in
                 content(item)
-                    .modifier(MiniInsetBar(shown: miniShown && !MiniPlacement.usesAccessory, reduceMotion: reduceMotion))
+                    .modifier(MiniInsetBar(shown: miniShown && !MiniPlacement.usesAccessory, reduceMotion: reduceMotion, open: openExpanded))
                     // Green belongs to the selected tab only (owner, 29 Nov); the pages and their toolbars stay neutral.
                     .tint(Color.bone)
                     .tabItem { Label(item.title, systemImage: item.icon) }
                     .tag(item)
             }
         }
-        .modifier(MiniAccessory(shown: miniShown, player: player))
+        .modifier(MiniAccessory(shown: miniShown, player: player, open: openExpanded))
+        // Over everything, tab bar included; the menu underneath is hidden from VoiceOver while it is open.
+        .accessibilityHidden(expandedOpen)
+        .overlay {
+            if expandedOpen {
+                ExpandedPlayerView(close: closeExpanded, decide: decideFromPlayer)
+                    .environmentObject(player)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                    .zIndex(1)
+            }
+        }
         .environmentObject(player)
         .tint(Color.cueLimeText)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
@@ -74,7 +87,28 @@ struct MainTabView<Floor: View>: View {
 
     private var miniShown: Bool {
         MiniPlayerRules.isShown(.init(trackID: player.trackID, keyboardUp: keyboardUp, onQueueTab: tab == .queue,
-                                      queueTopID: queueTopID))
+                                      queueTopID: queueTopID, expandedOpen: expandedOpen))
+    }
+
+    private var expandMotion: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.9)
+    }
+
+    private func openExpanded() {
+        guard player.current != nil else { return }
+        withAnimation(expandMotion) { expandedOpen = true }
+    }
+
+    private func closeExpanded() {
+        withAnimation(expandMotion) { expandedOpen = false }
+    }
+
+    /// Decision 3A: close, go to the Queue, and let its own handler record the choice (with Undo) and stop the player.
+    private func decideFromPlayer(_ decision: String) {
+        guard let id = player.trackID, ExpandedPlayerRules.showsDecisions(player.source?.origin) else { return }
+        closeExpanded()
+        if ExpandedPlayerRules.decisionOpensQueue { tab = .queue }
+        queueDecision = QueueDecisionRequest(trackID: id, decision: decision)
     }
 
     /// A first request can stall (a slow network, or a firewall asking first), so a failed read is tried again twice
@@ -97,7 +131,7 @@ struct MainTabView<Floor: View>: View {
         case .floor: floor
         case .collections: NavigationStack(path: $collectionsPath) { CollectionsView().toolbar { AppLogoItem(); TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
-        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }, onTopCard: { queueTopID = $0 }).toolbar { AppLogoItem(); TopRightButtons() } }
+        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }, onTopCard: { queueTopID = $0 }, decisionRequest: $queueDecision).toolbar { AppLogoItem(); TopRightButtons() } }
         case .prepare: NavigationStack { PrepareView().toolbar { AppLogoItem(); TopRightButtons() } }
         case .send: NavigationStack { SendView().toolbar { AppLogoItem(); TopRightButtons() } }
         }
@@ -120,11 +154,12 @@ enum MiniPlacement {
 private struct MiniInsetBar: ViewModifier {
     let shown: Bool
     let reduceMotion: Bool
+    let open: () -> Void
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             if shown {
-                MiniPlayerView()
+                MiniPlayerView(open: open)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom))
             }
         }
@@ -136,11 +171,12 @@ private struct MiniInsetBar: ViewModifier {
 private struct MiniAccessory: ViewModifier {
     let shown: Bool
     let player: PlayerStore
+    let open: () -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *), MiniPlacement.usesAccessory {
             content.tabViewBottomAccessory(isEnabled: shown) {
-                MiniPlayerView(inAccessory: true).environmentObject(player)
+                MiniPlayerView(inAccessory: true, open: open).environmentObject(player)
             }
         } else {
             content

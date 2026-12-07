@@ -13,6 +13,8 @@ struct QueueView: View {
     var openFloor: (() -> Void)? = nil
     /// Tells the menu which track is on top, so the mini player can step aside for it (decision 6A).
     var onTopCard: (Int?) -> Void = { _ in }
+    /// Keep or Not for me chosen in the full player; carried out here so it gets the same Undo hold and toast.
+    var decisionRequest: Binding<QueueDecisionRequest?> = .constant(nil)
     @AppStorage("queueSwipeHintSeen") private var hintSeen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -69,8 +71,17 @@ struct QueueView: View {
         .task(id: deck.tracks.prefix(2).map(\.id)) { await loadArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
-        .onAppear { onTopCard(deck.current?.id) }
+        .onAppear { onTopCard(deck.current?.id); takeDecisionRequest() }
         .onChange(of: deck.current?.id) { onTopCard($0) }
+        .onChange(of: decisionRequest.wrappedValue) { _ in takeDecisionRequest() }
+    }
+
+    private func takeDecisionRequest() {
+        guard let request = decisionRequest.wrappedValue else { return }
+        decisionRequest.wrappedValue = nil
+        // Only for the card on top; anything else (the Queue changed meanwhile) is dropped rather than guessed.
+        guard deck.current?.id == request.trackID else { return }
+        decide(request.decision)
     }
 
     @ViewBuilder private func content(side: CGFloat) -> some View {
@@ -364,4 +375,10 @@ extension View {
 private struct QueueBarHeight: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// A Keep or Not for me made in the full player, for one Queue track.
+struct QueueDecisionRequest: Equatable {
+    let trackID: Int
+    let decision: String
 }
