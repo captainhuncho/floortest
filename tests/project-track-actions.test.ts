@@ -186,3 +186,31 @@ test("a Projects copy reads From your projects in the queue and Prepare, never t
   assert.ok(!JSON.stringify(prepare).includes(owner.email));
   assert.notEqual(p.sender, owner.name);
 });
+
+test("nothing emails anyone about a Projects copy: listened, downloaded, played out, or a reply", async () => {
+  const { q } = await import("../src/lib/db");
+  const { markDownloaded, markPlayedOut } = await import("../src/lib/review");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const { trackId } = await (await add(tok, "prepare", await libraryTrack(a, "Silent Copy"))).json();
+  const t = (await q.get<never>("SELECT * FROM tracks WHERE id = ?", trackId))!;
+  const user = { ...(await q.get<object>("SELECT id, name, email, plan FROM users WHERE id = ?", a)), actor_id: a, role: "owner" } as never;
+  const mail = async () => (await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM outbox"))!.n;
+  const before = await mail();
+  await markDownloaded(user, t);
+  assert.ok(await q.get("SELECT 1 FROM tracks WHERE id = ? AND downloaded_at IS NOT NULL", trackId), "the download still counts");
+  await markPlayedOut(user, t, "");
+  assert.equal(await mail(), before, "no email for downloaded or played out");
+  assert.ok(await q.get("SELECT 1 FROM events WHERE track_id = ? AND type = 'downloaded'", trackId), "the event is still logged");
+
+  const reply = await run(async () =>
+    (await import("../src/app/api/v1/tracks/[id]/reply/route")).POST(
+      new Request(`http://localhost/api/v1/tracks/${trackId}/reply`, { method: "POST", headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" }, body: JSON.stringify({ body: "hi" }) }),
+      { params: Promise.resolve({ id: String(trackId) }) } as never,
+    ),
+  );
+  assert.deepEqual(await reply.json(), { status: "refused", message: "This track is from your projects, so there's no one to reply to." });
+  assert.equal(await mail(), before, "no reply email");
+  const fs = await import("node:fs");
+  assert.match(fs.readFileSync("src/app/dashboard/actions/review.ts", "utf8"), /if \(await isProjectCopy\(trackId\)\) return \{ status: "refused", message: NO_REPLY_FROM_PROJECTS \};/, "the website reply refuses too");
+});

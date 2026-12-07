@@ -19,6 +19,15 @@ type LibraryRow = { id: number; title: string; artist: string; genre: string; fi
 /** The sender line a queue track added from Projects shows, instead of the desk's own name. */
 export const FROM_PROJECTS = "From your projects";
 
+/** What Reply answers for a copy added from Projects: there is no sender to write to. */
+export const NO_REPLY_FROM_PROJECTS = "This track is from your projects, so there's no one to reply to.";
+
+/** Whether a desk track is a copy added from Projects (then nothing emails a sender about it). */
+export async function isProjectCopy(trackId: number | null | undefined) {
+  if (!trackId) return false;
+  return (await q.get<{ p: number | null }>("SELECT project_track_id AS p FROM tracks WHERE id = ?", trackId))?.p != null;
+}
+
 /** Adds per person per hour, from the app or the website: a busy afternoon of moving tracks, never a loop. */
 export const ADDS_PER_HOUR = 120;
 
