@@ -338,11 +338,12 @@ export async function openLink(req: Request, ip: string) {
   if (!(await allow("listen_read", `${ipk}.${hash}`, ...LIMITS.read))) return tooMany();
   const l = await byHash(hash);
   const state = linkState(l);
-  if (!l) {
+  // Unknown and cancelled take the same path: one more limited, counted lookup, then the same answer.
+  if (state === "gone") {
     if (!(await allow("listen_failed", ipk, ...LIMITS.failed))) return tooMany();
     noteFailedLookup();
+    return notAvailable();
   }
-  if (state === "gone") return notAvailable();
   if (state === "expired") return expiredAnswer();
   const link = l!;
   await q.run("UPDATE music_links SET opens = opens + 1 WHERE id = ?", link.id);
@@ -372,9 +373,11 @@ export async function playLink(req: Request, ip: string) {
     return notAvailable();
   }
   const l = await byHash(hashToken(b.secret as string));
-  if (!l) noteFailedLookup();
   const state = linkState(l);
-  if (state === "gone") return notAvailable();
+  if (state === "gone") {
+    noteFailedLookup();
+    return notAvailable();
+  }
   if (state === "expired") return expiredAnswer();
   const link = l!;
   const track = (await liveTracks(link)).find((tr) => Number(tr.n) === b?.n);
