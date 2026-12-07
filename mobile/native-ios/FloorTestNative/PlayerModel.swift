@@ -1,0 +1,136 @@
+import Foundation
+
+/// The player's rules with no sound attached, so they can be tested (spec docs/specs/player/mini-and-expanded.md, 4, 7, 8).
+/// The store asks these; the mini and full players (PRs B and C) will read the same answers.
+
+/// Where the loaded track came from. Only `queue` will show Keep / Not for me in the full player.
+enum PlayerOrigin: Equatable {
+    case queue
+    case prepare
+    case collection
+    /// The desk's own project tracks (library): they never send listens.
+    case project
+    case single
+}
+
+enum PlayerFailure: Equatable {
+    /// The link or the connection failed: Try again fetches a fresh link and carries on where it stopped.
+    case network
+    /// The server refused the track (gone, or no longer yours): nothing to retry.
+    case unavailable
+}
+
+enum PlayerStatus: Equatable {
+    case idle
+    case loading
+    case playing
+    case paused
+    case ended
+    case failed(PlayerFailure)
+}
+
+/// The tracks a play came from, in play order, and which one is loaded.
+struct PlayerSource: Equatable {
+    let origin: PlayerOrigin
+    let trackIDs: [Int]
+    var index: Int
+
+    var currentID: Int? { trackIDs.indices.contains(index) ? trackIDs[index] : nil }
+}
+
+enum PlayerControls: Equatable {
+    case previousNext
+    case skip10
+}
+
+/// Which lock-screen and Control Center commands are on. Each mirrors a control the app shows.
+struct PlayerCommands: Equatable {
+    var playPause = false
+    var next = false
+    var previous = false
+    var skip = false
+    var seek = false
+
+    static let none = PlayerCommands()
+}
+
+enum PlayerRules {
+    /// Previous restarts the track once it has played longer than this.
+    static let restartAfter: Double = 3
+    static let skipSeconds: Double = 10
+
+    // Owner decisions 4 and 5 (spec, end) are answered only here. Working defaults 4A and 5A (hub, 7 Dec):
+    // lists step with Previous / Next and carry on at a track's end; the Queue and single tracks skip 10 s and stop.
+    static func isList(_ origin: PlayerOrigin) -> Bool {
+        switch origin {
+        case .prepare, .collection, .project: return true
+        case .queue, .single: return false
+        }
+    }
+
+    /// Decision 5.
+    static func controls(for origin: PlayerOrigin) -> PlayerControls { isList(origin) ? .previousNext : .skip10 }
+
+    /// Decision 4.
+    static func autoAdvances(_ origin: PlayerOrigin) -> Bool { isList(origin) }
+
+    static func hasPrevious(_ source: PlayerSource) -> Bool {
+        controls(for: source.origin) == .previousNext && source.index > 0 && source.index < source.trackIDs.count
+    }
+
+    static func hasNext(_ source: PlayerSource) -> Bool {
+        controls(for: source.origin) == .previousNext && source.index >= 0 && source.index + 1 < source.trackIDs.count
+    }
+
+    enum Previous: Equatable {
+        case restart
+        case track(index: Int)
+    }
+
+    /// Past 3 s Previous restarts; on the first track it only ever restarts.
+    static func previous(_ source: PlayerSource, elapsed: Double) -> Previous {
+        if elapsed > restartAfter || !hasPrevious(source) { return .restart }
+        return .track(index: source.index - 1)
+    }
+
+    enum End: Equatable {
+        case next(index: Int)
+        case stay
+    }
+
+    /// What follows a track playing to its end. Never a verdict: only the server earns Listened.
+    static func afterEnd(_ source: PlayerSource) -> End {
+        autoAdvances(source.origin) && hasNext(source) ? .next(index: source.index + 1) : .stay
+    }
+
+    /// Back or forward 10 s, kept inside the track (and above 0 when the length isn't known yet).
+    static func skip(from elapsed: Double, by delta: Double, duration: Double?) -> Double {
+        let target = max(0, elapsed + delta)
+        guard let duration, duration.isFinite, duration > 0 else { return target }
+        return min(target, duration)
+    }
+
+    static func commands(source: PlayerSource?, status: PlayerStatus) -> PlayerCommands {
+        guard let source, status != .idle else { return .none }
+        if status == .failed(.unavailable) { return .none }
+        let playable = status != .loading && !isFailed(status)
+        let list = controls(for: source.origin) == .previousNext
+        return PlayerCommands(
+            playPause: true,
+            next: hasNext(source),
+            previous: hasPrevious(source),
+            skip: !list && playable,
+            seek: playable
+        )
+    }
+
+    /// A refused link (the server answered) means the track isn't there for us; anything else is the connection.
+    static func failure(for error: Error) -> PlayerFailure {
+        error is URLError ? .network : .unavailable
+    }
+
+    static func isFailed(_ status: PlayerStatus) -> Bool {
+        if case .failed = status { return true }
+        return false
+    }
+}

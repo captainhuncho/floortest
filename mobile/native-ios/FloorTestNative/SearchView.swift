@@ -306,12 +306,9 @@ struct SearchView: View {
     }
 
     private func play(_ t: SearchResults.Item) async {
-        do {
-            let url = try await session.access { try await APIClient.shared.audioURL(trackID: t.id, token: $0) }
-            player.toggle(t.floorTrack, url: url)
-            playError = nil
-        } catch {
-            playError = "That track couldn't play. Try again."
+        let item = PlayerItem(track: t.floorTrack) {
+            try await session.access { try await APIClient.shared.audioURL(trackID: t.id, token: $0) }
         }
+        playError = await player.play(item) ? nil : "That track couldn't play. Try again."
     }
 }

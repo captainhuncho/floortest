@@ -97,14 +97,16 @@ struct CollectionDetailView: View {
         }
     }
 
+    /// The tapped track plays, with the rest of the collection before and after it for Previous / Next.
     private func play(_ t: CollectionDetail.Track) async {
-        do {
-            let url = try await session.access { try await APIClient.shared.audioURL(trackID: t.id, token: $0) }
-            player.toggle(t.floorTrack, url: url)
-            playError = nil
-        } catch {
-            playError = "That track couldn't play. Try again."
+        let list = tracks ?? [t]
+        let items = list.map { track in
+            PlayerItem(track: track.floorTrack) {
+                try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
+            }
         }
+        let ok = await player.play(items, at: list.firstIndex(of: t) ?? 0, origin: .collection)
+        playError = ok ? nil : "That track couldn't play. Try again."
     }
 }
 
@@ -285,14 +287,16 @@ struct ProjectDetailView: View {
         }
     }
 
+    /// The tapped track plays, with the rest of the project before and after it for Previous / Next.
     private func play(_ t: ProjectTrack) async {
-        do {
-            let url = try await session.access { try await APIClient.shared.projectAudioURL(trackID: t.id, token: $0) }
-            player.toggle(t.floorTrack, url: url, library: true)
-            playError = nil
-        } catch {
-            playError = "That track couldn't play. Try again."
+        let list = tracks ?? [t]
+        let items = list.map { track in
+            PlayerItem(track: track.floorTrack, library: true) {
+                try await session.access { try await APIClient.shared.projectAudioURL(trackID: track.id, token: $0) }
+            }
         }
+        let ok = await player.play(items, at: list.firstIndex(of: t) ?? 0, origin: .project)
+        playError = ok ? nil : "That track couldn't play. Try again."
     }
 }
 
