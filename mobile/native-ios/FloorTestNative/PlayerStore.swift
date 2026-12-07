@@ -29,6 +29,8 @@ final class PlayerStore: ObservableObject {
     var listenReporter: ((Int, String) async -> Void)?
     /// Loads a track's artwork (an API path) with the signed-in token, for the lock screen.
     var artLoader: ((String) async -> Data?)?
+    /// The loaded track's art, loaded once for the lock screen and shared with the mini and full players.
+    @Published private(set) var artImage: UIImage?
 
     var playing: Bool { status == .playing }
     var hasPrevious: Bool { source.map(PlayerRules.hasPrevious) ?? false }
@@ -190,6 +192,7 @@ final class PlayerStore: ObservableObject {
         elapsed = 0
         duration = nil
         artwork = nil
+        artImage = nil
         lastReportedPlaybackTime = 0
         #if DEBUG
         fixture = false
@@ -220,7 +223,7 @@ final class PlayerStore: ObservableObject {
         lastReportedPlaybackTime = start
         wantsPlay = true
         status = .loading
-        if !sameTrack { artwork = nil; loadArtwork(for: item.track) }
+        if !sameTrack { artwork = nil; artImage = nil; loadArtwork(for: item.track) }
         updateNowPlayingInfo()
         applyCommands()
         #if DEBUG
@@ -392,6 +395,7 @@ final class PlayerStore: ObservableObject {
             guard let data = await artLoader(path), !Task.isCancelled, let image = UIImage(data: data) else { return }
             guard let self, self.current?.id == id else { return }
             self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            self.artImage = image
             self.updateNowPlayingInfo()
         }
     }

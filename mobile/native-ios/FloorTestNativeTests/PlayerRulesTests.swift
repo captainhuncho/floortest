@@ -80,4 +80,25 @@ final class PlayerRulesTests: XCTestCase {
         XCTAssertEqual(PlayerRules.failure(for: URLError(.timedOut)), .network)
         XCTAssertEqual(PlayerRules.failure(for: FloorTestError.message("Not found")), .unavailable)
     }
+
+    func testMiniShowsOnlyWithATrackAndHidesForKeyboardExpandedAndQueueTopCard() {
+        typealias C = MiniPlayerRules.Context
+        XCTAssertFalse(MiniPlayerRules.isShown(C()))
+        XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7)))
+        XCTAssertFalse(MiniPlayerRules.isShown(C(trackID: 7, keyboardUp: true)))
+        XCTAssertFalse(MiniPlayerRules.isShown(C(trackID: 7, expandedOpen: true)))
+        // 6A: the Queue's top card already controls this track.
+        XCTAssertFalse(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: true, queueTopID: 7)))
+        // Another track (from Prepare), or the same track on another tab, still shows.
+        XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: true, queueTopID: 8)))
+        XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: false, queueTopID: 7)))
+    }
+
+    func testMiniButtonPerState() {
+        XCTAssertEqual(MiniPlayerRules.button(for: .playing)?.label, "Pause")
+        XCTAssertEqual(MiniPlayerRules.button(for: .paused)?.label, "Play")
+        XCTAssertEqual(MiniPlayerRules.button(for: .ended)?.label, "Replay")
+        XCTAssertEqual(MiniPlayerRules.button(for: .failed(.network))?.label, "Try again")
+        XCTAssertNil(MiniPlayerRules.button(for: .failed(.unavailable)))
+    }
 }
