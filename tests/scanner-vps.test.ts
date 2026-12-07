@@ -189,3 +189,39 @@ test("hold and rescan, never clean: clamd times out", async () => {
   const { scanStream } = await import("../scanner-vps/clamd.mjs");
   await assert.rejects(scanStream([Buffer.from("x")], { socketPath: silent, timeoutMs: 200 }), /clamd timed out/);
 });
+
+test("a body that isn't JSON is 400 Bad key, not a scanner failure", async () => {
+  const base = await start();
+  for (const body of ["{not json", "null", "[]", '"audio/1/clean.wav"']) {
+    const r = await fetch(`${base}/scan`, { method: "POST", headers: auth, body });
+    assert.equal(r.status, 400, body);
+    assert.deepEqual(await r.json(), { error: "Bad key" });
+  }
+});
+
+test("past the concurrency limit a scan is 503 Busy (the app holds and retries); a freed slot scans again", async () => {
+  const gates: Array<() => void> = [];
+  const slowGet = async (key: string) => {
+    await new Promise<void>((r) => gates.push(r));
+    return getObject(key);
+  };
+  for (const maxScans of [undefined, 2]) {
+    const limit = maxScans ?? 3; // undefined checks the default
+    const handler = createHandler({ secret: SECRET, getObject: slowGet, clamd: { socketPath: clamdUp }, maxScans, log: quiet });
+    const server = http.createServer(handler).listen(0, "127.0.0.1");
+    await new Promise((r) => server.once("listening", r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const running = Array.from({ length: limit }, () => scan(base, "audio/1/clean.wav"));
+    while (gates.length < limit) await new Promise((r) => setTimeout(r, 5));
+    const busy = await scan(base, "audio/1/clean.wav");
+    assert.equal(busy.status, 503);
+    assert.deepEqual(await busy.json(), { error: "Busy" });
+    gates.splice(0).forEach((open) => open());
+    for (const r of await Promise.all(running)) assert.deepEqual(await r.json(), { clean: true });
+    const again = scan(base, "audio/1/clean.wav");
+    while (gates.length < 1) await new Promise((r) => setTimeout(r, 5));
+    gates.splice(0).forEach((open) => open());
+    assert.deepEqual(await (await again).json(), { clean: true });
+    server.close();
+  }
+});

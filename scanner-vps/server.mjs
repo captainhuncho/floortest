@@ -8,7 +8,7 @@ import { createHandler } from "./app.mjs";
  * local socket; YARA-X runs after ClamAV only when YARA_ENABLED=1.
  *
  * Env (/etc/floortest-scanner/scanner.env, see .env.example): SCAN_SECRET, S3_ENDPOINT, S3_BUCKET, SCAN_ACCESS_KEY_ID,
- * SCAN_SECRET_ACCESS_KEY, PORT, CLAMD_SOCKET, YARA_ENABLED, YARA_BIN, YARA_RULES, YARA_TIMEOUT_MS.
+ * SCAN_SECRET_ACCESS_KEY, PORT, CLAMD_SOCKET, SCAN_CONCURRENCY, YARA_ENABLED, YARA_BIN, YARA_RULES, YARA_TIMEOUT_MS.
  */
 const env = process.env;
 const { SCAN_SECRET = "", S3_ENDPOINT, S3_BUCKET, SCAN_ACCESS_KEY_ID, SCAN_SECRET_ACCESS_KEY } = env;
@@ -34,6 +34,7 @@ const handler = createHandler({
   secret: SCAN_SECRET,
   getObject: async (key) => (await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(120_000) })).Body,
   clamd: { socketPath: env.CLAMD_SOCKET || "/run/clamav/clamd.ctl" },
+  maxScans: Number(env.SCAN_CONCURRENCY) > 0 ? Number(env.SCAN_CONCURRENCY) : 3,
   yara: yaraOn ? { bin: env.YARA_BIN || "/usr/local/bin/yr", rules: env.YARA_RULES, timeoutMs: Number(env.YARA_TIMEOUT_MS) || 60_000 } : null,
 });
 

@@ -17,12 +17,14 @@ import { runYara } from "./yara.mjs";
  *                 502 { error: "Scan failed", reason } when the file can't be read or checked by either engine (an
  *                 error, a timeout, clamd down): the app's "couldn't scan" answer, so it holds the upload sealed and
  *                 rescans it later. A failure is never answered "clean"; only a real detection is { clean: false }.
+ *                 503 { error: "Busy" } when maxScans are already running: the app waits, asks again, then holds.
  * Anything else is 404; a missing or wrong secret is 401.
  *
  * deps: secret, getObject(key) -> async iterable of bytes, clamd ({ socketPath } or { host, port }), yara (null when off,
- * else { bin, rules, timeoutMs }), log.
+ * else { bin, rules, timeoutMs }), maxScans (scans at once, default 3), log.
  */
-export function createHandler({ secret, getObject, clamd, yara = null, log = console }) {
+export function createHandler({ secret, getObject, clamd, yara = null, maxScans = 3, log = console }) {
+  let running = 0;
   const wanted = Buffer.from(`Bearer ${secret}`);
   const authorised = (h = "") => {
     const given = Buffer.from(h);
@@ -61,9 +63,21 @@ export function createHandler({ secret, getObject, clamd, yara = null, log = con
         raw += c;
         if (raw.length > 2000) return send(res, 413, { error: "Too large" });
       }
-      const { key } = JSON.parse(raw || "{}");
+      let key;
+      try {
+        key = JSON.parse(raw || "{}")?.key;
+      } catch {
+        // Not JSON: the same answer as a missing or bad key (the app counts it as this file failing, not as a scanner fault).
+      }
       if (!validKey(key)) return send(res, 400, { error: "Bad key" });
-      const result = await scanKey(key);
+      if (running >= maxScans) return send(res, 503, { error: "Busy" });
+      running++;
+      let result;
+      try {
+        result = await scanKey(key);
+      } finally {
+        running--;
+      }
       // Logged without the file name beyond its folder: enough to trace, nothing about the music.
       log.log(JSON.stringify({ at: new Date().toISOString(), folder: key.split("/").slice(0, 2).join("/"), clean: result.clean, signature: result.signature }));
       return send(res, 200, result);

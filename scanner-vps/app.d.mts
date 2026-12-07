@@ -7,6 +7,7 @@ export function createHandler(deps: {
   getObject: (key: string) => Promise<AsyncIterable<Uint8Array>>;
   clamd: ClamdTarget;
   yara?: YaraOptions | null;
+  maxScans?: number;
   log?: Pick<Console, "log" | "error">;
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 export function validKey(key: unknown): boolean;

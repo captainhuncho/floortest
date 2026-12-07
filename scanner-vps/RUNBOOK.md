@@ -21,7 +21,9 @@ are placeholders (`scan.example.com`, `<server>`).
   - `GET /health` (secret) → 200 `{ "clamd": true }` or 503 `{ "clamd": false }`.
   - `POST /wake` (secret) → 202 `{ "waking": true }`. Nothing to wake here; kept so the held-uploads job works as is.
   - `POST /scan` (secret) `{ "key": "audio/…" }` → `{ "clean": true }` or `{ "clean": false, "signature": "…" }`;
-    400 `Bad key` for any folder but `audio/`, `stems/`, `track-art/`, `library/`; 413 for a body over 2000 bytes.
+    400 `Bad key` for any folder but `audio/`, `stems/`, `track-art/`, `library/` (or a body that isn't JSON); 413 for a
+    body over 2000 bytes; 503 `Busy` when `SCAN_CONCURRENCY` scans (default 3) are already running, so the app waits,
+    asks again and then holds the upload.
   - Anything else 404; a missing or wrong secret 401.
 - **Hold and rescan, never clean.** When a file can't be checked (ClamAV or YARA-X errors, times out or is down, or
   the file can't be read) the service answers exactly what the Cloudflare scanner answers: 502
