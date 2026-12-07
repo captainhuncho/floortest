@@ -162,9 +162,9 @@ test("From and message: trimmed, no control or direction characters, shown as pl
   const tok = await token(a);
   const t = await track(a, null, "Loose");
   const payload = "<script>alert(1)</script><img src=x onerror=alert(1)>";
-  const { secret } = await make(tok, { kind: "track", itemId: t.id, fromName: `  ‮moC.knaB\u0007 ${"x".repeat(80)}`, message: payload });
+  const { secret } = await make(tok, { kind: "track", itemId: t.id, fromName: `  ‮moC.\u200Bkna\uFEFFB\u0007 ${"x".repeat(80)}`, message: payload });
   const j = await (await open(secret)).json();
-  assert.ok(!/[‪-‮⁦-⁩\u0000-\u001F]/.test(j.from), "no direction or control characters");
+  assert.ok(!/[‪-‮⁦-⁩\u0000-\u001F\u200B-\u200D\uFEFF]/.test(j.from), "no direction, control or zero-width characters");
   assert.ok([...j.from].length <= 60);
   assert.equal(j.message, payload, "kept as the sender's own text, never turned into markup");
 });
@@ -297,6 +297,25 @@ test("downloads: only when the sender allows it, with a safe file name", async (
   assert.equal((await q.get<{ downloads: number }>("SELECT downloads FROM music_links WHERE id = ?", on.j.link.id))!.downloads, 1);
 });
 
+test("downloads: a range on a download address still sends the whole file, counts, and hits the caps", async () => {
+  await switches(true);
+  const a = await user();
+  const tok = await token(a);
+  const { q } = await import("../src/lib/db");
+  const { LIMITS } = await import("../src/lib/music-links");
+  const t = await track(a, null, "Ranged");
+  const on = await make(tok, { kind: "track", itemId: t.id, allowDownload: true });
+  const { download } = await (await play(on.secret, 1, "10.9.9.9")).json();
+  const first = await media(download, "bytes=-5", "10.9.9.9");
+  assert.equal(first.status, 200, "a suffix range on a download gets the whole file");
+  assert.equal(first.headers.get("content-range"), null);
+  for (let i = 1; i < LIMITS.downloadIp[0]; i++) assert.equal((await media(download, i % 2 ? "bytes=1-" : undefined, "10.9.9.9")).status, 200);
+  assert.equal((await q.get<{ downloads: number }>("SELECT downloads FROM music_links WHERE id = ?", on.j.link.id))!.downloads, LIMITS.downloadIp[0], "every download request counts");
+  assert.equal((await media(download, "bytes=-5", "10.9.9.9")).status, 429, "a suffix range is refused once the cap is reached");
+  assert.equal((await media(download, "bytes=1-", "10.9.9.9")).status, 429, "an open range is refused once the cap is reached");
+  assert.equal((await media(download, undefined, "10.9.9.9")).status, 429);
+});
+
 test("caps: 20 live links per account; a link pauses for the day after 500 plays", async () => {
   await switches(true);
   const a = await user();
@@ -358,10 +377,25 @@ test("retention: play records go after 3 days, ended links after 90", async () =
   const link = Number((await q.get<{ id: number }>("INSERT INTO music_links (id_hash, user_id, kind, item_id, created_at, expires_at) VALUES (?, ?, 'track', ?, ?, ?) RETURNING id", `keep-${a}`, a, t.id, now(), now() + DAY))!.id);
   const old = Number((await q.get<{ id: number }>("INSERT INTO music_links (id_hash, user_id, kind, item_id, created_at, expires_at) VALUES (?, ?, 'track', ?, ?, ?) RETURNING id", `old-${a}`, a, t.id, now() - 200 * DAY, now() - (LINK_KEEP_DAYS + 1) * DAY))!.id);
   await q.run("INSERT INTO music_link_plays (link_id, track_id, ip_hash, at) VALUES (?, ?, 'x', ?), (?, ?, 'y', ?)", link, t.id, now() - (PLAY_LOG_DAYS + 1) * DAY, link, t.id, now() - DAY);
-  await purgeMusicLinks();
-  assert.deepEqual((await q.all<{ ip_hash: string }>("SELECT ip_hash FROM music_link_plays WHERE link_id = ?", link)).map((r) => r.ip_hash), ["y"]);
+  const T = now();
+  const MIN = 60_000;
+  const playEdge = T - PLAY_LOG_DAYS * DAY;
+  const keepEdge = T - LINK_KEEP_DAYS * DAY;
+  await q.run("INSERT INTO music_link_plays (link_id, track_id, ip_hash, at) VALUES (?, ?, 'inside', ?), (?, ?, 'past', ?)", link, t.id, playEdge + MIN, link, t.id, playEdge - MIN);
+  const mk = async (tag: string, expires: number, revoked: number | null) =>
+    Number((await q.get<{ id: number }>("INSERT INTO music_links (id_hash, user_id, kind, item_id, created_at, expires_at, revoked_at) VALUES (?, ?, 'track', ?, ?, ?, ?) RETURNING id", `${tag}-${a}`, a, t.id, T - 200 * DAY, expires, revoked))!.id);
+  const expiredInside = await mk("exp-in", keepEdge + MIN, null);
+  const expiredPast = await mk("exp-past", keepEdge - MIN, null);
+  const cancelledLongAgo = await mk("can-old", T + DAY, keepEdge - MIN);
+  const cancelledRecently = await mk("can-new", T + DAY, keepEdge + MIN);
+  await purgeMusicLinks(T);
+  assert.deepEqual((await q.all<{ ip_hash: string }>("SELECT ip_hash FROM music_link_plays WHERE link_id = ? ORDER BY ip_hash", link)).map((r) => r.ip_hash), ["inside", "y"]);
   assert.equal(await q.get("SELECT 1 FROM music_links WHERE id = ?", old), undefined, "an old ended link is gone");
   assert.ok(await q.get("SELECT 1 FROM music_links WHERE id = ?", link), "a live one stays");
+  assert.ok(await q.get("SELECT 1 FROM music_links WHERE id = ?", expiredInside), "a link that ended just inside 90 days stays");
+  assert.equal(await q.get("SELECT 1 FROM music_links WHERE id = ?", expiredPast), undefined, "a link that ended just past 90 days is gone");
+  assert.equal(await q.get("SELECT 1 FROM music_links WHERE id = ?", cancelledLongAgo), undefined, "cancelled over 90 days ago is gone, even with time left on it");
+  assert.ok(await q.get("SELECT 1 FROM music_links WHERE id = ?", cancelledRecently), "cancelled under 90 days ago stays");
   const retention = fs.readFileSync("src/lib/retention.ts", "utf8");
   assert.match(retention, /musicLinks: await purgeMusicLinks\(t\)/, "runs with the daily clean-up");
 });

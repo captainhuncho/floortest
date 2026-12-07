@@ -32,7 +32,7 @@ export const LINK_KEEP_DAYS = 90;
 export const CREATE_BODY_MAX = 4 * 1024;
 const OPEN_BODY_MAX = 1024;
 
-const LIMITS = {
+export const LIMITS = {
   createHour: [10, 3_600_000],
   createDay: [50, DAY],
   change: [30, 3_600_000],
@@ -71,7 +71,7 @@ export class LinkError extends Error {
 /** Trimmed plain text with control characters and direction overrides removed, so a name can't pretend to be another. */
 export function plainText(v: unknown, max: number) {
   if (typeof v !== "string") return "";
-  const s = v.replace(/[\u0000-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/g, "").trim();
+  const s = v.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF؜‎‏‪-‮⁦-⁩]/g, "").trim();
   return [...s].slice(0, max).join("").trim();
 }
 
@@ -450,9 +450,9 @@ export async function serveMedia(req: Request, ip: string, purpose: Purpose, tok
     mime = track.mime;
     title = track.title;
   }
-  const range = req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
-  const first = !range || range[1] === "0";
-  if (purpose === "d" && first) {
+  // A download always sends the whole file and always counts, so a partial or suffix range can't slip past the caps.
+  const range = purpose === "d" ? null : req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
+  if (purpose === "d") {
     if (!(await allow("listen_dl_ip", `${ipk}.${link.id_hash}`, ...LIMITS.downloadIp)) || !(await allow("listen_dl_link", link.id_hash, ...LIMITS.downloadLink))) return tooMany();
     await q.run("UPDATE music_links SET downloads = downloads + 1 WHERE id = ?", link.id);
   }
