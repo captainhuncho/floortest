@@ -104,7 +104,7 @@ export async function ReviewPanel({
   const removal = deletesAt(t);
   // A track the desk added itself (sent from its own account) can move to Projects; a sender's never can (owner, 13 Nov).
   // A copy added from Projects (board #406) has no sender: no Reply, no sender card, and it can't move to Projects again.
-  const fromProjects = await isProjectCopy(t.id);
+  const fromProjects = await isProjectCopy(t.user_id, t.id);
   const ownUpload = !fromProjects && !!desk && desk.role !== "member" && sender.account_id === t.user_id && desk.id === t.user_id;
   const projects = ownUpload ? await listFolders(desk) : [];
   const collectionName = collections.find((c) => c.id === t.collection_id)?.name ?? null;

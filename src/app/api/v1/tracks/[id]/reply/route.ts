@@ -25,7 +25,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/
   const t = await ownedTrack(u, id);
   const s = t ? await ownedSender(u, t.sender_id) : undefined;
   if (!t || !s) return fail("Not found", 404);
-  if (await isProjectCopy(t.id)) return json({ status: "refused", message: NO_REPLY_FROM_PROJECTS });
+  if (await isProjectCopy(u.id, t.id)) return json({ status: "refused", message: NO_REPLY_FROM_PROJECTS });
   // The app never emails a sender this desk blocked.
   if (s.blocked_at) return json({ status: "refused", message: `Not sent: you blocked ${s.name}.` });
   return json(await sendReply(u, s.id, t.id, typeof text === "string" ? text : ""));

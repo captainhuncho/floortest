@@ -13,13 +13,21 @@ type Problem = { error: string; status: number };
 const LOOK_ALIKES: Record<string, string> = {
   "а": "a", "с": "c", "е": "e", "һ": "h", "і": "i", "ј": "j", "о": "o", "р": "p", "ѕ": "s", "т": "t", "у": "y", "х": "x",
   "ο": "o", "ρ": "p", "υ": "u", "ε": "e", "τ": "t", "ʏ": "y", "ꜱ": "s", "ᴘ": "p", "ᴏ": "o", "ʀ": "r",
+  "ꜰ": "f", "ᴍ": "m", "ᴜ": "u", "ᴊ": "j", "ᴇ": "e", "ᴄ": "c", "ᴛ": "t", "ƒ": "f", "ø": "o", "м": "m", "г": "r", "ս": "u",
   "0": "o", "1": "i", "3": "e", "5": "s", "7": "t",
 };
 
+const RESERVED = "fromyourprojects";
+/** Of the label's 16 letters, at least this many must be plain a–z for a match; the rest may be any other letter. */
+const RESERVED_EXACT = 10;
+
 /**
  * The desk's own copies of Projects tracks show "From your projects" as the sender (board #406), so no sender may use
- * that as their name. Compared as letters only: compatibility forms folded, accents, zero-width and other invisible
- * characters dropped, look-alike letters from other scripts mapped, case and spacing ignored.
+ * a name that reads as it, anywhere in the name. Compared as letters only: compatibility forms folded, accents and
+ * invisible characters dropped, known look-alikes and digits mapped, "rn" read as "m", case and spacing ignored. Any
+ * other letter outside a–z (another alphabet, small capitals, ø) counts as a possible look-alike instead of being
+ * dropped, so an unknown character can't break the match; a name needs most of the label in plain letters to match,
+ * so names written wholly in another alphabet still pass.
  */
 export function isReservedSenderName(name: string): boolean {
   const letters = name
@@ -28,8 +36,20 @@ export function isReservedSenderName(name: string): boolean {
     .normalize("NFD")
     .replace(/[\p{M}\p{Cf}]/gu, "")
     .replace(/./gu, (c) => LOOK_ALIKES[c] ?? c)
-    .replace(/[^a-z]/g, "");
-  return letters === "fromyourprojects";
+    .replace(/[^\p{L}]/gu, "")
+    .replace(/rn/g, "m")
+    .replace(/[^a-z]/gu, "?");
+  for (let i = 0; i + RESERVED.length <= letters.length; i++) {
+    let exact = 0;
+    let fits = true;
+    for (let j = 0; j < RESERVED.length && fits; j++) {
+      const c = letters[i + j];
+      if (c === RESERVED[j]) exact++;
+      else if (c !== "?") fits = false;
+    }
+    if (fits && exact >= RESERVED_EXACT) return true;
+  }
+  return false;
 }
 
 /**

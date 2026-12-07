@@ -212,7 +212,13 @@ test("nothing emails anyone about a Projects copy: listened, downloaded, played 
   assert.deepEqual(await reply.json(), { status: "refused", message: "This track is from your projects, so there's no one to reply to." });
   assert.equal(await mail(), before, "no reply email");
   const fs = await import("node:fs");
-  assert.match(fs.readFileSync("src/app/dashboard/actions/review.ts", "utf8"), /if \(await isProjectCopy\(trackId\)\) return \{ status: "refused", message: NO_REPLY_FROM_PROJECTS \};/, "the website reply refuses too");
+  assert.match(fs.readFileSync("src/app/dashboard/actions/review.ts", "utf8"), /if \(await isProjectCopy\(desk\.id, trackId\)\) return \{ status: "refused", message: NO_REPLY_FROM_PROJECTS \};/, "the website reply refuses too");
+  // Scoped to the asking desk: another desk's copy answers the same as a track that doesn't exist.
+  const { isProjectCopy } = await import("../src/lib/project-track-actions");
+  const other = await desk();
+  assert.equal(await isProjectCopy(a, trackId), true);
+  assert.equal(await isProjectCopy(other, trackId), false, "another desk's copy");
+  assert.equal(await isProjectCopy(other, 999_999_999), false, "no such track");
 });
 
 test("a Projects copy offers no Reply: Prepare, the app, the List and the review panel", async () => {
@@ -244,10 +250,10 @@ test("a Projects copy offers no Reply: Prepare, the app, the List and the review
 test("no sender may call themselves From your projects, however it's typed", async () => {
   const { q } = await import("../src/lib/db");
   const { isReservedSenderName, readSubmission } = await import("../src/lib/submission");
-  for (const name of ["From your projects", "  from YOUR projects ", "From​ your projects", "Frоm yоur prоjеcts", "Ｆｒｏｍ ｙｏｕｒ ｐｒｏｊｅｃｔｓ", "Fróm your projects", "From-your-projects.", "Fr0m y0ur pr0j3ct5"]) {
+  for (const name of ["From your projects", "  from YOUR projects ", "From​ your projects", "Frоm yоur prоjеcts", "Ｆｒｏｍ ｙｏｕｒ ｐｒｏｊｅｃｔｓ", "Fróm your projects", "From-your-projects.", "Fr0m y0ur pr0j3ct5", "Frøm yøur prøjects", "From y\u057dur projects", "Fro\u043c your p\u0433ojects", "\ua730\u0280\u1d0f\u1d0d \u028f\u1d0f\u1d1c\u0280 \u1d18\u0280\u1d0f\u1d0a\u1d07\u1d04\u1d1b\ua731", "\u0192rom your projects", "Frorn your projects", "From your projects (Ama)", "Ama - From Your Projects", "Fr\u00f0m y\u00f0ur pr\u00f0jects"]) {
     assert.equal(isReservedSenderName(name), true, JSON.stringify(name));
   }
-  for (const name of ["Ama", "From Accra", "Your projects crew", "From your project"]) assert.equal(isReservedSenderName(name), false, name);
+  for (const name of ["Ama", "From Accra", "Your projects crew", "From your project", "Фёдор Михайлович Достоевский", "山田太郎 プロジェクト", "Kofi from your prom", "Projects from your town"]) assert.equal(isReservedSenderName(name), false, name);
 
   const a = await desk();
   const receiver = (await q.get<never>("SELECT * FROM users WHERE id = ?", a))!;

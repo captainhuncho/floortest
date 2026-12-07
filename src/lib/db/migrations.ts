@@ -2642,6 +2642,7 @@ alter table music_link_plays enable row level security;`,
     // room only). A plain id, not a key: deleting the Projects track mustn't change the queue track. Additive.
     id: "0166_tracks_project_track",
     sql: `alter table tracks add column if not exists project_track_id bigint;
-create index if not exists tracks_project_track on tracks(user_id, project_track_id) where project_track_id is not null;`,
+create unique index if not exists tracks_project_track on tracks(user_id, project_track_id)
+  where project_track_id is not null and deleted_at is null and file_key is not null;`,
   },
 ];

@@ -52,7 +52,7 @@ export function stemsSent(t: Pick<Track, "stems_sent">): string[] {
 export async function requestStems(user: User, t: Track) {
   if (!(await featureOn("stems", user))) return;
   // A copy added from Projects (board #406) has no sender to ask; the email would reach the desk's own address.
-  if (await isProjectCopy(t.id)) return;
+  if (await isProjectCopy(user.id, t.id)) return;
   const s = await q.get<Sender>("SELECT * FROM senders WHERE id = ?", t.sender_id);
   if (!s || t.deleted_at) return;
   const first = !t.stems_requested_at;

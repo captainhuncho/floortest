@@ -23,9 +23,10 @@ export const FROM_PROJECTS = "From your projects";
 export const NO_REPLY_FROM_PROJECTS = "This track is from your projects, so there's no one to reply to.";
 
 /** Whether a desk track is a copy added from Projects (then nothing emails a sender about it). */
-export async function isProjectCopy(trackId: number | null | undefined) {
+/** Whether this desk's track is a copy added from Projects. Another desk's track, or no track, answers false. */
+export async function isProjectCopy(deskId: number, trackId: number | null | undefined) {
   if (!trackId) return false;
-  return (await q.get<{ p: number | null }>("SELECT project_track_id AS p FROM tracks WHERE id = ?", trackId))?.p != null;
+  return (await q.get<{ p: number | null }>("SELECT project_track_id AS p FROM tracks WHERE id = ? AND user_id = ?", trackId, deskId))?.p != null;
 }
 
 /** Adds per person per hour, from the app or the website: a busy afternoon of moving tracks, never a loop. */
@@ -56,15 +57,25 @@ export async function addProjectTrack(desk: User, libraryTrackId: number, to: Ad
   const key = `audio/${desk.id}/${crypto.randomUUID()}${ext}`;
   const store = await storage();
   await store.copy(t.file_key, key, t.mime);
+  // Held for a check while it was being copied: the copy goes too, so it can't come out as a clean file.
+  if (await quarantined(t.file_key)) {
+    await queueDeletion(q, [key], "project track held during copy", now());
+    return { ok: false, error: "That track is held for a check and can't be added right now.", status: 409 };
+  }
   let added: { id: number; already: boolean };
   try {
     added = await q.tx(async (db) => {
-      const owner = await db.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ? FOR UPDATE", desk.id);
+      const owner = await db.get<{ email: string; name: string; email_verified_at: number | null }>(
+        "SELECT email, name, email_verified_at FROM users WHERE id = ? FOR UPDATE",
+        desk.id,
+      );
       if (!owner) throw new Error("desk gone");
       // Another add for the same track got here first (two taps, or the app and the website): use that copy.
       const raced = await liveCopy(db, desk.id, t.id);
       if (raced) return { id: raced.id, already: true };
-      // The desk's own sender row, as its own uploads use (src/lib/intake.ts); the name it already has is kept.
+      // The desk's own sender row, as its own uploads use (src/lib/intake.ts); the name it already has is kept. Linked to
+      // the account and marked verified only once the owner has proved the email, as intake does.
+      const proved = owner.email_verified_at != null;
       const sender = await db.get<{ id: number }>(
         `INSERT INTO senders (user_id, email, name, created_at, account_id, verified_at, links) VALUES (?,?,?,?,?,?, '[]')
          ON CONFLICT (user_id, email) DO UPDATE SET account_id = COALESCE(senders.account_id, excluded.account_id),
@@ -74,8 +85,8 @@ export async function addProjectTrack(desk: User, libraryTrackId: number, to: Ad
         owner.email,
         owner.name,
         now(),
-        desk.id,
-        now(),
+        proved ? desk.id : null,
+        proved ? now() : null,
       );
       const at = now();
       const kept = to === "prepare";
