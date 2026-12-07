@@ -7,6 +7,11 @@ import type { AddressInfo } from "node:net";
 // @ts-expect-error -- plain JS module shipped with the scanner container
 import { scanStream } from "../scanner/clamd.mjs";
 import { scanConfigProblem, scannerHealth, scanStored, wakeScanner } from "../src/lib/scan";
+import { testDataDir } from "./test-db";
+
+// A "Bad key" answer records an incident: a throwaway database, never ./data.
+process.env.DATA_DIR = testDataDir("ft-scan-");
+delete process.env.DATABASE_URL;
 
 /** A fake clamd: reads the INSTREAM frames back into bytes, then answers like ClamAV would for those bytes. */
 function fakeClamd(answer: (bytes: Buffer) => string) {
@@ -257,6 +262,12 @@ test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once
     const r = await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] });
     assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true });
     assert.equal(asks, 1, "asked once");
+    // The admins hear about it once, not on every refused file.
+    await scanStored("library/1/y.wav", { deadlineMs: 5_000, backoffMs: [200] });
+    const { q } = await import("../src/lib/db");
+    const rows = await q.all<{ message: string; detail: string }>("SELECT message, detail FROM incidents WHERE message LIKE 'The virus scanner refuses a storage folder%'");
+    assert.equal(rows.length, 1, "one incident for repeated Bad key answers");
+    assert.equal(rows[0].detail, "folder library/");
     for (const other of [{ error: "Bad request" }, {}, "not json"]) {
       answer = other;
       assert.deepEqual(await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scanner answered 400" }, JSON.stringify(other));

@@ -39,6 +39,31 @@ export async function recordIncident(kind: IncidentKind, message: string, detail
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
+/** True at most once per `every` for this key, claimed in the database so concurrent callers can't all get it. */
+async function claim(db: Db, key: string, every: number) {
+  const t = Date.now();
+  return !!(await db.get(
+    `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE app_state.updated_at < ?
+     RETURNING key`,
+    key, String(t), t, t - every,
+  ));
+}
+
+/**
+ * Records an urgent incident at most once per `every` for this key, for a condition that stays true run after run
+ * (held uploads not moving): one alert, not one per run. Never throws.
+ */
+export async function recordIncidentOnce(key: string, every: number, kind: IncidentKind, message: string, detail = "", path = "") {
+  try {
+    if (!(await claim(await getDb(), key, every))) return false;
+  } catch (e) {
+    console.error("[incident] could not claim", e);
+    return false;
+  }
+  return recordIncident(kind, message, detail, path, { urgent: true });
+}
+
 async function alertIfSpiking(db: Db) {
   const t = Date.now();
   const n = Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM incidents WHERE created_at > ? AND ${COUNTED}`, t - HOUR))?.n ?? 0);
@@ -53,14 +78,7 @@ async function alertIfSpiking(db: Db) {
  * so an alert still arrives when email itself is what's broken.
  */
 async function alert(db: Db, key: string, every: number, subject: string, lines: string[]) {
-  const t = Date.now();
-  const claimed = await db.get(
-    `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE app_state.updated_at < ?
-     RETURNING key`,
-    key, String(t), t, t - every,
-  );
-  if (!claimed) return;
+  if (!(await claim(db, key, every))) return;
   const { env } = await import("./env");
   const { sendMail } = await import("./mail");
   const text = [...lines, "", `Details: ${env.opsUrl}/admin/incidents`].join("\n");

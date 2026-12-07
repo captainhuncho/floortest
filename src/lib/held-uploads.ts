@@ -2,7 +2,7 @@ import "server-only";
 import { discardFiles } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
 import { BEING_SAVED, completeUpload, HELD_TTL, IntakeError, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
-import { recordIncident } from "./incidents";
+import { recordIncident, recordIncidentOnce } from "./incidents";
 import { APP_URL, sendMailLater } from "./mail";
 import { SCAN_REFUSED, wakeScanner } from "./scan";
 import { chargeScanner, senderScope } from "./scan-budget";
@@ -34,6 +34,10 @@ export const HELD_BATCH = 20;
 export const HELD_BUDGET_MS = 260_000;
 const HELD_MIN_LEFT_MS = 60_000;
 const HELD_FINISH_MS = 20_000;
+/** A held upload older than this is stuck (a normal one clears in the next 15-minute run): the admins are told. */
+export const HELD_STUCK_MS = 60 * 60_000;
+/** While uploads stay stuck, the alert repeats at most this often. */
+const HELD_STUCK_ALERT_EVERY_MS = 6 * 60 * 60_000;
 
 type Held = { id: string; receiver_id: number; file_key: string; meta: string; held_analysis: string | null; held_at: number };
 type StemMeta = { kind?: string; trackId?: number; name?: string };
@@ -86,6 +90,19 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
     await recordIncident("upload_failed", "A held upload was never scanned; its sender was told to send again", `receiver #${up.receiver_id}`, "held uploads");
     out.gaveUp++;
   }
+
+  // Stuck: every run "succeeds" with the same uploads waiting (6 Dec: 9 Projects uploads for hours, found only by
+  // asking). Tell the admins once, not every run.
+  const stuck = await q.get<{ n: number; oldest: number | null }>("SELECT COUNT(*)::int AS n, MIN(held_at) AS oldest FROM uploads WHERE held_at < ?", at - HELD_STUCK_MS);
+  if (Number(stuck?.n ?? 0) > 0)
+    await recordIncidentOnce(
+      "held_uploads_stuck",
+      HELD_STUCK_ALERT_EVERY_MS,
+      "upload_failed",
+      `${stuck!.n} upload${Number(stuck!.n) === 1 ? " has" : "s have"} waited over an hour for the virus check`,
+      `oldest held ${Math.round((at - Number(stuck!.oldest)) / 60_000)} min ago; check the scanner and the held-uploads runs`,
+      "held uploads",
+    );
 
   const due = await q.all<Held>(
     "SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE held_at IS NOT NULL AND (claimed_at IS NULL OR claimed_at < ?) ORDER BY held_at LIMIT ?",
