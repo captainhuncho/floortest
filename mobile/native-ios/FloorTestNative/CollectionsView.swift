@@ -29,6 +29,7 @@ struct CollectionsView: View {
     @State private var calloutAbilities = NewCalloutSheet.CalloutAbilities()
     /// The create sheet open from + Add or an empty tab.
     @State private var making: CollectionsAddItem?
+    @State private var makingFolder = false
 
     var body: some View {
         GeometryReader { geo in
@@ -67,7 +68,22 @@ struct CollectionsView: View {
         .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0, canEditCover: canCreateCallout) }
-        .navigationDestination(for: ProjectSummary.self) { ProjectDetailView(project: $0, canEditCover: canCreateProject) }
+        .navigationDestination(for: ProjectSummary.self) {
+            ProjectDetailView(project: $0, folders: projects?.folders ?? [], canOrganise: canOrganiseProjects,
+                              onSaved: { Task { await load() } }, canEditCover: canCreateProject)
+        }
+        .navigationDestination(for: ProjectFolder.self) { folder in
+            ProjectFolderView(folder: folder, projects: projects?.projects(in: folder) ?? [])
+        }
+        .ftDialog(isPresented: $makingFolder) {
+            NewFolderDialog {
+                withoutSlide { makingFolder = false }
+                tab = .projects
+                Task { await load() }
+            } onCancel: {
+                withoutSlide { makingFolder = false }
+            }
+        }
         .sheet(item: $making) { item in
             if item == .callout {
                 NewCalloutSheet(abilities: calloutAbilities) {
@@ -84,7 +100,8 @@ struct CollectionsView: View {
                 .presentationDetents([.medium])
             }
         }
-        .refreshable { await load() }
+        // Its own task: the pull's task can be cancelled part-way, which left Projects unrefreshed.
+        .refreshable { await Task { await load() }.value }
         .task { if collections == nil { await load() } }
         // Coming back re-reads the counts, so a track played meanwhile stops being new.
         .onAppear { if collections != nil { Task { await load() } } }
@@ -172,7 +189,7 @@ struct CollectionsView: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: grid.gap, alignment: .top), count: grid.columns)
         let maxWidth = grid.columns == 1 ? CollectionsGrid.singleColumnMax : .infinity
         if let projects {
-            if projects.projects.isEmpty {
+            if projects.projects.isEmpty && (projects.folders ?? []).isEmpty {
                 CollectionsEmpty(
                     title: "Start your first project",
                     message: "A playlist of your own tracks, for a set, a show or a mood.",
@@ -181,7 +198,9 @@ struct CollectionsView: View {
                 )
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
-                    ForEach(projects.sorted) { ProjectCard(project: $0) }
+                    // Folders first, oldest first as the server sends them, then the projects in no folder.
+                    ForEach(projects.folders ?? []) { FolderCard(folder: $0) }
+                    ForEach(projects.loose) { ProjectCard(project: $0) }
                 }
                 .frame(maxWidth: maxWidth, alignment: .leading)
             }
@@ -204,13 +223,18 @@ struct CollectionsView: View {
 
     private var canCreateCallout: Bool { calloutsCanCreate == true }
     private var canCreateProject: Bool { projects?.canCreate == true }
+    /// Folders, renames and moves: the same people who may make projects, once the server sends folders (#375, #382).
+    private var canOrganiseProjects: Bool { canCreateProject && projects?.folders != nil }
 
     private var addItems: [CollectionsAddItem] {
         // Only once the tab has something in it: an empty tab has its own create page.
-        let filled = tab == .callouts ? collections?.isEmpty == false : projects?.projects.isEmpty == false
+        let filled = tab == .callouts
+            ? collections?.isEmpty == false
+            : projects?.projects.isEmpty == false || projects?.folders?.isEmpty == false
         guard filled else { return [] }
         return CollectionsAddItem.items(callouts: tab == .callouts, canCreateCallout: canCreateCallout,
-                                        canCreateProject: canCreateProject, canImport: CollectionsAbilities.importAudio)
+                                        canCreateProject: canCreateProject, canImport: CollectionsAbilities.importAudio,
+                                        canCreateFolder: canOrganiseProjects)
     }
 
     /// The centred pill (owner's reference, 6 Dec), opening a menu of what this tab can make.
@@ -237,7 +261,11 @@ struct CollectionsView: View {
 
     /// Callout and Project open the app's own sheet; Import isn't offered until its route exists.
     private func add(_ item: CollectionsAddItem) {
-        if item == .importAudio { openWebsite() } else { making = item }
+        switch item {
+        case .importAudio: openWebsite()
+        case .folder: withoutSlide { makingFolder = true }
+        default: making = item
+        }
     }
 
     // MARK: Loading and playing
@@ -486,7 +514,7 @@ private struct SleeveFace: View {
 
 /// One project: its cover or initials on the sleeve, then the name and "14 tracks · 1 h 32 min". Tap it to open the
 /// project's tracks.
-private struct ProjectCard: View {
+struct ProjectCard: View {
     let project: ProjectSummary
     @EnvironmentObject var session: SessionStore
     @Environment(\.displayScale) private var displayScale
@@ -688,3 +716,104 @@ private struct NewProjectSheet: View {
         }
     }
 }
+
+/// One project folder on the Projects tab: a folder on the sleeve (or its cover), then the name and "3 projects".
+private struct FolderCard: View {
+    let folder: ProjectFolder
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        NavigationLink(value: folder) {
+            VStack(alignment: .leading, spacing: 10) {
+                Color.boothRaised
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        Image(systemName: "folder.fill")
+                            .font(.system(size: 44, weight: .regular))
+                            .foregroundStyle(Color.faint)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(folder.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.bone)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(folder.note).font(.readout(.caption)).foregroundStyle(Color.faint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Folder \(folder.name), \(folder.note)")
+        .accessibilityHint("Opens the folder")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// One folder's projects, as the same sleeves. Projects go in from their own page (Move to folder).
+struct ProjectFolderView: View {
+    let folder: ProjectFolder
+    let projects: [ProjectSummary]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        GeometryReader { geo in
+            let grid = CollectionsGrid(width: geo.size.width, accessibilitySize: typeSize.isAccessibilitySize)
+            let columns = Array(repeating: GridItem(.flexible(), spacing: grid.gap, alignment: .top), count: grid.columns)
+            ScrollView {
+                if projects.isEmpty {
+                    Text("Nothing in this folder yet. Open a project and choose Move to folder.")
+                        .foregroundStyle(Color.mute)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 16)
+                } else {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: grid.gap + 8) {
+                        ForEach(projects) { ProjectCard(project: $0) }
+                    }
+                    .frame(maxWidth: grid.columns == 1 ? CollectionsGrid.singleColumnMax : .infinity, alignment: .leading)
+                    .padding(.top, 8)
+                }
+            }
+            .padding(.horizontal, grid.gutter)
+        }
+        .background(Color.boothBlack)
+        .navigationTitle(folder.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.boothBlack, for: .navigationBar)
+    }
+}
+
+/// A new project folder, as an [untitled]-style pop-up. The name is needed; the server's own words show if it says no.
+private struct NewFolderDialog: View {
+    let onMade: () -> Void
+    let onCancel: () -> Void
+    @EnvironmentObject var session: SessionStore
+    @State private var name = ""
+    @State private var saving = false
+    @State private var problem: String?
+
+    var body: some View {
+        FTDialogCard(title: "New folder", message: "Move projects in from each project's page.",
+                     primaryTitle: "Create folder", primaryEnabled: NewCollectionName.valid(name) != nil,
+                     busy: saving, problem: problem, onPrimary: { Task { await save() } }, onCancel: onCancel) {
+            FTDialogField(placeholder: "Folder name, e.g. Sunday sets", text: $name,
+                          maxLength: NewCollectionName.maxLength) { Task { await save() } }
+        }
+    }
+
+    private func save() async {
+        guard !saving, let clean = NewCollectionName.valid(name) else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            _ = try await session.access { try await APIClient.shared.createProjectFolder(name: clean, token: $0) }
+            onMade()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}
+
