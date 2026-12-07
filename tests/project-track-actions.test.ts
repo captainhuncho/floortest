@@ -244,7 +244,7 @@ test("a Projects copy offers no Reply: Prepare, the app, the List and the review
 test("no sender may call themselves From your projects, however it's typed", async () => {
   const { q } = await import("../src/lib/db");
   const { isReservedSenderName, readSubmission } = await import("../src/lib/submission");
-  for (const name of ["From your projects", "  from YOUR projects ", "From​ your projects", "Frоm yоur prоjеcts", "Ｆｒｏｍ ｙｏｕｒ ｐｒｏｊｅｃｔｓ", "Fróm your projects", "From-your-projects."]) {
+  for (const name of ["From your projects", "  from YOUR projects ", "From​ your projects", "Frоm yоur prоjеcts", "Ｆｒｏｍ ｙｏｕｒ ｐｒｏｊｅｃｔｓ", "Fróm your projects", "From-your-projects.", "Fr0m y0ur pr0j3ct5"]) {
     assert.equal(isReservedSenderName(name), true, JSON.stringify(name));
   }
   for (const name of ["Ama", "From Accra", "Your projects crew", "From your project"]) assert.equal(isReservedSenderName(name), false, name);
@@ -253,4 +253,20 @@ test("no sender may call themselves From your projects, however it's typed", asy
   const receiver = (await q.get<never>("SELECT * FROM users WHERE id = ?", a))!;
   const body = { fileName: "t.mp3", title: "T", genre: "House", mix_status: "mastered", release_status: "unsigned", name: "From Your Projects", email: "x@example.test", size: 1000 };
   assert.deepEqual(await readSubmission(body, receiver, null), { error: "Please use your own name.", status: 400 });
+});
+
+test("two quick adds of the same track make one copy; the second says it's already there", async () => {
+  const { q } = await import("../src/lib/db");
+  const { addProjectTrack } = await import("../src/lib/project-track-actions");
+  const a = await desk();
+  const lt = await libraryTrack(a, "Double Tap");
+  const me = { id: a, actor_id: a, role: "owner", plan: "pro" } as never;
+  const [one, two] = await Promise.all([addProjectTrack(me, lt, "review"), addProjectTrack(me, lt, "prepare")]);
+  assert.ok(one.ok && two.ok);
+  assert.equal(one.ok && two.ok && one.trackId, two.ok && two.trackId, "the same track");
+  assert.deepEqual([one.ok && one.already, two.ok && two.already].sort(), [false, true]);
+  const n = await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM tracks WHERE user_id = ? AND project_track_id = ? AND deleted_at IS NULL", a, lt);
+  assert.equal(n!.n, 1, "one copy on the desk");
+  const spare = await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM storage_deletions WHERE reason = 'project track already added'");
+  assert.ok(spare && spare.n >= 1, "the unused file copy is queued for deletion");
 });

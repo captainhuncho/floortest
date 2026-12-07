@@ -9,10 +9,11 @@ import { receiverAsksPlayChoice } from "./account-types";
 
 type Problem = { error: string; status: number };
 
-/** Letters from other scripts that look like the Latin ones in the label below. */
+/** Letters from other scripts, and digits, that look like the Latin letters in the label below. */
 const LOOK_ALIKES: Record<string, string> = {
   "а": "a", "с": "c", "е": "e", "һ": "h", "і": "i", "ј": "j", "о": "o", "р": "p", "ѕ": "s", "т": "t", "у": "y", "х": "x",
   "ο": "o", "ρ": "p", "υ": "u", "ε": "e", "τ": "t", "ʏ": "y", "ꜱ": "s", "ᴘ": "p", "ᴏ": "o", "ʀ": "r",
+  "0": "o", "1": "i", "3": "e", "5": "s", "7": "t",
 };
 
 /**
