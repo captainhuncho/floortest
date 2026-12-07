@@ -34,6 +34,8 @@ struct CollectionDetailView: View {
                     .listRowBackground(Color.boothCard)
                     .id(FolderSearchField.rowID)
             }
+            // While searching the header steps aside, so the matches sit right under the search line.
+            if !searching {
             Section {
                 FolderHeader(
                     art: cover, initials: summary.initials, kind: "Callout", name: summary.name,
@@ -56,6 +58,7 @@ struct CollectionDetailView: View {
                     Text(problem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
+            }
             }
             if let tracks {
                 let shown = tracks.filter { FolderSearch.matches(query, title: $0.title, artist: $0.artist) }
@@ -213,6 +216,8 @@ struct ProjectDetailView: View {
                     .listRowBackground(Color.boothCard)
                     .id(FolderSearchField.rowID)
             }
+            // While searching the header steps aside, so the matches sit right under the search line.
+            if !searching {
             Section {
                 FolderHeader(
                     art: art, initials: project.initials, kind: "Project", name: current.name,
@@ -235,6 +240,7 @@ struct ProjectDetailView: View {
                     Text(problem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
+            }
             }
             if let tracks {
                 let shown = tracks.filter { FolderSearch.matches(query, title: $0.title, artist: $0.artist) }
