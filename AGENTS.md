@@ -4,6 +4,11 @@ The receiving desk for new music: DJs, curators and labels get one link; senders
 honest receipt. Next.js 16 (App Router, not the Next.js you know: read `node_modules/next/dist/docs/` before writing
 framework code), React 19, Tailwind 4, Postgres (Neon in production, PGlite under `./data` locally), Cloudflare R2.
 
+## Codex works through pull requests (owner, 4 Dec)
+Codex works only on its own branches off `main` and opens a pull request, with a lane label, for each change. Never push to `mobile-next`, merge `main` into `mobile-next`, or merge a pull request into `main`: only the
+Desk does those, on the owner's word typed in the Desk. Each pull request goes through CI, the Safety clear, renders and
+the owner's try where they apply, then "ship it" in the Desk. Send ready lines to the hub. Full rule: `docs/working.md`, rule 19.
+
 ## Read on demand, not up front
 Open only what the task touches. The docs stay true; if a doc and the code disagree, the code wins and you fix the doc.
 
@@ -15,6 +20,7 @@ Open only what the task touches. The docs stay true; if a doc and the code disag
 | Colours, type, layout, components | `DESIGN.md`, `docs/04-design.md` |
 | Tables, who can see what, retention | `docs/05-data.md`, `docs/DATABASE.md` |
 | What's next, what's done, open team decisions | `docs/06-plan.md` |
+| Current baton for Codex, Claude, Ted and the Forza team | `docs/PROJECT_HANDOFF.md` (read before work; update before every material handoff; `docs/06-plan.md` stays the one to-do list) |
 | Users, principles, launch decisions | `PRODUCT.md` |
 | Words and tone | `docs/brand-voice.md` (no exclamation marks, no square brackets, "track", Keep / Not for me) |
 | Rollout, copy, images, motion | `docs/rollout/` |

@@ -198,4 +198,13 @@ final class WelcomeBackTests: XCTestCase {
     private static func reply(_ request: URLRequest, _ status: Int, _ json: String) -> (HTTPURLResponse, Data) {
         (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
     }
+
+    func testSendMusicShowsOnlyWhenTheServerSaysSo() throws {
+        func decode(_ json: String) throws -> Me { try JSONDecoder().decode(Me.self, from: Data(json.utf8)) }
+        XCTAssertTrue(try decode(#"{"firstName":"Ama","sendMusic":true}"#).sendMusic)
+        XCTAssertFalse(try decode(#"{"firstName":"Ama","sendMusic":false}"#).sendMusic)
+        // An older server that doesn't say keeps Send hidden, as the website does while the switch is off.
+        XCTAssertFalse(try decode(#"{"firstName":"Ama"}"#).sendMusic)
+        XCTAssertFalse(try decode(#"{"sendMusic":"yes"}"#).sendMusic)
+    }
 }

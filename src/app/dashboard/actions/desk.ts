@@ -3,12 +3,12 @@
 /** Around the desk: feedback, onboarding, the Send page lookup, notifications, search and pausing the link. */
 import { markBell } from "@/lib/notifications";
 import { revalidatePath } from "next/cache";
-import { receiverLookup } from "@/lib/receiver-lookup";
+import { receiverLookup, type ReceiverLookup } from "@/lib/receiver-lookup";
 import { requirePerson, requireUser, requireRole } from "@/lib/auth";
 import { now, q } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { closeFeedbackAskFor, fileFeedback, markFeedbackAsked } from "@/lib/feedback";
-import { sendReopenAlerts } from "@/lib/reopen";
+import { pauseDesk, pauseUntil, resumeDesk } from "@/lib/link-pause";
 import { done } from "./common";
 import { markTourSeenFor } from "@/lib/tour-seen";
 import { dismissNoticeFor } from "@/lib/site-notices";
@@ -59,9 +59,16 @@ export async function markTourSeen() {
 
 export type { ReceiverLookup } from "@/lib/receiver-lookup";
 
+/** Send-page lookups per person per hour, the same as the app route. */
+const LOOKUPS_PER_HOUR = 300;
+const HOUR_MS = 3_600_000;
+
 /** Who is floortest.../<handle>? Used by the Send page as you type. */
-export async function lookupReceiver(raw: string) {
-  return receiverLookup(await requireUser(), raw);
+export async function lookupReceiver(raw: string): Promise<ReceiverLookup> {
+  const u = await requireUser();
+  // The same budget as the app's /api/v1/receivers/[handle]: plenty for typing, not for walking every handle.
+  if (!(await allow("send_lookup", String(u.actor_id), LOOKUPS_PER_HOUR, HOUR_MS))) return { found: false, reason: "Too many lookups. Try again shortly." };
+  return receiverLookup(u, raw);
 }
 
 /** "Clear all": the bell starts empty again. Live alerts (desk full, paused) stay while they're true. */
@@ -101,12 +108,8 @@ export async function quickSearch(query: string): Promise<SearchHit[]> {
 
 export async function pauseLink(form: FormData) {
   const u = await requireRole("admin");
-  const message = String(form.get("message") || "").trim().slice(0, 280);
-  const until = String(form.get("until") || "");
-  const offset = Number(form.get("tz") || 0);
-  // "Until 12 Oct" means back on the morning of the 12th, receiver's local time.
-  const untilAt = /^\d{4}-\d{2}-\d{2}$/.test(until) ? Date.parse(`${until}T00:00:00Z`) + (Number.isFinite(offset) ? offset : 0) * 60_000 : null;
-  await q.run("UPDATE users SET paused_at = ?, pause_until = ?, pause_message = ? WHERE id = ?", now(), untilAt && untilAt > now() ? untilAt : null, message, u.id);
+  // "Until 12 Oct" means back on the morning of the 12th, receiver's local time (src/lib/link-pause.ts).
+  const message = await pauseDesk(u.id, String(form.get("message") || ""), pauseUntil(String(form.get("until") || ""), Number(form.get("tz") || 0)));
   await audit(u.id, "link_paused", message);
   done();
   revalidatePath(`/${u.handle}`);
@@ -114,9 +117,8 @@ export async function pauseLink(form: FormData) {
 
 export async function resumeLink() {
   const u = await requireRole("admin");
-  await q.run("UPDATE users SET paused_at = NULL, pause_until = NULL WHERE id = ?", u.id);
+  await resumeDesk(u.id);
   await audit(u.id, "link_resumed");
-  await sendReopenAlerts(u.id, { inRequest: true });
   done();
   revalidatePath(`/${u.handle}`);
 }

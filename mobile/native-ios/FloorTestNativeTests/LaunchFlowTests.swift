@@ -27,7 +27,7 @@ final class LaunchFlowTests: XCTestCase {
     }
 
     func testIHaveAnAccountGoesStraightToTheChoices() {
-        let start = SignedOutStep.start(sheet: false)
+        let start = SignedOutStep.start
         XCTAssertEqual(start.after(.haveAccount), .choices)
         XCTAssertEqual(SignedOutStep.choices.after(.password), .password)
         XCTAssertEqual(SignedOutStep.choices.after(.emailCode), .emailCode)
@@ -36,10 +36,31 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertEqual(SignedOutStep.choices.after(.back), start)
     }
 
-    func testCreateAnAccountPlaysTheStoryThenOpensHowToCreate() {
-        let intro = SignedOutStep.start(sheet: false).after(.createAccount)
+    func testSignInInsteadFromSignUpOpensTheChoices() {
+        XCTAssertEqual(SignedOutStep.create.after(.signInInstead), .choices)
+        XCTAssertEqual(SignedOutStep.start.after(.signInInstead), .start)
+        XCTAssertEqual(SignedOutStep.intro.after(.signInInstead), .intro)
+        XCTAssertEqual(SignedOutStep.password.after(.signInInstead), .password)
+    }
+
+    func testCreateAnAccountPlaysTheStoryThenOpensTheCreatePage() {
+        let intro = SignedOutStep.start.after(.createAccount)
         XCTAssertEqual(intro, .intro)
-        XCTAssertEqual(intro.after(.introDone), .start(sheet: true))
+        XCTAssertEqual(intro.after(.introDone), .create)
+        XCTAssertEqual(SignedOutStep.create.after(.back), .start)
+    }
+
+    func testBackFromAFormReturnsToTheChoicesThenLeaves() {
+        for form in [CreateAccountStep.signUp, .invite, .waitlist] { XCTAssertEqual(form.back, .choices) }
+        XCTAssertNil(CreateAccountStep.choices.back)
+    }
+
+    func testOnlyGoingToSignInDropsTypedSignUpPasswords() {
+        XCTAssertTrue(SignedOutStep.Action.haveAccount.dropsTypedPasswords)
+        XCTAssertTrue(SignedOutStep.Action.signInInstead.dropsTypedPasswords)
+        for action in [SignedOutStep.Action.createAccount, .introDone, .password, .emailCode, .back] {
+            XCTAssertFalse(action.dropsTypedPasswords)
+        }
     }
 
     func testStepsIgnoreActionsThatDoNotBelongToThem() {

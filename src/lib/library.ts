@@ -116,19 +116,37 @@ export async function getFolder(desk: Pick<User, "id" | "actor_id">, id: number)
   return (await listFolders(desk)).find((f) => f.id === id) ?? null;
 }
 
-const folderName = (raw: string) => {
-  const name = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+// Control characters (NUL above all, which Postgres refuses) never reach a name.
+const cleanFolderName = (raw: string) => raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
+
+export const folderName = (raw: string) => {
+  const name = cleanFolderName(raw);
   if (!name) throw new IntakeError("Give the project a name.", 400);
   return name;
 };
 
-/** A new project; its id. */
-export async function createFolder(desk: Pick<User, "id" | "actor_id">, raw: string) {
-  const name = folderName(raw);
-  return asPerson(desk.actor_id, async () => {
-    if ((await q.count("SELECT COUNT(*) AS n FROM library_folders WHERE user_id = ?", desk.id)) >= MAX_FOLDERS) throw new IntakeError(`You can have up to ${MAX_FOLDERS} projects.`, 409);
-    return Number((await q.get<{ id: number }>("INSERT INTO library_folders (user_id, name, created_at) VALUES (?,?,?) RETURNING id", desk.id, name, now()))!.id);
-  });
+const DEFAULT_PREFIX = "FloorTest Project ";
+const DEFAULT_NAME = /^FloorTest Project (\d{1,6})$/;
+
+/** "FloorTest Project 01", one past the highest number this desk already has (owner, 6 Dec); 100 and up unpadded. */
+async function nextDefaultName(db: Queryable, deskId: number) {
+  const rows = await db.all<{ name: string }>("SELECT name FROM library_folders WHERE user_id = ? AND name LIKE ?", deskId, `${DEFAULT_PREFIX}%`);
+  const top = rows.reduce((m, r) => Math.max(m, Number(DEFAULT_NAME.exec(r.name)?.[1] ?? 0)), 0);
+  return `${DEFAULT_PREFIX}${String(top + 1).padStart(2, "0")}`;
+}
+
+/** A new project; its id. With nameIfBlank (the app), a blank name gets the next "FloorTest Project NN". */
+export async function createFolder(desk: Pick<User, "id" | "actor_id">, raw: string, opts: { nameIfBlank?: boolean } = {}) {
+  const name = opts.nameIfBlank && !cleanFolderName(raw) ? null : folderName(raw);
+  // One desk's new projects are made one at a time (a lock on that desk), so two at once can't both pass the cap
+  // or take the same default number.
+  return asPerson(desk.actor_id, () => q.tx(async (db) => {
+    await db.get("SELECT pg_advisory_xact_lock(hashtext(?))", `library_folders:${desk.id}`);
+    const n = Number((await db.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM library_folders WHERE user_id = ?", desk.id))?.n ?? 0);
+    if (n >= MAX_FOLDERS) throw new IntakeError(`You can have up to ${MAX_FOLDERS} projects.`, 409);
+    const chosen = name ?? (await nextDefaultName(db, desk.id));
+    return Number((await db.get<{ id: number }>("INSERT INTO library_folders (user_id, name, created_at) VALUES (?,?,?) RETURNING id", desk.id, chosen, now()))!.id);
+  }));
 }
 
 /** Renames a project. False when it isn't theirs. */

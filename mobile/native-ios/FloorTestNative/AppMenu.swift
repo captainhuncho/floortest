@@ -1,18 +1,23 @@
 import Foundation
 
-/// The app's menu, as the website's phone menu (owner, 27 Nov): four places at the bottom; Search, Notifications
-/// and Settings at the top right; Settings holds everything else.
+/// The app's menu, as the website's phone menu (owner, 27 Nov): Floor, Collections, Queue, Prepare and Send at the
+/// bottom (Prepare and Send as their own tabs, owner 29 Nov; Send only while the send switch is on); Search,
+/// Notifications and Settings at the top right; Settings holds everything else.
 enum AppTab: String, CaseIterable, Identifiable, Sendable {
-    case floor, collections, queue, prepare
+    case floor, collections, queue, prepare, send
 
     var id: Self { self }
+
+    /// The tabs shown: Send only while the website's `send_music` switch is on for you.
+    static func shown(sendOn: Bool) -> [AppTab] { allCases.filter { $0 != .send || sendOn } }
 
     var title: String {
         switch self {
         case .floor: "Floor"
         case .collections: "Collections"
         case .queue: "Queue"
-        case .prepare: "Prepare & send"
+        case .prepare: "Prepare"
+        case .send: "Send"
         }
     }
 
@@ -23,6 +28,7 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
         case .collections: "books.vertical"
         case .queue: "arrow.down.circle"
         case .prepare: "checklist"
+        case .send: "paperplane"
         }
     }
 }
@@ -53,4 +59,22 @@ enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
 
     /// Screens the app doesn't have yet open a plain "not in the app yet" page, never a dead button.
     var hasNativeScreen: Bool { self == .signOut }
+
+    /// Sign out asks first (owner, 29 Nov: "Are you sure?"), in the website's words, so a stray tap never ends the
+    /// session. Nothing else in Settings needs a question.
+    var confirmation: Confirmation? {
+        switch self {
+        case .signOut:
+            Confirmation(title: "Are you sure?", action: "Sign out",
+                         message: "This ends the session on this iPhone. Your tracks, sends and receipts stay on FloorTest.")
+        default: nil
+        }
+    }
+}
+
+/// The words of a "do you really want to" question: its title, the button that goes ahead, and one line on what happens.
+struct Confirmation: Equatable, Sendable {
+    let title: String
+    let action: String
+    let message: String
 }
