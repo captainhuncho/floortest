@@ -26,7 +26,14 @@ struct CollectionDetailView: View {
     private var cover: String? { changedCover ?? summary.covers?.first }
 
     var body: some View {
+        ScrollViewReader { scroller in
         List {
+            // At the top, so the keyboard never covers it.
+            if searching {
+                FolderSearchField(placeholder: "Search this callout", text: $query)
+                    .listRowBackground(Color.boothCard)
+                    .id(FolderSearchField.rowID)
+            }
             Section {
                 FolderHeader(
                     art: cover, initials: summary.initials, kind: "Callout", name: summary.name,
@@ -49,10 +56,6 @@ struct CollectionDetailView: View {
                     Text(problem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
-            }
-            if searching {
-                FolderSearchField(placeholder: "Search this callout", text: $query)
-                    .listRowBackground(Color.boothCard)
             }
             if let tracks {
                 let shown = tracks.filter { FolderSearch.matches(query, title: $0.title, artist: $0.artist) }
@@ -84,6 +87,8 @@ struct CollectionDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
+        .onChange(of: searching) { on in if on { scroller.scrollTo(FolderSearchField.rowID, anchor: .top) } }
+        }
         .navigationTitle(summary.name)
         .navigationBarTitleDisplayMode(.inline)
         .hidingBarTitle()
@@ -200,7 +205,14 @@ struct ProjectDetailView: View {
     @State private var query = ""
 
     var body: some View {
+        ScrollViewReader { scroller in
         List {
+            // At the top, so the keyboard never covers it.
+            if searching {
+                FolderSearchField(placeholder: "Search this project", text: $query)
+                    .listRowBackground(Color.boothCard)
+                    .id(FolderSearchField.rowID)
+            }
             Section {
                 FolderHeader(
                     art: art, initials: project.initials, kind: "Project", name: current.name,
@@ -223,10 +235,6 @@ struct ProjectDetailView: View {
                     Text(problem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
-            }
-            if searching {
-                FolderSearchField(placeholder: "Search this project", text: $query)
-                    .listRowBackground(Color.boothCard)
             }
             if let tracks {
                 let shown = tracks.filter { FolderSearch.matches(query, title: $0.title, artist: $0.artist) }
@@ -258,6 +266,8 @@ struct ProjectDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
+        .onChange(of: searching) { on in if on { scroller.scrollTo(FolderSearchField.rowID, anchor: .top) } }
+        }
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .hidingBarTitle()
@@ -675,6 +685,7 @@ struct FolderRow: View {
 
 /// The search line a page shows under its header while the top bar's search is on.
 struct FolderSearchField: View {
+    static let rowID = "folder-search"
     let placeholder: String
     @Binding var text: String
     @FocusState private var focused: Bool
