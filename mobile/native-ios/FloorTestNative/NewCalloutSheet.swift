@@ -13,6 +13,10 @@ struct NewCalloutSheet: View {
     @State private var problem: String?
     /// Set once the callout exists but its settings didn't save, so a retry only saves them.
     @State private var madeID: Int?
+    /// The optional cover, as a JPEG; uploaded after the settings save.
+    @State private var cover: Data?
+    /// Set once the settings saved, so a retry after a failed cover upload only uploads the cover.
+    @State private var settingsSaved = false
     /// The field being typed in, so Done can sit in the top bar while the keyboard is up.
     private enum Field: Hashable { case name, stopAt, wanted, bpmMin, bpmMax, vibe }
     @FocusState private var field: Field?
@@ -74,6 +78,10 @@ struct NewCalloutSheet: View {
                     }
                 }
 
+                Section("Cover") {
+                    CoverPickRow(jpeg: $cover)
+                }
+
                 if abilities.canShare {
                     Section {
                         Toggle("Let me share tracks privately", isOn: $draft.sharePrivately)
@@ -87,7 +95,7 @@ struct NewCalloutSheet: View {
                     Button { Task { await save() } } label: {
                         HStack {
                             Spacer()
-                            if saving { ProgressView() } else { Text(madeID == nil ? "Create callout" : "Save settings").fontWeight(.semibold) }
+                            if saving { ProgressView() } else { Text(madeID == nil ? "Create callout" : settingsSaved ? "Upload cover" : "Save settings").fontWeight(.semibold) }
                             Spacer()
                         }
                         .frame(minHeight: 44)
@@ -221,13 +229,21 @@ struct NewCalloutSheet: View {
                 }.id
                 madeID = id
             }
-            let settings = draft.settings(tzOffsetMinutes: tz)
-            _ = try await session.access { try await APIClient.shared.updateCallout(id: id, settings: settings, token: $0) }
+            if !settingsSaved {
+                let settings = draft.settings(tzOffsetMinutes: tz)
+                _ = try await session.access { try await APIClient.shared.updateCallout(id: id, settings: settings, token: $0) }
+                settingsSaved = true
+            }
+            if let cover {
+                _ = try await session.access { try await APIClient.shared.setCover(.callout, id: id, jpeg: cover, token: $0) }
+            }
             onMade()
         } catch {
             problem = madeID == nil
                 ? error.localizedDescription
-                : "The callout is made, but its settings didn't save: \(error.localizedDescription)"
+                : settingsSaved
+                    ? "The callout is made, but its cover didn't upload: \(error.localizedDescription)"
+                    : "The callout is made, but its settings didn't save: \(error.localizedDescription)"
         }
     }
 }
