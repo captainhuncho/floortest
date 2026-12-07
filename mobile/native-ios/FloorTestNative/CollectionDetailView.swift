@@ -116,6 +116,8 @@ struct ProjectDetailView: View {
     var folders: [ProjectFolder] = []
     /// Rename and Move to folder: the owner and A&R / Admin, once the server sends folders (#382).
     var canOrganise = false
+    /// Called after a rename or move is saved, so the projects list reloads even if it was shown before the save landed.
+    var onSaved: () -> Void = {}
     /// The name and folder after a change on this page; until then the list's.
     @State private var saved: ProjectSummary?
     @State private var renaming = false
@@ -251,6 +253,7 @@ struct ProjectDetailView: View {
         do {
             saved = try await session.access { try await APIClient.shared.updateProject(id: project.id, change: change, token: $0) }
             organiseProblem = nil
+            onSaved()
         } catch {
             organiseProblem = error.localizedDescription
         }

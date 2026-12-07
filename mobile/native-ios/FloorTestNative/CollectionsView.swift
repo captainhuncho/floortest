@@ -69,7 +69,7 @@ struct CollectionsView: View {
         .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0, canEditCover: canCreateCallout) }
         .navigationDestination(for: ProjectSummary.self) {
             ProjectDetailView(project: $0, folders: projects?.folders ?? [], canOrganise: canOrganiseProjects,
-                              canEditCover: canCreateProject)
+                              onSaved: { Task { await load() } }, canEditCover: canCreateProject)
         }
         .navigationDestination(for: ProjectFolder.self) { folder in
             ProjectFolderView(folder: folder, projects: projects?.projects(in: folder) ?? [])
@@ -97,7 +97,8 @@ struct CollectionsView: View {
                 .presentationDetents([.medium])
             }
         }
-        .refreshable { await load() }
+        // Its own task: the pull's task can be cancelled part-way, which left Projects unrefreshed.
+        .refreshable { await Task { await load() }.value }
         .task { if collections == nil { await load() } }
         // Coming back re-reads the counts, so a track played meanwhile stops being new.
         .onAppear { if collections != nil { Task { await load() } } }
