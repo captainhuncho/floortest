@@ -479,4 +479,83 @@ test("every listen response sends its own strict policy, and the proxy doesn't r
   const { proxy } = await import("../src/proxy");
   assert.equal((await proxy(new NextRequest("https://floortest.app/api/listen/open", { method: "POST" }))).headers.get("content-security-policy"), null, "the proxy leaves the route's policy alone");
   assert.match((await proxy(new NextRequest("https://floortest.app/api/listenx"))).headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/, "a look-alike path keeps the page policy");
+  assert.match((await proxy(new NextRequest("https://floortest.app/api/listen/nope/x"))).headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/, "an unknown listen path keeps the page policy");
+  assert.match(ok.headers.get("content-security-policy") ?? "", /; sandbox$/, "JSON and media only: sandboxed");
+});
+
+const HIDDEN = /[\u200B-\u200D\uFEFF\u202A-\u202E\u2066-\u2069]/;
+
+test("names a recipient sees: no direction or zero-width characters, in the page or the download name", async () => {
+  await switches(true);
+  const a = await user();
+  const tok = await token(a);
+  const { q } = await import("../src/lib/db");
+  const t = await track(a, null, "Plain");
+  await q.run("UPDATE library_tracks SET title = ?, artist = ? WHERE id = ?", "\u202Eevil\u200B Track\uFEFF", "Art\u2066ist\u200D", t.id);
+  const { secret } = await make(tok, { kind: "track", itemId: t.id, allowDownload: true });
+  const j = await (await open(secret)).json();
+  assert.equal(j.title, "evil Track");
+  assert.deepEqual([j.tracks[0].title, j.tracks[0].artist], ["evil Track", "Artist"]);
+  const { download } = await (await play(secret, 1)).json();
+  const cd = (await media(download)).headers.get("content-disposition")!;
+  assert.ok(!HIDDEN.test(decodeURIComponent(cd.split("''")[1])), "the download name carries none either");
+  assert.match(cd, /filename="evil Track\.(mp3|wav)"/);
+});
+
+test("audio is metered: per listener per link each hour, and whole-file starts per link each day", async () => {
+  await switches(true);
+  const a = await user();
+  const tok = await token(a);
+  const { q, now } = await import("../src/lib/db");
+  const { LIMITS } = await import("../src/lib/music-links");
+  const t = await track(a, null, "Metered");
+  const { secret } = await make(tok, { kind: "track", itemId: t.id });
+  const { audio } = await (await play(secret, 1)).json();
+  const fill = async (bucket: string, n: number) => {
+    const { key } = (await q.get<{ key: string }>("SELECT key FROM rate_events WHERE bucket = ? ORDER BY id DESC LIMIT 1", bucket))!;
+    for (let i = 0; i < n; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES (?,?,?)", bucket, key, now());
+  };
+  assert.equal((await media(audio, undefined, "10.7.7.7")).status, 200);
+  await fill("listen_audio_ip", LIMITS.audioIp[0]);
+  assert.equal((await media(audio, "bytes=5-", "10.7.7.7")).status, 429, "any range counts against the listener's hourly cap");
+  assert.equal((await media(audio, "bytes=0-9", "10.7.7.8")).status, 206, "another listener isn't affected");
+  await fill("listen_audio_link", LIMITS.audioLinkFirst[0]);
+  assert.equal((await media(audio, undefined, "10.7.7.9")).status, 429, "whole-file starts stop for the day once the link's cap is reached");
+  assert.equal((await media(audio, "bytes=0-9", "10.7.7.9")).status, 429, "a start at byte 0 counts as a whole-file start");
+  assert.equal((await media(audio, "bytes=5-9", "10.7.7.9")).status, 206, "seeking inside a track already playing still works");
+});
+
+test("open and play: a body over 1 KB is refused without reading it, and the per-address limit comes first", async () => {
+  await switches(true);
+  const r = await routes();
+  let pulls = 0;
+  const big = (headers: Record<string, string>) =>
+    new Request("http://localhost/api/listen/open", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "10.6.6.6", ...headers },
+      body: new ReadableStream({ pull(c) { pulls++; c.enqueue(new Uint8Array(600).fill(32)); if (pulls > 10) c.close(); } }),
+      duplex: "half",
+    } as RequestInit);
+  assert.equal((await r.open.POST(big({ "content-length": "5000" }))).status, 404);
+  assert.ok(pulls <= 1, "a stated size over the limit isn't read");
+  pulls = 0;
+  assert.equal((await r.open.POST(big({}))).status, 404);
+  assert.ok(pulls <= 3, "an unstated body stops being read once it passes the limit");
+  const src = fs.readFileSync("src/lib/music-links.ts", "utf8");
+  for (const fn of ["openLink", "playLink"]) {
+    const body = src.slice(src.indexOf(`export async function ${fn}(`), src.indexOf("\n}\n", src.indexOf(`export async function ${fn}(`)));
+    assert.ok(body.indexOf("listen_post_ip") > 0 && body.indexOf("listen_post_ip") < body.indexOf("readBody("), `${fn}: the address limit runs before the body is read`);
+  }
+});
+
+test("the live-link cap holds when links are made at the same moment", async () => {
+  await switches(true);
+  const a = await user();
+  const tok = await token(a);
+  const { q, now } = await import("../src/lib/db");
+  const t = await track(a, null, "Race");
+  for (let i = 0; i < 19; i++)
+    await q.run("INSERT INTO music_links (id_hash, user_id, kind, item_id, created_at, expires_at) VALUES (?, ?, 'track', ?, ?, ?)", `race-${a}-${i}`, a, t.id, now(), now() + DAY);
+  const results = await Promise.all([1, 2, 3].map(() => make(tok, { kind: "track", itemId: t.id })));
+  assert.deepEqual(results.map((x) => x.res.status).sort(), [201, 409, 409]);
 });

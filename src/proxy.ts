@@ -100,7 +100,14 @@ export function viewWrite(method: string, viewing: boolean) {
  * Projects listen routes (src/lib/music-links.ts), which send a stricter own-origin policy. Each also sends
  * X-Frame-Options DENY and nosniff itself.
  */
-export const OWN_CSP = [/^\/api\/admin\/verification-proofs\/\d+$/, /^\/api\/listen\//];
+export const OWN_CSP = [
+  /^\/api\/admin\/verification-proofs\/\d+$/,
+  /^\/api\/listen\/open$/,
+  /^\/api\/listen\/play$/,
+  /^\/api\/listen\/a\/[A-Za-z0-9_-]+$/,
+  /^\/api\/listen\/d\/[A-Za-z0-9_-]+$/,
+  /^\/api\/listen\/i\/[A-Za-z0-9_-]+$/,
+];
 
 async function route(req: NextRequest, request: { headers: Headers }) {
   const path = req.nextUrl.pathname;

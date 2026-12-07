@@ -42,7 +42,12 @@ export const LIMITS = {
   media: [300, 60_000],
   downloadIp: [20, 3_600_000],
   downloadLink: [200, DAY],
+  audioIp: [600, 3_600_000],
+  audioLinkFirst: [1_000, DAY],
+  postIp: [120, 60_000],
 } as const;
+/** Longest track, artist or project name shown to a recipient. */
+const NAME_MAX = 200;
 
 export type LinkKind = "track" | "project" | "folder";
 type LinkRow = {
@@ -117,21 +122,23 @@ export async function createLink(owner: User, b: Record<string, unknown>) {
   // The file hold is read as the system (it isn't a per-person table), outside the owner's rules.
   const tracks = await withoutHeld(found, (r) => r.file_key);
   if (!tracks.length) throw new LinkError("Add a track first.", 400);
-  return asPerson(owner.id, async () => {
+  // One holder's new links are made one at a time (a lock on that holder), so two at once can't both pass the cap.
+  return asPerson(owner.id, () => q.tx(async (db) => {
+    await db.get("SELECT pg_advisory_xact_lock(hashtext(?))", `music_links:${owner.id}`);
     const t = now();
-    const live = await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM music_links WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?", owner.id, t);
+    const live = await db.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM music_links WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?", owner.id, t);
     if ((live?.n ?? 0) >= LIVE_LINK_CAP) throw new LinkError("You've reached the limit of live links. Cancel one you don't need, then try again.", 409);
     const secret = crypto.randomBytes(24).toString("base64url");
     const expiresAt = t + (days as number) * DAY;
-    const row = await q.get<{ id: number }>(
+    const row = await db.get<{ id: number }>(
       "INSERT INTO music_links (id_hash, kind, item_id, from_name, message, allow_download, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?) RETURNING id",
       hashToken(secret), b.kind, b.itemId, fromName, message, b.allowDownload === true, t, expiresAt,
     );
     const id = Number(row!.id);
-    for (const [i, tr] of tracks.entries()) await q.run("INSERT INTO music_link_tracks (link_id, track_id, position) VALUES (?,?,?)", id, tr.id, i + 1);
-    await q.run("INSERT INTO music_link_events (link_id, kind, at) VALUES (?, 'created', ?)", id, t);
+    for (const [i, tr] of tracks.entries()) await db.run("INSERT INTO music_link_tracks (link_id, track_id, position) VALUES (?,?,?)", id, tr.id, i + 1);
+    await db.run("INSERT INTO music_link_events (link_id, kind, at) VALUES (?, 'created', ?)", id, t);
     return { id, url: `${APP_URL}/listen#${secret}`, expiresAt, tracks: tracks.length };
-  });
+  }));
 }
 
 /** The owner's links, newest first: never the address or its hash. */
@@ -235,7 +242,7 @@ const RECIPIENT_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox",
 };
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: RECIPIENT_HEADERS });
 /** One answer for unknown, cancelled, paused and switched-off links. */
@@ -262,10 +269,26 @@ async function closed() {
   return (await switchOn("music_links_paused")) || !(await switchOn("music_links"));
 }
 
+/** The JSON body, read only up to `max` bytes: a larger stated or actual size is refused without reading the rest. */
 async function readBody(req: Request, max: number): Promise<Record<string, unknown> | null> {
-  const text = await req.text().catch(() => "");
-  if (!text || text.length > max) return null;
+  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
+  const reader = req.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    const text = Buffer.concat(chunks).toString("utf8");
+    if (!text) return null;
     const v = JSON.parse(text);
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
   } catch {
@@ -299,7 +322,7 @@ async function liveTracks(l: LinkRow): Promise<LiveTrack[]> {
 
 async function linkTitle(l: LinkRow) {
   const sql = { track: "SELECT title AS name FROM library_tracks", project: "SELECT name FROM library_folders", folder: "SELECT name FROM desk_folders" }[l.kind];
-  return (await q.get<{ name: string }>(`${sql} WHERE id = ? AND user_id = ?`, l.item_id, l.user_id))?.name ?? "";
+  return plainText((await q.get<{ name: string }>(`${sql} WHERE id = ? AND user_id = ?`, l.item_id, l.user_id))?.name, NAME_MAX);
 }
 
 async function coverKey(l: LinkRow) {
@@ -342,9 +365,10 @@ const mediaExp = (duration: number | null, t = now()) => t + Math.max(10 * 60_00
 /** POST {secret}: what the recipient page shows, and nothing else. */
 export async function openLink(req: Request, ip: string) {
   if (await closed()) return notAvailable();
+  const ipk = ipTag(ip);
+  if (!(await allow("listen_post_ip", ipk, ...LIMITS.postIp))) return tooMany();
   const b = await readBody(req, OPEN_BODY_MAX);
   const secret = b?.secret;
-  const ipk = ipTag(ip);
   if (!secretOk(secret)) {
     if (!(await allow("listen_failed", ipk, ...LIMITS.failed))) return tooMany();
     noteFailedLookup();
@@ -371,7 +395,7 @@ export async function openLink(req: Request, ip: string) {
     cover: cover ? `/api/listen/i/${mediaAddress("i", link.id, 0, mediaExp(null, t))}` : null,
     from: link.from_name,
     message: link.message,
-    tracks: tracks.map((tr) => ({ n: Number(tr.n), title: tr.title, artist: tr.artist, duration: tr.duration === null ? null : Number(tr.duration) })),
+    tracks: tracks.map((tr) => ({ n: Number(tr.n), title: plainText(tr.title, NAME_MAX), artist: plainText(tr.artist, NAME_MAX), duration: tr.duration === null ? null : Number(tr.duration) })),
     allowDownload: !!link.allow_download,
     expiresAt: Number(link.expires_at),
     pausedToday: link.plays_day === utcDay(t) && Number(link.plays_today) >= DAILY_PLAYS,
@@ -381,9 +405,9 @@ export async function openLink(req: Request, ip: string) {
 /** POST {secret, n}: counts a play (up to the daily pause) and hands out addresses for track n. */
 export async function playLink(req: Request, ip: string) {
   if (await closed()) return notAvailable();
-  const b = await readBody(req, OPEN_BODY_MAX);
   const ipk = ipTag(ip);
-  if (!(await allow("listen_issue", ipk, ...LIMITS.issue))) return tooMany();
+  if (!(await allow("listen_post_ip", ipk, ...LIMITS.postIp)) || !(await allow("listen_issue", ipk, ...LIMITS.issue))) return tooMany();
+  const b = await readBody(req, OPEN_BODY_MAX);
   if (!secretOk(b?.secret)) {
     noteFailedLookup();
     return notAvailable();
@@ -417,7 +441,7 @@ export async function playLink(req: Request, ip: string) {
 
 /** A download name with nothing that could break the header: letters kept, separators and quotes dropped. */
 export function downloadName(title: string, mime: string) {
-  const base = title.replace(/[\r\n"\\/]/g, "").replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 120) || "track";
+  const base = plainText(title, NAME_MAX).replace(/["\\/]/g, "").trim().slice(0, 120) || "track";
   const name = `${base}.${mime === "audio/mpeg" ? "mp3" : "wav"}`;
   return `attachment; filename="${name.replace(/[^\x20-\x7E]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
@@ -452,6 +476,12 @@ export async function serveMedia(req: Request, ip: string, purpose: Purpose, tok
   }
   // A download always sends the whole file and always counts, so a partial or suffix range can't slip past the caps.
   const range = purpose === "d" ? null : req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
+  if (purpose === "a") {
+    // Audio is metered too: every request per listener per link each hour, and whole-file starts per link each day.
+    const fromStart = !range || range[1] === "0";
+    if (!(await allow("listen_audio_ip", `${ipk}.${link.id_hash}`, ...LIMITS.audioIp))) return tooMany();
+    if (fromStart && !(await allow("listen_audio_link", link.id_hash, ...LIMITS.audioLinkFirst))) return tooMany();
+  }
   if (purpose === "d") {
     if (!(await allow("listen_dl_ip", `${ipk}.${link.id_hash}`, ...LIMITS.downloadIp)) || !(await allow("listen_dl_link", link.id_hash, ...LIMITS.downloadLink))) return tooMany();
     await q.run("UPDATE music_links SET downloads = downloads + 1 WHERE id = ?", link.id);

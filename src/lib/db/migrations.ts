@@ -2602,6 +2602,7 @@ create index if not exists music_links_user on music_links(user_id, created_at d
 alter table music_links enable row level security;
 grant select (id, user_id, kind, item_id, from_name, message, allow_download, created_at, expires_at, revoked_at, opens, plays, downloads, plays_day, plays_today) on music_links to ft_person;
 grant insert (id_hash, kind, item_id, from_name, message, allow_download, created_at, expires_at) on music_links to ft_person;
+-- revoked_at is set only by cancel (under the owner rule); nothing in the app clears it, so a cancelled link never comes back.
 grant update (expires_at, revoked_at, from_name) on music_links to ft_person;
 create policy person_music_links on music_links for all to ft_person using (user_id = ft_person_id()) with check (user_id = ft_person_id());
 create table if not exists music_link_tracks (
