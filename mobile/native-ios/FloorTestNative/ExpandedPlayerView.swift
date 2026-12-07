@@ -7,7 +7,6 @@ import SwiftUI
 struct ExpandedPlayerView: View {
     @EnvironmentObject var player: PlayerStore
     let close: () -> Void
-    private static let headerHeight: CGFloat = 56
     /// Keep ("kept") or Not for me ("passed"), handed to the Queue's own decision handler (decision 3A).
     let decide: (String) -> Void
 
@@ -40,26 +39,19 @@ struct ExpandedPlayerView: View {
                         }
                         .contentShape(Rectangle())
                         .gesture(dismissDrag)
-                        // On tall screens (Pro Max) the art is capped by the width, so the spare height is shared
-                        // between these gaps instead of sitting empty under the controls.
-                        Spacer(minLength: 16)
                         PlayerScrubber(elapsed: player.elapsed, duration: player.duration,
                                        ended: player.status == .ended,
                                        onSeek: canSeek ? { player.seek(to: $0) } : nil,
                                        scrubbing: $scrubbing)
+                            .padding(.top, 16)
                         if stillLoading {
                             Text(verbatim: "Still loading. Check your connection.")
                                 .font(.footnote).foregroundStyle(Color.mute).padding(.top, 4)
                         }
                         failure.padding(.top, 8)
-                        Spacer(minLength: 16)
-                        transport
-                        if showsDecisions {
-                            Spacer(minLength: 24)
-                            decisions
-                        }
+                        transport.padding(.top, 16)
+                        if showsDecisions { decisions.padding(.top, 24) }
                     }
-                    .frame(minHeight: max(geo.size.height - Self.headerHeight - 16, 0), alignment: .top)
                     .padding(.horizontal, ExpandedPlayerRules.sideMargin)
                     .padding(.bottom, 16)
                 }
@@ -116,7 +108,7 @@ struct ExpandedPlayerView: View {
             }
             .padding(.horizontal, 12)
         }
-        .frame(height: Self.headerHeight)
+        .frame(height: 56)
     }
 
     // MARK: Art and title
