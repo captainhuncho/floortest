@@ -26,7 +26,8 @@ export const isFolderKind = (k: unknown): k is FolderKind => k === "callout" || 
 const ITEMS: Record<FolderKind, string> = { callout: "collections", project: "library_folders" };
 
 const folderName = (raw: string) => {
-  const name = String(raw ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  // Control characters become spaces (Postgres refuses \u0000 in text), as library.ts does for project names.
+  const name = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
   if (!name) throw new IntakeError("Give the folder a name.", 400);
   return name;
 };

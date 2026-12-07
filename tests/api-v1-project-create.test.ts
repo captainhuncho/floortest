@@ -65,18 +65,38 @@ test("a new project lands on the caller's own desk, empty, in the list's shape; 
   const { project } = await res.json();
   assert.equal(project.name, "Summer edits");
   assert.deepEqual([project.tracks, project.duration, project.art], [0, 0, null]);
-  assert.deepEqual(Object.keys(project).sort(), ["art", "createdAt", "duration", "id", "name", "tracks"]);
+  assert.deepEqual(Object.keys(project).sort(), ["art", "createdAt", "duration", "folderId", "id", "name", "tracks"]);
   assert.equal((await q.get<{ user_id: number }>("SELECT user_id FROM library_folders WHERE id = ?", project.id))!.user_id, me);
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_folders WHERE user_id = ?", other), 0);
 });
 
-test("a name is needed, with the website's words; bad bodies get the same answer", async () => {
+test("bad bodies are refused in the website's words", async () => {
   const token = await signedIn(await desk());
-  for (const body of [{ name: "   " }, {}, { name: 5 }, "not json", [1]]) {
+  for (const body of [{ name: 5 }, { name: null }, "not json", [1]]) {
     const res = await make(token, body);
-    assert.equal(res.status, 400);
+    assert.equal(res.status, 400, JSON.stringify(body));
     assert.deepEqual(await res.json(), { error: "Give the project a name." });
   }
+});
+
+test("no name, or a blank one, gets the next FloorTest Project NN for that desk only", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const me = await desk();
+  const other = await desk();
+  await q.run("INSERT INTO library_folders (user_id, name, created_at) VALUES (?, ?, ?)", other, "FloorTest Project 41", now());
+  const token = await signedIn(me);
+  const names: string[] = [];
+  for (const body of [{}, { name: "   " }, { name: "\u0000" }]) {
+    const res = await make(token, body);
+    assert.equal(res.status, 201, JSON.stringify(body));
+    names.push((await res.json()).project.name);
+  }
+  assert.deepEqual(names, ["FloorTest Project 01", "FloorTest Project 02", "FloorTest Project 03"]);
+  // It carries on from the highest default name, ignoring other names; 100 and up are not padded.
+  await q.run("INSERT INTO library_folders (user_id, name, created_at) VALUES (?, ?, ?)", me, "FloorTest Project 99", now());
+  await q.run("INSERT INTO library_folders (user_id, name, created_at) VALUES (?, ?, ?)", me, "FloorTest Project 7 remix", now());
+  assert.equal((await (await make(token, {})).json()).project.name, "FloorTest Project 100");
+  assert.equal((await (await make(token, { name: "" })).json()).project.name, "FloorTest Project 101");
 });
 
 test("at 100 projects the app is told so in the website's words, with nothing about plans", async () => {
@@ -100,15 +120,15 @@ test("making projects is limited per person: the 31st in an hour is refused with
   assert.equal(res.headers.get("retry-after"), "3600");
 });
 
-test("control characters in a name are dropped, never a server error; a name of only those is refused", async () => {
+test("control characters in a name are dropped, never a server error; a name of only those gets a default name", async () => {
   const token = await signedIn(await desk());
   const res = await make(token, { name: "a\u0000b\u0007\u001fc\u007f" });
   assert.equal(res.status, 201);
   assert.equal((await res.json()).project.name, "a b c");
   for (const name of ["\u0000", "\u0000\u001f\u007f", " \t\n "]) {
-    const bad = await make(token, { name });
-    assert.equal(bad.status, 400, JSON.stringify(name));
-    assert.deepEqual(await bad.json(), { error: "Give the project a name." });
+    const blank = await make(token, { name });
+    assert.equal(blank.status, 201, JSON.stringify(name));
+    assert.match((await blank.json()).project.name, /^FloorTest Project \d{2,}$/);
   }
 });
 
