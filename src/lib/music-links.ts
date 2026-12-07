@@ -180,21 +180,37 @@ async function itemNames(desk: number, rows: { kind: LinkKind; item_id: number }
   return names;
 }
 
-/** Sets a live or expired link to work for `days` from now (never past MAX_LINK_DAYS). A cancelled link stays cancelled. */
-export async function extendLink(owner: User, id: number, days: unknown) {
+/**
+ * Changes a live or expired link: `days` sets it to work that long from now (never past MAX_LINK_DAYS); `fromName` sets
+ * or clears the name the recipient sees (empty or null clears it). A cancelled link stays as it is.
+ */
+export async function updateLink(owner: User, id: number, b: Record<string, unknown> | null) {
   if (!isId(id)) throw new LinkError("That link isn't there.", 404);
-  if (!EXTEND_DAYS.includes(days as never)) throw new LinkError("Choose how long the link works.", 400);
+  if (!b || Object.keys(b).some((k) => k !== "days" && k !== "fromName") || (b.days === undefined && b.fromName === undefined))
+    throw new LinkError("Choose how long the link works, or the name it shows.", 400);
+  if (b.days !== undefined && !EXTEND_DAYS.includes(b.days as never)) throw new LinkError("Choose how long the link works.", 400);
+  let fromName: string | undefined;
+  if (b.fromName !== undefined) {
+    if (b.fromName !== null && typeof b.fromName !== "string") throw new LinkError("The name must be text.", 400);
+    fromName = plainText(b.fromName ?? "", FROM_MAX + 1);
+    if ([...fromName].length > FROM_MAX) throw new LinkError(`Keep the name to ${FROM_MAX} characters.`, 400);
+  }
   if (!(await allow("music_link_change", String(owner.id), ...LIMITS.change))) throw new LinkError("Too many changes. Try again later.", 429);
   return asPerson(owner.id, async () => {
     const t = now();
-    const expiresAt = t + Math.min(days as number, MAX_LINK_DAYS) * DAY;
-    const r = await q.get<{ id: number }>("UPDATE music_links SET expires_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL RETURNING id", expiresAt, id, owner.id);
+    const expiresAt = b.days === undefined ? null : t + Math.min(b.days as number, MAX_LINK_DAYS) * DAY;
+    const r = await q.get<{ id: number; expires_at: number; from_name: string }>(
+      `UPDATE music_links SET expires_at = COALESCE(?, expires_at), from_name = COALESCE(?, from_name)
+       WHERE id = ? AND user_id = ? AND revoked_at IS NULL RETURNING id, expires_at, from_name`,
+      expiresAt, fromName ?? null, id, owner.id,
+    );
     if (!r) {
       const there = await q.get("SELECT 1 FROM music_links WHERE id = ? AND user_id = ?", id, owner.id);
-      throw there ? new LinkError("A cancelled link can't be turned back on. Make a new link instead.", 409) : new LinkError("That link isn't there.", 404);
+      throw there ? new LinkError("A cancelled link can't be changed. Make a new link instead.", 409) : new LinkError("That link isn't there.", 404);
     }
-    await q.run("INSERT INTO music_link_events (link_id, kind, at) VALUES (?, 'extended', ?)", id, t);
-    return { id, expiresAt };
+    if (expiresAt !== null) await q.run("INSERT INTO music_link_events (link_id, kind, at) VALUES (?, 'extended', ?)", id, t);
+    if (fromName !== undefined) await q.run("INSERT INTO music_link_events (link_id, kind, at) VALUES (?, 'edited', ?)", id, t);
+    return { id, expiresAt: Number(r.expires_at), fromName: r.from_name };
   });
 }
 

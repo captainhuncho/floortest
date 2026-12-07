@@ -385,3 +385,64 @@ test("the link's address never reaches the logs", async () => {
     Object.assign(console, keep);
   }
 });
+
+test("the From name can be changed or cleared by the account holder, on a live or expired link, never a cancelled one", async () => {
+  await switches(true);
+  const a = await user();
+  const b = await user();
+  const [ta, tb] = [await token(a), await token(b)];
+  const t = await track(a, null, "Named");
+  const { secret, j } = await make(ta, { kind: "track", itemId: t.id, fromName: "Old name" });
+  const r = await routes();
+  const patch = (tok: string, body: unknown) => run(() => r.link.PATCH(owner(tok, "PATCH", "/x", body), params({ id: String(j.link.id) })));
+  const set = await patch(ta, { fromName: "  ‮evil⁦ Kofi\u0007 <script>x</script> " });
+  assert.equal(set.status, 200);
+  const shown = (await (await open(secret)).json()).from;
+  assert.equal(shown, "evil Kofi <script>x</script>", "stripped of direction and control characters, kept as plain text");
+  assert.equal((await (await open(secret)).json()).from, shown, "the recipient sees the new name");
+  assert.equal((await patch(ta, { fromName: "" })).status, 200);
+  assert.equal((await (await open(secret)).json()).from, "", "cleared");
+  assert.equal((await patch(ta, { fromName: "Back" })).status, 200);
+  assert.equal((await patch(ta, { fromName: null })).status, 200);
+  assert.equal((await (await open(secret)).json()).from, "", "null clears it too");
+  assert.equal((await patch(ta, { fromName: "x".repeat(61) })).status, 400, "too long is refused");
+  assert.equal((await patch(ta, { fromName: "Ok", plan: "pro" })).status, 400, "unknown fields are refused");
+  assert.equal((await patch(tb, { fromName: "Not mine" })).status, 404, "another person gets the same answer as not found");
+  const { q } = await import("../src/lib/db");
+  await q.run("UPDATE music_links SET expires_at = ? WHERE id = ?", Date.now() - 1000, j.link.id);
+  assert.equal((await patch(ta, { fromName: "Expired ok" })).status, 200, "an expired link can still be changed");
+  assert.ok(await q.get("SELECT 1 FROM music_link_events WHERE link_id = ? AND kind = 'edited'", j.link.id), "logged");
+  await run(() => r.link.DELETE(owner(ta, "DELETE", "/x"), params({ id: String(j.link.id) })));
+  assert.equal((await patch(ta, { fromName: "Too late" })).status, 409, "a cancelled link can't be changed");
+});
+
+test("every listen response sends its own strict policy, and the proxy doesn't replace it", async () => {
+  await switches(true);
+  const a = await user();
+  const tok = await token(a);
+  const t = await track(a, null, "Headers");
+  const { secret } = await make(tok, { kind: "track", itemId: t.id });
+  const { audio } = await (await play(secret, 1)).json();
+  const check = (res: Response, what: string) => {
+    assert.match(res.headers.get("content-security-policy") ?? "", /^default-src 'self'; frame-ancestors 'none'/, `${what}: own CSP`);
+    assert.equal(res.headers.get("x-frame-options"), "DENY", `${what}: XFO`);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", `${what}: nosniff`);
+    assert.equal(res.headers.get("set-cookie"), null, `${what}: no cookies`);
+  };
+  const ok = await open(secret);
+  assert.equal(ok.status, 200);
+  check(ok, "200");
+  const missing = await open("C".repeat(32));
+  assert.equal(missing.status, 404);
+  check(missing, "404");
+  const part = await media(audio, "bytes=0-9");
+  assert.equal(part.status, 206);
+  check(part, "206");
+  const bad = await media(audio, "bytes=5000-6000");
+  assert.equal(bad.status, 416);
+  check(bad, "416");
+  const { NextRequest } = await import("next/server");
+  const { proxy } = await import("../src/proxy");
+  assert.equal((await proxy(new NextRequest("https://floortest.app/api/listen/open", { method: "POST" }))).headers.get("content-security-policy"), null, "the proxy leaves the route's policy alone");
+  assert.match((await proxy(new NextRequest("https://floortest.app/api/listenx"))).headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/, "a look-alike path keeps the page policy");
+});
