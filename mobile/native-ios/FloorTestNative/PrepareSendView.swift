@@ -10,8 +10,6 @@ struct PrepareView: View {
     @State private var crate: CrateInfo?
     @State private var failed = false
     @State private var notice: Notice?
-    /// Play all's order, so the next track starts when one ends.
-    @State private var playOrder: [Int] = []
     @State private var sheet: PrepareSheet?
     @State private var confirmClear = false
     @State private var playedOutAsk: PlayedOutConfirm?
@@ -46,7 +44,6 @@ struct PrepareView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .refreshable { await load() }
         .task { if crate == nil { await load() } }
-        .onAppear { player.onFinish = { id in Task { await playNext(after: id) } } }
         .safeAreaInset(edge: .bottom) { if let notice { NoticeBar(notice: notice) { self.notice = nil } } }
         .sheet(item: $sheet) { item in sheetView(item) }
         .confirmationDialog("Start a new batch?", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -295,16 +292,18 @@ struct PrepareView: View {
         }
     }
 
+    /// The tapped row plays, then the crate carries on from there (Previous / Next step through it).
     private func play(_ t: CrateTrack) async {
-        playOrder = []
-        await start(t)
+        await start(tracks, at: tracks.firstIndex(where: { $0.id == t.id }) ?? 0)
     }
 
-    private func start(_ t: CrateTrack) async {
-        do {
-            let url = try await session.access { try await APIClient.shared.audioURL(trackID: t.id, token: $0) }
-            player.toggle(t.floorTrack, url: url)
-        } catch {
+    private func start(_ order: [CrateTrack], at index: Int) async {
+        let items = order.map { track in
+            PlayerItem(track: track.floorTrack) {
+                try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
+            }
+        }
+        if !(await player.play(items, at: index, origin: .prepare)) {
             notice = Notice("That track couldn't play. Try again.", error: true)
         }
     }
@@ -315,18 +314,12 @@ struct PrepareView: View {
         await playAll(shuffled: false)
     }
 
+    /// From the top (or shuffled); the player moves on as each track ends.
     private func playAll(shuffled: Bool) async {
-        let order = shuffled ? tracks.map(\.id).shuffled() : tracks.map(\.id)
-        guard let first = order.first, let t = tracks.first(where: { $0.id == first }) else { return }
-        playOrder = order
-        if player.trackID == t.id { player.stop() }
-        await start(t)
-    }
-
-    private func playNext(after id: Int) async {
-        guard let i = playOrder.firstIndex(of: id), i + 1 < playOrder.count,
-              let next = tracks.first(where: { $0.id == playOrder[i + 1] }) else { return }
-        await start(next)
+        let order = shuffled ? tracks.shuffled() : tracks
+        guard let first = order.first else { return }
+        if player.trackID == first.id { player.stop() }
+        await start(order, at: 0)
     }
 
     private func markPlayedOut(_ picked: [CrateTrack]) async {
