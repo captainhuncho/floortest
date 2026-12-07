@@ -33,7 +33,7 @@ const authorised = (h = "") => {
 };
 // Only the folders the app stores uploads in (audio, stems, artwork), no "..", no leading slash: the read-only key can
 // reach nothing else through this service.
-const validKey = (k) => typeof k === "string" && k.length < 300 && /^(audio|stems|track-art)\/[A-Za-z0-9/_.-]+$/.test(k) && !k.includes("..");
+const validKey = (k) => typeof k === "string" && k.length < 300 && /^(audio|stems|track-art|library)\/[A-Za-z0-9/_.-]+$/.test(k) && !k.includes("..");
 
 const ping = () =>
   new Promise((resolve) => {
