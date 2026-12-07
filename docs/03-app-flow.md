@@ -6,6 +6,8 @@ What happens when someone clicks, and which page comes next. Change a route or r
 ```
 floortest.app ──(no gate pass)──► /coming-soon ──password──► the page they wanted
                                      ├─ Join the waitlist ──► same glass panel (desktop) or a full screen (phones): email, name, role, link wanted ──► waitlist (Ops → Waitlist)
+Ops → Waitlist → Invite ──► "Your place in the FloorTest beta" (Site content: Waitlist invite): says someone, probably them, listed the address, and carries a "no thanks" link
+  /waitlist/no-thanks?t=… ──open──► asks first (a GET changes nothing) ──Take me off──► waitlist entry removed, unused invite revoked, address kept off the waitlist; same answer for every link (board #176)
                                      └─ Log in (top right) ──► /login (open while locked)
 beta invite email ──► /signup?invite=CODE ──► /invite/CODE ──live personal invite──► gate pass + /signup (invite shown)
                                                           └─ wrong, used, revoked, shared code, or 20 tries in 10 min ──► /coming-soon
@@ -106,6 +108,8 @@ Avatar ─► Settings (/dashboard/settings; /dashboard/account redirects) ─�
    └─ ••• ─┬─ Sign out ─► "Sign out?" ─┬─ this phone/computer ─► /signed-out
            │                          └─ Sign out everywhere (own desk) ─► password (+ code with two-step) ─► every session ended ─► /signed-out
            └─ Delete account (own desk) ─► what goes ─► "Are you sure?" (type DELETE FLOORTEST, + code with two-step; no password) ─► deleteAccount ─► switched off, restorable by signing in for UNDO_DAYS (14)
+iPhone app (native) top right ⚙ Settings ─► Sign out ─► "Are you sure?" ─┬─ Sign out ─► music stops, session ends on this iPhone ─► start screen
+                                                                       └─ Cancel ─► stays signed in
 Feedback (every desk page, phones too: the speech-bubble icon in the top bar) ─► Idea / Bug / Confusing / Love it · text ─► Send ─► ops → Feedback (with the page it came from and the window width, e.g. 390 px) · toast "Thanks. It went straight to the FloorTest team."
 5th Keep / Not for me by a person (any desk, counted from their own activity) ─► the decision saves as usual ─► a card at the top of the page (in the page, not over it), once: "How's FloorTest working for you?" (no focus taken; shortcuts and the player carry on)
    ├─ Send ─► ops → Feedback ─► not asked again

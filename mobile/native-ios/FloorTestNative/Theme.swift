@@ -9,32 +9,43 @@ extension Color {
     }
 
     /// The page.
-    static let boothBlack = token(night: 0x10110F, day: 0xFAFAF6)
+    static let boothBlack = token(night: 0x101010, day: 0xF9F9F9)
     /// Floating surfaces: sheets, menus.
-    static let boothPanel = token(night: 0x171815, day: 0xF1F3E8)
+    static let boothPanel = token(night: 0x171717, day: 0xEFEFEF)
     /// Sections, cards, rows and inputs.
-    static let boothCard = token(night: 0x1E1F1B, day: 0xFFFFFF)
+    static let boothCard = token(night: 0x1D1D1D, day: 0xFFFFFF)
     /// Raised and active items.
-    static let boothRaised = token(night: 0x2A2E24, day: 0xE6E9DA)
+    static let boothRaised = token(night: 0x292929, day: 0xE3E3E3)
     /// 1px borders and dividers.
-    static let boothLine = token(night: 0x2C2E29, day: 0xE3E6D8)
+    static let boothLine = token(night: 0x2C2C2C, day: 0xE0E0E0)
     /// Text field edges.
-    static let boothField = token(night: 0x6B6E64, day: 0x8D9184)
+    static let boothField = token(night: 0x6A6A6A, day: 0x8B8B8B)
     /// Main text: the theme's ink.
-    static let bone = token(night: 0xF1F1EB, day: 0x0D0E0B)
+    static let bone = token(night: 0xEFEFEF, day: 0x0D0D0D)
     /// Secondary text and section eyebrows.
-    static let mute = token(night: 0xA3A69B, day: 0x4C4F45)
+    static let mute = token(night: 0xA1A1A1, day: 0x4B4B4B)
     /// Meta, help text and labels.
-    static let faint = token(night: 0x94978E, day: 0x66695E)
-    /// The one light: fills stay lime in both themes.
-    static let cueLime = Color(UIColor(hex: 0xD5FF48))
-    /// Lime used as text or lines: olive by day so it stays readable.
+    static let faint = token(night: 0x939393, day: 0x646464)
+    /// Main buttons: white at night, black by day (owner, 29 Nov: shades of white and grey, no green fills).
+    static let primary = token(night: 0xEFEFEF, day: 0x0D0D0D)
+    /// The new-track banner's fill: primary by day, a dimmer white by night so it doesn't glare (owner, 4 Dec).
+    static let bannerFill = token(night: 0xC8C8C5, day: 0x0D0D0D)
+    /// Text on a primary fill.
+    static let onPrimary = token(night: 0x101010, day: 0xFFFFFF)
+    /// The only green: text links and the selected tab, olive by day so it stays readable. Never a fill.
     static let cueLimeText = token(night: 0xD5FF48, day: 0x4A6400)
-    /// Text on a lime fill.
-    static let onLime = Color(UIColor(hex: 0x10110F))
     /// Destructive actions and errors only.
     static let danger = token(night: 0xFF6B5A, day: 0xC4321F)
 }
+
+// Floor and Queue tokens (floor-queue-spec.md, decisions 3 and 4, 29 Nov).
+extension Color {
+    /// Warnings that aren't errors, such as a track past the 7-day mark.
+    static let warn = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0x8A5300) : UIColor(hex: 0xD98A2B) })
+    /// Secondary button fill by day (night keeps the card fill with its 1px line).
+    static let buttonGrey = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0xE7E7E3) : UIColor(hex: 0x2A2A28) })
+}
+
 
 private extension UIColor {
     convenience init(hex: UInt32) {
@@ -78,18 +89,25 @@ struct Eyebrow: View {
 /// Buttons: the main action is a lime fill; everything else is a bordered card. 48 pt tall, 8 pt corners.
 struct FloorButtonStyle: ButtonStyle {
     let prominent: Bool
+    /// A secondary button sitting on a card: at night it takes the raised fill and the Field edge (3:1 against the
+    /// card), so it doesn't vanish into the card's own fill. By day it is the same grey as anywhere else.
+    var onCard = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        // Secondary: the card fill with a 1px line at night, the neutral grey with no line by day (decision 3, 29 Nov).
+        let dayGrey = !prominent && scheme == .light
+        return configuration.label
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
-            .foregroundStyle(prominent ? Color.onLime : Color.bone)
-            .background(prominent ? Color.cueLime : Color.boothCard)
+            .foregroundStyle(prominent ? Color.onPrimary : Color.bone)
+            .background(prominent ? Color.primary : dayGrey ? Color.buttonGrey : onCard ? Color.boothRaised : Color.boothCard)
             .overlay {
-                if !prominent {
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothLine, lineWidth: 1)
+                if !prominent && !dayGrey {
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .stroke(onCard ? Color.boothField : Color.boothLine, lineWidth: 1)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
@@ -118,20 +136,13 @@ struct FieldBox<Field: View>: View {
     }
 }
 
-/// The crest, the name and the Beta tag, as on the website's log-in page (Logo.tsx): 28 pt crest from
-/// public/brand/crest.svg, bold name, lime-edged mono "BETA".
+/// The crest and the name, as on the website's log-in page (Logo.tsx): 28 pt crest from public/brand/crest.svg and
+/// the bold name. No Beta tag since 5 Dec (owner).
 struct Logo: View {
     var body: some View {
         HStack(spacing: 8) {
             Image("Crest").resizable().frame(width: 28, height: 28).accessibilityHidden(true)
             Text("FloorTest").font(.headline.weight(.bold)).foregroundStyle(Color.bone)
-            Text("BETA")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .tracking(1.2)
-                .foregroundStyle(Color.cueLimeText)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.cueLime.opacity(0.4), lineWidth: 1))
         }
         // Never squeezed or wrapped ("Floor-Test" at 375 pt): narrow headers fall back around it instead.
         .lineLimit(1)
@@ -139,7 +150,7 @@ struct Logo: View {
         // The mark stops growing at xxLarge so it never pushes Log in or Back off a 375 pt screen.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("FloorTest, beta")
+        .accessibilityLabel("FloorTest")
     }
 }
 
@@ -150,7 +161,7 @@ struct TickStyle: ToggleStyle {
             Button { configuration.isOn.toggle() } label: {
                 Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
                     .font(.title2)
-                    .foregroundStyle(configuration.isOn ? Color.cueLimeText : Color.mute)
+                    .foregroundStyle(configuration.isOn ? Color.bone : Color.mute)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel(configuration.isOn ? "Ticked" : "Not ticked")

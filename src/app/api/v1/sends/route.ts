@@ -1,4 +1,5 @@
 import { appUserAgreed } from "@/lib/app-auth";
+import { canSendMusic, SEND_OFF } from "@/lib/app-send";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { userByHandle } from "@/lib/desk";
 import { IntakeError, startUpload } from "@/lib/intake";
@@ -18,6 +19,8 @@ export async function GET(req: Request) {
   const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  // Closed with the rest of sending, as the website's Send page hides the history too (board #231).
+  if (!(await canSendMusic(u))) return fail(SEND_OFF, 403);
   const rows = await sentBy(u);
   return json({
     sends: rows.map((r) => ({
@@ -30,12 +33,14 @@ export async function GET(req: Request) {
 /**
  * Step 1 of sending a track from your account: { to, title, artist, genre, mix_status, release_status, ai_use, fileName, size, ... }
  * (the same fields and rules as the website). Returns { uploadId, target }: PUT the file to target.url with target.headers,
- * then call /api/v1/sends/complete. The bytes go straight to storage, never through here.
+ * then call /api/v1/sends/complete. The bytes go straight to storage, never through here. 403 when the "Send music
+ * between desks" switch doesn't cover this desk (the same answer for any link).
  */
 export async function POST(req: Request) {
   const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  if (!(await canSendMusic(u))) return fail(SEND_OFF, 403);
   const data = await body(req);
   const receiver = await userByHandle(String(data.to ?? "").trim().toLowerCase().slice(0, 30));
   if (!receiver) return fail("No one has that link.", 404);

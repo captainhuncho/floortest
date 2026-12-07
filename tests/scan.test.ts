@@ -1,11 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import fs from "node:fs";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 // @ts-expect-error -- plain JS module shipped with the scanner container
 import { scanStream } from "../scanner/clamd.mjs";
 import { scanConfigProblem, scannerHealth, scanStored, wakeScanner } from "../src/lib/scan";
+import { testDataDir } from "./test-db";
+
+// A "Bad key" answer records an incident: a throwaway database, never ./data.
+process.env.DATA_DIR = testDataDir("ft-scan-");
+delete process.env.DATABASE_URL;
 
 /** A fake clamd: reads the INSTREAM frames back into bytes, then answers like ClamAV would for those bytes. */
 function fakeClamd(answer: (bytes: Buffer) => string) {
@@ -234,4 +240,58 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
     server.closeAllConnections();
     delete process.env.SCAN_URL;
   }
+});
+
+test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once; any other 400 does not", async () => {
+  // Safety P2, 7 Dec: Projects files were refused with 400 "Bad key"; without `file` the held upload never used up its
+  // tries, so every batch woke the scanner for it again and spent the sender's daily budget. A used-up try can end in
+  // the file being deleted, so only that exact answer counts.
+  let asks = 0;
+  let answer: unknown = { error: "Bad key" };
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      asks++;
+      res.writeHead(400, { "Content-Type": "application/json" }).end(typeof answer === "string" ? answer : JSON.stringify(answer));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const r = await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] });
+    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true });
+    assert.equal(asks, 1, "asked once");
+    // The admins hear about it once, not on every refused file.
+    await scanStored("library/1/y.wav", { deadlineMs: 5_000, backoffMs: [200] });
+    const { q } = await import("../src/lib/db");
+    const rows = await q.all<{ message: string; detail: string }>("SELECT message, detail FROM incidents WHERE message LIKE 'The virus scanner refuses a storage folder%'");
+    assert.equal(rows.length, 1, "one incident for repeated Bad key answers");
+    assert.equal(rows[0].detail, "folder library/");
+    for (const other of [{ error: "Bad request" }, {}, "not json"]) {
+      answer = other;
+      assert.deepEqual(await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scanner answered 400" }, JSON.stringify(other));
+    }
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("the scanner accepts every storage key the upload paths scan", () => {
+  const src = fs.readFileSync("scanner/server.mjs", "utf8");
+  const line = /const validKey = (\(k\) => [^\n]+);/.exec(src);
+  assert.ok(line, "validKey found in scanner/server.mjs");
+  const validKey = new Function(`return ${line![1]}`)() as (k: string) => boolean;
+  // Every upload path that calls scanStored names its file `<prefix>/...` with `const key = \``; each prefix must pass.
+  const prefixes = new Set<string>();
+  for (const f of ["src/lib/intake.ts", "src/lib/library.ts", "src/lib/stems.ts"]) {
+    const code = fs.readFileSync(f, "utf8");
+    assert.match(code, /scanStored\(/, `${f} still scans`);
+    for (const m of code.matchAll(/const key = `([a-z][a-z-]*)\/\$\{/g)) prefixes.add(m[1]);
+  }
+  assert.ok(prefixes.has("audio") && prefixes.has("stems") && prefixes.has("library"), `found ${[...prefixes].join(", ")}`);
+  for (const p of prefixes) assert.ok(validKey(`${p}/12/3f2c9a1e-7b7d-4a51-9e3e-2b8f0c1d4e5a.wav`), `scanner refuses ${p}/ keys`);
+  for (const bad of ["audio/../x.wav", "folder-art/1/x.webp", "/audio/1/x.wav", ""]) assert.equal(validKey(bad), false, bad);
 });

@@ -6,7 +6,8 @@ import path from "node:path";
 export type CjkFont = "jp" | "kr" | "sc" | "tc";
 /** `ink` is where the glyphs actually draw, in the same units as the box; it can reach past the box on any side. */
 export type Layout = { body: string; width: number; height: number; lines: number; glyphs: { file: string; id: number }[]; ink: { left: number; top: number; right: number; bottom: number } };
-type LayoutOptions = { house: string; size: number; width?: number; maxLines?: number; cjk?: CjkFont };
+/** `tracking` is extra space after each glyph in px (negative tightens), `lineHeight` a multiple of the size, `centre` centres each line in the block. */
+type LayoutOptions = { house: string; size: number; width?: number; maxLines?: number; cjk?: CjkFont; tracking?: number; lineHeight?: number; centre?: boolean };
 type Run = { text: string; file: string; rtl: boolean };
 
 const FONT_DIR = path.join(process.cwd(), "src/lib/callout-card/fonts");
@@ -167,19 +168,24 @@ function endWithEllipsis(lines: string[], fits: (t: string) => boolean) {
 }
 
 function place(hb: HarfBuzz, text: string, opts: LayoutOptions, runsFor: (line: string) => Run[], size: number): Layout {
+  const tracking = opts.tracking ?? 0;
   const measure = (line: string) => runsFor(line).reduce((sum, run) => {
     const s = shape(hb, run);
-    return sum + s.glyphs.reduce((w, g) => w + g.advance, 0) * (size / s.upem);
-  }, 0);
+    return sum + s.glyphs.reduce((w, g) => w + g.advance * (size / s.upem) + tracking, 0);
+  }, 0) - tracking;
   const wrapped = opts.width ? wrapLines(text, (t) => measure(t) <= opts.width!) : [text];
   const lines = opts.maxLines && wrapped.length > opts.maxLines ? endWithEllipsis(wrapped.slice(0, opts.maxLines), (t) => !opts.width || measure(t) <= opts.width) : wrapped;
-  const lineHeight = Math.ceil(opts.size * LINE_HEIGHT);
+  const lineHeight = Math.ceil(opts.size * (opts.lineHeight ?? LINE_HEIGHT));
   const placedGlyphs: Layout["glyphs"] = [];
   let body = "";
   let widest = 1;
   const ink = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  // Centred blocks start each line where it centres in the widest one.
+  const lineWidths = lines.map((line) => measure(line));
+  const blockWidth = Math.max(1, ...lineWidths);
   lines.forEach((line, index) => {
-    let cursor = 0;
+    let cursor = opts.centre ? (blockWidth - lineWidths[index]) / 2 : 0;
+    let lastTracking = 0;
     for (const run of runsFor(line)) {
       const shaped = shape(hb, run);
       const scale = size / shaped.upem;
@@ -198,10 +204,11 @@ function place(hb: HarfBuzz, text: string, opts: LayoutOptions, runsFor: (line: 
           ink.bottom = Math.max(ink.bottom, top, top - extents.height * scale);
         }
         if (d) body += `<path transform="translate(${gx.toFixed(2)} ${gy.toFixed(2)}) scale(${scale.toFixed(5)} ${(-scale).toFixed(5)})" d="${d}"/>`;
-        cursor += g.advance * scale;
+        cursor += g.advance * scale + tracking;
+        lastTracking = tracking;
       }
     }
-    widest = Math.max(widest, cursor);
+    widest = Math.max(widest, cursor - lastTracking);
   });
   if (opts.width && widest > opts.width + TEXT_BLEED) throw new Undrawable();
   // Nothing visible (only fillers or joiners) counts as nothing to print.

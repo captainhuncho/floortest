@@ -189,3 +189,128 @@ test("the website's waitlist still refuses without the bot check and lists with 
   assert.deepEqual(await run(form(freshEmail(), { website: "filled" })), { ok: true }, "the honeypot still answers ok");
   assert.deepEqual(await run(form("nope")), { error: "Enter a valid email." });
 });
+
+// Board #186: the app may also send name, role, handle and link (Safety's nine conditions).
+const CHECK = { error: "Check your details and try again." };
+const full = (email: string) =>
+  ({ email, name: "  Ada‮M\u0007ensah⁦  ", role: "Curator / radio", handle: "AdaWaves", link: "example.com/ada", source: "admin", note: "hi", extra: "x" }) as Record<string, unknown>;
+async function entry(email: string) {
+  const { q } = await import("../src/lib/db");
+  return q.get<Record<string, unknown>>("SELECT email, name, role, link, note, handle, source, created_at, invited_at FROM waitlist WHERE email = ?", email);
+}
+
+test("the app's name, role, handle and link are stored cleaned; other keys are ignored", async () => {
+  await clearAll();
+  const email = freshEmail();
+  const r = await join(full(email));
+  assert.equal(r.status, 202);
+  const row = (await entry(email))!;
+  assert.deepEqual(
+    { name: row.name, role: row.role, handle: row.handle, link: row.link, note: row.note, source: row.source },
+    { name: "AdaMensah", role: "Curator / radio", handle: "adawaves", link: "https://example.com/ada", note: "", source: "app" },
+    "hidden characters out, handle lowercased, link as https, source and note never taken from the body",
+  );
+  const emoji = freshEmail();
+  assert.equal((await join({ email: emoji, name: "🎧".repeat(100) })).status, 202);
+  assert.equal((await entry(emoji))!.name, "🎧".repeat(100), "cut by character, so no half emoji");
+});
+
+test("a second try never changes the stored entry, byte for byte", async () => {
+  await clearAll();
+  const email = freshEmail();
+  await join(full(email));
+  const before = await entry(email);
+  assert.equal((await join({ email, name: "Someone Else", role: "DJ", handle: "other", link: "https://other.example/x" })).status, 202);
+  assert.deepEqual(await entry(email), before);
+});
+
+test("any detail that doesn't fit gets one fixed 400, before any cap, and writes nothing", async () => {
+  await clearAll();
+  // `probe` is a distinctive part of the value that must never come back; the short and non-text cases check shape only.
+  const bad: { extra: Record<string, unknown>; probe?: string }[] = [
+    { extra: { name: `zq7reflectname${"x".repeat(90)}` }, probe: "zq7reflectname" },
+    { extra: { name: 42 } },
+    { extra: { role: "Zq7reflectrole<script>" }, probe: "Zq7reflectrole" },
+    { extra: { role: ["DJ"] } },
+    { extra: { handle: "a" } },
+    { extra: { handle: "zq7reflect check" }, probe: "zq7reflect" },
+    { extra: { handle: `zq7reflecthandle${"x".repeat(20)}` }, probe: "zq7reflecthandle" },
+    { extra: { link: "javascript:zq7reflectjs()" }, probe: "zq7reflectjs" },
+    { extra: { link: "data:text/html,zq7reflectdata" }, probe: "zq7reflectdata" },
+    { extra: { link: `https://zq7reflectlong.example/${"a".repeat(200)}` }, probe: "zq7reflectlong" },
+    { extra: { link: "https://zq7user:pw@example.com" }, probe: "zq7user" },
+  ];
+  for (const { extra, probe } of bad) {
+    const email = freshEmail();
+    const r = await join({ email, ...extra });
+    assert.equal(r.status, 400, JSON.stringify(extra));
+    assert.deepEqual(r.json, CHECK, "the one fixed answer");
+    if (probe) assert.ok(!JSON.stringify(r.json).includes(probe), `never repeats the value (${probe})`);
+    assert.equal(await entry(email), undefined);
+    assert.equal(await count("app_waitlist_email", email), 0, "no cap counted");
+  }
+  for (const body of ["[]", '"x@example.test"', "{not json", "null"]) {
+    const r = await call({ body });
+    assert.equal(r.status, 400, body);
+    assert.deepEqual(r.json, CHECK, "only a JSON object is read");
+  }
+});
+
+test("a handle someone already has is listed as a wish only: nothing is reserved or changed", async () => {
+  await clearAll();
+  const { q, now } = await import("../src/lib/db");
+  const taken = `owned${n}`;
+  await q.run("INSERT INTO users (email, password_hash, name, handle, plan, kind, tz, created_at) VALUES (?, 'h', 'Owner', ?, 'free', 'dj', 'UTC', ?)", freshEmail(), taken, now());
+  const email = freshEmail();
+  const r = await join({ email, handle: taken });
+  assert.equal(r.status, 202, "same answer as any other, so it doesn't say the handle is taken");
+  assert.equal((await entry(email))!.handle, taken);
+  assert.equal(Number((await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE handle = ?", taken))!.n), 1);
+});
+
+test("the route never fetches the link and never reserves a handle", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync("src/app/api/v1/waitlist/route.ts", "utf8");
+  assert.doesNotMatch(src, /\bfetch\(/);
+  assert.doesNotMatch(src, /RESERVED_HANDLES|isProtectedHandle|FROM users/);
+  assert.doesNotMatch(src, /\.\.\.b\b|\.\.\.body/, "the body is never spread into the entry");
+});
+
+test("one list of roles: both website forms show it, and the site action and the app accept only it", async () => {
+  const fs = await import("node:fs");
+  const { WAITLIST_ROLES } = await import("../src/lib/waitlist-roles");
+  const unescape = (s: string) => s.replace(/&amp;/g, "&");
+  const form = fs.readFileSync("src/app/WaitlistForm.tsx", "utf8");
+  const formRoles = [...form.slice(form.indexOf('name="role"'), form.indexOf("</select>", form.indexOf('name="role"'))).matchAll(/<option>([^<]+)<\/option>/g)].map((m) => unescape(m[1]));
+  assert.deepEqual(formRoles, [...WAITLIST_ROLES]);
+  const dialog = fs.readFileSync("src/app/coming-soon/WaitlistDialog.tsx", "utf8");
+  const list = /const ROLES = (\[[^\]]+\])/.exec(dialog)![1];
+  assert.deepEqual(JSON.parse(list), [...WAITLIST_ROLES]);
+
+  const { q } = await import("../src/lib/db");
+  const { joinWaitlist } = await import("../src/app/waitlist/actions");
+  const site = async (email: string, role: string) => {
+    const f = new FormData();
+    f.set("email", email);
+    f.set("role", role);
+    return (await inRequest(new Map(), freshIp(), () => joinWaitlist(undefined, f))).answer;
+  };
+  const good = freshEmail();
+  const bogus = freshEmail();
+  await site(good, "Label / A&R");
+  await site(bogus, "Admin");
+  const role = async (e: string) => (await q.get<{ role: string }>("SELECT role FROM waitlist WHERE email = ?", e))!.role;
+  assert.equal(await role(good), "Label / A&R");
+  assert.equal(await role(bogus), "", "anything else is stored as no role");
+});
+
+test("the person's data copy carries their waitlist name, role and link", async () => {
+  await clearAll();
+  const email = freshEmail();
+  await join(full(email));
+  const { dataFor } = await import("../src/lib/privacy");
+  const w = (await dataFor(email)).waitlist as Record<string, unknown>;
+  assert.equal(w.name, "AdaMensah");
+  assert.equal(w.role, "Curator / radio");
+  assert.equal(w.link, "https://example.com/ada");
+});

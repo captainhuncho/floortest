@@ -1,4 +1,5 @@
 import "server-only";
+import { recordIncidentOnce } from "./incidents";
 
 /**
  * Virus check of an upload, on our own scanner (ClamAV in a small container we run: `scanner/`). The scanner reads the
@@ -96,6 +97,19 @@ export async function scanStored(key: string, timing: ScanTiming = {}): Promise<
       await r.body?.cancel().catch(() => {});
       await pause(attempt);
       continue;
+    }
+    // 400 "Bad key": the scanner won't read this key. Asking again gives the same answer, so it counts as this file
+    // failing: a held upload uses up its tries instead of waking the scanner every batch forever. Only that exact answer
+    // counts (a used-up try can end in the file being deleted); any other 400 stays a plain "unavailable".
+    if (r.status === 400) {
+      const body = (await r.json().catch(() => ({}))) as { error?: string };
+      if (body.error === "Bad key") {
+        // Should never happen: the app stored a file in a folder the scanner won't read, so every upload there is stuck.
+        const folder = `${key.split("/")[0].slice(0, 40)}/`;
+        await recordIncidentOnce("scanner_bad_key", 6 * 60 * 60_000, "upload_failed", "The virus scanner refuses a storage folder: uploads stored there can't be checked", `folder ${folder}`, "virus check", { folder });
+        return { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true };
+      }
+      return { verdict: "unavailable", error: "scanner answered 400" };
     }
     if (!r.ok) return { verdict: "unavailable", error: `scanner answered ${r.status}` };
     const body = (await r.json().catch(() => ({}))) as { clean?: boolean; signature?: string };

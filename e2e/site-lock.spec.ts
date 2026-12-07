@@ -58,6 +58,23 @@ test("site lock: signed out sees Coming soon, signed in passes, and a re-lock ke
     await comingSoon(vPage);
   });
 
+  await test.step("signed out: the waitlist 'no thanks' link opens its own page, the waitlist above it doesn't (board #176)", async () => {
+    await vPage.goto("/waitlist/no-thanks?t=not-a-real-token");
+    await expect(vPage.getByRole("heading", { name: "Take this address off the FloorTest waitlist?" })).toBeVisible();
+    await expect(soon(vPage)).toHaveCount(0);
+    await comingSoon(vPage, "/waitlist");
+  });
+
+  await test.step("signed out: account-email and newsletter unsubscribe links open their own pages, /newsletter doesn't (board #176)", async () => {
+    await vPage.goto("/unsubscribe/not-a-real-token");
+    await expect(vPage.getByRole("heading", { name: "Link not recognised" })).toBeVisible();
+    await expect(soon(vPage)).toHaveCount(0);
+    await vPage.goto("/newsletter/unsubscribe/not-a-real-token");
+    await expect(vPage.getByRole("heading", { name: "Unsubscribe from the newsletter?" })).toBeVisible();
+    await expect(soon(vPage)).toHaveCount(0);
+    await comingSoon(vPage, "/newsletter");
+  });
+
   await test.step("a wrong password is refused and the page stays locked", async () => {
     await vPage.getByLabel("Have the password?").fill("not-the-password");
     await vPage.getByRole("button", { name: "Enter" }).click();

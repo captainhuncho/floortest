@@ -1,4 +1,5 @@
 import { appUserAgreed } from "@/lib/app-auth";
+import { canSendMusic, SEND_OFF } from "@/lib/app-send";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { userByHandle } from "@/lib/desk";
 import { recordIncident } from "@/lib/incidents";
@@ -19,6 +20,8 @@ export async function POST(req: Request) {
   const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  // Checked again here, so an upload started while the switch was on can't be finished after it goes off.
+  if (!(await canSendMusic(u))) return fail(SEND_OFF, 403);
   const data = await body(req);
   const receiver = await userByHandle(String(data.to ?? "").trim().toLowerCase().slice(0, 30));
   if (!receiver) return fail("No one has that link.", 404);

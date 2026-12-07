@@ -59,7 +59,7 @@ async function forgetAddress(db: Queryable, e: string) {
 export async function dataFor(email: string) {
   const e = normalEmail(email);
   const account = await q.get<Record<string, unknown>>(
-    "SELECT id, name, handle, email, plan, created_at, email_verified_at, tz, suspended_at, suspended_reason FROM users WHERE lower(email) = ?",
+    "SELECT id, name, handle, email, plan, created_at, email_verified_at, tz, suspended_at, suspended_reason, waitlist_joined_at, waitlist_invited_at, waitlist_source FROM users WHERE lower(email) = ?",
     e,
   );
   const sent = await q.all<Record<string, unknown>>(
@@ -69,7 +69,7 @@ export async function dataFor(email: string) {
   );
   const messages = await q.all<Record<string, unknown>>("SELECT topic, message, created_at FROM contact_messages WHERE lower(email) = ? ORDER BY created_at", e);
   const emails = await q.all<Record<string, unknown>>("SELECT subject, status, created_at FROM outbox WHERE lower(to_email) = ? ORDER BY created_at", e);
-  const waitlist = await q.get<Record<string, unknown>>("SELECT email, handle, created_at, invited_at FROM waitlist WHERE lower(email) = ?", e);
+  const waitlist = await q.get<Record<string, unknown>>("SELECT email, name, role, link, handle, created_at, invited_at FROM waitlist WHERE lower(email) = ?", e);
   const reopenAlerts = await q.all<Record<string, unknown>>(
     "SELECT u.handle AS link, r.created_at, r.sent_at FROM reopen_alerts r JOIN users u ON u.id = r.user_id WHERE lower(r.email) = ? ORDER BY r.created_at",
     e,

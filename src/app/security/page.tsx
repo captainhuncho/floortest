@@ -1,7 +1,7 @@
 import { LegalPage } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 
-export const metadata = { title: "Responsible Disclosure — FloorTest" };
+export const metadata = { title: "Responsible Disclosure — FloorTest", description: "Report a security vulnerability in FloorTest and read the responsible disclosure guidelines for security research.", alternates: { canonical: "/security" } };
 
 export default function Security() {
   return (

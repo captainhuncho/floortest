@@ -190,7 +190,7 @@ struct WaitlistView: View {
             }
             Button { Task { await flow.send() } } label: {
                 HStack(spacing: 8) {
-                    if flow.working { ProgressView().tint(Color.onLime) }
+                    if flow.working { ProgressView().tint(Color.onPrimary) }
                     Text(flow.working ? "Sending…" : "Request an invite")
                 }
             }
@@ -207,7 +207,7 @@ struct WaitlistView: View {
 
     private func finished(_ words: String) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            Image(systemName: "checkmark.circle").font(.largeTitle).foregroundStyle(Color.cueLimeText)
+            Image(systemName: "checkmark.circle").font(.largeTitle).foregroundStyle(Color.bone)
                 .accessibilityHidden(true)
             Text(WaitlistEntry.doneTitle).font(.headline28).foregroundStyle(Color.bone)
                 .accessibilityAddTraits(.isHeader)

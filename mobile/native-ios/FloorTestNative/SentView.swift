@@ -10,17 +10,19 @@ struct SentView: View {
     var body: some View {
         List {
             if let sends {
+                // The counts line heads the rows' own section, so the list adds no section gap above it.
                 Section {
-                    Text(Receipt.counts(sends)).font(.footnote).foregroundStyle(Color.faint)
-                        .listRowBackground(Color.boothBlack)
-                }
-                if sends.isEmpty {
-                    EmptySent().listRowBackground(Color.boothBlack)
-                } else {
-                    ForEach(sends) { s in
-                        NavigationLink(value: s) { SentRow(send: s) }
-                            .listRowBackground(Color.boothCard)
+                    if sends.isEmpty {
+                        EmptySent().listRowBackground(Color.boothBlack)
+                    } else {
+                        ForEach(sends) { s in
+                            NavigationLink(value: s) { SentRow(send: s) }
+                                .listRowBackground(Color.boothCard)
+                                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                        }
                     }
+                } header: {
+                    Text(Receipt.counts(sends)).font(.footnote).foregroundStyle(Color.faint).textCase(nil)
                 }
             } else if failed {
                 VStack(alignment: .leading, spacing: 12) {
@@ -112,8 +114,8 @@ struct StepDot: View {
     let lit: Bool
     var body: some View {
         Circle()
-            .fill(lit ? Color.cueLimeText : Color.clear)
-            .overlay(Circle().stroke(lit ? Color.cueLimeText : Color.boothField, lineWidth: 1.5))
+            .fill(lit ? Color.bone : Color.clear)
+            .overlay(Circle().stroke(lit ? Color.bone : Color.boothField, lineWidth: 1.5))
             .frame(width: 8, height: 8)
             .accessibilityHidden(true)
     }

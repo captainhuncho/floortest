@@ -12,6 +12,7 @@ import { headers } from "next/headers";
 import "./globals.css";
 import { env, isPreview } from "@/lib/env";
 import { isOpsHost, OPS_SITE } from "@/lib/consent";
+import { PUBLIC_DESCRIPTION } from "@/lib/seo";
 
 /** Zoom is never locked (WCAG 1.4.4). iOS Safari's zoom-on-focus is avoided by 16px fields on touch screens instead (globals.css).
  *  viewportFit cover: without it iOS reports every env(safe-area-inset-*) as 0 and the notch and home-bar paddings do nothing. */
@@ -20,7 +21,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export const metadata: Metadata = {
   metadataBase: new URL(env.appUrl),
   title: "FloorTest — the receiving desk for new music",
-  description: "One receiving link for every callout, and it never changes. Senders upload the original. FloorTest tells them what happens next.",
+  description: PUBLIC_DESCRIPTION,
   openGraph: { siteName: "FloorTest", type: "website" },
   twitter: { card: "summary_large_image" },
 };

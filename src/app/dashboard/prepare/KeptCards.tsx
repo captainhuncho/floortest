@@ -21,7 +21,7 @@ export async function crateExtras(userId: number, rows: Row[]): Promise<CrateExt
   const [status, found] = await Promise.all([
     playedOutStatus(userId, ids),
     q.all<{ id: number; sender_id: number; collection_id: number | null; art_key: string | null }>(
-      `SELECT t.id, t.sender_id, t.collection_id, c.art_key FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id
+      `SELECT t.id, t.sender_id, t.collection_id, c.art_key FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
        WHERE t.user_id = ? AND t.id IN (${ids.map(() => "?").join(",")})`,
       userId,
       ...ids,

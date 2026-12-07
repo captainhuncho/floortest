@@ -122,7 +122,8 @@ test("a slow read times out and keeps the site locked", async () => {
     g.forgetGateLock();
     const t = Date.now();
     assert.ok(await g.gateLock());
-    assert.ok(Date.now() - t < g.LOCK_READ_TIMEOUT_MS + 1_000, "gives up after the timeout");
+    // No good read yet (a new server): it waits the longer first-read timeout, then stays locked.
+    assert.ok(Date.now() - t < g.LOCK_COLD_READ_TIMEOUT_MS + 1_000, "gives up after the timeout");
   } finally {
     q.get = real;
     console.error = quiet;
@@ -146,6 +147,153 @@ test("a database waking from sleep (a 3 s read) still answers, so an open site i
     q.get = real;
     g.forgetGateLock();
     await flip(true);
+  }
+});
+
+test("a database slow to wake (a 7 s read) on a server with no good read yet still answers: open, not locked", async () => {
+  // 7 Dec: three "keeping the site locked" timeouts at 10:12 UTC and one at 10:51, each a new server meeting a database
+  // that took over 6 s to wake. With no earlier read to fall back on, visitors got the coming-soon page while it was off.
+  const g = await gate();
+  await flip(false);
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  try {
+    q.get = ((...args: Parameters<typeof real>) => new Promise((r) => setTimeout(() => r(real(...args)), 7_000))) as typeof q.get;
+    g.forgetGateLock();
+    assert.equal(await g.gateLock(), null, "open once the database answers");
+  } finally {
+    q.get = real;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
+test("the longer timeout is only for a read with no recent good read behind it, and is capped", async () => {
+  const g = await gate();
+  assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS > g.LOCK_READ_TIMEOUT_MS);
+  assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS <= 15_000, "a cap, so a request never waits long on the gate");
+  g.forgetGateLock();
+  assert.equal(g.lockReadTimeout(), g.LOCK_COLD_READ_TIMEOUT_MS, "no good read yet: the longer wait");
+  await g.gateLock();
+  assert.equal(g.lockReadTimeout(), g.LOCK_READ_TIMEOUT_MS, "after a good read: the normal wait (a failure falls back to that read)");
+  g.forgetGateLock();
+});
+
+test("requests arriving together on a new server share one slow first read", async () => {
+  const g = await gate();
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  try {
+    q.get = ((...args: Parameters<typeof real>) => new Promise((r) => setTimeout(() => r(real(...args)), 1_000))) as typeof q.get;
+    g.forgetGateLock();
+    const before = g.lockReads();
+    await Promise.all([g.gateLock(), g.gateLock(), shownComingSoon(), shownComingSoon()]);
+    assert.equal(g.lockReads() - before, 1, "one database read for all four");
+  } finally {
+    q.get = real;
+    g.forgetGateLock();
+  }
+});
+
+test("a read left over from before the server was paused isn't joined, so an open site isn't shown as locked", async () => {
+  // 6 Dec: production logged "site_lock read timed out" 26 ms into requests. A refresh started in an earlier request
+  // hung while Vercel froze the idle server; on wake its 6 s timer had already passed, and the next request joined it.
+  const g = await gate();
+  await flip(false);
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const realNow = Date.now;
+  const quiet = console.error;
+  let skew = 0;
+  try {
+    Date.now = () => realNow() + skew;
+    console.error = () => {};
+    g.forgetGateLock();
+    assert.equal(await g.gateLock(), null, "a good read: open");
+    // Past the cache window but inside the cap: the answer comes from the good read, and a refresh starts behind it.
+    skew += g.LOCK_CACHE_MS + 1_000;
+    q.get = (() => new Promise(() => {})) as typeof q.get;
+    assert.equal(await g.gateLock(), null, "still open, refresh running behind");
+    // The server is paused with that refresh hanging, and wakes after the cap has passed.
+    skew += g.LOCK_LAST_GOOD_MS + 10_000;
+    q.get = real;
+    const t = realNow();
+    assert.equal(await g.gateLock(), null, "a fresh read answers: still open");
+    assert.ok(realNow() - t < 2_000, "didn't wait on the hung read");
+  } finally {
+    Date.now = realNow;
+    q.get = real;
+    console.error = quiet;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
+test("a read that fails long after its timeout (frozen server) still locks its caller, but isn't remembered", async () => {
+  // 7 Dec, after #931: two "keeping the site locked" timeouts 46 ms into /api/health requests. A read from an earlier page
+  // request was frozen with its server; on wake its timer fired at once. Its caller stays locked (fail closed), but the
+  // failure isn't cached, so the next request reads the switch again instead of meeting a false lock for 1.5 s.
+  const g = await gate();
+  await flip(false);
+  const good = (await g.gatePass()) ?? g.gateToken("lock-test-only");
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const realNow = Date.now;
+  const quietError = console.error;
+  const quietInfo = console.info;
+  const info: string[] = [];
+  let skew = 0;
+  try {
+    Date.now = () => realNow() + skew;
+    console.error = () => {};
+    console.info = (...a: unknown[]) => void info.push(a.map(String).join(" "));
+    g.forgetGateLock();
+    const frozenBefore = g.lockFrozenReads();
+    // The read fails after the server slept well past its timeout.
+    q.get = (async () => {
+      skew += g.LOCK_COLD_READ_TIMEOUT_MS + 5_000;
+      throw new Error("site_lock read timed out");
+    }) as typeof q.get;
+    assert.ok(await g.gateLock(), "the frozen read's caller is locked, though the switch is off: never opens the gate");
+    assert.equal(await g.hasGatePass(good), false, "and no pass gets through on it");
+    assert.equal(g.lockFrozenReads() - frozenBefore, 2, "each frozen read is counted");
+    assert.ok(info.some((l) => /\[site-gate\].*frozen/.test(l)), "and logged on its own info line");
+    // Next request: the failure wasn't cached, so it reads the switch again at once.
+    q.get = real;
+    const before = g.lockReads();
+    assert.equal(await g.gateLock(), null, "a fresh read answers: open");
+    assert.equal(g.lockReads() - before, 1, "it read the switch instead of reusing a remembered failure");
+  } finally {
+    Date.now = realNow;
+    q.get = real;
+    console.error = quietError;
+    console.info = quietInfo;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
+test("a read that fails on time (database down) is still remembered for LOCK_FAIL_CACHE_MS", async () => {
+  const g = await gate();
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const quiet = console.error;
+  try {
+    q.get = (async () => {
+      throw new Error("database down");
+    }) as typeof q.get;
+    console.error = () => {};
+    g.forgetGateLock();
+    const frozenBefore = g.lockFrozenReads();
+    assert.ok(await g.gateLock(), "locked");
+    const before = g.lockReads();
+    assert.ok(await g.gateLock(), "still locked");
+    assert.equal(g.lockReads(), before, "no second read inside the failure window: an outage can't cause a stampede");
+    assert.equal(g.lockFrozenReads(), frozenBefore, "not counted as frozen");
+  } finally {
+    q.get = real;
+    console.error = quiet;
+    g.forgetGateLock();
   }
 });
 
@@ -201,4 +349,79 @@ test("every gate caller asks site-gate, and nothing reads SITE_PASSWORD on its o
   assert.deepEqual(readers, ["src/lib/site-gate.ts"]);
   const raw = sources("src").filter((f) => !f.endsWith("lib/site-gate.ts") && /gatePassword\(\)|gateToken\(/.test(fs.readFileSync(f, "utf8")));
   assert.deepEqual(raw, [], "callers use gateLock / gatePass / passFor, which include the switch");
+});
+
+/** True when the proxy shows a signed-out visitor the coming-soon page at this address, with the lock on. */
+async function gatedAt(path: string) {
+  const { proxy } = await import("../src/proxy");
+  const res = await proxy(new NextRequest(`${SITE}${path}`));
+  return /\/coming-soon/.test(res.headers.get("x-middleware-rewrite") ?? "");
+}
+
+test("the waitlist 'no thanks' page opens while locked, and nothing beside or above it does (board #176)", async () => {
+  const g = await gate();
+  await flip(true);
+  g.forgetGateLock();
+  assert.equal(await gatedAt("/dashboard"), true, "the lock is on");
+  for (const open of ["/waitlist/no-thanks", "/waitlist/no-thanks/", "/waitlist/no-thanks?t=abc.def"]) assert.equal(await gatedAt(open), false, `${open} opens`);
+  for (const shut of ["/waitlist", "/waitlist/", "/waitlist/no-thanksx", "/waitlist/no", "/waitlist/no-thanks/%2e%2e/%2e%2e/dashboard", "/waitlist/no-thanks/../../dashboard", "//waitlist/no-thanks", "/waitlist/no-thanks.", "/waitlist/no-thanks%2F"])
+    assert.equal(await gatedAt(shut), true, `${shut} stays locked`);
+  // An encoded slash isn't a dot segment: the path stays under the page, and no route lives under it (next test), so it
+  // reaches no gated page.
+  const { proxy } = await import("../src/proxy");
+  const res = await proxy(new NextRequest(`${SITE}/waitlist/no-thanks/..%2Fdashboard`));
+  assert.ok(!/\/dashboard/.test(res.headers.get("x-middleware-rewrite") ?? ""), "never rewritten to the desk");
+  assert.equal(new NextRequest(`${SITE}/waitlist/no-thanks/..%2Fdashboard`).nextUrl.pathname.startsWith("/waitlist/no-thanks/"), true);
+  g.forgetGateLock();
+});
+
+test("account-email and newsletter unsubscribe links open while locked, and nothing beside or above them does (board #176)", async () => {
+  const g = await gate();
+  await flip(true);
+  g.forgetGateLock();
+  assert.equal(await gatedAt("/dashboard"), true, "the lock is on");
+  for (const open of ["/unsubscribe/abc.def", "/unsubscribe/abc.def/", "/unsubscribe/abc.def?done=1", "/newsletter/unsubscribe/abc", "/newsletter/unsubscribe/abc/"])
+    assert.equal(await gatedAt(open), false, `${open} opens`);
+  for (const shut of [
+    "/unsubscribex/abc",
+    "/unsubscribe.",
+    "/unsubscribe%2Fabc",
+    "//unsubscribe/abc",
+    "/unsubscribe/%2e%2e/dashboard",
+    "/unsubscribe/../dashboard",
+    "/newsletter",
+    "/newsletter/",
+    "/newsletter/unsubscribex",
+    "/newsletter/confirm/abc",
+    "/newsletter/unsubscribe/%2e%2e/%2e%2e/dashboard",
+    "/newsletter/unsubscribe/../../dashboard",
+    "//newsletter/unsubscribe/abc",
+  ])
+    assert.equal(await gatedAt(shut), true, `${shut} stays locked`);
+  // A one-part name such as /unsubscribex is a receiving link, open whatever the gate says; /unsubscribe and /newsletter
+  // themselves are reserved names, so they never are.
+  const { proxy, receivingLinkPath } = await import("../src/proxy");
+  assert.equal(receivingLinkPath("/unsubscribex"), true);
+  for (const reserved of ["/unsubscribe", "/newsletter", "/waitlist"]) assert.equal(receivingLinkPath(reserved), false, `${reserved} is reserved`);
+  for (const enc of ["/unsubscribe/..%2Fadmin", "/newsletter/unsubscribe/..%2F..%2Fadmin"]) {
+    const res = await proxy(new NextRequest(`${SITE}${enc}`));
+    assert.ok(!/\/admin/.test(res.headers.get("x-middleware-rewrite") ?? ""), `${enc} is never rewritten to admin`);
+  }
+  g.forgetGateLock();
+});
+
+test("the email-link open paths are exactly these three: a fourth needs its own review", () => {
+  const src = fs.readFileSync("src/proxy.ts", "utf8");
+  const m = /^const GATE_OPEN = (\[[^\]]*\]);$/m.exec(src);
+  assert.ok(m, "GATE_OPEN is one literal line");
+  const list: string[] = JSON.parse(m[1]);
+  const base = ["/coming-soon", "/login", "/forgot", "/reset", "/restore", "/signed-out", "/c", "/join", "/manifest.webmanifest", "/invite", "/.well-known", "/sent", "/receipt"];
+  assert.deepEqual(list.filter((p) => !base.includes(p)), ["/waitlist/no-thanks", "/unsubscribe", "/newsletter/unsubscribe"]);
+  assert.deepEqual(list.slice(0, base.length), base, "the older entries are unchanged");
+});
+
+test("only the asking pages and their actions live under the email-link paths: anything new there would be public while locked", () => {
+  assert.deepEqual(sources("src/app/waitlist/no-thanks").sort(), ["src/app/waitlist/no-thanks/actions.ts", "src/app/waitlist/no-thanks/page.tsx"]);
+  assert.deepEqual(sources("src/app/unsubscribe").sort(), ["src/app/unsubscribe/[token]/page.tsx"]);
+  assert.deepEqual(sources("src/app/newsletter/unsubscribe").sort(), ["src/app/newsletter/unsubscribe/[token]/actions.ts", "src/app/newsletter/unsubscribe/[token]/page.tsx"]);
 });
