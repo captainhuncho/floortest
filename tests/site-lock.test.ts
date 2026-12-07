@@ -229,6 +229,74 @@ test("a read left over from before the server was paused isn't joined, so an ope
   }
 });
 
+test("a read that fails long after its timeout (frozen server) still locks its caller, but isn't remembered", async () => {
+  // 7 Dec, after #931: two "keeping the site locked" timeouts 46 ms into /api/health requests. A read from an earlier page
+  // request was frozen with its server; on wake its timer fired at once. Its caller stays locked (fail closed), but the
+  // failure isn't cached, so the next request reads the switch again instead of meeting a false lock for 1.5 s.
+  const g = await gate();
+  await flip(false);
+  const good = (await g.gatePass()) ?? g.gateToken("lock-test-only");
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const realNow = Date.now;
+  const quietError = console.error;
+  const quietInfo = console.info;
+  const info: string[] = [];
+  let skew = 0;
+  try {
+    Date.now = () => realNow() + skew;
+    console.error = () => {};
+    console.info = (...a: unknown[]) => void info.push(a.map(String).join(" "));
+    g.forgetGateLock();
+    const frozenBefore = g.lockFrozenReads();
+    // The read fails after the server slept well past its timeout.
+    q.get = (async () => {
+      skew += g.LOCK_COLD_READ_TIMEOUT_MS + 5_000;
+      throw new Error("site_lock read timed out");
+    }) as typeof q.get;
+    assert.ok(await g.gateLock(), "the frozen read's caller is locked, though the switch is off: never opens the gate");
+    assert.equal(await g.hasGatePass(good), false, "and no pass gets through on it");
+    assert.equal(g.lockFrozenReads() - frozenBefore, 2, "each frozen read is counted");
+    assert.ok(info.some((l) => /\[site-gate\].*frozen/.test(l)), "and logged on its own info line");
+    // Next request: the failure wasn't cached, so it reads the switch again at once.
+    q.get = real;
+    const before = g.lockReads();
+    assert.equal(await g.gateLock(), null, "a fresh read answers: open");
+    assert.equal(g.lockReads() - before, 1, "it read the switch instead of reusing a remembered failure");
+  } finally {
+    Date.now = realNow;
+    q.get = real;
+    console.error = quietError;
+    console.info = quietInfo;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
+test("a read that fails on time (database down) is still remembered for LOCK_FAIL_CACHE_MS", async () => {
+  const g = await gate();
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const quiet = console.error;
+  try {
+    q.get = (async () => {
+      throw new Error("database down");
+    }) as typeof q.get;
+    console.error = () => {};
+    g.forgetGateLock();
+    const frozenBefore = g.lockFrozenReads();
+    assert.ok(await g.gateLock(), "locked");
+    const before = g.lockReads();
+    assert.ok(await g.gateLock(), "still locked");
+    assert.equal(g.lockReads(), before, "no second read inside the failure window: an outage can't cause a stampede");
+    assert.equal(g.lockFrozenReads(), frozenBefore, "not counted as frozen");
+  } finally {
+    q.get = real;
+    console.error = quiet;
+    g.forgetGateLock();
+  }
+});
+
 test("the proxy reads the switch at most once per cache window", async () => {
   const g = await gate();
   const { q } = await import("../src/lib/db");
