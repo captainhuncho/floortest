@@ -233,7 +233,7 @@ Every account gets its own library for its own tracks, kept until deleted, with 
 1. **Store and listen** (built on `backend/my-music`, not live): `/dashboard/projects`, upload, play, rename, delete; projects (folders, built like collections: create, rename, delete, upload into one, move a track to another); a track the desk added to a collection itself moves to Projects from its review page (owner, 13 Nov: own uploads only, never a sender's).
 1b. Move all existing owner uploads in one go: **built** (owner's yes 13 Nov; Move all to Projects on the Projects page, `moveAllOwnToProjects`). A collection's Add tracks now uploads to Projects: **built**. 1b is done.
 Later: a project's cover photo (today its initials).
-2. Private share link for a track.
+2. Private share link for a track: **server built** (board #398, branch `backend/send-links`, behind the `music_links` switch, off): the account holder makes a listen link for a track, project or project folder (1, 7, 14 or 30 days, listen only unless they allow downloads), lists, extends and cancels them; recipients open, play and (if allowed) download without an account; `music_links_paused` stops every link at once. Next: the recipient page and the web send sheet. Owner items: the 3-day play-record and 90-day link retention, the privacy-policy line, opening `/listen` past the site gate.
 3. Send a track to a receiver (behind `send_music`).
 4. Featured on the public page (needs terms first).
 Owner items: the allowance per plan (finance panel), the privacy-policy line on own uploads, terms before phase 4.
