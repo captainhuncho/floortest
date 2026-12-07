@@ -331,3 +331,54 @@ test("a Projects copy is never counted or named as the owner's send: bell, searc
   assert.equal((await sentBy(owner)).length, 0, "not in the owner's Sent");
   assert.equal(await ownCollectionTrackCount(me), 0, "Move all can't copy it back into Projects");
 });
+
+test("blank-drawing letters and symbol look-alikes can't sneak the reserved name past the check", async () => {
+  const { isReservedSenderName } = await import("../src/lib/submission");
+  const label = "From your projects";
+  for (const blank of ["ㅤ", "ᅟ", "ᅠ", "ﾠ", "⠀"]) {
+    for (let i = 0; i <= label.length; i++) {
+      const name = label.slice(0, i) + blank + label.slice(i);
+      assert.equal(isReservedSenderName(name), true, `blank U+${blank.codePointAt(0)!.toString(16)} at ${i}`);
+    }
+    assert.equal(isReservedSenderName(label.replaceAll(" ", blank)), true, `blank U+${blank.codePointAt(0)!.toString(16)} for the spaces`);
+  }
+  for (const name of ["From your project$", "From your projec+s", "From your proje(ts", "From your proje<ts", "Fr0m y0ur pr0jects!", "From your proje#ts", "From your pro*ects", "@From your projects"]) {
+    assert.equal(isReservedSenderName(name), true, name);
+  }
+  for (const name of ["Ama $ Kofi", "DJ K!d", "Projects + friends", "From your ears to mine"]) assert.equal(isReservedSenderName(name), false, name);
+});
+
+test("a copy that doesn't match its source's fingerprint is refused and its file goes", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { addProjectTrack } = await import("../src/lib/project-track-actions");
+  const a = await desk();
+  const lt = await libraryTrack(a, "Changed Source");
+  const key = (await q.get<{ file_key: string }>("SELECT file_key FROM library_tracks WHERE id = ?", lt))!.file_key;
+  await q.run("INSERT INTO file_digests (file_key, sha256, size, checked_at, status) VALUES (?, ?, 2048, ?, 'ok')", key, "0".repeat(64), now());
+  const me = { id: a, actor_id: a, role: "owner", plan: "pro" } as never;
+  const r = await addProjectTrack(me, lt, "review");
+  assert.equal(r.ok, false);
+  assert.equal(!r.ok && r.status, 409);
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM tracks WHERE user_id = ? AND project_track_id = ?", a, lt))!.n, 0, "nothing on the desk");
+  assert.ok(await q.get("SELECT 1 FROM storage_deletions WHERE reason = 'project track copy didn''t match'"), "the copy is queued for deletion");
+
+  const { createHash } = await import("node:crypto");
+  const good = await libraryTrack(a, "Same Source");
+  const gkey = (await q.get<{ file_key: string }>("SELECT file_key FROM library_tracks WHERE id = ?", good))!.file_key;
+  await q.run("INSERT INTO file_digests (file_key, sha256, size, checked_at, status) VALUES (?, ?, 2048, ?, 'ok')", gkey, createHash("sha256").update(new Uint8Array(2048).fill(7)).digest("hex"), now());
+  assert.ok((await addProjectTrack(me, good, "review")).ok, "a matching copy goes through");
+});
+
+test("verifying an outsider-made sender row for the owner's email takes the owner's name and drops the links", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { addProjectTrack } = await import("../src/lib/project-track-actions");
+  const a = await desk();
+  const owner = (await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", a))!;
+  await q.run("INSERT INTO senders (user_id, email, name, created_at, links) VALUES (?, ?, 'Totally The Owner', ?, '[\"https://example.test/x\"]')", a, owner.email, now());
+  const me = { id: a, actor_id: a, role: "owner", plan: "pro" } as never;
+  assert.ok((await addProjectTrack(me, await libraryTrack(a, "Verify Row"), "review")).ok);
+  const row = (await q.get<{ name: string; links: string; verified_at: number | null }>("SELECT name, links, verified_at FROM senders WHERE user_id = ? AND email = ?", a, owner.email))!;
+  assert.equal(row.name, owner.name);
+  assert.equal(row.links, "[]");
+  assert.ok(row.verified_at);
+});

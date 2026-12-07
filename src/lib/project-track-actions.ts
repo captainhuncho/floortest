@@ -8,7 +8,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { asPerson, logEvent, now, q, type User } from "./db";
 import { queueDeletion } from "./deletion-core";
-import { quarantined, recordStoredDigest } from "./file-digests";
+import { digestStored, quarantined, recordStoredDigest } from "./file-digests";
 import { storage } from "./storage";
 
 export type AddTarget = "review" | "prepare";
@@ -62,6 +62,15 @@ export async function addProjectTrack(desk: User, libraryTrackId: number, to: Ad
     await queueDeletion(q, [key], "project track held during copy", now());
     return { ok: false, error: "That track is held for a check and can't be added right now.", status: 409 };
   }
+  // The copy must be the same file the source was fingerprinted as, or a changed source would come out as a clean copy.
+  const source = await q.get<{ sha256: string }>("SELECT sha256 FROM file_digests WHERE file_key = ?", t.file_key);
+  if (source) {
+    const copied = await digestStored(store, key).catch(() => null);
+    if (copied?.sha256 !== source.sha256) {
+      await queueDeletion(q, [key], "project track copy didn't match", now());
+      return { ok: false, error: "That track is held for a check and can't be added right now.", status: 409 };
+    }
+  }
   let added: { id: number; already: boolean };
   try {
     added = await q.tx(async (db) => {
@@ -79,7 +88,10 @@ export async function addProjectTrack(desk: User, libraryTrackId: number, to: Ad
       const sender = await db.get<{ id: number }>(
         `INSERT INTO senders (user_id, email, name, created_at, account_id, verified_at, links) VALUES (?,?,?,?,?,?, '[]')
          ON CONFLICT (user_id, email) DO UPDATE SET account_id = COALESCE(senders.account_id, excluded.account_id),
-           verified_at = COALESCE(senders.verified_at, excluded.verified_at)
+           verified_at = COALESCE(senders.verified_at, excluded.verified_at),
+           -- Verifying a row someone made on the public form: the owner's own name, not the one typed there (as intake).
+           name = CASE WHEN senders.verified_at IS NULL AND excluded.verified_at IS NOT NULL THEN excluded.name ELSE senders.name END,
+           links = CASE WHEN senders.verified_at IS NULL AND excluded.verified_at IS NOT NULL THEN '[]' ELSE senders.links END
          RETURNING id`,
         desk.id,
         owner.email,
@@ -118,8 +130,8 @@ export async function addProjectTrack(desk: User, libraryTrackId: number, to: Ad
       return { id, already: false };
     });
   } catch (e) {
-    // Nothing was saved: the copy just made goes too.
-    await queueDeletion(q, [key], "project track add failed", now());
+    // Nothing was saved: the copy just made goes too. A failure here mustn't hide the first one.
+    await queueDeletion(q, [key], "project track add failed", now()).catch((d) => console.error("[project-track-actions] queueing the copy for deletion failed", d));
     throw e;
   }
   if (added.already) {
