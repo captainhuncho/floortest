@@ -237,15 +237,17 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
   }
 });
 
-test("a 400 from the scanner (it refused the request, e.g. a key it won't read) counts as this file failing, asked once", async () => {
+test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once; any other 400 does not", async () => {
   // Safety P2, 7 Dec: Projects files were refused with 400 "Bad key"; without `file` the held upload never used up its
-  // tries, so every batch woke the scanner for it again and spent the sender's daily budget.
+  // tries, so every batch woke the scanner for it again and spent the sender's daily budget. A used-up try can end in
+  // the file being deleted, so only that exact answer counts.
   let asks = 0;
+  let answer: unknown = { error: "Bad key" };
   const server = http.createServer((req, res) => {
     req.resume();
     req.on("end", () => {
       asks++;
-      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Bad key" }));
+      res.writeHead(400, { "Content-Type": "application/json" }).end(typeof answer === "string" ? answer : JSON.stringify(answer));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -253,8 +255,12 @@ test("a 400 from the scanner (it refused the request, e.g. a key it won't read) 
   process.env.SCAN_SECRET = "s".repeat(40);
   try {
     const r = await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] });
-    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400", file: true });
+    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true });
     assert.equal(asks, 1, "asked once");
+    for (const other of [{ error: "Bad request" }, {}, "not json"]) {
+      answer = other;
+      assert.deepEqual(await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scanner answered 400" }, JSON.stringify(other));
+    }
   } finally {
     server.close();
     server.closeAllConnections();
