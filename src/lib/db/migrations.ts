@@ -2632,6 +2632,7 @@ create table if not exists music_link_plays (
   at bigint not null
 );
 create index if not exists music_link_plays_at on music_link_plays(at);
+create index if not exists music_link_plays_link on music_link_plays(link_id);
 alter table music_link_plays enable row level security;`,
   },
 ];
