@@ -25,12 +25,16 @@ are placeholders (`scan.example.com`, `<server>`).
     body over 2000 bytes; 503 `Busy` when `SCAN_CONCURRENCY` scans (default 3) are already running, so the app waits,
     asks again and then holds the upload.
   - Anything else 404; a missing or wrong secret 401.
-- **Hold and rescan, never clean.** When a file can't be checked (ClamAV or YARA-X errors, times out or is down, or
-  the file can't be read) the service answers exactly what the Cloudflare scanner answers: 502
-  `{ "error": "Scan failed", "reason": "…" }`. The app then accepts the upload, holds it sealed and rescans it in the
-  next batch (every 15 minutes); receivers see nothing until it passes. A failure is never answered "clean", and only a
-  real detection is "infected". If the whole service is down, Caddy's own 502 (no JSON) makes the app wait, retry and
-  then hold the upload the same way.
+- **Hold and rescan, never clean; engine down = 503, no tries used.** The app accepts the upload, holds it sealed and
+  rescans it later; receivers see nothing until it passes. A failure is never answered "clean", and only a real
+  detection is "infected".
+  - **Engine down** (clamd or YARA-X unreachable, down, timing out or failing to run): 503
+    `{ "error": "Scanner unavailable", "reason": "…" }`. The app waits, asks again, then holds the upload as "scanner
+    down" without using up any of its tries, so a long outage never ends in a refused upload. The whole service or
+    server being down looks the same to the app (Caddy's own 502 with no JSON, or no answer).
+  - **This file can't be checked** (it can't be read from the bucket, or clamd itself answers an error for this file):
+    502 `{ "error": "Scan failed", "reason": "…" }`, exactly as the Cloudflare scanner answers. The app holds it and
+    counts one try; after 3 the sender is told to export the track again.
 - **clamd** (Ubuntu's `clamav-daemon`) on its local socket only, group `clamav`, mode 660. Never a TCP port.
 - **freshclam** (Ubuntu's `clamav-freshclam` service) updates the signatures and tells clamd to reload. No cron job,
   no curl or wget.
@@ -304,7 +308,7 @@ sudo systemctl start floortest-scanner-check@eicar.service && journalctl -u floo
 ```
 
 4. Run the gate again (EICAR, a clean real track, hold and rescan with `YARA_TIMEOUT_MS=1` to force a timeout, Sam
-   on the test link), then the owner's yes. A YARA-X error or timeout is "hold and rescan, never clean", like ClamAV.
+   on the test link), then the owner's yes. A YARA-X error or timeout is "hold and rescan, never clean": 503, no tries used, like ClamAV being down.
    To turn it off at once: `YARA_ENABLED=0` and restart.
 
 ## Day to day

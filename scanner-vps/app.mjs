@@ -14,9 +14,11 @@ import { runYara } from "./yara.mjs";
  *   GET  /health  secret; 200 { clamd: true } or 503 { clamd: false }
  *   POST /wake    secret; 202 { waking: true }. Nothing to wake on this server; kept so the held-uploads job works as is.
  *   POST /scan    secret; { key } -> 200 { clean: true } or { clean: false, signature }, 400 Bad key, 413 Too large,
- *                 502 { error: "Scan failed", reason } when the file can't be read or checked by either engine (an
- *                 error, a timeout, clamd down): the app's "couldn't scan" answer, so it holds the upload sealed and
- *                 rescans it later. A failure is never answered "clean"; only a real detection is { clean: false }.
+ *                 503 { error: "Scanner unavailable", reason } when clamd or YARA-X is unreachable, down, times out or
+ *                 fails to run: the app waits, asks again, then holds the upload sealed without using up its tries.
+ *                 502 { error: "Scan failed", reason } when this file can't be checked (unreadable in the bucket, or
+ *                 clamd answers an error for it): the app holds it and counts a try, as with the Cloudflare scanner.
+ *                 A failure is never answered "clean"; only a real detection is { clean: false }.
  *                 503 { error: "Busy" } when maxScans are already running: the app waits, asks again, then holds.
  * Anything else is 404; a missing or wrong secret is 401.
  *
@@ -85,6 +87,7 @@ export function createHandler({ secret, getObject, clamd, yara = null, maxScans 
       log.error(JSON.stringify({ at: new Date().toISOString(), error: e instanceof Error ? e.message : String(e) }));
       // The error's type only (e.g. AccessDenied, NoSuchKey, YaraTimeout; a socket error reads "Error", as on the Cloudflare scanner): enough to fix a setting, nothing secret.
       const reason = (e && (e.Code || e.name || e.code)) || "Error";
+      if (e && e.engine) return send(res, 503, { error: "Scanner unavailable", reason: String(reason).slice(0, 60) });
       return send(res, 502, { error: "Scan failed", reason: String(reason).slice(0, 60) });
     }
   };

@@ -3,8 +3,8 @@ import { execFile } from "node:child_process";
 /**
  * The optional second check after ClamAV: YARA-X's command-line tool (`yr scan <rules> <file>`) on the original uploaded
  * bytes, copied unchanged to a private temporary file. It prints one line per matching rule ("<rule> <file>") and nothing
- * for a clean file. An error or a timeout throws, and the service answers 502 "Scan failed", exactly as for a ClamAV
- * failure: the app holds the upload sealed and rescans it later (hold and rescan, never clean).
+ * for a clean file. An error or a timeout throws an engine error, and the service answers 503 like clamd being down: the
+ * app holds the upload sealed and rescans it later without using up its tries (hold and rescan, never clean).
  */
 export function runYara(file, { bin = "yr", rules, timeoutMs = 60_000 }) {
   return new Promise((resolve, reject) => {
@@ -12,6 +12,7 @@ export function runYara(file, { bin = "yr", rules, timeoutMs = 60_000 }) {
       if (err) {
         const e = new Error(err.killed ? "yara timed out" : "yara failed");
         e.name = err.killed ? "YaraTimeout" : "YaraError";
+        e.engine = true;
         return reject(e);
       }
       const matched = String(stdout)

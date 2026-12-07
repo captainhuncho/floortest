@@ -30,6 +30,7 @@ function fakeClamd(socketPath: string) {
           const len = buf.readUInt32BE(at);
           if (len === 0) {
             const text = Buffer.concat(body).toString("latin1");
+            if (text.includes("SIZELIMIT")) return void sock.end("INSTREAM size limit exceeded. ERROR\0");
             return void sock.end(text.includes(EICAR) ? "stream: Eicar-Test-Signature FOUND\0" : "stream: OK\0");
           }
           if (at + 4 + len > buf.length) return;
@@ -63,6 +64,7 @@ const files: Record<string, Buffer> = {
   "audio/1/clean.wav": Buffer.alloc(3 << 20, 1),
   "audio/1/eicar.wav": Buffer.from(EICAR),
   "stems/1/trick.wav": Buffer.from("RIFF....TRIGGER"),
+  "audio/1/odd.wav": Buffer.from("RIFF....SIZELIMIT"),
 };
 async function getObject(key: string) {
   if (!files[key]) throw Object.assign(new Error("The specified key does not exist."), { name: "NoSuchKey" });
@@ -72,11 +74,11 @@ async function getObject(key: string) {
 }
 const quiet = { log: () => {}, error: () => {} };
 
-async function start(opts: { clamd?: string; yara?: { rules: string; timeoutMs?: number } | null } = {}) {
+async function start(opts: { clamd?: string; clamdTimeoutMs?: number; yara?: { rules: string; timeoutMs?: number } | null } = {}) {
   const handler = createHandler({
     secret: SECRET,
     getObject,
-    clamd: { socketPath: opts.clamd ?? clamdUp },
+    clamd: { socketPath: opts.clamd ?? clamdUp, timeoutMs: opts.clamdTimeoutMs },
     yara: opts.yara ? { bin: yr, ...opts.yara } : null,
     log: quiet,
   });
@@ -155,39 +157,41 @@ test("YARA-X on: a rule match is infected with a YARA signature; off, the same f
   assert.deepEqual(await (await scan(off, "stems/1/trick.wav")).json(), { clean: true });
 });
 
-// The app's "couldn't scan" answer (src/lib/scan.ts): 502 { error: "Scan failed", reason }. The app holds the upload
-// sealed and rescans it later. A failure must never come back as clean, nor as infected.
-const expectHold = async (r: Response, reason: string) => {
-  assert.equal(r.status, 502);
+// Hold and rescan, never clean (src/lib/scan.ts). Engine down (clamd or YARA-X unreachable, down, timing out, failing
+// to run) is 503: the app waits, asks again, then holds the upload without using up its tries. A failure about this file
+// (unreadable, or clamd answers an error for it) is 502 "Scan failed": held, one try counted, as on the Cloudflare scanner.
+const expectFailure = async (r: Response, status: 502 | 503, reason: string) => {
+  assert.equal(r.status, status);
   assert.equal(r.headers.get("content-type"), "application/json");
   const body = await r.json();
-  assert.deepEqual(body, { error: "Scan failed", reason });
-  assert.equal("clean" in body, false);
+  assert.deepEqual(body, { error: status === 503 ? "Scanner unavailable" : "Scan failed", reason });
+  assert.equal("clean" in body, false, "a failure is never clean or infected");
 };
 
-test("hold and rescan, never clean: clamd down", async () => {
+test("engine down = 503, no tries used: clamd unreachable", async () => {
   const base = await start({ clamd: join(dir, "nothing.sock") });
-  await expectHold(await scan(base, "audio/1/clean.wav"), "Error");
+  await expectFailure(await scan(base, "audio/1/clean.wav"), 503, "Error");
 });
 
-test("hold and rescan, never clean: the file can't be read", async () => {
-  const base = await start();
-  await expectHold(await scan(base, "audio/1/missing.wav"), "NoSuchKey");
-});
-
-test("hold and rescan, never clean: YARA-X times out or errors", async () => {
-  const slow = await start({ yara: { rules: join(dir, "rules-sleep"), timeoutMs: 300 } });
-  await expectHold(await scan(slow, "audio/1/clean.wav"), "YaraTimeout");
-  const broken = await start({ yara: { rules: join(dir, "rules-fail") } });
-  await expectHold(await scan(broken, "audio/1/clean.wav"), "YaraError");
-});
-
-test("hold and rescan, never clean: clamd times out", async () => {
+test("engine down = 503, no tries used: clamd times out", async () => {
   const silent = join(dir, "silent.sock");
   const server = net.createServer(() => {}).listen(silent);
   after(() => server.close());
-  const { scanStream } = await import("../scanner-vps/clamd.mjs");
-  await assert.rejects(scanStream([Buffer.from("x")], { socketPath: silent, timeoutMs: 200 }), /clamd timed out/);
+  const base = await start({ clamd: silent, clamdTimeoutMs: 200 });
+  await expectFailure(await scan(base, "audio/1/clean.wav"), 503, "Error");
+});
+
+test("engine down = 503, no tries used: YARA-X times out or fails to run", async () => {
+  const slow = await start({ yara: { rules: join(dir, "rules-sleep"), timeoutMs: 300 } });
+  await expectFailure(await scan(slow, "audio/1/clean.wav"), 503, "YaraTimeout");
+  const broken = await start({ yara: { rules: join(dir, "rules-fail") } });
+  await expectFailure(await scan(broken, "audio/1/clean.wav"), 503, "YaraError");
+});
+
+test("a failure about this file stays 502 Scan failed: unreadable, or clamd answers an error for it", async () => {
+  const base = await start();
+  await expectFailure(await scan(base, "audio/1/missing.wav"), 502, "NoSuchKey");
+  await expectFailure(await scan(base, "audio/1/odd.wav"), 502, "Error");
 });
 
 test("a body that isn't JSON is 400 Bad key, not a scanner failure", async () => {
