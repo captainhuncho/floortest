@@ -99,7 +99,7 @@ struct MainTabView<Floor: View>: View {
     }
 
     private var miniShown: Bool {
-        MiniPlayerRules.isShown(.init(trackID: player.trackID, keyboardUp: keyboardUp, onQueueTab: tab == .queue,
+        MiniPlayerRules.isShown(.init(trackID: player.trackID, libraryTrackID: player.libraryTrackID, keyboardUp: keyboardUp, onQueueTab: tab == .queue,
                                       queueTopID: queueTopID, expandedOpen: expandedOpen))
     }
 

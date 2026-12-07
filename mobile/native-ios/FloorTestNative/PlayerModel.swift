@@ -142,6 +142,8 @@ enum MiniPlayerRules {
 
     struct Context: Equatable {
         var trackID: Int?
+        /// A project (library) track: it plays in its own slot, so `trackID` is nil while it plays.
+        var libraryTrackID: Int?
         var keyboardUp = false
         var onQueueTab = false
         var queueTopID: Int?
@@ -149,8 +151,9 @@ enum MiniPlayerRules {
     }
 
     static func isShown(_ c: Context) -> Bool {
-        guard c.trackID != nil, !c.keyboardUp, !c.expandedOpen else { return false }
-        if hideOnQueueTopCard, c.onQueueTab, c.queueTopID == c.trackID { return false }
+        guard c.trackID != nil || c.libraryTrackID != nil, !c.keyboardUp, !c.expandedOpen else { return false }
+        // Only a received track can be the Queue's top card; a library id is a different track.
+        if hideOnQueueTopCard, c.onQueueTab, let id = c.trackID, c.queueTopID == id { return false }
         return true
     }
 
