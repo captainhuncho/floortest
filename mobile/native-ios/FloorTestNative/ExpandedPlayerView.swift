@@ -60,8 +60,13 @@ struct ExpandedPlayerView: View {
             .frame(width: column)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.boothBlack.ignoresSafeArea())
-        .clipShape(RoundedRectangle(cornerRadius: dragY > 0 && !reduceMotion ? 22 : 0, style: .continuous))
+        // The fill reaches under the home bar and status bar; top corners round only while dragging.
+        .background {
+            // RoundedRectangle, not UnevenRoundedRectangle (iOS 16.4+): the bottom corners sit off screen anyway.
+            RoundedRectangle(cornerRadius: dragY > 0 && !reduceMotion ? 22 : 0, style: .continuous)
+                .fill(Color.boothBlack)
+                .ignoresSafeArea()
+        }
         .offset(y: reduceMotion ? 0 : dragY)
         .opacity(reduceMotion ? 1 - min(dragY / 400, 0.6) : 1)
         .accessibilityAddTraits(.isModal)
