@@ -37,6 +37,13 @@ type LockRead = { on: boolean; gen: string };
  */
 export const LOCK_CACHE_MS = 5_000;
 export const LOCK_READ_TIMEOUT_MS = 6_000;
+/**
+ * The wait for a read with no recent good read behind it (a new server, or one idle past LOCK_LAST_GOOD_MS), where a
+ * failure locks the site: a database waking from sleep took over 6 s on 7 Dec, and visitors got the coming-soon page
+ * while the lock was off. Still fails closed; capped so a request never waits long on the gate. With a recent good
+ * read a failure falls back to it, so those reads keep the normal wait.
+ */
+export const LOCK_COLD_READ_TIMEOUT_MS = 12_000;
 /** A failed read is remembered this long, so an outage costs one wait at a time, not one per request. */
 export const LOCK_FAIL_CACHE_MS = 1_500;
 /**
@@ -54,7 +61,7 @@ type LockMemory = {
   cached: { read: LockRead; at: number; ok: boolean } | null;
   lastGood: { read: LockRead; at: number } | null;
   /** One read at a time, shared by every request that arrives while it runs; `at` is when it started. */
-  inflight: { epoch: number; at: number; read: Promise<LockRead> } | null;
+  inflight: { epoch: number; at: number; timeout: number; read: Promise<LockRead> } | null;
   /** Bumped by forgetGateLock(): a read that started before a flip never caches the old state. */
   epoch: number;
   /** How many times the switch was read from the database (tests check reads are shared and failures cached). */
@@ -81,16 +88,21 @@ async function readSwitch(): Promise<LockRead> {
   return row ? { on: !!Number(row.on), gen: String(row.updated_at) } : { on: true, gen: "" };
 }
 
-async function readWithTimeout(): Promise<LockRead> {
+async function readWithTimeout(timeout: number): Promise<LockRead> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       readSwitch(),
-      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("site_lock read timed out")), LOCK_READ_TIMEOUT_MS))),
+      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("site_lock read timed out")), timeout))),
     ]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** How long the next read of the switch may take: longer when a failure would lock the site (no recent good read). */
+export function lockReadTimeout(now = Date.now()) {
+  return mem.lastGood && now - mem.lastGood.at < LOCK_LAST_GOOD_MS ? LOCK_READ_TIMEOUT_MS : LOCK_COLD_READ_TIMEOUT_MS;
 }
 
 function lockState(): Promise<LockRead> {
@@ -113,11 +125,12 @@ function freshRead(): Promise<LockRead> {
   // A read older than its own timeout began before this server was paused between requests (Vercel freezes idle
   // instances, timers included). Its timer fires the moment the server wakes, so joining it failed at once and showed
   // visitors the lock while it was off (6 Dec: errors 26 ms into the request). Start a fresh read instead.
-  if (mem.inflight && mem.inflight.epoch === mem.epoch && started - mem.inflight.at < LOCK_READ_TIMEOUT_MS) return mem.inflight.read;
+  if (mem.inflight && mem.inflight.epoch === mem.epoch && started - mem.inflight.at < mem.inflight.timeout) return mem.inflight.read;
   const mine = mem.epoch;
+  const timeout = lockReadTimeout(started);
   // Only the read in charge writes the memory: one dropped as above, or by forgetGateLock(), settles quietly.
   const current = () => mine === mem.epoch && mem.inflight?.read === read;
-  const read: Promise<LockRead> = readWithTimeout().then(
+  const read: Promise<LockRead> = readWithTimeout(timeout).then(
     (r) => {
       if (current()) {
         mem.cached = { read: r, at: Date.now(), ok: true };
@@ -135,7 +148,7 @@ function freshRead(): Promise<LockRead> {
       return r;
     },
   );
-  mem.inflight = { epoch: mine, at: started, read };
+  mem.inflight = { epoch: mine, at: started, timeout, read };
   void read.finally(() => {
     if (mem.inflight?.read === read) mem.inflight = null;
   });
