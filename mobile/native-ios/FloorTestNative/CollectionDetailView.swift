@@ -122,6 +122,8 @@ struct ProjectDetailView: View {
     @State private var saved: ProjectSummary?
     @State private var renaming = false
     @State private var draftName = ""
+    @State private var savingName = false
+    @State private var renameProblem: String?
     @State private var organiseProblem: String?
     private var current: ProjectSummary { saved ?? project }
     /// From GET /api/v1/projects `canCreate`: the owner or an A&R / Admin may change project covers.
@@ -188,14 +190,14 @@ struct ProjectDetailView: View {
             if canOrganise {
                 // Tap the name to rename it (owner, 6 Dec).
                 ToolbarItem(placement: .principal) {
-                    Button { draftName = current.name; renaming = true } label: {
+                    Button { startRename() } label: {
                         Text(current.name).font(.headline).foregroundStyle(Color.bone).lineLimit(1)
                     }
                     .accessibilityHint("Renames the project")
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button { draftName = current.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
+                        Button { startRename() } label: { Label("Rename", systemImage: "pencil") }
                         Menu {
                             Picker("Folder", selection: Binding(get: { current.folderId }, set: { id in Task { await move(to: id) } })) {
                                 Text("No folder").tag(Int?.none)
@@ -203,16 +205,20 @@ struct ProjectDetailView: View {
                             }
                         } label: { Label("Move to folder", systemImage: "folder") }
                     } label: {
-                        Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                        MoreButtonLabel()
                     }
                     .accessibilityLabel("Project options")
                 }
             }
         }
-        .alert("Rename project", isPresented: $renaming) {
-            TextField("Project name", text: $draftName)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { Task { await rename() } }
+        .ftDialog(isPresented: $renaming) {
+            FTDialogCard(title: "Rename project", primaryTitle: "Save",
+                         primaryEnabled: NewCollectionName.valid(draftName) != nil, busy: savingName,
+                         problem: renameProblem, onPrimary: { Task { await rename() } },
+                         onCancel: { withoutSlide { renaming = false } }) {
+                FTDialogField(placeholder: "Project name", text: $draftName,
+                              maxLength: NewCollectionName.maxLength) { Task { await rename() } }
+            }
         }
         // A project's art is only ever its own cover (the server builds none from tracks), so Remove shows with it.
         .modifier(CoverEditing(kind: .project, id: project.id, canEdit: canEditCover, canRemove: art != nil,
@@ -239,9 +245,20 @@ struct ProjectDetailView: View {
         .accessibilityHint(isPlaying ? "Pauses this track" : "Starts this track")
     }
 
+    private func startRename() {
+        draftName = current.name
+        renameProblem = nil
+        withoutSlide { renaming = true }
+    }
+
+    /// Stays open while saving; closes on success, shows the server's words in the pop-up if it says no.
     private func rename() async {
-        guard let clean = NewCollectionName.valid(draftName), clean != current.name else { return }
+        guard !savingName, let clean = NewCollectionName.valid(draftName) else { return }
+        guard clean != current.name else { withoutSlide { renaming = false }; return }
+        savingName = true
+        defer { savingName = false }
         await save(ProjectChange(name: clean))
+        if let organiseProblem { renameProblem = organiseProblem } else { withoutSlide { renaming = false } }
     }
 
     private func move(to folder: Int?) async {

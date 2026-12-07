@@ -29,6 +29,7 @@ struct CollectionsView: View {
     @State private var calloutAbilities = NewCalloutSheet.CalloutAbilities()
     /// The create sheet open from + Add or an empty tab.
     @State private var making: CollectionsAddItem?
+    @State private var makingFolder = false
 
     var body: some View {
         GeometryReader { geo in
@@ -74,6 +75,15 @@ struct CollectionsView: View {
         .navigationDestination(for: ProjectFolder.self) { folder in
             ProjectFolderView(folder: folder, projects: projects?.projects(in: folder) ?? [])
         }
+        .ftDialog(isPresented: $makingFolder) {
+            NewFolderDialog {
+                withoutSlide { makingFolder = false }
+                tab = .projects
+                Task { await load() }
+            } onCancel: {
+                withoutSlide { makingFolder = false }
+            }
+        }
         .sheet(item: $making) { item in
             if item == .callout {
                 NewCalloutSheet(abilities: calloutAbilities) {
@@ -81,13 +91,6 @@ struct CollectionsView: View {
                     tab = .callouts
                     Task { await load() }
                 }
-            } else if item == .folder {
-                NewFolderSheet {
-                    making = nil
-                    tab = .projects
-                    Task { await load() }
-                }
-                .presentationDetents([.medium])
             } else {
                 NewProjectSheet(existing: projects?.projects.map(\.name) ?? []) {
                     making = nil
@@ -258,7 +261,11 @@ struct CollectionsView: View {
 
     /// Callout and Project open the app's own sheet; Import isn't offered until its route exists.
     private func add(_ item: CollectionsAddItem) {
-        if item == .importAudio { openWebsite() } else { making = item }
+        switch item {
+        case .importAudio: openWebsite()
+        case .folder: withoutSlide { makingFolder = true }
+        default: making = item
+        }
     }
 
     // MARK: Loading and playing
@@ -779,48 +786,22 @@ struct ProjectFolderView: View {
     }
 }
 
-/// A new project folder. The name is needed; the server's own words show if it says no.
-private struct NewFolderSheet: View {
+/// A new project folder, as an [untitled]-style pop-up. The name is needed; the server's own words show if it says no.
+private struct NewFolderDialog: View {
     let onMade: () -> Void
+    let onCancel: () -> Void
     @EnvironmentObject var session: SessionStore
-    @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var saving = false
     @State private var problem: String?
-    @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Folder name, e.g. Sunday sets", text: $name)
-                        .font(.body)
-                        .focused($focused)
-                        .submitLabel(.done)
-                        .onSubmit { Task { await save() } }
-                        .onChange(of: name) { new in
-                            if new.count > NewCollectionName.maxLength { name = String(new.prefix(NewCollectionName.maxLength)) }
-                        }
-                } footer: {
-                    Text("Move projects in from each project's page.")
-                }
-                if let problem {
-                    Text(problem).foregroundStyle(Color.danger)
-                }
-            }
-            .navigationTitle("New folder")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if saving { ProgressView() } else {
-                        Button("Create") { Task { await save() } }
-                            .disabled(NewCollectionName.valid(name) == nil)
-                    }
-                }
-            }
+        FTDialogCard(title: "New folder", message: "Move projects in from each project's page.",
+                     primaryTitle: "Create folder", primaryEnabled: NewCollectionName.valid(name) != nil,
+                     busy: saving, problem: problem, onPrimary: { Task { await save() } }, onCancel: onCancel) {
+            FTDialogField(placeholder: "Folder name, e.g. Sunday sets", text: $name,
+                          maxLength: NewCollectionName.maxLength) { Task { await save() } }
         }
-        .onAppear { focused = true }
     }
 
     private func save() async {
