@@ -150,6 +150,7 @@ final class SessionStore: ObservableObject {
 
     func signOut() async {
         isSignedIn = false
+        QueueArtLoader.clear()
         termsNeeded = false
         welcomeBack = nil
         greetAfterTerms = false
@@ -163,6 +164,7 @@ final class SessionStore: ObservableObject {
     private func sync() async {
         isSignedIn = await core.isSignedIn
         if !isSignedIn {
+            QueueArtLoader.clear()
             termsNeeded = false
             welcomeBack = nil
             greetAfterTerms = false
