@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The mini player (spec 5): art, title and artist, play or pause, and a thin progress line. On iOS 26.1+ it sits in
-/// the system's bottom accessory over the tab bar (decision 2A), with no background of its own; earlier it draws the
+/// the system's bottom accessory over the tab bar (decision 2A), filled solid so page text never shows through; earlier it draws the
 /// same floating capsule itself, just above the tab bar, so it sits where Apple Music's does on every iOS version. Tapping or swiping up on the row opens the full player when there is one (`open`).
 struct MiniPlayerView: View {
     @EnvironmentObject var player: PlayerStore
-    /// True inside the iOS 26 accessory, which supplies the capsule; otherwise the view draws its own.
+    /// True inside the iOS 26 accessory, which supplies the capsule's edge; otherwise the view draws its own.
     var inAccessory = false
     var open: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -25,11 +25,14 @@ struct MiniPlayerView: View {
             }
             .frame(maxHeight: typeSize >= .accessibility1 ? 72 : nil)
             .background {
-                if !inAccessory {
-                    Capsule(style: .continuous)
-                        .fill(Color.boothPanel)
-                        .overlay { Capsule(style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1) }
-                }
+                // Solid in the iOS 26 accessory too: the system glass alone lets page text show through the title.
+                Capsule(style: .continuous)
+                    .fill(Color.boothPanel)
+                    .overlay {
+                        if !inAccessory {
+                            Capsule(style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1)
+                        }
+                    }
             }
             .padding(.horizontal, inAccessory ? 0 : 12)
             .padding(.bottom, inAccessory ? 0 : 8)
