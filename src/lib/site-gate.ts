@@ -54,6 +54,13 @@ export const LOCK_FAIL_CACHE_MS = 1_500;
  * read, and if that fails the site is locked and no pass is good.
  */
 export const LOCK_LAST_GOOD_MS = 30_000;
+/**
+ * A read that fails this much later than its own timeout was frozen with its server (Vercel pauses idle instances,
+ * timers included): its timer fired the moment the next request woke the server (7 Dec: 46 ms into /api/health). Its
+ * caller still gets the lock, but the failure isn't remembered, so the next request reads the switch again. A read
+ * that fails on time (a database that is down) is remembered as before, so an outage can't cause a stampede of reads.
+ */
+export const LOCK_FROZEN_SLACK_MS = 2_000;
 /** A generation no pass is ever made for: used when the switch can't be read, so the site stays locked for everyone. */
 const UNREADABLE = "unreadable";
 
@@ -66,6 +73,8 @@ type LockMemory = {
   epoch: number;
   /** How many times the switch was read from the database (tests check reads are shared and failures cached). */
   reads: number;
+  /** How many reads failed after a freeze (LOCK_FROZEN_SLACK_MS); kept so they stay visible. */
+  frozen: number;
 };
 /**
  * Kept on globalThis, not in this module: the proxy loads its own copy of this file, and a flip in the admin action's
@@ -78,8 +87,10 @@ const mem: LockMemory = ((globalThis as typeof globalThis & { __floortestGateLoc
   inflight: null,
   epoch: 0,
   reads: 0,
+  frozen: 0,
 });
 export const lockReads = () => mem.reads;
+export const lockFrozenReads = () => mem.frozen;
 
 async function readSwitch(): Promise<LockRead> {
   mem.reads++;
@@ -141,7 +152,11 @@ function freshRead(): Promise<LockRead> {
     (e) => {
       const recent = mem.lastGood && Date.now() - mem.lastGood.at < LOCK_LAST_GOOD_MS ? mem.lastGood.read : null;
       const r = recent ?? { on: true, gen: UNREADABLE };
-      if (current()) {
+      if (current() && Date.now() - started > timeout + LOCK_FROZEN_SLACK_MS) {
+        // Frozen with the server: this caller still gets the fail-closed answer above, but nothing is remembered.
+        mem.frozen++;
+        console.info(`[site-gate] a site_lock read was frozen with the server (${Date.now() - started} ms, timeout ${timeout} ms): not remembered as a failure (frozen reads: ${mem.frozen})`);
+      } else if (current()) {
         console.error(`[site-gate] couldn't read site_lock, ${recent ? "using the last good read" : "keeping the site locked"}`, e);
         mem.cached = { read: r, at: Date.now(), ok: false };
       }
