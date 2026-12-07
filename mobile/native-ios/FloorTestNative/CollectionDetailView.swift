@@ -100,8 +100,9 @@ struct CollectionDetailView: View {
     /// The tapped track plays, with the rest of the collection before and after it for Previous / Next.
     private func play(_ t: CollectionDetail.Track) async {
         let list = tracks ?? [t]
+        let cover = changedCover ?? summary.covers?.first
         let items = list.map { track in
-            PlayerItem(track: track.floorTrack) {
+            PlayerItem(track: track.floorTrack.showingCover(cover)) {
                 try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
             }
         }
@@ -291,7 +292,7 @@ struct ProjectDetailView: View {
     private func play(_ t: ProjectTrack) async {
         let list = tracks ?? [t]
         let items = list.map { track in
-            PlayerItem(track: track.floorTrack, library: true) {
+            PlayerItem(track: track.floorTrack.showingCover(art), library: true) {
                 try await session.access { try await APIClient.shared.projectAudioURL(trackID: track.id, token: $0) }
             }
         }
