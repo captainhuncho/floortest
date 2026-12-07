@@ -178,7 +178,7 @@ final class SessionStore: ObservableObject {
 /// Until the Keychain has been read: the iOS launch screen's crest, same size and place, so the hand-over is seamless.
 /// Then the crest gives one soft spring pop and the name rises in under it (owner, 7 Dec: bigger logo, with an
 /// animation). It doesn't spin: the crest is lit from one side and its light would turn with it. With Reduce Motion
-/// the name only fades in.
+/// the crest and name show still, with no hold.
 struct LaunchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var playing = false
@@ -203,13 +203,10 @@ struct LaunchView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.boothBlack.ignoresSafeArea())
             .task {
-                guard !reduceMotion else {
-                    withAnimation(.easeOut(duration: 0.3)) { playing = true }
-                    return
-                }
+                guard !reduceMotion else { playing = true; return }
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) { popped = true }
-                try? await Task.sleep(nanoseconds: 180_000_000)
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { popped = false; playing = true }
+                try? await Task.sleep(nanoseconds: 160_000_000)
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { popped = false; playing = true }
             }
     }
 }
@@ -219,9 +216,11 @@ enum LaunchIntro {
     static let crest = CGSize(width: 140, height: 146)
     static let ringCentre = UnitPoint(x: 73.0 / 140.0, y: 80.0 / 146.0)
 
-    /// How long the opening shows at least: the pop plus a beat, shorter with Reduce Motion.
+    /// How long the opening shows at least on a cold start: just the pop (App speed: well under a second). None with
+    /// Reduce Motion. It runs alongside reading the Keychain, so a slower read never adds to it.
     static func hold() async {
-        let seconds = UIAccessibility.isReduceMotionEnabled ? 0.4 : 0.9
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let seconds = 0.6
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 }
