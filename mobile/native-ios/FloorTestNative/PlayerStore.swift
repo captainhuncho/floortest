@@ -61,9 +61,9 @@ final class PlayerStore: ObservableObject {
     #endif
 
     init() {
-        let audio = AVAudioSession.sharedInstance()
-        try? audio.setCategory(.playback, mode: .default)
-        try? audio.setActive(true)
+        // Only the category at launch: the session goes active on the first play (resume), so opening the app never
+        // stops music another app is playing (board #154).
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         configureRemoteCommands()
         configureAudioInterruptions()
         configureRouteChanges()
@@ -183,6 +183,8 @@ final class PlayerStore: ObservableObject {
         artTask?.cancel()
         artTask = nil
         tearDownPlayer()
+        // Closing the player hands the sound back, so music another app was playing can carry on.
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         items = []
         source = nil
         current = nil

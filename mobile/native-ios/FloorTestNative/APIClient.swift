@@ -1675,6 +1675,18 @@ struct WaitlistForm: Encodable, Equatable, Sendable {
     }
 }
 
+/// Back by swiping in from the left edge, as iOS pages do (board #201): only a mostly sideways drag that starts at the
+/// edge counts, so scrolling, text selection and the fields' own gestures are left alone.
+enum EdgeSwipe {
+    static let edge: Double = 24
+    static let minDistance: Double = 80
+    static let maxDrift: Double = 60
+
+    static func isBack(startX: Double, dx: Double, dy: Double) -> Bool {
+        startX < edge && dx > minDistance && abs(dy) < maxDrift
+    }
+}
+
 /// The share card's two shapes (Jessy's spec #345): Story is the default and is remembered.
 enum CardFormat: String, CaseIterable, Sendable { case story, square }
 

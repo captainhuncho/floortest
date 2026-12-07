@@ -36,7 +36,12 @@ async function fillFirstSend(page: Page, title: string, email: string) {
   await page.goto("/kitkeys");
   await page.getByLabel("Choose WAV or MP3 files").setInputFiles({ name: `Tick - ${title}.wav`, mimeType: "audio/wav", buffer: wav(4) });
   await expect(page.getByText(/WAV · \d+:\d+/)).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
+  // Board #101: a fill before the form settles once left "Tick DownTick Down"; fill again until the box holds the title.
+  const titleBox = page.getByRole("textbox", { name: "Title", exact: true });
+  await expect(async () => {
+    await titleBox.fill(title);
+    await expect(titleBox).toHaveValue(title, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await page.getByLabel("Artist").fill("First Sender");
   const genre = page.getByRole("combobox", { name: "Genre" });
   if (await genre.count()) await genre.selectOption({ index: 1 });

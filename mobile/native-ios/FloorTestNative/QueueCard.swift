@@ -204,7 +204,44 @@ enum QueueArtLoader {
     static let maxBytes = 5_000_000
     private static let session = APIClient.uncachedSession()
 
+    /// Pictures already fetched while the app runs, kept in memory only and never written to the phone: the art is
+    /// private. Every screen and the lock screen read through here, so a picture fetched once shows at once everywhere.
+    private static let cache: NSCache<NSURL, NSData> = {
+        let cache = NSCache<NSURL, NSData>()
+        cache.totalCostLimit = 40_000_000
+        return cache
+    }()
+    private static let inFlight = InFlight()
+
     static func data(from url: URL, token: String) async throws -> Data {
+        if let hit = cache.object(forKey: url as NSURL) { return hit as Data }
+        let data = try await inFlight.run(url) { try await fetch(url, token: token) }
+        cache.setObject(data as NSData, forKey: url as NSURL, cost: data.count)
+        return data
+    }
+
+    /// A sign-in that ends takes its pictures with it, so the next person on this phone never sees them.
+    static func clear() { cache.removeAllObjects() }
+
+    /// Fetches `paths` into the memory cache as the app opens, four at a time. A picture that fails is skipped; its
+    /// screen asks again when it shows.
+    static func warm(_ paths: [String], session: SessionStore) async {
+        let urls = paths.compactMap { APIClient.shared.artURL($0) }
+        await withTaskGroup(of: Void.self) { group in
+            let first = min(4, urls.count)
+            for url in urls.prefix(first) {
+                group.addTask { _ = try? await session.access { try await data(from: url, token: $0) } }
+            }
+            var next = first
+            while await group.next() != nil, next < urls.count {
+                let url = urls[next]
+                next += 1
+                group.addTask { _ = try? await session.access { try await data(from: url, token: $0) } }
+            }
+        }
+    }
+
+    private static func fetch(_ url: URL, token: String) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -224,6 +261,19 @@ enum QueueArtLoader {
         let factor = side * scale / max(min(width, height), 1)
         guard factor > 0, factor < 1 else { return image }
         return image.preparingThumbnail(of: CGSize(width: width * factor, height: height * factor)) ?? image
+    }
+
+    /// One download per picture at a time: a second ask for the same link waits for the first.
+    private actor InFlight {
+        private var tasks: [URL: Task<Data, Error>] = [:]
+
+        func run(_ url: URL, _ work: @escaping @Sendable () async throws -> Data) async throws -> Data {
+            if let running = tasks[url] { return try await running.value }
+            let task = Task { try await work() }
+            tasks[url] = task
+            defer { tasks[url] = nil }
+            return try await task.value
+        }
     }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {

@@ -28,6 +28,10 @@ struct SignInView: View {
                 form
             }
         }
+        // The left-edge swipe does what the screen's own Back does (board #201).
+        .edgeSwipeBack {
+            if session.confirmSent != nil { leaveConfirm() } else if session.needsCode { leaveCode() } else { onBack?() }
+        }
         .onChange(of: session.confirmSent) { sent in
             guard let sent else { return }
             var form = SignUpForm()

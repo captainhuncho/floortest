@@ -2575,5 +2575,65 @@ update users u set waitlist_joined_at = w.created_at, waitlist_invited_at = w.in
 alter table tracks validate constraint tracks_collection_same_desk;
 alter table events validate constraint events_sender_same_desk;
 alter table held_replies validate constraint held_replies_sender_same_desk;`,
+  },  {
+    // Sending music from Projects (board #398; Safety design clear, 7 Dec): a link the account holder makes for one track,
+    // project or project folder. Only a hash of the link is kept. The tracks it covered at the start are listed, so it can
+    // only shrink. Owner-only rules (not teammates). Plays are logged without addresses and deleted after a few days.
+    id: "0165_music_links",
+    sql: `create table if not exists music_links (
+  id bigint generated always as identity primary key,
+  id_hash text not null unique,
+  user_id bigint not null default ft_person_id() references users(id) on delete cascade,
+  kind text not null check (kind in ('track', 'project', 'folder')),
+  item_id bigint not null,
+  from_name text not null default '' check (char_length(from_name) <= 60),
+  message text not null default '' check (char_length(message) <= 280),
+  allow_download boolean not null default false,
+  created_at bigint not null,
+  expires_at bigint not null,
+  revoked_at bigint,
+  opens integer not null default 0,
+  plays integer not null default 0,
+  downloads integer not null default 0,
+  plays_day integer,
+  plays_today integer not null default 0
+);
+create index if not exists music_links_user on music_links(user_id, created_at desc);
+alter table music_links enable row level security;
+grant select (id, user_id, kind, item_id, from_name, message, allow_download, created_at, expires_at, revoked_at, opens, plays, downloads, plays_day, plays_today) on music_links to ft_person;
+grant insert (id_hash, kind, item_id, from_name, message, allow_download, created_at, expires_at) on music_links to ft_person;
+-- revoked_at is set only by cancel (under the owner rule); nothing in the app clears it, so a cancelled link never comes back.
+grant update (expires_at, revoked_at, from_name) on music_links to ft_person;
+create policy person_music_links on music_links for all to ft_person using (user_id = ft_person_id()) with check (user_id = ft_person_id());
+create table if not exists music_link_tracks (
+  link_id bigint not null references music_links(id) on delete cascade,
+  track_id bigint not null references library_tracks(id) on delete cascade,
+  position integer not null,
+  primary key (link_id, track_id)
+);
+create index if not exists music_link_tracks_track on music_link_tracks(track_id);
+alter table music_link_tracks enable row level security;
+grant select, insert on music_link_tracks to ft_person;
+create policy person_music_link_tracks on music_link_tracks for all to ft_person using (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id())) with check (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id()));
+create table if not exists music_link_events (
+  id bigint generated always as identity primary key,
+  link_id bigint not null references music_links(id) on delete cascade,
+  kind text not null check (kind in ('created', 'extended', 'edited', 'cancelled')),
+  at bigint not null
+);
+create index if not exists music_link_events_link on music_link_events(link_id, at);
+alter table music_link_events enable row level security;
+grant select, insert on music_link_events to ft_person;
+create policy person_music_link_events on music_link_events for all to ft_person using (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id())) with check (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id()));
+create table if not exists music_link_plays (
+  id bigint generated always as identity primary key,
+  link_id bigint not null references music_links(id) on delete cascade,
+  track_id bigint,
+  ip_hash text not null,
+  at bigint not null
+);
+create index if not exists music_link_plays_at on music_link_plays(at);
+create index if not exists music_link_plays_link on music_link_plays(link_id);
+alter table music_link_plays enable row level security;`,
   },
 ];
