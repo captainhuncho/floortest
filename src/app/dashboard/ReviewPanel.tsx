@@ -31,6 +31,7 @@ import { PanelCalls } from "./review/NowReviewing";
 import { MoveToProjects } from "./projects/MoveToProjects";
 import { listFolders } from "@/lib/library";
 import { CARD, Chip, Icon } from "@/components/Kit";
+import { isProjectCopy } from "@/lib/project-track-actions";
 
 export async function ReviewPanel({
   track: t,
@@ -102,7 +103,9 @@ export async function ReviewPanel({
   };
   const removal = deletesAt(t);
   // A track the desk added itself (sent from its own account) can move to Projects; a sender's never can (owner, 13 Nov).
-  const ownUpload = !!desk && desk.role !== "member" && sender.account_id === t.user_id && desk.id === t.user_id;
+  // A copy added from Projects (board #406) has no sender: no Reply, no sender card, and it can't move to Projects again.
+  const fromProjects = await isProjectCopy(t.id);
+  const ownUpload = !fromProjects && !!desk && desk.role !== "member" && sender.account_id === t.user_id && desk.id === t.user_id;
   const projects = ownUpload ? await listFolders(desk) : [];
   const collectionName = collections.find((c) => c.id === t.collection_id)?.name ?? null;
 
@@ -231,7 +234,7 @@ export async function ReviewPanel({
           art={art}
           headingId={`track-h-${t.id}`}
         >
-          <PanelCalls trackId={t.id} href={selfHref} senderName={sender.name} onReply={replyToSender.bind(null, sender.id, t.id)} prev={prev} next={next} />
+          <PanelCalls trackId={t.id} href={selfHref} senderName={sender.name} onReply={fromProjects ? undefined : replyToSender.bind(null, sender.id, t.id)} prev={prev} next={next} />
         </DecisionRail>
       </section>
 
@@ -240,14 +243,14 @@ export async function ReviewPanel({
         {/* One line of facts: the chips, whether the email is checked, and what this desk did with the sender before. */}
         <div className="flex flex-wrap items-center gap-1.5">
           {tags}
-          {sender.verified_at ? (
+          {fromProjects ? null : sender.verified_at ? (
             <Chip tone="up">
               <Icon name="check" className="size-3" /> Verified email
             </Chip>
           ) : (
             <Chip tone="warn">Unverified email</Chip>
           )}
-          {facts.length > 0 && (
+          {!fromProjects && facts.length > 0 && (
             <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-mute underline decoration-line-2 underline-offset-4 hover:text-bone">
               {facts.join(" · ")}
             </Link>
@@ -295,6 +298,7 @@ export async function ReviewPanel({
             {t.isrc && <Fact label="ISRC">{t.isrc}</Fact>}
           </dl>
 
+          {!fromProjects && (
           <section aria-labelledby={`sender-h-${t.id}`} className="border-t border-line pt-2 text-[12px]">
             <div className="flex items-center justify-between gap-2">
               <h3 id={`sender-h-${t.id}`} className="truncate text-[13px] font-semibold text-bone">
@@ -327,6 +331,7 @@ export async function ReviewPanel({
               <History events={events} currentTrackId={t.id} />
             </div>
           </section>
+          )}
         </div>
 
         {team > 0 && (

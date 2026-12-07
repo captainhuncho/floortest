@@ -9,6 +9,28 @@ import { receiverAsksPlayChoice } from "./account-types";
 
 type Problem = { error: string; status: number };
 
+/** Letters from other scripts that look like the Latin ones in the label below. */
+const LOOK_ALIKES: Record<string, string> = {
+  "а": "a", "с": "c", "е": "e", "һ": "h", "і": "i", "ј": "j", "о": "o", "р": "p", "ѕ": "s", "т": "t", "у": "y", "х": "x",
+  "ο": "o", "ρ": "p", "υ": "u", "ε": "e", "τ": "t", "ʏ": "y", "ꜱ": "s", "ᴘ": "p", "ᴏ": "o", "ʀ": "r",
+};
+
+/**
+ * The desk's own copies of Projects tracks show "From your projects" as the sender (board #406), so no sender may use
+ * that as their name. Compared as letters only: compatibility forms folded, accents, zero-width and other invisible
+ * characters dropped, look-alike letters from other scripts mapped, case and spacing ignored.
+ */
+export function isReservedSenderName(name: string): boolean {
+  const letters = name
+    .normalize("NFKC")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\p{M}\p{Cf}]/gu, "")
+    .replace(/./gu, (c) => LOOK_ALIKES[c] ?? c)
+    .replace(/[^a-z]/g, "");
+  return letters === "fromyourprojects";
+}
+
 /**
  * Reads and checks a send (step 1 of a submission) the same way for the website and the app.
  * `account` is the signed-in sender, or null for someone sending from the public link (name and email from the form).
@@ -54,6 +76,7 @@ export async function readSubmission(
   if (!pick("mix_status", MIX_STATUS)) return bad("Choose a mix status.");
   if (!pick("release_status", RELEASE_STATUS)) return bad("Choose a release status.");
   if (!name) return bad("Add your name.");
+  if (isReservedSenderName(name)) return bad("Please use your own name.");
   // Senders without an account give their Instagram and/or a streaming profile; account senders have none here.
   const profiles = account ? { links: [] } : senderProfiles(str("sender_instagram", LINK_FIELD_CHARS), str("sender_streaming", LINK_FIELD_CHARS));
   if ("error" in profiles) return bad(profiles.error);

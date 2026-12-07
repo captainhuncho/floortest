@@ -214,3 +214,42 @@ test("nothing emails anyone about a Projects copy: listened, downloaded, played 
   const fs = await import("node:fs");
   assert.match(fs.readFileSync("src/app/dashboard/actions/review.ts", "utf8"), /if \(await isProjectCopy\(trackId\)\) return \{ status: "refused", message: NO_REPLY_FROM_PROJECTS \};/, "the website reply refuses too");
 });
+
+test("a Projects copy offers no Reply: Prepare, the app, the List and the review panel", async () => {
+  const { crateExtras } = await import("../src/app/dashboard/prepare/KeptCards");
+  const { loadRows } = await import("../src/app/dashboard/rows");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const { trackId } = await (await add(tok, "prepare", await libraryTrack(a, "No Reply Copy"))).json();
+  const rows = await loadRows(a, { inSet: true, actor: a });
+  const { senders } = await crateExtras(a, rows);
+  assert.ok(!(trackId in senders), "Prepare's menu gets no Reply for it");
+
+  const prepare = await run(async () => (await import("../src/app/api/v1/prepare/route")).GET(new Request("http://localhost/api/v1/prepare", { headers: { authorization: `Bearer ${tok}` } })));
+  const row = ((await prepare.json()).tracks as { id: number; canReply: boolean }[]).find((t) => t.id === trackId)!;
+  assert.equal(row.canReply, false, "the app is told there's no Reply");
+
+  const fs = await import("node:fs");
+  const read = (f: string) => fs.readFileSync(f, "utf8");
+  assert.match(read("src/app/dashboard/list/SubmissionsList.tsx"), /canReply: t\.project_track_id == null/);
+  const list = read("src/app/dashboard/list/ListRows.tsx");
+  assert.match(list, /if \(k === "r" && r\.canReply === false\) return;/, "R does nothing");
+  assert.match(list, /r\.canReply === false \? \(\s*\/\/ Keeps the row's buttons/, "the row's Reply button is left out");
+  assert.match(list, /r\.canReply === false \? \(\s*\/\/ A copy added from Projects \(board #406\): nothing to reply to, so only Close\./, "no reply form");
+  assert.match(read("src/app/dashboard/ReviewPanel.tsx"), /onReply=\{fromProjects \? undefined : replyToSender/, "the panel's More menu has no Reply");
+  assert.match(read("src/app/dashboard/review/NowReviewing.tsx"), /if \(!onReply\) return;/, "and R does nothing there");
+});
+
+test("no sender may call themselves From your projects, however it's typed", async () => {
+  const { q } = await import("../src/lib/db");
+  const { isReservedSenderName, readSubmission } = await import("../src/lib/submission");
+  for (const name of ["From your projects", "  from YOUR projects ", "From​ your projects", "Frоm yоur prоjеcts", "Ｆｒｏｍ ｙｏｕｒ ｐｒｏｊｅｃｔｓ", "Fróm your projects", "From-your-projects."]) {
+    assert.equal(isReservedSenderName(name), true, JSON.stringify(name));
+  }
+  for (const name of ["Ama", "From Accra", "Your projects crew", "From your project"]) assert.equal(isReservedSenderName(name), false, name);
+
+  const a = await desk();
+  const receiver = (await q.get<never>("SELECT * FROM users WHERE id = ?", a))!;
+  const body = { fileName: "t.mp3", title: "T", genre: "House", mix_status: "mastered", release_status: "unsigned", name: "From Your Projects", email: "x@example.test", size: 1000 };
+  assert.deepEqual(await readSubmission(body, receiver, null), { error: "Please use your own name.", status: 400 });
+});

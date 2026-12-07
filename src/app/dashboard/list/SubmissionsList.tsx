@@ -77,7 +77,7 @@ export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) 
 
   // The list, sender and genre reads run under the per-person rules (B8) as well as the desk filter.
   const asMe = <T,>(fn: () => Promise<T>) => asPerson(user.actor_id, fn);
-  const tracks = (await asMe(() => q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; sender_email: string; sender_verified: number | null; collection_name: string | null } & Info>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, ${INFO_COLUMNS}
+  const tracks = (await asMe(() => q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; sender_email: string; sender_verified: number | null; collection_name: string | null; project_track_id: number | null } & Info>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, t.project_track_id, ${INFO_COLUMNS}
        FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
        WHERE ${where.join(" AND ")} ORDER BY t.created_at DESC LIMIT 500`, ...args)));
 
@@ -85,7 +85,7 @@ export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) 
   // filters or the 500 limit leave it out, it is read by itself, for this desk only, and leads the list.
   const openId = sp.t && Number.isSafeInteger(Number(sp.t)) ? Number(sp.t) : null;
   if (openId && !tracks.some((t) => t.id === openId)) {
-    const one = await asMe(() => q.get<(typeof tracks)[number]>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, ${INFO_COLUMNS}
+    const one = await asMe(() => q.get<(typeof tracks)[number]>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, t.project_track_id, ${INFO_COLUMNS}
        FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
        WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`, openId, user.id));
     if (one) tracks.unshift(one);
@@ -127,6 +127,8 @@ export async function SubmissionsList({ user, sp }: { user: User; sp: Search }) 
     played: !!t.played_at,
     downloaded: !!t.downloaded_at,
     replied: !!t.replied_at,
+    // A copy added from Projects (board #406) has no sender, so no Reply.
+    canReply: t.project_track_id == null,
     cover: playerCover(t),
     createdAt: t.created_at,
     facts: (
