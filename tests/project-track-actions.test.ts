@@ -164,3 +164,25 @@ test("every path that adds checks the Terms and limits how often", async () => {
     assert.match(src, /allow\("app_project_add"/, `${to}: rate limit`);
   }
 });
+
+test("a Projects copy reads From your projects in the queue and Prepare, never the owner's name or email", async () => {
+  const { q } = await import("../src/lib/db");
+  const { loadRows } = await import("../src/app/dashboard/rows");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const owner = (await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", a))!;
+  const inQueue = await (await add(tok, "review", await libraryTrack(a, "Queue Copy"))).json();
+  const inPrepare = await (await add(tok, "prepare", await libraryTrack(a, "Prepare Copy"))).json();
+
+  const queue = await run(async () => (await import("../src/app/api/v1/queue/route")).GET(new Request("http://localhost/api/v1/queue", { headers: { authorization: `Bearer ${tok}` } })));
+  const body = await queue.text();
+  const row = (JSON.parse(body).tracks as { id: number; sender: string }[]).find((t) => t.id === inQueue.trackId)!;
+  assert.equal(row.sender, "From your projects");
+  assert.ok(!body.includes(owner.email), "the queue never carries the owner's email");
+
+  const prepare = await loadRows(a, { inSet: true, actor: a });
+  const p = prepare.find((t) => t.id === inPrepare.trackId)!;
+  assert.equal(p.sender, "From your projects");
+  assert.ok(!JSON.stringify(prepare).includes(owner.email));
+  assert.notEqual(p.sender, owner.name);
+});
