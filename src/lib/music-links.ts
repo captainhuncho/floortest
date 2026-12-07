@@ -25,9 +25,9 @@ export const LIVE_LINK_CAP = 20;
 export const FROM_MAX = 60;
 export const MESSAGE_MAX = 280;
 export const DAILY_PLAYS = 500;
-/** How long play records (with a keyed hash of the address) are kept. The owner's call; waiting on his yes. */
+/** How long play records (with a keyed hash of the address) are kept (owner, 7 Dec). */
 export const PLAY_LOG_DAYS = 3;
-/** How long a link's own row is kept after it expired or was cancelled. The owner's call; waiting on his yes. */
+/** How long a link's own row is kept after it expired or was cancelled (owner, 7 Dec). */
 export const LINK_KEEP_DAYS = 90;
 export const CREATE_BODY_MAX = 4 * 1024;
 const OPEN_BODY_MAX = 1024;
