@@ -30,7 +30,10 @@ export async function GET(req: Request) {
   return json({ ...list, canCreate: atLeast(u.role, "admin") && list.projects.length < MAX_FOLDERS, maxProjects: MAX_FOLDERS });
 }
 
-/** POST { name }: a new, empty project on the session's desk, as the website's createProject makes it. Only `name` is read. */
+/**
+ * POST { name }: a new, empty project on the session's desk, as the website's createProject makes it. Only `name` is
+ * read; blank or missing gets the next "FloorTest Project NN" (owner, 6 Dec).
+ */
 export async function POST(req: Request) {
   const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
@@ -43,14 +46,16 @@ export async function POST(req: Request) {
   }
   const b = await readJsonObject(req, V1_MAX_BODY);
   if (b === "too big") return fail("That's too much to send.", 413);
+  // No name, or a blank one, gets the next default name; a body that isn't an object, or a name that isn't text, is refused.
+  if (!b || (b.name !== undefined && typeof b.name !== "string")) return fail("Give the project a name.", 400);
   try {
-    const id = await createFolder(u, b && typeof b.name === "string" ? b.name : "");
+    const id = await createFolder(u, typeof b.name === "string" ? b.name : "", { nameIfBlank: true });
     const project = (await appProjects(u)).projects.find((p) => p.id === id);
     // Deleted by a teammate between the save and this read: it was made, but there's nothing left to show.
     if (!project) return fail("That project isn't there any more.", 404);
     return json({ project }, 201);
   } catch (e) {
-    // The website's own words: "Give the project a name." (400) and "You can have up to 100 projects." (409).
+    // The website's own words: "You can have up to 100 projects." (409).
     if (e instanceof IntakeError) return fail(e.message, e.status);
     throw e;
   }
