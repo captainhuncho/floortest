@@ -51,8 +51,15 @@ struct CreateAccountPage: View {
         .onChange(of: step) { step in if step == .choices { titleFocused = true } }
     }
 
-    /// Back one level: from a form to the choices, from the choices to the start screen.
+    /// Back one level, as the visible Back does: a code screen to its form, the invite's form to the invite, a form to
+    /// the choices, the choices to the start screen.
     private func back() {
+        if step == .signUp, drafts.signup.step == .code { return drafts.signup.useDifferentEmail() }
+        if step == .invite, drafts.invite.accepted {
+            if drafts.invited.step == .code { return drafts.invited.useDifferentEmail() }
+            drafts.invite.accepted = false
+            return
+        }
         if let previous = step.back {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { step = previous }
         } else {
@@ -108,9 +115,7 @@ extension View {
     func edgeSwipeBack(_ back: @escaping () -> Void) -> some View {
         simultaneousGesture(
             DragGesture(minimumDistance: 20, coordinateSpace: .global).onEnded { drag in
-                let fromEdge = drag.startLocation.x < 24
-                let sideways = drag.translation.width > 80 && abs(drag.translation.height) < 60
-                if fromEdge && sideways { back() }
+                if EdgeSwipe.isBack(startX: drag.startLocation.x, dx: drag.translation.width, dy: drag.translation.height) { back() }
             }
         )
     }
