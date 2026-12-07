@@ -31,6 +31,7 @@
 		A10000000000000000000007 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* SignInView.swift */; };
 		A10000000000000000000008 /* PlayerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* PlayerStore.swift */; };
 		A100000000000000000000F1 /* PlayerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000F1 /* PlayerModel.swift */; };
+		A100000000000000000000F2 /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000F2 /* MiniPlayerView.swift */; };
 		A1000000000000000000E105 /* AppLogo.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000E105 /* AppLogo.swift */; };
 		A10000000000000000000009 /* FloorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* FloorView.swift */; };
 		FA00000000000000000000F2 /* HowItWorksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000F2 /* HowItWorksView.swift */; };
@@ -63,6 +64,7 @@
 		A20000000000000000000007 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* PlayerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerStore.swift; sourceTree = "<group>"; };
 		A200000000000000000000F1 /* PlayerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerModel.swift; sourceTree = "<group>"; };
+		A200000000000000000000F2 /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
 		A2000000000000000000E105 /* AppLogo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogo.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* FloorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorView.swift; sourceTree = "<group>"; };
 		FB00000000000000000000F2 /* HowItWorksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HowItWorksView.swift; sourceTree = "<group>"; };
@@ -139,6 +141,7 @@
 				A20000000000000000000007 /* SignInView.swift */,
 				A20000000000000000000008 /* PlayerStore.swift */,
 				A200000000000000000000F1 /* PlayerModel.swift */,
+				A200000000000000000000F2 /* MiniPlayerView.swift */,
 				A2000000000000000000E105 /* AppLogo.swift */,
 				A20000000000000000000009 /* FloorView.swift */,
 				FB00000000000000000000F2 /* HowItWorksView.swift */,
@@ -242,6 +245,7 @@
 				A10000000000000000000007 /* SignInView.swift in Sources */,
 				A10000000000000000000008 /* PlayerStore.swift in Sources */,
 				A100000000000000000000F1 /* PlayerModel.swift in Sources */,
+				A100000000000000000000F2 /* MiniPlayerView.swift in Sources */,
 				A1000000000000000000E105 /* AppLogo.swift in Sources */,
 				A10000000000000000000009 /* FloorView.swift in Sources */,
 				FA00000000000000000000F2 /* HowItWorksView.swift in Sources */,
@@ -266,7 +270,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		B10000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
+		B10000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_VERSION = 5.0; }; name = Debug; };
 		B10000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_VERSION = 5.0; VALIDATE_PRODUCT = YES; }; name = Release; };
 		B20000000000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;

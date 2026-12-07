@@ -134,3 +134,35 @@ enum PlayerRules {
         return false
     }
 }
+
+/// When the mini player shows (spec 5.4). Decision 6 lives here: 6A hides it on the Queue tab while the loaded track
+/// is the Queue's top card, since that card already plays and pauses it.
+enum MiniPlayerRules {
+    static let hideOnQueueTopCard = true
+
+    struct Context: Equatable {
+        var trackID: Int?
+        var keyboardUp = false
+        var onQueueTab = false
+        var queueTopID: Int?
+        var expandedOpen = false
+    }
+
+    static func isShown(_ c: Context) -> Bool {
+        guard c.trackID != nil, !c.keyboardUp, !c.expandedOpen else { return false }
+        if hideOnQueueTopCard, c.onQueueTab, c.queueTopID == c.trackID { return false }
+        return true
+    }
+
+    /// The play button's look and words for each state (spec 5.3); nil hides the button (track not available).
+    static func button(for status: PlayerStatus) -> (symbol: String, label: String)? {
+        switch status {
+        case .playing: ("pause.fill", "Pause")
+        case .paused, .idle: ("play.fill", "Play")
+        case .loading: ("", "Loading")
+        case .ended: ("arrow.counterclockwise", "Replay")
+        case .failed(.network): ("arrow.clockwise", "Try again")
+        case .failed(.unavailable): nil
+        }
+    }
+}

@@ -11,6 +11,8 @@ struct QueueView: View {
     @ObservedObject var player: PlayerStore
     /// Opens the Floor tab, where the share link is. Nil hides "Share your link".
     var openFloor: (() -> Void)? = nil
+    /// Tells the menu which track is on top, so the mini player can step aside for it (decision 6A).
+    var onTopCard: (Int?) -> Void = { _ in }
     @AppStorage("queueSwipeHintSeen") private var hintSeen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -67,6 +69,8 @@ struct QueueView: View {
         .task(id: deck.tracks.prefix(2).map(\.id)) { await loadArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
+        .onAppear { onTopCard(deck.current?.id) }
+        .onChange(of: deck.current?.id) { onTopCard($0) }
     }
 
     @ViewBuilder private func content(side: CGFloat) -> some View {
