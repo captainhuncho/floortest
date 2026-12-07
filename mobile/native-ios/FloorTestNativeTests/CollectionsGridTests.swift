@@ -131,4 +131,19 @@ final class CollectionsGridTests: XCTestCase {
         XCTAssertEqual(t.floorTrack.genre, "")
         XCTAssertNil(t.floorTrack.collection)
     }
+
+    func testCoverPhotosShrinkToTheLongestSideButNeverGrow() {
+        XCTAssertEqual(CoverUpload.fitted(width: 4032, height: 3024).width, 2000)
+        XCTAssertEqual(CoverUpload.fitted(width: 4032, height: 3024).height, 1500)
+        XCTAssertEqual(CoverUpload.fitted(width: 3000, height: 6000).height, 2000)
+        XCTAssertEqual(CoverUpload.fitted(width: 800, height: 600).width, 800)
+    }
+
+    func testTheCoverUploadIsOneFilePartTheRouteReads() throws {
+        let body = CoverUpload.multipart(jpeg: Data([0xFF, 0xD8, 0xFF]), boundary: "B")
+        let text = String(decoding: body, as: UTF8.self)
+        XCTAssertTrue(text.hasPrefix("--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"cover.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"))
+        XCTAssertTrue(text.hasSuffix("\r\n--B--\r\n"))
+        XCTAssertNotNil(body.range(of: Data([0xFF, 0xD8, 0xFF])))
+    }
 }

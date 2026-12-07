@@ -472,3 +472,15 @@ test("a genre list too long for its line shows the first two and +N, centred wit
   const whole = (await stackText("story", { ...fields, details: "Afro house, Amapiano · 118–124 BPM" })).texts.find((t) => t.what === "details")!;
   assert.ok((await sharp(fits.drawn.input).raw().toBuffer()).equals(await sharp(whole.drawn.input).raw().toBuffer()), "a line that fits is drawn whole");
 });
+
+test("with no profile picture both Night and Day cards are plain black; a photo keeps the Day look", async () => {
+  const { renderCard, fitPhoto } = await import("../src/lib/callout-card/render");
+  const corner = async (png: Buffer) => [...(await sharp(png).extract({ left: 10, top: 10, width: 1, height: 1 }).removeAlpha().raw().toBuffer())];
+  for (const format of ["story", "square"] as const) {
+    for (const theme of ["night", "day"] as const) {
+      assert.deepEqual(await corner(await renderCard(format, fields, null, theme)), [0x10, 0x11, 0x0f], `plain black (${format}, ${theme})`);
+    }
+  }
+  const withPhoto = await renderCard("story", fields, await fitPhoto(await photo()), "day");
+  assert.notDeepEqual(await corner(withPhoto), [0x10, 0x11, 0x0f], "a photo still fills a Day card");
+});

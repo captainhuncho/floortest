@@ -66,9 +66,10 @@ struct CollectionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
-        .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0) }
+        .navigationDestination(for: CollectionSummary.self) { CollectionDetailView(summary: $0, canEditCover: canCreateCallout) }
         .navigationDestination(for: ProjectSummary.self) {
-            ProjectDetailView(project: $0, folders: projects?.folders ?? [], canOrganise: canOrganiseProjects)
+            ProjectDetailView(project: $0, folders: projects?.folders ?? [], canOrganise: canOrganiseProjects,
+                              canEditCover: canCreateProject)
         }
         .navigationDestination(for: ProjectFolder.self) { folder in
             ProjectFolderView(folder: folder, projects: projects?.projects(in: folder) ?? [])
@@ -640,6 +641,10 @@ private struct NewProjectSheet: View {
     @State private var saving = false
     @State private var problem: String?
     @FocusState private var focused: Bool
+    /// The optional cover, as a JPEG; uploaded once the project exists.
+    @State private var cover: Data?
+    /// Set once the project exists but its cover didn't upload, so a retry only uploads the cover.
+    @State private var madeID: Int?
 
     private var fallback: String { NewCollectionName.defaultProject(existing: existing) }
 
@@ -658,6 +663,9 @@ private struct NewProjectSheet: View {
                 } footer: {
                     Text("Leave it blank to call it \(fallback). You can rename it later.")
                 }
+                Section {
+                    CoverPickRow(jpeg: $cover)
+                }
                 if let problem {
                     Text(problem).foregroundStyle(Color.danger)
                 }
@@ -665,10 +673,12 @@ private struct NewProjectSheet: View {
             .navigationTitle("New project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(madeID == nil ? "Cancel" : "Done") { madeID == nil ? dismiss() : onMade() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
-                        Button("Create") { Task { await save() } }
+                        Button(madeID == nil ? "Create" : "Try again") { Task { await save() } }
                     }
                 }
             }
@@ -682,10 +692,19 @@ private struct NewProjectSheet: View {
         saving = true
         defer { saving = false }
         do {
-            _ = try await session.access { try await APIClient.shared.createProject(name: clean, token: $0) }
+            let id: Int
+            if let madeID { id = madeID } else {
+                id = try await session.access { try await APIClient.shared.createProject(name: clean, token: $0) }.id
+                madeID = id
+            }
+            if let cover {
+                _ = try await session.access { try await APIClient.shared.setCover(.project, id: id, jpeg: cover, token: $0) }
+            }
             onMade()
         } catch {
-            problem = error.localizedDescription
+            problem = madeID == nil
+                ? error.localizedDescription
+                : "The project is made, but its cover didn't upload: \(error.localizedDescription)"
         }
     }
 }

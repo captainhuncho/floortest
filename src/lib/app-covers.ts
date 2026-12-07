@@ -14,7 +14,9 @@ export const artVersion = (key: string) => createHash("sha256").update(key).dige
 /** Only keys the art routes will serve (JPG, PNG, WebP), so no cover link always answers "Not found". */
 const servable = (key: string) => Object.hasOwn(IMAGE_TYPES, key.split(".").pop() ?? "");
 
-const collectionLink = (id: number, key: string) => `/api/v1/collections/${id}/art?v=${artVersion(key)}`;
+/** The app link to a callout's own cover, as the lists give it. */
+/** The app link to a callout's own cover, as the lists give it. */
+export const appCollectionArt = (id: number, key: string) => `/api/v1/collections/${id}/art?v=${artVersion(key)}`;
 const trackLink = (id: number, key: string) => `/api/v1/tracks/${id}/art?v=${artVersion(key)}`;
 
 type Desk = { id: number; actor_id: number };
@@ -38,7 +40,7 @@ export async function appCollectionCovers(desk: Desk): Promise<Map<number, strin
     const id = Number(t.collection_id);
     fromTracks.set(id, [...(fromTracks.get(id) ?? []), trackLink(Number(t.id), t.art_key)]);
   }
-  const fromOwn = new Map(own.filter((c) => servable(c.art_key)).map((c) => [Number(c.id), collectionLink(Number(c.id), c.art_key)]));
+  const fromOwn = new Map(own.filter((c) => servable(c.art_key)).map((c) => [Number(c.id), appCollectionArt(Number(c.id), c.art_key)]));
   const ids = new Set([...fromOwn.keys(), ...fromTracks.keys()]);
   return new Map([...ids].map((id) => [id, pickCovers(fromOwn.get(id) ?? null, fromTracks.get(id) ?? [])]));
 }

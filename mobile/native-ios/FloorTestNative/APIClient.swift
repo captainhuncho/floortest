@@ -258,6 +258,24 @@ actor APIClient {
         try await send("/api/v1/projects", method: "GET", body: Optional<String>.none, token: token)
     }
 
+    /// Sets a callout's or project's own cover (POST /api/v1/collections|projects/[id]/art, board #385) and returns
+    /// the link the lists use for it. Refusals carry the server's words (too big, wrong type, too many changes).
+    func setCover(_ kind: CoverUpload.Kind, id: Int, jpeg: Data, token: String) async throws -> String? {
+        struct Art: Decodable { let art: String? }
+        let boundary = "FloorTest-\(UUID().uuidString)"
+        let art: Art = try await send(
+            "/api/v1/\(kind.rawValue)/\(id)/art", method: "POST", body: Optional<String>.none, token: token, timeout: 60,
+            upload: (CoverUpload.multipart(jpeg: jpeg, boundary: boundary), "multipart/form-data; boundary=\(boundary)")
+        )
+        return art.art
+    }
+
+    /// Takes a callout's or project's own cover away (DELETE on the same path).
+    func removeCover(_ kind: CoverUpload.Kind, id: Int, token: String) async throws {
+        struct Art: Decodable { let art: String? }
+        let _: Art = try await send("/api/v1/\(kind.rawValue)/\(id)/art", method: "DELETE", body: Optional<String>.none, token: token)
+    }
+
     /// One of your projects' tracks, newest first (GET /api/v1/projects/[id]/tracks). Read-only.
     func projectTracks(id: Int, token: String) async throws -> [ProjectTrack] {
         struct Page: Decodable { let tracks: [ProjectTrack] }
@@ -535,7 +553,8 @@ actor APIClient {
         token: String?,
         signedOutOn401: Bool? = nil,
         timeout: TimeInterval = 30,
-        percentEncodedQuery: String? = nil
+        percentEncodedQuery: String? = nil,
+        upload: (data: Data, contentType: String)? = nil
     ) async throws -> Response {
         var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
         parts.percentEncodedQuery = percentEncodedQuery
@@ -547,6 +566,9 @@ actor APIClient {
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        } else if let upload {
+            request.httpBody = upload.data
+            request.setValue(upload.contentType, forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw FloorTestError.unsupportedResponse }

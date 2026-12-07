@@ -155,7 +155,7 @@ test("20 cards a minute per person, then 429 with Retry-After", async () => {
   assert.equal((await last!.json()).retryAfter, 60);
 });
 
-test("theme is night by default, day on request, and anything else is refused", async () => {
+test("theme is night by default, day on request (black with no profile picture), and anything else is refused", async () => {
   const token = await signedIn(await user());
   const pixel = async (res: Response) => {
     const { data } = await sharp(Buffer.from(await res.arrayBuffer())).extract({ left: 540, top: 1900, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
@@ -169,7 +169,7 @@ test("theme is night by default, day on request, and anything else is refused", 
   assert.equal(day.status, 200);
   assert.ok((await pixel(plain)) < 60, "missing theme draws night (dark bottom)");
   assert.ok((await pixel(night)) < 60, "night is dark");
-  assert.ok((await pixel(day)) > 200, "day is light");
+  assert.ok((await pixel(day)) < 60, "day with no profile picture is plain black too (owner, 6 Dec)");
   assert.equal((await card(token, "?kind=link&format=story&theme=dusk")).status, 400);
   assert.equal((await card(token, "?kind=link&format=story&theme=")).status, 400);
 });

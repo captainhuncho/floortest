@@ -1,8 +1,15 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 /// One collection's tracks, newest first. Tap a track to play or pause it on the shared player.
 struct CollectionDetailView: View {
     let summary: CollectionSummary
+    /// From GET /api/v1/collections `canCreate`: the people who may edit callouts may change their covers.
+    var canEditCover = false
+    /// A cover changed on this page (nil inside: removed); until then the list's own covers[0].
+    @State private var changedCover: String??
+    @State private var coverProblem: String?
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
     @State private var tracks: [CollectionDetail.Track]?
@@ -13,8 +20,14 @@ struct CollectionDetailView: View {
     var body: some View {
         List {
             Section {
+                CoverHeader(art: changedCover ?? summary.covers?.first, initials: summary.initials)
+                    .listRowBackground(Color.boothBlack)
                 Text(summary.summary).font(.footnote).foregroundStyle(Color.faint)
                     .listRowBackground(Color.boothBlack)
+                if let coverProblem {
+                    Text(coverProblem).font(.footnote).foregroundStyle(Color.danger)
+                        .listRowBackground(Color.boothBlack)
+                }
                 if let playError {
                     Text(playError).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
@@ -47,6 +60,9 @@ struct CollectionDetailView: View {
         .navigationTitle(summary.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        // The list's covers[0] may be a track's art, not the callout's own, so Remove shows once one is set here.
+        .modifier(CoverEditing(kind: .callout, id: summary.id, canEdit: canEditCover,
+                               canRemove: (changedCover ?? nil) != nil, onChange: { changedCover = .some($0) }, problem: $coverProblem))
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
@@ -106,6 +122,12 @@ struct ProjectDetailView: View {
     @State private var draftName = ""
     @State private var organiseProblem: String?
     private var current: ProjectSummary { saved ?? project }
+    /// From GET /api/v1/projects `canCreate`: the owner or an A&R / Admin may change project covers.
+    var canEditCover = false
+    /// A cover changed on this page (nil inside: removed); until then the list's own art.
+    @State private var changedArt: String??
+    @State private var coverProblem: String?
+    private var art: String? { changedArt ?? project.art }
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
     @State private var tracks: [ProjectTrack]?
@@ -116,10 +138,16 @@ struct ProjectDetailView: View {
     var body: some View {
         List {
             Section {
+                CoverHeader(art: art, initials: project.initials)
+                    .listRowBackground(Color.boothBlack)
                 Text(project.note).font(.footnote).foregroundStyle(Color.faint)
                     .listRowBackground(Color.boothBlack)
                 if let organiseProblem {
                     Text(organiseProblem).font(.footnote).foregroundStyle(Color.danger)
+                        .listRowBackground(Color.boothBlack)
+                }
+                if let coverProblem {
+                    Text(coverProblem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
                 if let playError {
@@ -184,6 +212,9 @@ struct ProjectDetailView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { Task { await rename() } }
         }
+        // A project's art is only ever its own cover (the server builds none from tracks), so Remove shows with it.
+        .modifier(CoverEditing(kind: .project, id: project.id, canEdit: canEditCover, canRemove: art != nil,
+                               onChange: { changedArt = .some($0) }, problem: $coverProblem))
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
@@ -244,3 +275,176 @@ struct ProjectDetailView: View {
         }
     }
 }
+
+// MARK: Covers (board #386)
+
+/// Turns a picked photo (often HEIC) into a JPEG the cover route takes, no larger than `CoverUpload.maxSide`.
+enum CoverPhoto {
+    static func jpeg(from data: Data) -> Data? {
+        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+        let fit = CoverUpload.fitted(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let size = CGSize(width: fit.width, height: fit.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let jpeg = drawn.jpegData(compressionQuality: 0.85), jpeg.count <= CoverUpload.maxBytes else { return nil }
+        return jpeg
+    }
+
+    /// Reads a PhotosPicker choice. PhotosPicker runs outside the app, so no photo-library permission is asked.
+    static func load(_ item: PhotosPickerItem) async -> Data? {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+        return jpeg(from: data)
+    }
+
+    static let unreadable = "That photo couldn't be used. Try another one."
+}
+
+/// The create sheets' optional cover: pick a photo, see it small, change or remove it. Uploads after the item exists.
+struct CoverPickRow: View {
+    @Binding var jpeg: Data?
+    @State private var item: PhotosPickerItem?
+    @State private var problem: String?
+
+    var body: some View {
+        PhotosPicker(selection: $item, matching: .images) {
+            HStack(spacing: 12) {
+                preview
+                Text(jpeg == nil ? "Add a cover" : "Change cover").foregroundStyle(Color.bone)
+                Spacer()
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .onChange(of: item) { new in
+            guard let new else { return }
+            Task {
+                if let picked = await CoverPhoto.load(new) { jpeg = picked; problem = nil } else { problem = CoverPhoto.unreadable }
+            }
+        }
+        if jpeg != nil {
+            Button("Remove cover", role: .destructive) { jpeg = nil; item = nil }
+                .frame(minHeight: 44)
+        }
+        if let problem {
+            Text(problem).font(.footnote).foregroundStyle(Color.danger)
+        }
+    }
+
+    @ViewBuilder private var preview: some View {
+        if let jpeg, let image = UIImage(data: jpeg) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+        } else {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.boothRaised)
+                .frame(width: 44, height: 44)
+                .overlay(Image(systemName: "photo").foregroundStyle(Color.mute))
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The square cover at the top of a callout or project page, or its initials while there is none.
+struct CoverHeader: View {
+    let art: String?
+    let initials: String
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: UIImage?
+    private let side: CGFloat = 160
+
+    var body: some View {
+        ZStack {
+            Color.boothRaised
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(initials).font(.system(size: 34, weight: .semibold)).foregroundStyle(Color.faint)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1))
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+        .task(id: art) { await load() }
+    }
+
+    private func load() async {
+        guard let url = APIClient.shared.artURL(art) else { image = nil; return }
+        guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
+              !Task.isCancelled
+        else { return }
+        image = QueueArtLoader.image(data, side: side, scale: displayScale)
+    }
+}
+
+/// A Cover menu in the page's top bar: choose a photo (uploaded at once) or remove the cover. Shown only to people
+/// who may edit this callout or project; the server checks again and its words show if it says no.
+struct CoverEditing: ViewModifier {
+    let kind: CoverUpload.Kind
+    let id: Int
+    let canEdit: Bool
+    let canRemove: Bool
+    let onChange: (String?) -> Void
+    @Binding var problem: String?
+    @EnvironmentObject var session: SessionStore
+    @State private var choosing = false
+    @State private var item: PhotosPickerItem?
+    @State private var busy = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                if canEdit {
+                    ToolbarItem(placement: .primaryAction) {
+                        if busy { ProgressView() } else {
+                            Menu {
+                                Button { choosing = true } label: { Label(canRemove ? "Change cover" : "Add a cover", systemImage: "photo") }
+                                if canRemove {
+                                    Button(role: .destructive) { Task { await remove() } } label: { Label("Remove cover", systemImage: "trash") }
+                                }
+                            } label: {
+                                Image(systemName: "photo.badge.plus").frame(minWidth: 44, minHeight: 44)
+                            }
+                            .accessibilityLabel("Cover")
+                        }
+                    }
+                }
+            }
+            .photosPicker(isPresented: $choosing, selection: $item, matching: .images)
+            .onChange(of: item) { new in
+                guard let new else { return }
+                item = nil
+                Task { await upload(new) }
+            }
+    }
+
+    private func upload(_ picked: PhotosPickerItem) async {
+        busy = true
+        defer { busy = false }
+        guard let jpeg = await CoverPhoto.load(picked) else { problem = CoverPhoto.unreadable; return }
+        do {
+            let art = try await session.access { try await APIClient.shared.setCover(kind, id: id, jpeg: jpeg, token: $0) }
+            problem = nil
+            onChange(art)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func remove() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await session.access { try await APIClient.shared.removeCover(kind, id: id, token: $0) }
+            problem = nil
+            onChange(nil)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}
+
