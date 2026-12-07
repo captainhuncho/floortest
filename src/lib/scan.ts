@@ -105,7 +105,7 @@ export async function scanStored(key: string, timing: ScanTiming = {}): Promise<
       const body = (await r.json().catch(() => ({}))) as { error?: string };
       if (body.error === "Bad key") {
         // Should never happen: the app stored a file in a folder the scanner won't read, so every upload there is stuck.
-        await recordIncidentOnce("scanner_bad_key", 6 * 60 * 60_000, "upload_failed", "The virus scanner refuses a storage folder: uploads stored there can't be checked", `folder ${key.split("/")[0]}/`, "virus check");
+        await recordIncidentOnce("scanner_bad_key", 6 * 60 * 60_000, "upload_failed", "The virus scanner refuses a storage folder: uploads stored there can't be checked", `folder ${key.split("/")[0].slice(0, 40)}/`, "virus check");
         return { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true };
       }
       return { verdict: "unavailable", error: "scanner answered 400" };

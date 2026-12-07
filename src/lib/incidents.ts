@@ -52,11 +52,12 @@ async function claim(db: Db, key: string, every: number) {
 
 /**
  * Records an urgent incident at most once per `every` for this key, for a condition that stays true run after run
- * (held uploads not moving): one alert, not one per run. Never throws.
+ * (held uploads not moving): one alert, not one per run. Never throws. The claim lives in app_state under "once:<key>",
+ * so it can never overwrite other state kept there (backup keys, digests).
  */
 export async function recordIncidentOnce(key: string, every: number, kind: IncidentKind, message: string, detail = "", path = "") {
   try {
-    if (!(await claim(await getDb(), key, every))) return false;
+    if (!(await claim(await getDb(), `once:${key}`, every))) return false;
   } catch (e) {
     console.error("[incident] could not claim", e);
     return false;

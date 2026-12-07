@@ -30,7 +30,7 @@ async function held(receiver: number, id: string, heldAt: number) {
 
 const stuckIncidents = async () => {
   const { q } = await import("../src/lib/db");
-  return q.all<{ message: string; detail: string }>("SELECT message, detail FROM incidents WHERE message LIKE '%waited over an hour for the virus check'");
+  return q.all<{ message: string; detail: string }>("SELECT message, detail FROM incidents WHERE message LIKE '%waited over an hour for the virus check' ORDER BY id");
 };
 
 test("an upload held over an hour alerts once; a fresh one doesn't; the alert doesn't repeat every run", async () => {
@@ -48,9 +48,25 @@ test("an upload held over an hour alerts once; a fresh one doesn't; the alert do
   const once = await stuckIncidents();
   assert.equal(once.length, 1);
   assert.equal(once[0].message, "2 uploads have waited over an hour for the virus check");
-  assert.match(once[0].detail, /^oldest held 95 min ago/);
+  assert.match(once[0].detail, /^oldest held 95 min ago; no daily scan budget is spent today;/);
+  const { q } = await import("../src/lib/db");
+  assert.ok(await q.get("SELECT 1 FROM app_state WHERE key = 'once:held_uploads_stuck'"), "the claim is namespaced");
+  assert.equal(await q.get("SELECT 1 FROM app_state WHERE key = 'held_uploads_stuck'"), undefined);
 
   await scanHeldUploads(at + 15 * MIN, { until: Date.now() });
   await scanHeldUploads(at + 30 * MIN, { until: Date.now() });
   assert.equal((await stuckIncidents()).length, 1, "one alert, not one per run");
+});
+
+test("when a daily scan budget is spent, the stuck alert says so", async () => {
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { q } = await import("../src/lib/db");
+  const at = Date.now();
+  // The alert repeats every 6 hours at most: clear the first test's claim instead of waiting.
+  await q.run("DELETE FROM app_state WHERE key = 'once:held_uploads_stuck'");
+  await q.run("INSERT INTO scanner_budget (day, scope, spent_at) VALUES (?, 'sender:abc', ?)", new Date(at).toISOString().slice(0, 10), at);
+  await scanHeldUploads(at, { until: Date.now() });
+  const rows = await stuckIncidents();
+  assert.equal(rows.length, 2);
+  assert.match(rows[1].detail, /1 daily scan budget is spent today \(uploads from those senders wait for tomorrow\)/);
 });

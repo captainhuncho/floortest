@@ -94,15 +94,21 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
   // Stuck: every run "succeeds" with the same uploads waiting (6 Dec: 9 Projects uploads for hours, found only by
   // asking). Tell the admins once, not every run.
   const stuck = await q.get<{ n: number; oldest: number | null }>("SELECT COUNT(*)::int AS n, MIN(held_at) AS oldest FROM uploads WHERE held_at < ?", at - HELD_STUCK_MS);
-  if (Number(stuck?.n ?? 0) > 0)
+  if (Number(stuck?.n ?? 0) > 0) {
+    // A spent daily budget holds uploads until tomorrow on purpose: said in the alert, so the admins can tell which it is.
+    const spent = await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM scanner_budget WHERE day = ? AND spent_at IS NOT NULL", new Date(at).toISOString().slice(0, 10));
+    const budgets = Number(spent?.n ?? 0);
     await recordIncidentOnce(
       "held_uploads_stuck",
       HELD_STUCK_ALERT_EVERY_MS,
       "upload_failed",
       `${stuck!.n} upload${Number(stuck!.n) === 1 ? " has" : "s have"} waited over an hour for the virus check`,
-      `oldest held ${Math.round((at - Number(stuck!.oldest)) / 60_000)} min ago; check the scanner and the held-uploads runs`,
+      `oldest held ${Math.round((at - Number(stuck!.oldest)) / 60_000)} min ago; ${
+        budgets ? `${budgets} daily scan budget${budgets === 1 ? " is" : "s are"} spent today (uploads from those senders wait for tomorrow)` : "no daily scan budget is spent today"
+      }; check the scanner and the held-uploads runs`,
       "held uploads",
     );
+  }
 
   const due = await q.all<Held>(
     "SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE held_at IS NOT NULL AND (claimed_at IS NULL OR claimed_at < ?) ORDER BY held_at LIMIT ?",
