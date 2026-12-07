@@ -64,8 +64,11 @@ final class SessionStore: ObservableObject {
     /// Launch: the Keychain decides the first screen (a saved sign-in opens the Floor, otherwise the start screen),
     /// then one refresh runs behind it. Only a refused refresh signs out, back to the start screen.
     func restore() async {
+        // The opening crest gets its moment on a cold start; reading the Keychain runs alongside, never after it.
+        async let intro: Void = LaunchIntro.hold()
         await core.loadSaved()
         await sync()
+        await intro
         launched = true
         await core.refreshSaved()
         await sync()
@@ -172,13 +175,53 @@ final class SessionStore: ObservableObject {
     }
 }
 
-/// Until the Keychain has been read: the iOS launch screen's look (the crest on the page colour, both themes), so the
-/// hand-over from the launch screen is seamless and the story never flashes up for someone already signed in.
+/// Until the Keychain has been read: the iOS launch screen's crest, same size and place, so the hand-over is seamless.
+/// Then the crest gives one soft spring pop and the name rises in under it (owner, 7 Dec: bigger logo, with an
+/// animation). It doesn't spin: the crest is lit from one side and its light would turn with it. With Reduce Motion
+/// the name only fades in.
 struct LaunchView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var playing = false
+    @State private var popped = false
+
     var body: some View {
-        Image("Crest")
-            .accessibilityHidden(true)
+        Image("CrestLarge")
+            .resizable()
+            .frame(width: LaunchIntro.crest.width, height: LaunchIntro.crest.height)
+            .scaleEffect(popped && !reduceMotion ? 1.08 : 1, anchor: LaunchIntro.ringCentre)
+            .overlay(alignment: .top) {
+                Text(verbatim: "FloorTest")
+                    .font(.system(size: 30, weight: .bold))
+                    .tracking(-0.6)
+                    .foregroundStyle(Color.bone)
+                    .fixedSize()
+                    .opacity(playing ? 1 : 0)
+                    .offset(y: LaunchIntro.crest.height + (playing || reduceMotion ? 20 : 32))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("FloorTest")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.boothBlack.ignoresSafeArea())
+            .task {
+                guard !reduceMotion else {
+                    withAnimation(.easeOut(duration: 0.3)) { playing = true }
+                    return
+                }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) { popped = true }
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { popped = false; playing = true }
+            }
+    }
+}
+
+enum LaunchIntro {
+    /// The crest's own size (public/brand/crest.svg), which is also what the iOS launch screen draws.
+    static let crest = CGSize(width: 140, height: 146)
+    static let ringCentre = UnitPoint(x: 73.0 / 140.0, y: 80.0 / 146.0)
+
+    /// How long the opening shows at least: the pop plus a beat, shorter with Reduce Motion.
+    static func hold() async {
+        let seconds = UIAccessibility.isReduceMotionEnabled ? 0.4 : 0.9
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 }
