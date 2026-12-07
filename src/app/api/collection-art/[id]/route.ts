@@ -7,7 +7,7 @@ import { activeCollection } from "@/lib/desk";
 import { IMAGE_TYPES as TYPES } from "@/lib/images";
 import { storage } from "@/lib/storage";
 import { quarantined } from "@/lib/file-digests";
-import { LARGE_SIDE, thumbResponse, wantsLarge, wantsThumb } from "@/lib/art-thumb";
+import { thumbResponse, wantsThumb } from "@/lib/art-thumb";
 
 export const runtime = "nodejs";
 
@@ -58,7 +58,6 @@ export async function GET(req: Request, ctx: RouteContext<"/api/collection-art/[
   if (await quarantined(c.art_key)) return new Response("Not found", { status: 404 });
   // ?size=thumb: a small copy for list rows and tiles, after the same checks, kept as long as the redirect would be.
   if (wantsThumb(req)) return thumbResponse(c.art_key, 600);
-  if (wantsLarge(req)) return thumbResponse(c.art_key, 600, LARGE_SIDE);
   const store = await storage();
   const type = TYPES[c.art_key.split(".").pop() as keyof typeof TYPES] ?? "application/octet-stream";
   // Private artwork: an hour-long link, like the audio, so access that ends (a teammate removed) ends within the hour.

@@ -113,10 +113,12 @@ test("full-screen covers get the stored artwork as WebP from the route itself, n
   assert.equal(wantsLarge(at("large")), true);
   assert.equal(wantsLarge(at("LARGE")) || wantsLarge(at("huge")) || wantsThumb(at("huge")), false, "unknown sizes keep today's answer");
   // Both routes run their own access checks before resizing, as for the thumb.
-  for (const f of ["src/app/api/v1/projects/[id]/art/route.ts", "src/app/api/v1/collections/[id]/art/route.ts", "src/app/api/collection-art/[id]/route.ts"]) {
+  for (const f of ["src/app/api/v1/projects/[id]/art/route.ts", "src/app/api/v1/collections/[id]/art/route.ts"]) {
     const src = fs.readFileSync(f, "utf8");
     assert.ok(src.indexOf("wantsLarge(req)") > src.indexOf("quarantined("), `${f}: after the access and hold checks`);
   }
+  // The website's public callout art keeps the thumb only; large is for the app's signed-in routes.
+  assert.ok(!fs.readFileSync("src/app/api/collection-art/[id]/route.ts", "utf8").includes("wantsLarge"), "the public route has no large size");
 });
 
 test("a track's cover in the players: its own artwork, then its release's, then its callout's, else none", async () => {
