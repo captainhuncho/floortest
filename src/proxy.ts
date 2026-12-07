@@ -96,10 +96,18 @@ export function viewWrite(method: string, viewing: boolean) {
 
 /**
  * Routes that set their own Content-Security-Policy, matched exactly: a proof file by its number only, so the upload
- * route beside it (and anything else under that path) keeps the page policy and its frame-ancestors 'none'. Each
- * also sends X-Frame-Options DENY and nosniff itself.
+ * route beside it (and anything else under that path) keeps the page policy and its frame-ancestors 'none'; and the
+ * Projects listen routes (src/lib/music-links.ts), which send a stricter own-origin policy. Each also sends
+ * X-Frame-Options DENY and nosniff itself.
  */
-export const OWN_CSP = [/^\/api\/admin\/verification-proofs\/\d+$/];
+export const OWN_CSP = [
+  /^\/api\/admin\/verification-proofs\/\d+$/,
+  /^\/api\/listen\/open$/,
+  /^\/api\/listen\/play$/,
+  /^\/api\/listen\/a\/[A-Za-z0-9_-]+$/,
+  /^\/api\/listen\/d\/[A-Za-z0-9_-]+$/,
+  /^\/api\/listen\/i\/[A-Za-z0-9_-]+$/,
+];
 
 async function route(req: NextRequest, request: { headers: Headers }) {
   const path = req.nextUrl.pathname;

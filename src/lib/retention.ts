@@ -12,6 +12,7 @@ import { drainOutbox } from "./mail";
 import { sendDueReceipts } from "./send-receipts";
 import { purgeLinkRecords } from "./share-links";
 import { safeFailure } from "./safe-failure";
+import { purgeMusicLinks } from "./music-links";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -139,6 +140,7 @@ export async function cleanupRecords(t = now(), until = Date.now() + PURGE_BUDGE
     accountLog: await deleteInBatches("account_log", `created_at < ? AND ${NOT_HELD}`, [t - KEEP_DAYS.account_log * DAY], until),
     shareLinks: await purgeLinkRecords(t),
     termsProof: await purgeTermsProof(t, until),
+    musicLinks: await purgeMusicLinks(t),
   };
   return removed;
 }
