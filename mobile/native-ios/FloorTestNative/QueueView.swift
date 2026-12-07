@@ -74,10 +74,12 @@ struct QueueView: View {
         .onAppear { onTopCard(deck.current?.id); takeDecisionRequest() }
         .onChange(of: deck.current?.id) { onTopCard($0) }
         .onChange(of: decisionRequest.wrappedValue) { _ in takeDecisionRequest() }
+        .onChange(of: loaded) { _ in takeDecisionRequest() }
     }
 
     private func takeDecisionRequest() {
-        guard let request = decisionRequest.wrappedValue else { return }
+        // Held until the Queue has loaded, so a choice made before the tab first opens isn't lost.
+        guard loaded, let request = decisionRequest.wrappedValue else { return }
         decisionRequest.wrappedValue = nil
         // Only for the card on top; anything else (the Queue changed meanwhile) is dropped rather than guessed.
         guard deck.current?.id == request.trackID else { return }
