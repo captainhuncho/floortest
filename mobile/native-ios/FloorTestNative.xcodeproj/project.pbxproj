@@ -43,6 +43,7 @@
 		A100000000000000000000D0 /* SendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000D0 /* SendView.swift */; };
 		A10000000000000000000017 /* Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* Collections.swift */; };
 		A10000000000000000000018 /* CollectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* CollectionsView.swift */; };
+		A100000000000000000000F5 /* FTDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000F5 /* FTDialog.swift */; };
 		A100000000000000000000E7 /* NewCalloutSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000E7 /* NewCalloutSheet.swift */; };
 		A10000000000000000000019 /* CollectionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* CollectionDetailView.swift */; };
 		A1000000000000000000000F /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* QueueView.swift */; };
@@ -89,6 +90,7 @@
 		A200000000000000000000D0 /* SendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendView.swift; sourceTree = "<group>"; };
 		A20000000000000000000017 /* Collections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Collections.swift; sourceTree = "<group>"; };
 		A20000000000000000000018 /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsView.swift; sourceTree = "<group>"; };
+		A200000000000000000000F5 /* FTDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTDialog.swift; sourceTree = "<group>"; };
 		A200000000000000000000E7 /* NewCalloutSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewCalloutSheet.swift; sourceTree = "<group>"; };
 		A20000000000000000000019 /* CollectionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionDetailView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000F /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
@@ -149,6 +151,7 @@
 				A200000000000000000000D0 /* SendView.swift */,
 				A20000000000000000000017 /* Collections.swift */,
 				A20000000000000000000018 /* CollectionsView.swift */,
+				A200000000000000000000F5 /* FTDialog.swift */,
 				A200000000000000000000E7 /* NewCalloutSheet.swift */,
 				A20000000000000000000019 /* CollectionDetailView.swift */,
 				A2000000000000000000000F /* QueueView.swift */,
@@ -251,6 +254,7 @@
 				A100000000000000000000D0 /* SendView.swift in Sources */,
 				A10000000000000000000017 /* Collections.swift in Sources */,
 				A10000000000000000000018 /* CollectionsView.swift in Sources */,
+				A100000000000000000000F5 /* FTDialog.swift in Sources */,
 				A100000000000000000000E7 /* NewCalloutSheet.swift in Sources */,
 				A10000000000000000000019 /* CollectionDetailView.swift in Sources */,
 				A1000000000000000000000F /* QueueView.swift in Sources */,

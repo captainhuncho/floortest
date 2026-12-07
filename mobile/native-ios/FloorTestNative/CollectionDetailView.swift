@@ -114,6 +114,20 @@ struct CollectionDetailView: View {
 /// Library tracks play from their own route and use the player's library slot, so they never count as listens.
 struct ProjectDetailView: View {
     let project: ProjectSummary
+    /// The desk's project folders, for Move to folder.
+    var folders: [ProjectFolder] = []
+    /// Rename and Move to folder: the owner and A&R / Admin, once the server sends folders (#382).
+    var canOrganise = false
+    /// Called after a rename or move is saved, so the projects list reloads even if it was shown before the save landed.
+    var onSaved: () -> Void = {}
+    /// The name and folder after a change on this page; until then the list's.
+    @State private var saved: ProjectSummary?
+    @State private var renaming = false
+    @State private var draftName = ""
+    @State private var savingName = false
+    @State private var renameProblem: String?
+    @State private var organiseProblem: String?
+    private var current: ProjectSummary { saved ?? project }
     /// From GET /api/v1/projects `canCreate`: the owner or an A&R / Admin may change project covers.
     var canEditCover = false
     /// A cover changed on this page (nil inside: removed); until then the list's own art.
@@ -134,6 +148,10 @@ struct ProjectDetailView: View {
                     .listRowBackground(Color.boothBlack)
                 Text(project.note).font(.footnote).foregroundStyle(Color.faint)
                     .listRowBackground(Color.boothBlack)
+                if let organiseProblem {
+                    Text(organiseProblem).font(.footnote).foregroundStyle(Color.danger)
+                        .listRowBackground(Color.boothBlack)
+                }
                 if let coverProblem {
                     Text(coverProblem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
@@ -167,9 +185,43 @@ struct ProjectDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
-        .navigationTitle(project.name)
+        .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        .toolbar {
+            if canOrganise {
+                // Tap the name to rename it (owner, 6 Dec).
+                ToolbarItem(placement: .principal) {
+                    Button { startRename() } label: {
+                        Text(current.name).font(.headline).foregroundStyle(Color.bone).lineLimit(1)
+                    }
+                    .accessibilityHint("Renames the project")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { startRename() } label: { Label("Rename", systemImage: "pencil") }
+                        Menu {
+                            Picker("Folder", selection: Binding(get: { current.folderId }, set: { id in Task { await move(to: id) } })) {
+                                Text("No folder").tag(Int?.none)
+                                ForEach(folders) { Text($0.name).tag(Int?.some($0.id)) }
+                            }
+                        } label: { Label("Move to folder", systemImage: "folder") }
+                    } label: {
+                        MoreButtonLabel()
+                    }
+                    .accessibilityLabel("Project options")
+                }
+            }
+        }
+        .ftDialog(isPresented: $renaming) {
+            FTDialogCard(title: "Rename project", primaryTitle: "Save",
+                         primaryEnabled: NewCollectionName.valid(draftName) != nil, busy: savingName,
+                         problem: renameProblem, onPrimary: { Task { await rename() } },
+                         onCancel: { withoutSlide { renaming = false } }) {
+                FTDialogField(placeholder: "Project name", text: $draftName,
+                              maxLength: NewCollectionName.maxLength) { Task { await rename() } }
+            }
+        }
         // A project's art is only ever its own cover (the server builds none from tracks), so Remove shows with it.
         .modifier(CoverEditing(kind: .project, id: project.id, canEdit: canEditCover, canRemove: art != nil,
                                onChange: { changedArt = .some($0) }, problem: $coverProblem))
@@ -193,6 +245,37 @@ struct ProjectDetailView: View {
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityHint(isPlaying ? "Pauses this track" : "Starts this track")
+    }
+
+    private func startRename() {
+        draftName = current.name
+        renameProblem = nil
+        withoutSlide { renaming = true }
+    }
+
+    /// Stays open while saving; closes on success, shows the server's words in the pop-up if it says no.
+    private func rename() async {
+        guard !savingName, let clean = NewCollectionName.valid(draftName) else { return }
+        guard clean != current.name else { withoutSlide { renaming = false }; return }
+        savingName = true
+        defer { savingName = false }
+        await save(ProjectChange(name: clean))
+        if let organiseProblem { renameProblem = organiseProblem } else { withoutSlide { renaming = false } }
+    }
+
+    private func move(to folder: Int?) async {
+        guard folder != current.folderId else { return }
+        await save(ProjectChange(folder: .some(folder)))
+    }
+
+    private func save(_ change: ProjectChange) async {
+        do {
+            saved = try await session.access { try await APIClient.shared.updateProject(id: project.id, change: change, token: $0) }
+            organiseProblem = nil
+            onSaved()
+        } catch {
+            organiseProblem = error.localizedDescription
+        }
     }
 
     private func load() async {

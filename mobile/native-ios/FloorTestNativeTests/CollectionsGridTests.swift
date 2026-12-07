@@ -67,6 +67,32 @@ final class CollectionsGridTests: XCTestCase {
         XCTAssertEqual(CollectionsAddItem.items(callouts: false, canCreateCallout: true, canCreateProject: true, canImport: true), [.importAudio, .project])
         XCTAssertEqual(CollectionsAddItem.items(callouts: false, canCreateCallout: true, canCreateProject: true, canImport: false), [.project])
         XCTAssertEqual(CollectionsAddItem.project.line, "A playlist of your own tracks")
+        XCTAssertEqual(CollectionsAddItem.items(callouts: false, canCreateCallout: true, canCreateProject: true, canImport: false,
+                                                canCreateFolder: true), [.project, .folder])
+        XCTAssertEqual(CollectionsAddItem.items(callouts: true, canCreateCallout: true, canCreateProject: true, canImport: false,
+                                                canCreateFolder: true), [.callout])
+    }
+
+    func testFoldersSplitTheProjectsAndOlderServersStillDecode() throws {
+        let json = #"{"projects":[{"id":1,"name":"Warm-up","tracks":2,"duration":400,"createdAt":1,"art":null,"folderId":7},{"id":2,"name":"Peak","tracks":0,"duration":0,"createdAt":2,"art":null,"folderId":null},{"id":3,"name":"Gone","tracks":0,"duration":0,"createdAt":3,"art":null,"folderId":99}],"canCreate":true,"folders":[{"id":7,"name":"Sunday","count":1,"createdAt":0,"art":null}]}"#
+        let page = try JSONDecoder().decode(ProjectsPage.self, from: Data(json.utf8))
+        XCTAssertEqual(page.loose.map(\.id), [3, 2])
+        XCTAssertEqual(page.projects(in: page.folders![0]).map(\.id), [1])
+        XCTAssertEqual(page.folders?.first?.note, "1 project")
+        let old = #"{"projects":[{"id":1,"name":"A","tracks":0,"duration":0,"createdAt":1,"art":null}]}"#
+        let older = try JSONDecoder().decode(ProjectsPage.self, from: Data(old.utf8))
+        XCTAssertNil(older.folders)
+        XCTAssertEqual(older.loose.map(\.id), [1])
+    }
+
+    func testAProjectChangeSendsOnlyWhatChanged() throws {
+        func json(_ c: ProjectChange) throws -> String {
+            let e = JSONEncoder(); e.outputFormatting = .sortedKeys
+            return String(decoding: try e.encode(c), as: UTF8.self)
+        }
+        XCTAssertEqual(try json(ProjectChange(name: "Closing set")), #"{"name":"Closing set"}"#)
+        XCTAssertEqual(try json(ProjectChange(folder: .some(7))), #"{"folderId":7}"#)
+        XCTAssertEqual(try json(ProjectChange(folder: .some(nil))), #"{"folderId":null}"#)
     }
 
     func testProjectNoteAndInitials() {
