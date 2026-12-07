@@ -522,6 +522,7 @@ test("audio is metered: per listener per link each hour, and whole-file starts p
   await fill("listen_audio_link", LIMITS.audioLinkFirst[0]);
   assert.equal((await media(audio, undefined, "10.7.7.9")).status, 429, "whole-file starts stop for the day once the link's cap is reached");
   assert.equal((await media(audio, "bytes=0-9", "10.7.7.9")).status, 429, "a start at byte 0 counts as a whole-file start");
+  assert.equal((await media(audio, "bytes=-100000000", "10.7.7.9")).status, 429, "a suffix range counts as a whole-file start");
   assert.equal((await media(audio, "bytes=5-9", "10.7.7.9")).status, 206, "seeking inside a track already playing still works");
 });
 

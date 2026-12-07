@@ -478,7 +478,9 @@ export async function serveMedia(req: Request, ip: string, purpose: Purpose, tok
   const range = purpose === "d" ? null : req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
   if (purpose === "a") {
     // Audio is metered too: every request per listener per link each hour, and whole-file starts per link each day.
-    const fromStart = !range || range[1] === "0";
+    // A suffix range (bytes=-N) can fetch the whole file, so it counts as a start. Accepted: bytes=1- (nearly the
+    // whole file) counts as a seek; the per-listener hourly cap bounds it.
+    const fromStart = !range || range[1] === "0" || range[1] === "";
     if (!(await allow("listen_audio_ip", `${ipk}.${link.id_hash}`, ...LIMITS.audioIp))) return tooMany();
     if (fromStart && !(await allow("listen_audio_link", link.id_hash, ...LIMITS.audioLinkFirst))) return tooMany();
   }
