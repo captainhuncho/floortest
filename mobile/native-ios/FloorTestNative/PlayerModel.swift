@@ -166,3 +166,32 @@ enum MiniPlayerRules {
         }
     }
 }
+
+/// The full player's layout and gesture rules (spec 6). Decision 1A (a custom overlay) and 7A (portrait first, a
+/// centred column no wider than 440 pt) live here.
+enum ExpandedPlayerRules {
+    static let maxColumn: CGFloat = 440
+    static let sideMargin: CGFloat = 24
+    static let minArt: CGFloat = 120
+    /// Header, title block, scrubber, times, transport and margins; 64 pt more with the decision row.
+    static func fixedStack(decisions: Bool) -> CGFloat { decisions ? 432 : 368 }
+
+    /// Square art: as wide as the column allows, never taller than the room left, never under 120 pt.
+    static func artSide(width: CGFloat, height: CGFloat, decisions: Bool, accessibilityType: Bool = false) -> CGFloat {
+        let column = min(width, maxColumn) - sideMargin * 2
+        var side = min(column, height - fixedStack(decisions: decisions))
+        if accessibilityType { side = min(side, 200) }
+        return max(minArt, side)
+    }
+
+    /// Dragging the top half down closes past 120 pt, or on a flick that would carry past 300 pt.
+    static func shouldDismiss(translation: CGFloat, predictedEnd: CGFloat) -> Bool {
+        translation > 120 || predictedEnd > 300
+    }
+
+    /// Keep and Not for me show only for a track played from the Queue.
+    static func showsDecisions(_ origin: PlayerOrigin?) -> Bool { origin == .queue }
+
+    /// Decision 3A: after Keep or Not for me the player stops and closes, and the Queue tab shows the next card.
+    static let decisionOpensQueue = true
+}

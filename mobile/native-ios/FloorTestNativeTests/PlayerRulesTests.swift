@@ -101,4 +101,27 @@ final class PlayerRulesTests: XCTestCase {
         XCTAssertEqual(MiniPlayerRules.button(for: .failed(.network))?.label, "Try again")
         XCTAssertNil(MiniPlayerRules.button(for: .failed(.unavailable)))
     }
+
+    func testExpandedArtSizeMatchesTheSpecTable() {
+        // Usable height = screen minus safe areas (spec 6.2 table).
+        XCTAssertEqual(ExpandedPlayerRules.artSide(width: 375, height: 647, decisions: false), 279)
+        XCTAssertEqual(ExpandedPlayerRules.artSide(width: 375, height: 647, decisions: true), 215)
+        XCTAssertEqual(ExpandedPlayerRules.artSide(width: 393, height: 759, decisions: false), 345)
+        XCTAssertEqual(ExpandedPlayerRules.artSide(width: 430, height: 839, decisions: true), 382)
+        XCTAssertEqual(ExpandedPlayerRules.artSide(width: 320, height: 548, decisions: true), 120)
+        // iPad or landscape: a centred column no wider than 440.
+        XCTAssertEqual(ExpandedPlayerRules.artSide(width: 1024, height: 1300, decisions: false), 392)
+        XCTAssertEqual(ExpandedPlayerRules.artSide(width: 430, height: 839, decisions: false, accessibilityType: true), 200)
+    }
+
+    func testExpandedDismissThresholdsAndDecisionOrigin() {
+        XCTAssertFalse(ExpandedPlayerRules.shouldDismiss(translation: 100, predictedEnd: 200))
+        XCTAssertTrue(ExpandedPlayerRules.shouldDismiss(translation: 121, predictedEnd: 130))
+        XCTAssertTrue(ExpandedPlayerRules.shouldDismiss(translation: 40, predictedEnd: 320))
+        XCTAssertTrue(ExpandedPlayerRules.showsDecisions(.queue))
+        for origin in [PlayerOrigin.prepare, .collection, .project, .single] {
+            XCTAssertFalse(ExpandedPlayerRules.showsDecisions(origin))
+        }
+        XCTAssertFalse(ExpandedPlayerRules.showsDecisions(nil))
+    }
 }
