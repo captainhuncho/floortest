@@ -2636,4 +2636,12 @@ create index if not exists music_link_plays_at on music_link_plays(at);
 create index if not exists music_link_plays_link on music_link_plays(link_id);
 alter table music_link_plays enable row level security;`,
   },
+  {
+    // Board #406 (owner, 7 Dec: "yes, add both menu actions"): a queue track added from a Projects track remembers which
+    // one, so it reads "From your projects", isn't added twice, and doesn't take desk room (it counts against Projects
+    // room only). A plain id, not a key: deleting the Projects track mustn't change the queue track. Additive.
+    id: "0166_tracks_project_track",
+    sql: `alter table tracks add column if not exists project_track_id bigint;
+create index if not exists tracks_project_track on tracks(user_id, project_track_id) where project_track_id is not null;`,
+  },
 ];

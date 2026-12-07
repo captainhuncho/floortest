@@ -1,0 +1,166 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { testDataDir } from "./test-db";
+import { inRequest } from "./request-scope";
+
+// Add to review queue / Add to Prepare from a Projects track (board #406): the track stays in its project, the desk
+// gets its own copy in the queue, no receipt or email goes to anyone, and the copy doesn't take desk room. Anyone on the
+// desk may; another desk or a signed-out caller gets nothing.
+process.env.DATA_DIR = testDataDir("ft-project-track-actions-");
+process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
+delete process.env.DATABASE_URL;
+delete process.env.S3_BUCKET;
+delete process.env.SCAN_URL;
+delete process.env.RESEND_API_KEY;
+delete process.env.VERCEL_ENV;
+delete process.env.ADMIN_EMAILS;
+
+let serial = 0;
+async function desk() {
+  const { q, now } = await import("../src/lib/db");
+  const t = now();
+  const n = ++serial;
+  return Number((await q.get<{ id: number }>(
+    "INSERT INTO users (email, password_hash, name, handle, plan, kind, tz, created_at, email_verified_at) VALUES (?, 'h', ?, ?, 'pro', 'dj', 'UTC', ?, ?) RETURNING id",
+    `ptadd${n}@example.test`, `Desk ${n}`, `ptadddesk${n}`, t, t,
+  ))!.id);
+}
+
+async function libraryTrack(owner: number, title = "Night Bus") {
+  const { q, now } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const key = `library/${owner}/${++serial}.mp3`;
+  await (await storage()).put(key, new Uint8Array(2048).fill(7), "audio/mpeg");
+  return Number((await q.get<{ id: number }>(
+    "INSERT INTO library_tracks (user_id, title, artist, file_key, original_name, mime, size, duration, created_at) VALUES (?, ?, 'Ama', ?, 'n.mp3', 'audio/mpeg', 2048, 61, ?) RETURNING id",
+    owner, title, key, now(),
+  ))!.id);
+}
+
+const req = (token: string | null, route: string) =>
+  new Request(`http://localhost${route}`, { method: "POST", headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/json" } });
+const run = async (fn: () => Promise<Response>) => (await inRequest(new Map(), "203.0.113.77", fn)).answer as Response;
+const params = (trackId: string) => ({ params: Promise.resolve({ trackId }) }) as never;
+
+async function signedIn(id: number) {
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const terms = await import("../src/app/api/v1/terms/route");
+  const { accessToken } = await issueAppSession(id, "test");
+  const state = await (await run(async () => terms.GET(new Request("http://localhost/api/v1/terms", { headers: { authorization: `Bearer ${accessToken}` } })))).json();
+  await run(async () =>
+    terms.POST(new Request("http://localhost/api/v1/terms", { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" }, body: JSON.stringify({ tick: true, hash: state.hash }) })),
+  );
+  return accessToken;
+}
+
+const add = async (token: string | null, to: "review" | "prepare", id: string | number) =>
+  run(async () => (await import(`../src/app/api/v1/projects/tracks/[trackId]/${to}/route`)).POST(req(token, `/api/v1/projects/tracks/${id}/${to}`), params(String(id))));
+
+async function queueRow(id: number) {
+  const { q } = await import("../src/lib/db");
+  return q.get<{ user_id: number; token: string | null; file_key: string; project_track_id: number; decision: string | null; set_cleared_at: number | null; title: string }>(
+    "SELECT user_id, token, file_key, project_track_id, decision, set_cleared_at, title FROM tracks WHERE id = ?",
+    id,
+  );
+}
+
+test("Add to review queue: a copy in the queue, the Projects track stays, no receipt or email, no desk room taken", async () => {
+  const { q } = await import("../src/lib/db");
+  const { capacity } = await import("../src/lib/desk");
+  const { storage } = await import("../src/lib/storage");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const lt = await libraryTrack(a);
+  const before = await capacity({ id: a, plan: "pro" });
+  const mail = (await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM outbox"))!.n;
+
+  const res = await add(tok, "review", lt);
+  assert.equal(res.status, 201);
+  const { trackId, already } = await res.json();
+  assert.equal(already, false);
+  const row = (await queueRow(trackId))!;
+  assert.equal(row.user_id, a);
+  assert.equal(row.project_track_id, lt);
+  assert.equal(row.decision, null, "in the review queue, not decided");
+  assert.equal(row.token, null, "no receipt");
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM outbox"))!.n, mail, "no email to anyone");
+  const lib = (await q.get<{ file_key: string }>("SELECT file_key FROM library_tracks WHERE id = ?", lt))!;
+  assert.ok(lib, "the track stays in its project");
+  assert.notEqual(row.file_key, lib.file_key, "the queue track has its own file");
+  assert.ok(await (await storage()).head(row.file_key), "and the copy exists");
+  assert.equal((await capacity({ id: a, plan: "pro" })).used, before.used, "it doesn't take desk room");
+  const ev = await q.get<{ detail: string }>("SELECT detail FROM events WHERE track_id = ? AND type = 'submitted'", trackId);
+  assert.equal(ev?.detail, "added from your projects");
+
+  const again = await add(tok, "review", lt);
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), { trackId, already: true }, "added twice: the same queue track");
+});
+
+test("Add to Prepare: kept into the current batch; an existing copy is kept again", async () => {
+  const a = await desk();
+  const tok = await signedIn(a);
+  const lt = await libraryTrack(a, "Kept One");
+  const res = await add(tok, "prepare", lt);
+  assert.equal(res.status, 201);
+  const { trackId } = await res.json();
+  const row = (await queueRow(trackId))!;
+  assert.equal(row.decision, "kept");
+  assert.equal(row.set_cleared_at, null);
+
+  const lt2 = await libraryTrack(a, "Later Kept");
+  const first = await (await add(tok, "review", lt2)).json();
+  assert.equal((await queueRow(first.trackId))!.decision, null);
+  const kept = await add(tok, "prepare", lt2);
+  assert.equal(kept.status, 200);
+  assert.equal((await kept.json()).trackId, first.trackId);
+  assert.equal((await queueRow(first.trackId))!.decision, "kept", "the copy already in the queue moves to Prepare");
+});
+
+test("only the desk's own tracks: another desk, signed out or a bad id get nothing", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const b = await desk();
+  const tokB = await signedIn(b);
+  const lt = await libraryTrack(a, "Not Yours");
+  for (const to of ["review", "prepare"] as const) {
+    assert.equal((await add(tokB, to, lt)).status, 404, `${to}: another desk's track is not found`);
+    assert.equal((await add(null, to, lt)).status, 401, `${to}: signed out`);
+    for (const bad of ["0", "01", "-1", "1e3", "abc"]) assert.equal((await add(tokB, to, bad)).status, 404, `${to}: ${bad}`);
+  }
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM tracks WHERE project_track_id = ?", lt))!.n, 0, "nothing was made");
+});
+
+test("Members on the desk can add; someone who isn't on it can't", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { addProjectTrack } = await import("../src/lib/project-track-actions");
+  const owner = await desk();
+  const mate = await desk();
+  const stranger = await desk();
+  await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('teams', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now());
+  await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)", owner, mate, now());
+  const lt = await libraryTrack(owner, "Team Track");
+  const asMember = { id: owner, actor_id: mate, role: "member", plan: "pro" } as never;
+  const asStranger = { id: owner, actor_id: stranger, role: "member", plan: "pro" } as never;
+
+  const r = await addProjectTrack(asMember, lt, "prepare");
+  assert.ok(r.ok, "a Member adds to the desk's Prepare");
+  const row = (await queueRow(r.trackId))!;
+  assert.equal(row.user_id, owner);
+  assert.equal(row.decision, "kept");
+  const who = await q.get<{ decided_by: number; decided_role: string }>("SELECT decided_by, decided_role FROM tracks WHERE id = ?", r.trackId);
+  assert.deepEqual([Number(who!.decided_by), who!.decided_role], [mate, "member"]);
+
+  const s = await addProjectTrack(asStranger, lt, "review");
+  assert.equal(s.ok, false);
+  assert.equal(!s.ok && s.status, 404, "someone not on the desk finds nothing");
+});
+
+test("every path that adds checks the Terms and limits how often", async () => {
+  const fs = await import("node:fs");
+  for (const to of ["review", "prepare"]) {
+    const src = fs.readFileSync(`src/app/api/v1/projects/tracks/[trackId]/${to}/route.ts`, "utf8");
+    assert.match(src, /appUserAgreed\(req\)/, `${to}: Terms`);
+    assert.match(src, /allow\("app_project_add"/, `${to}: rate limit`);
+  }
+});
