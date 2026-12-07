@@ -124,4 +124,16 @@ final class PlayerRulesTests: XCTestCase {
         }
         XCTAssertFalse(ExpandedPlayerRules.showsDecisions(nil))
     }
+
+    func testPlayingFromAProjectOrCalloutShowsItsCover() {
+        let bare = ProjectTrack(id: 4, title: "Dub", artist: "Ama", genre: nil, duration: 200, createdAt: 0).floorTrack
+        XCTAssertEqual(bare.showingCover("/api/v1/projects/2/art").art, "/api/v1/projects/2/art")
+        // No cover set: the track keeps its own art (nil here, so the player shows the Crest).
+        XCTAssertNil(bare.showingCover(nil).art)
+        var withArt = bare
+        withArt.art = "/api/v1/tracks/4/art"
+        XCTAssertEqual(withArt.showingCover("/api/v1/collections/9/art").art, "/api/v1/collections/9/art")
+        XCTAssertEqual(withArt.showingCover(nil).art, "/api/v1/tracks/4/art")
+        XCTAssertEqual(withArt.showingCover("/x").id, 4)
+    }
 }
