@@ -55,17 +55,26 @@ async function claim(db: Db, key: string, every: number) {
  * (held uploads not moving): one alert, not one per run. Never throws. The claim lives in app_state under "once:<key>",
  * so it can never overwrite other state kept there (backup keys, digests).
  */
-export async function recordIncidentOnce(key: string, every: number, kind: IncidentKind, message: string, detail = "", path = "") {
+export async function recordIncidentOnce(
+  key: string,
+  every: number,
+  kind: IncidentKind,
+  message: string,
+  detail = "",
+  path = "",
+  tags: Record<string, string> = {},
+) {
   try {
     if (!(await claim(await getDb(), `once:${key}`, every))) return false;
   } catch (e) {
     console.error("[incident] could not claim", e);
     return false;
   }
-  // Also raise it in Sentry, so it alerts outside the admin panel. Message and key only: no people, no paths.
+  // Also raise it in Sentry, so it alerts outside the admin panel. Fixed message and short tags only: no people,
+  // no storage keys or internal ids (a folder prefix such as "library/" is fine).
   try {
     const Sentry = await import("@sentry/nextjs");
-    Sentry.captureMessage(message, { level: "error", tags: { incident: key } });
+    Sentry.captureMessage(message, { level: "error", tags: { ...tags, incident: key } });
   } catch (e) {
     console.error("[incident] could not report to Sentry", e);
   }
