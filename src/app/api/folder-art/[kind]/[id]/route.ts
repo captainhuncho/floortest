@@ -25,14 +25,14 @@ async function own(params: Promise<{ kind: string; id: string }>) {
   return row && row.user_id === user.id ? { user, kind: kind as ArtKind, row } : null;
 }
 
-/** Upload or replace the cover (JPG, PNG or WebP, up to 8 MB, checked by its bytes, stored as WebP). */
+/** Upload or replace the cover (JPG, PNG or WebP, up to 4 MB, checked by its bytes, stored as WebP). */
 export async function POST(req: Request, ctx: RouteContext<"/api/folder-art/[kind]/[id]">) {
   const o = await own(ctx.params);
   if (o instanceof Response) return o;
   if (!o) return NextResponse.json({ error: GONE }, { status: 404 });
   const { user } = o;
   if (!atLeast(user.role, "admin")) return NextResponse.json({ error: MEMBER }, { status: 403 });
-  // Each upload decodes up to 8 MB: 30 a minute per person, like the collection cover route.
+  // Each upload decodes up to 4 MB: 30 a minute per person, like the collection cover route.
   if (!(await allow("folder-art", String(user.actor_id), COVER_UPLOADS_PER_MINUTE, 60_000))) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
   const opt = await readCover(req);
   if (!(opt instanceof Uint8Array)) return NextResponse.json({ error: opt.error }, { status: opt.status });

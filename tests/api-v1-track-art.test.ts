@@ -84,6 +84,15 @@ test("own artwork is served as its image type with safe headers; thumb is a priv
   assert.equal(thumb.status, 200);
   assert.equal(thumb.headers.get("content-type"), "image/webp");
   assert.match(thumb.headers.get("cache-control") ?? "", /^private/);
+  // Board #425 (owner 8 Dec, option 1): Queue cards ask for ?size=large, a direct 200 like the cover routes (the app
+  // refuses redirects), and ?size=original for a full-screen picture.
+  for (const size of ["large", "original"]) {
+    const r = await getArt(token, String(id), `?size=${size}`);
+    assert.equal(r.status, 200, size);
+    assert.equal(r.headers.get("location"), null, `${size}: no redirect`);
+    assert.match(r.headers.get("cache-control") ?? "", /^private/, size);
+  }
+  assert.equal((await getArt(token, String(id), "?size=large")).headers.get("content-type"), "image/webp");
 });
 
 test("another desk's artwork, a missing track, no artwork and bad ids all get the same 404", async () => {
@@ -142,4 +151,28 @@ test("queue rows carry art only when there is artwork, and never the storage key
   assert.equal(rows.find((r) => r.id === without)!.art, null);
   const keys = Object.keys(rows[0]).sort();
   assert.deepEqual(keys, ["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "played", "sender", "setsOk", "title"]);
+});
+
+test("track art reads are rate limited per person before any work, and size comes from a fixed list", async () => {
+  const fs = await import("node:fs/promises");
+  const src = await fs.readFile(new URL("../src/app/api/v1/tracks/[id]/art/route.ts", import.meta.url), "utf8");
+  assert.match(src, /allow\("app_track_art", String\(u\.actor_id\), READS_PER_HOUR, 3_600_000\)[\s\S]*fileAccess\(/, "the limit comes before the lookup");
+  assert.match(src, /fileAccess\([\s\S]*wantsThumb[\s\S]*wantsLarge[\s\S]*wantsOriginal/, "every size is served only after the access check");
+  const a = await user(40);
+  const token = await signedIn(a);
+  const key = `art/${a}-sizes.png`;
+  await putArt(key);
+  const id = await track(a, key);
+  const odd = await getArt(token, String(id), "?size=huge");
+  const plain = await getArt(token, String(id));
+  assert.equal(odd.status, plain.status, "an unknown size gets the default answer");
+  assert.equal(odd.headers.get("content-type"), plain.headers.get("content-type"));
+  const b = await user(41);
+  const other = await signedIn(b);
+  for (const size of ["large", "original", "thumb"]) {
+    const theirs = await getArt(other, String(id), `?size=${size}`);
+    const missing = await getArt(other, "99999999", `?size=${size}`);
+    assert.equal(theirs.status, 404, size);
+    assert.deepEqual(await theirs.json(), await missing.json(), `${size}: another desk's and a missing track answer the same`);
+  }
 });
