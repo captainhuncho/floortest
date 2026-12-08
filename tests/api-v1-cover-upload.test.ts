@@ -221,7 +221,7 @@ test("?size=large is a 1080px WebP made at high quality from the full-size cover
   const me = await person();
   const id = await project(me.id);
   // Noise, so quality shows in the bytes (a flat colour encodes the same at any quality).
-  const noisy = new Uint8Array(await sharp({ create: { width: 1400, height: 1000, channels: 3, noise: { type: "gaussian", mean: 128, sigma: 40 } } }).jpeg({ quality: 80 }).toBuffer());
+  const noisy = new Uint8Array(await sharp({ create: { width: 1400, height: 1000, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 40 } } }).jpeg({ quality: 80 }).toBuffer());
   assert.equal((await app("projects", id, me.token, "POST", noisy)).status, 200);
   const res = await getArt("projects", id, me.token, "large");
   assert.equal(res.status, 200);
