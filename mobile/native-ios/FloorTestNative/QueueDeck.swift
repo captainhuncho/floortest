@@ -164,7 +164,15 @@ struct QueueDeck: Equatable {
         tracks.insert(failed.track, at: 0)
     }
 
-    /// A tapped Up next row moves to the top to play; it is no longer put off.
+    /// A tapped Up next row becomes the card and plays (owner, 8 Dec: "the card next to switch also"). The track that
+    /// was on the card goes second, so nothing is skipped and nothing is decided; a tapped Later track loses its mark.
+    mutating func playFirst(_ id: Int) {
+        guard let index = tracks.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        let tapped = tracks.remove(at: index)
+        tracks.insert(tapped, at: 0)
+        laterIDs.remove(id)
+    }
+
     /// A fresh list from the server, without the track whose decision is still held. Later tracks stay at the end.
     mutating func replace(with fresh: [FloorTrack]) {
         let held = pending.flatMap { $0.needsSending ? $0.track.id : nil }

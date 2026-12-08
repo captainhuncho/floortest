@@ -105,6 +105,29 @@ final class QueueCardTests: XCTestCase {
         XCTAssertNil(deck.pending)
     }
 
+    func testTappedRowBecomesTheCardAndTheOldCardGoesSecond() {
+        var deck = QueueDeck([track(1), track(2), track(3), track(4)])
+        deck.playFirst(3)
+        XCTAssertEqual(deck.tracks.map(\.id), [3, 1, 2, 4])
+        XCTAssertNil(deck.pending) // nothing decided, nothing to send
+    }
+
+    func testTappedLaterTrackLosesItsMark() {
+        var deck = QueueDeck([track(1), track(2), track(3)])
+        _ = deck.putOff()
+        _ = deck.commit()
+        deck.playFirst(1)
+        XCTAssertEqual(deck.tracks.map(\.id), [1, 2, 3])
+        XCTAssertTrue(deck.laterIDs.isEmpty)
+    }
+
+    func testTappingTheCardOrAnUnknownTrackChangesNothing() {
+        var deck = QueueDeck([track(1), track(2)])
+        deck.playFirst(1)
+        deck.playFirst(99)
+        XCTAssertEqual(deck.tracks.map(\.id), [1, 2])
+    }
+
     func testLaterTracksStayAtTheEndAfterARefresh() {
         var deck = QueueDeck([track(1), track(2), track(3)])
         _ = deck.putOff()
