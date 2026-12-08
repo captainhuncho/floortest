@@ -40,7 +40,7 @@ const PANEL_TRACK_COLUMNS = ["id", "user_id", "collection_id", "sender_id", "tit
   "set_cleared_at", "created_at", "stems_requested_at", "stems_sent", "share_ok", "energy", "cues", "share_terms", "release_id", "track_no",
   "musical_key", "isrc", "sets_ok", "art_key"].map((c) => `t.${c}`).join(", ");
 /** The sender's named fields, as one object. */
-const PANEL_SENDER = "json_build_object('id', s.id, 'user_id', s.user_id, 'email', s.email, 'name', s.name, 'created_at', s.created_at, 'verified_at', s.verified_at, 'blocked_at', s.blocked_at, 'account_id', s.account_id, 'links', s.links)";
+const PANEL_SENDER = "json_build_object('id', s.id, 'user_id', s.user_id, 'email', CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END, 'name', CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END, 'created_at', s.created_at, 'verified_at', s.verified_at, 'blocked_at', s.blocked_at, 'account_id', s.account_id, 'links', s.links)";
 
 export default async function Submissions({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
@@ -94,7 +94,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     ).then((r) => r!),
     asMe(() =>
       q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; collection_name: string | null; release_title: string | null }>(
-        `SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, c.name AS collection_name, r.title AS release_title ${from}
+        `SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, c.name AS collection_name, r.title AS release_title ${from}
          WHERE ${base.join(" AND ")} AND ${cond} ORDER BY ${order} LIMIT 500`,
         ...args,
       ),

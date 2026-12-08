@@ -485,7 +485,7 @@ struct CoverHeader: View {
     }
 
     private func load() async {
-        guard let url = APIClient.shared.artURL(art) else { image = nil; return }
+        guard let url = APIClient.shared.artURL(art, size: .large) else { image = nil; return }
         guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
               !Task.isCancelled
         else { return }

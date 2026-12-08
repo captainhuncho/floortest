@@ -20,8 +20,8 @@ export async function crateExtras(userId: number, rows: Row[]): Promise<CrateExt
   if (!ids.length) return { status: {}, senders: {}, arts: [] };
   const [status, found] = await Promise.all([
     playedOutStatus(userId, ids),
-    q.all<{ id: number; sender_id: number; collection_id: number | null; art_key: string | null }>(
-      `SELECT t.id, t.sender_id, t.collection_id, c.art_key FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
+    q.all<{ id: number; sender_id: number; collection_id: number | null; art_key: string | null; project_track_id: number | null }>(
+      `SELECT t.id, t.sender_id, t.collection_id, c.art_key, t.project_track_id FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
        WHERE t.user_id = ? AND t.id IN (${ids.map(() => "?").join(",")})`,
       userId,
       ...ids,
@@ -36,5 +36,7 @@ export async function crateExtras(userId: number, rows: Row[]): Promise<CrateExt
     if (!arts.includes(src)) arts.push(src);
     if (arts.length === 4) break;
   }
-  return { status, senders: Object.fromEntries(found.map((t) => [t.id, t.sender_id])), arts };
+  // A copy added from Projects (board #406) has no sender to reply to, so it gets no Reply.
+  const senders = Object.fromEntries(found.filter((t) => t.project_track_id == null).map((t) => [t.id, t.sender_id]));
+  return { status, senders, arts };
 }
