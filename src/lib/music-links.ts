@@ -450,10 +450,12 @@ export async function playLink(req: Request, ip: string) {
  * every start that reaches it is its own play). Counted on the link, within its daily cap, and logged for the owner's
  * bell with only a keyed hash of the address, kept PLAY_LOG_DAYS.
  */
-export async function heardLink(req: Request, ip: string) {
+export async function heardLink(req: Request, ip: string, viewer: number[] = []) {
   const target = await listenTarget(req, ip);
   if (target instanceof Response) return target;
   const { link, track, ipk } = target;
+  // The maker's own listening never counts (owner, 8 Dec): no play, no log row, no bell. Same answer, nothing stored.
+  if (viewer.includes(Number(link.user_id))) return answer({ ok: true });
   const t = now();
   const day = utcDay(t);
   const counted = await q.get(
