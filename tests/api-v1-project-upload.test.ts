@@ -364,40 +364,88 @@ test("analysis out of bounds is dropped: more than 400 peaks, a negative bpm", a
   assert.equal(t.bpm, null);
 });
 
-test("refusals cost no slot: unticked Terms, a member, bad type, bad size, empty title, someone else's upload", async () => {
+test("refusals cost no slot of any kind, each with its exact status", async () => {
   const { q } = await import("../src/lib/db");
   const { issueAppSession } = await import("../src/lib/app-auth");
   const { appUploadStart } = await import("../src/lib/app-project-upload");
-  const slots = async (who: number) => q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket LIKE 'app_project_upload%' AND key = ?", String(who));
+  // Every upload limit there is: the app's two per person, and the desk's owner_upload shared with the website.
+  const events = async () => q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket IN ('app_project_upload', 'app_project_upload_done', 'owner_upload')");
   const a = await desk();
   const b = await desk();
   const tok = await signedIn(a);
   const tb = await signedIn(b);
+  const epA = await project(a);
+  const otherA = await project(a, "Other");
+  const expect = async (what: string, status: number, call: () => Promise<Response>) => {
+    const n = await events();
+    const r = await call();
+    assert.equal(r.status, status, what);
+    assert.equal(await events(), n, `${what}: no slot spent`);
+  };
 
+  await expect("no token", 401, () => start(null, "none", { fileName: "a.wav", size: 1000 }));
   const fresh = await desk();
   const unticked = (await issueAppSession(fresh, "test")).accessToken;
-  assert.equal((await start(unticked, "none", { fileName: "a.wav", size: 1000 })).status, 403);
-  assert.equal(await slots(fresh), 0, "unticked Terms");
-
+  await expect("Terms not ticked", 403, () => start(unticked, "none", { fileName: "a.wav", size: 1000 }));
   const row = (await q.get<Record<string, unknown>>("SELECT * FROM users WHERE id = ?", a))!;
   const member = { ...row, id: a, actor_id: b, role: "member" } as never;
-  assert.equal((await run(() => appUploadStart(member, req("x", "/api/v1/projects/none/uploads", { fileName: "a.wav", size: 1000 }), "none"))).status, 403);
-  assert.equal(await slots(b), 0, "member");
+  await expect("member", 403, () => run(() => appUploadStart(member, req("x", "/api/v1/projects/none/uploads", { fileName: "a.wav", size: 1000 }), "none")));
+  await expect("someone else's project", 404, () => start(tb, String(epA), { fileName: "a.wav", size: 1000 }));
+  await expect("a missing project", 404, () => start(tok, "999999", { fileName: "a.wav", size: 1000 }));
+  await expect("junk project id", 404, () => start(tok, "1e3", { fileName: "a.wav", size: 1000 }));
+  await expect("bad extension", 400, () => start(tok, "none", { fileName: "a.flac", size: 1000 }));
+  await expect("type not matching the name", 400, () => start(tok, "none", { fileName: "a.wav", size: 1000, type: "audio/mpeg" }));
+  await expect("size 0", 400, () => start(tok, "none", { fileName: "a.wav", size: 0 }));
+  await expect("size as a string", 400, () => start(tok, "none", { fileName: "a.wav", size: "1000" }));
+  await expect("size as true", 400, () => start(tok, "none", { fileName: "a.wav", size: true }));
+  await expect("size as an array", 400, () => start(tok, "none", { fileName: "a.wav", size: [1000] }));
+  await expect("over 250 MB", 413, () => start(tok, "none", { fileName: "a.wav", size: 251 * 1024 * 1024 }));
+  await expect("empty title", 400, () => start(tok, "none", { fileName: ".wav", size: 1000 }));
 
-  for (const bad of [
-    { fileName: "a.flac", size: 1000 },
-    { fileName: "a.wav", size: 1000, type: "audio/mpeg" },
-    { fileName: "a.wav", size: 0 },
-    { fileName: "a.wav", size: 251 * 1024 * 1024 },
-    { fileName: ".wav", size: 1000 },
-  ]) assert.ok([400, 413].includes((await start(tok, "none", bad)).status), JSON.stringify(bad));
-  assert.equal(await slots(a), 0, "no slot spent on any refusal");
+  // Refused inside the website's code after the app slot was taken: both slots go back.
+  await q.run("UPDATE plans SET library_limit = 0 WHERE id = 'pro'");
+  await expect("Projects full", 409, () => start(tok, "none", { fileName: "full.wav", size: 1000 }));
+  await q.run("UPDATE plans SET library_limit = 500 WHERE id = 'pro'");
+  const c = await desk();
+  const tc = await signedIn(c);
+  await q.run("INSERT INTO rate_events (bucket, key, created_at) SELECT 'owner_upload', ?, ? FROM generate_series(1, 60)", String(c), Date.now());
+  await expect("desk limit (owner_upload) reached", 429, () => start(tc, "none", { fileName: "c.wav", size: 1000 }));
+
+  // A title of only separators falls back to the file name, and that one does start.
   assert.equal((await start(tok, "none", { fileName: "a.wav", size: 1000, title: "/" })).status, 200);
-  assert.equal(await slots(a), 1);
-  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE receiver_id = ? AND meta LIKE '%\"title\":\"a\"%'", a), 1, "a title of only / falls back to the file name");
 
-  const sa = await (await start(tok, "none", { fileName: "mine.wav", size: 1000 })).json();
-  const before = await slots(b);
-  assert.equal((await complete(tb, "none", { uploadId: sa.uploadId })).status, 410);
-  assert.equal(await slots(b), before, "someone else's upload costs no completion slot");
+  // Completion refusals. Start the real upload first: the made-up rows below have meta the plan count cannot read.
+  const sr = await start(tok, String(epA), { fileName: "mine.wav", size: 1000 });
+  const sa = await sr.json();
+  assert.equal(sr.status, 200, JSON.stringify(sa));
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES ('snd-2', ?, 'audio/x/s2.wav', '.wav', 1, ?, '5.5.5.5', ?)", a, JSON.stringify({ title: "Sent" }), Date.now());
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES ('bad-2', ?, 'audio/x/b2.wav', '.wav', 1, 'not json', '5.5.5.5', ?)", a, Date.now());
+  await expect("unknown upload", 410, () => complete(tok, "none", { uploadId: "z".repeat(32) }));
+  await expect("a sender's upload", 410, () => complete(tok, "none", { uploadId: "snd-2" }));
+  await expect("bad meta", 410, () => complete(tok, "none", { uploadId: "bad-2" }));
+  await expect("someone else's upload", 410, () => complete(tb, "none", { uploadId: sa.uploadId }));
+  await expect("the wrong project", 404, () => complete(tok, String(otherA), { uploadId: sa.uploadId }));
+  await expect("the file never arrived", 400, () => complete(tok, String(epA), { uploadId: sa.uploadId }));
+
+});
+
+test("text is cut by UTF-16 length without splitting an emoji, and every hidden character goes", async () => {
+  const { cleanText, titleFor } = await import("../src/lib/app-project-upload");
+  const emoji = "a" + "\u{1F600}".repeat(199);
+  const cut = titleFor(emoji, "x.wav");
+  assert.ok(cut.length <= 200, `length ${cut.length}`);
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(cut), "no lone high surrogate");
+  assert.equal(cut.slice(0, 200), cut, "the library's own slice(0, 200) changes nothing");
+  assert.equal(cleanText("a\u0085b\u2028c\u2029d\u00ade\u2060f\ud800g\udc00h", 100), "abcdefgh");
+  assert.equal(cleanText("  x  \u200b ", 100), "x");
+
+  // And through the route: what is stored is clean and whole.
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const s = await (await start(tok, "none", { fileName: "e.wav", size: 1000, title: emoji, artist: "x\ud800y" })).json();
+  const meta = JSON.parse((await q.get<{ meta: string }>("SELECT meta FROM uploads WHERE id = ?", s.uploadId))!.meta) as { title: string; artist: string };
+  assert.ok(!meta.title.includes("\ufffd"));
+  assert.equal(meta.title, cut);
+  assert.equal(meta.artist, "xy");
 });

@@ -3,7 +3,7 @@ import { appTrackId } from "./app-track-id";
 import { body, fail, json } from "./api-v1";
 import { completeLibraryUpload, getFolder, isLibraryMeta, libraryForUpload, startLibraryUpload } from "./library";
 import { IntakeError, UploadHeld } from "./intake";
-import { allow } from "./ratelimit";
+import { claim, handBack } from "./ratelimit";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { readAnalysis } from "./submission";
 import { now, q, type User } from "./db";
@@ -62,13 +62,21 @@ export function typeMatches(fileName: string, type: unknown) {
 }
 
 /**
- * Text from the app as plain text: control characters (U+0000–U+001F, U+007F) and every format character (\p{Cf}:
- * zero-width and bidi overrides such as U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF) removed, so nothing
- * reaches the database that Postgres refuses (NUL) or that shows reversed. Titles also lose / and \.
+ * Text from the app as plain text: control characters (C0, DEL, C1), line and paragraph separators (U+2028/9), every
+ * format character (\p{Cf}: soft hyphen, zero-width, word joiner, bidi overrides such as U+202A–U+202E and
+ * U+2066–U+2069, U+FEFF) and lone surrogates (\p{Cs}) removed, so nothing reaches the database that Postgres refuses
+ * (NUL) or that shows reversed. Capped at `max` UTF-16 units without cutting inside a pair, so the library's own
+ * length limits (which count units) never split an emoji. Titles also lose / and \.
  */
-export const cleanText = (raw: unknown, max: number) =>
-  // Cut by characters, not UTF-16 units, so an emoji is never split in half.
-  Array.from((typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}/gu, "").trim()).slice(0, max).join("");
+export function cleanText(raw: unknown, max: number) {
+  const text = (typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}|\p{Cs}/gu, "").trim();
+  let out = "";
+  for (const ch of text) {
+    if (out.length + ch.length > max) break;
+    out += ch;
+  }
+  return out.trim();
+}
 export const cleanTitle = (raw: string) => cleanText(raw.replace(/[/\\]/g, ""), 200);
 
 /** The title: the one sent, or the file name without its extension, cleaned either way. */
@@ -114,13 +122,17 @@ export async function appUploadStart(u: User, req: Request, rawId: string) {
   const fileName = cleanText(b.fileName, 255);
   if (!typeMatches(fileName, b.type)) return fail("Only WAV and MP3 files are accepted.", 400);
   // The website's own refusals, checked before any slot is spent, so junk requests can't lock the owner out.
-  const size = Number(b.size);
+  // A number only: "1000", true or [1000] are refused, not coerced.
+  const size = typeof b.size === "number" ? b.size : NaN;
   const title = titleFor(b.title, fileName);
   if (!/\.(wav|mp3)$/i.test(fileName)) return fail("Only WAV and MP3 files are accepted.", 400);
   if (!Number.isSafeInteger(size) || size <= 0) return fail("Choose a WAV or MP3 file.", 400);
   if (size > MAX_UPLOAD_BYTES) return fail("That file is over 250 MB. Upload an MP3 or a smaller WAV.", 413);
   if (!title) return fail("Add a track title.", 400);
-  if (!(await allow("app_project_upload", String(u.actor_id), APP_UPLOAD_STARTS_PER_HOUR, HOUR))) return tooMany("app_project_upload", String(u.actor_id), HOUR);
+  const slot = await claim("app_project_upload", String(u.actor_id), APP_UPLOAD_STARTS_PER_HOUR, HOUR);
+  if (slot === null) return tooMany("app_project_upload", String(u.actor_id), HOUR);
+  // The newest rate event before the shared desk limit is taken, so a later refusal can hand that slot back too.
+  const before = Number((await q.get<{ id: number | null }>("SELECT MAX(id) AS id FROM rate_events"))?.id ?? 0);
   try {
     const r = await startLibraryUpload(u, {
       fileName,
@@ -132,6 +144,17 @@ export async function appUploadStart(u: User, req: Request, rawId: string) {
     });
     return json({ uploadId: r.uploadId, target: { url: r.target.url, method: "PUT", headers: r.target.headers } });
   } catch (e) {
+    // A refusal spends nothing: the app slot goes back, and the desk's owner_upload slot if it was taken (a 409 full,
+    // or a project deleted in a race). A 429 there means owner_upload itself refused; it handed its own slot back.
+    if (e instanceof IntakeError && e.status < 500) {
+      await handBack(slot);
+      if (e.status !== 429)
+        await q.run(
+          "DELETE FROM rate_events WHERE id = (SELECT MAX(id) FROM rate_events WHERE bucket = 'owner_upload' AND key = ? AND id > ?)",
+          String(u.id),
+          before,
+        );
+    }
     // The desk's shared limit with the website (owner_upload, keyed on the desk).
     if (e instanceof IntakeError && e.status === 429) return tooMany("owner_upload", String(u.id), HOUR, e.message);
     if (e instanceof IntakeError) return fail(e.message, e.status);
@@ -146,8 +169,8 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
   if (refused) return refused;
   const b = await body(req);
   const uploadId = typeof b.uploadId === "string" ? b.uploadId.slice(0, 64) : "";
-  // A finished upload answers its own track, whatever project is in the path now (it may have been deleted since):
-  // only this desk's own uploads are found, so this reveals nothing.
+  // Intended: a finished upload answers its own track whatever project is in the path now (it may have been deleted
+  // since, and the app may retry with "none"). Only this desk's own uploads are found, so this reveals nothing.
   const made = uploadId ? await libraryForUpload(u.id, uploadId) : undefined;
   if (made) return json({ track: await trackView(u.id, Number(made.id)) });
   const project = await projectFrom(u, rawId);
@@ -157,12 +180,15 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
   const started = uploadId ? await uploadProject(u.id, uploadId) : undefined;
   if (started === undefined) return fail(GONE, 410);
   if (started !== project) return notFound();
-  if (!(await allow("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR))) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
+  const slot = await claim("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR);
+  if (slot === null) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
   try {
     const row = await completeLibraryUpload(u, uploadId, readAnalysis(b));
     return json({ track: await trackView(u.id, Number(row.id)) });
   } catch (e) {
     if (e instanceof UploadHeld) return json({ track: null, status: "scanning", message: HELD }, 202);
+    // A refusal (file didn't arrive, expired or being saved, not audio, flagged) hands the slot back.
+    if (e instanceof IntakeError && e.status < 500) await handBack(slot);
     if (e instanceof IntakeError) return fail(e.status === 410 ? GONE : e.message, e.status);
     console.error("[v1:project-upload:complete]", e);
     return fail("The file arrived but couldn't be saved, so nothing was added. Upload it again.", 500);
