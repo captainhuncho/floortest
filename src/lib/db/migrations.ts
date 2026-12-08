@@ -2645,4 +2645,21 @@ alter table music_link_plays enable row level security;`,
 create unique index if not exists tracks_project_track on tracks(user_id, project_track_id)
   where project_track_id is not null and deleted_at is null and file_key is not null;`,
   },
+  {
+    // Scanner holds don't run out after a day (owner, 8 Dec: "Uploads are never refused because the scanner is
+    // unavailable"; 30-day backstop). Why an upload is held, so only the other reasons (a spent budget, a file the
+    // scanner couldn't check) expire after a day: "scanner", "file", "budget" or "budget_all"; null for rows held before this (treated as "scanner"). Additive:
+    // code without it holds and expires as before.
+    id: "0167_held_reason",
+    sql: `alter table uploads add column if not exists held_reason text;`,
+  },
+  {
+    // The held-uploads batch takes the longest-untried upload first and backs off one the scanner keeps answering
+    // without a verdict (src/lib/held-uploads.ts), so no single file sits at the head of the queue. held_last_try: when
+    // the batch last tried it (null: never). held_misses: how many times the scanner answered for it without a verdict
+    // (null counts as none). Additive and nullable: code without them orders by held_at as before.
+    id: "0168_held_last_try",
+    sql: `alter table uploads add column if not exists held_last_try bigint;
+alter table uploads add column if not exists held_misses integer;`,
+  },
 ];
