@@ -449,3 +449,136 @@ test("text is cut by UTF-16 length without splitting an emoji, and every hidden 
   assert.equal(meta.title, cut);
   assert.equal(meta.artist, "xy");
 });
+
+const bucketCounts = async (app: number, desk: number) => {
+  const { q } = await import("../src/lib/db");
+  const n = (bucket: string, key: number) => q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = ? AND key = ?", bucket, String(key));
+  return { start: await n("app_project_upload", app), done: await n("app_project_upload_done", app), desk: await n("owner_upload", desk) };
+};
+
+test("a project deleted mid-start gives back nothing of anyone else's: another upload's desk slot stays", async () => {
+  const lib = await import("../src/lib/library");
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const ep = await project(a, "Going");
+  const row = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))!;
+  const web = { ...row, actor_id: a, actor_name: "N", role: "owner" } as never as Parameters<typeof lib.startLibraryUpload>[0];
+
+  // Another upload on the same desk already holds a desk slot.
+  assert.equal((await start(tok, "none", { fileName: "other.wav", size: 1000 })).status, 200);
+  const held = (await q.get<{ id: number }>("SELECT id FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a)))!.id;
+  assert.deepEqual(await bucketCounts(a, a), { start: 1, done: 0, desk: 1 });
+
+  // The project goes between the app's check and the website's own: the website's check refuses before taking a slot.
+  await q.run("DELETE FROM library_folders WHERE id = ?", ep);
+  await assert.rejects(
+    () => lib.startLibraryUpload(web, { fileName: "gone.wav", size: 1000, title: "Gone", artist: "", genre: "", folderId: ep }),
+    (e: { status?: number }) => e.status === 404,
+  );
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE id = ?", held), 1, "the other upload's desk slot stays");
+  assert.deepEqual(await bucketCounts(a, a), { start: 1, done: 0, desk: 1 });
+
+  // Both at once: a start into the gone project and a start into no project, on the same desk.
+  const [gone, fine] = await Promise.all([
+    lib.startLibraryUpload(web, { fileName: "g2.wav", size: 1000, title: "G2", artist: "", genre: "", folderId: ep }).then(() => 200, (e: { status?: number }) => e.status),
+    start(tok, "none", { fileName: "fine.wav", size: 1000 }).then((r) => r.status),
+  ]);
+  assert.deepEqual([gone, fine], [404, 200]);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE id = ?", held), 1);
+  assert.deepEqual(await bucketCounts(a, a), { start: 2, done: 0, desk: 2 }, "only the successful start spent slots");
+
+  // Through the app, the gone project is "Not found" and spends nothing.
+  assert.equal((await start(tok, String(ep), { fileName: "app.wav", size: 1000 })).status, 404);
+  assert.deepEqual(await bucketCounts(a, a), { start: 2, done: 0, desk: 2 });
+
+  // The real race through the app: the project passes the app's check, then goes the moment the app takes its own slot
+  // (a test-only trigger), so the website's check refuses it. The other uploads' desk slots all stay.
+  const race = await project(a, "Race");
+  await q.run(`CREATE OR REPLACE FUNCTION test_race_drop() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN DELETE FROM library_folders WHERE id = ${Number(race)}; RETURN NEW; END $$`);
+  await q.run("CREATE TRIGGER test_race AFTER INSERT ON rate_events FOR EACH ROW WHEN (NEW.bucket = 'app_project_upload') EXECUTE FUNCTION test_race_drop()");
+  try {
+    const raced = await start(tok, String(race), { fileName: "race.wav", size: 1000 });
+    assert.equal(raced.status, 404);
+    // The same race with a website start on the same desk at the same moment: its desk slot is its own and stays.
+    for (let i = 0; i < 8; i++) {
+      const again = await project(a, `Race ${i}`);
+      await q.run(`CREATE OR REPLACE FUNCTION test_race_drop() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN DELETE FROM library_folders WHERE id = ${Number(again)}; RETURN NEW; END $$`);
+      const deskBefore = (await bucketCounts(a, a)).desk;
+      const [r1, made] = await Promise.all([
+        start(tok, String(again), { fileName: `race${i}.wav`, size: 1000 }).then((r) => r.status),
+        lib.startLibraryUpload(web, { fileName: `web${i}.wav`, size: 1000, title: `Web ${i}`, artist: "", genre: "" }),
+      ]);
+      assert.equal(r1, 404);
+      assert.ok(made.uploadId);
+      assert.equal((await bucketCounts(a, a)).desk, deskBefore + 1, `round ${i}: the website start's desk slot stays`);
+    }
+  } finally {
+    await q.run("DROP TRIGGER IF EXISTS test_race ON rate_events");
+    await q.run("DROP FUNCTION IF EXISTS test_race_drop()");
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_folders WHERE id = ?", race), 0, "the race happened");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE id = ?", held), 1, "the other upload's desk slot stays");
+  assert.deepEqual(await bucketCounts(a, a), { start: 2, done: 0, desk: 10 }, "the raced starts spent nothing and took nothing of others'");
+
+  // Projects full: the website's code gives back the desk slot it took, and the app its own.
+  await q.run("UPDATE plans SET library_limit = 0 WHERE id = 'pro'");
+  assert.equal((await start(tok, "none", { fileName: "full.wav", size: 1000 })).status, 409);
+  await q.run("UPDATE plans SET library_limit = 500 WHERE id = 'pro'");
+  assert.deepEqual(await bucketCounts(a, a), { start: 2, done: 0, desk: 10 });
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE id = ?", held), 1);
+});
+
+test("complete: not audio (415) and a virus found (422) spend no completion slot; the completion limit says when to retry", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+
+  // Not audio.
+  const s1 = await (await start(tok, "none", { fileName: "fake.wav", size: 16 })).json();
+  await put(s1.uploadId, Buffer.from("not a wav file!!"));
+  assert.equal((await complete(tok, "none", { uploadId: s1.uploadId })).status, 415);
+  assert.equal((await bucketCounts(a, a)).done, 0);
+
+  // A virus found.
+  const server = http.createServer((r, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(r.url === "/status" ? { worker: true, container: "healthy" } : { clean: false, signature: "Eicar-Test-Signature" }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const file = wav();
+    const s2 = await (await start(tok, "none", { fileName: "bad.wav", size: file.length })).json();
+    await put(s2.uploadId, file);
+    assert.equal((await complete(tok, "none", { uploadId: s2.uploadId })).status, 422);
+    assert.equal((await bucketCounts(a, a)).done, 0);
+  } finally {
+    delete process.env.SCAN_URL;
+    delete process.env.SCAN_SECRET;
+    server.close();
+    server.closeAllConnections();
+  }
+
+  // The completion limit (60 an hour per person) answers 429 with Retry-After.
+  const file = wav();
+  const s3 = await (await start(tok, "none", { fileName: "late.wav", size: file.length })).json();
+  await put(s3.uploadId, file);
+  await q.run("INSERT INTO rate_events (bucket, key, created_at) SELECT 'app_project_upload_done', ?, ? FROM generate_series(1, 60)", String(a), Date.now());
+  const over = await complete(tok, "none", { uploadId: s3.uploadId });
+  assert.equal(over.status, 429);
+  const wait = Number(over.headers.get("Retry-After"));
+  assert.ok(wait >= 1 && wait <= 3600, `Retry-After ${wait}`);
+  assert.equal((await bucketCounts(a, a)).done, 60, "the refused completion took no slot");
+});
+
+test("an upload row whose meta is JSON null is the unknown answer, not a crash", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES ('nul-1', ?, 'library/x/n.wav', '.wav', 1, 'null', 'owner', ?)", a, Date.now());
+  assert.equal((await complete(tok, "none", { uploadId: "nul-1" })).status, 410);
+  assert.equal((await bucketCounts(a, a)).done, 0);
+});

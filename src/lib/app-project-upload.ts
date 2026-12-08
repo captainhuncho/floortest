@@ -90,13 +90,13 @@ export const titleFor = (sent: unknown, fileName: string) =>
 export async function uploadProject(deskId: number, uploadId: string): Promise<number | null | undefined> {
   const row = await q.get<{ meta: string }>("SELECT meta FROM uploads WHERE id = ? AND receiver_id = ?", uploadId, deskId);
   if (!row) return undefined;
-  let meta: { kind?: string; folderId?: number | null };
+  let meta: { kind?: string; folderId?: number | null } | null;
   try {
     meta = JSON.parse(row.meta) as typeof meta;
   } catch {
     return undefined;
   }
-  if (!isLibraryMeta(meta)) return undefined;
+  if (!meta || typeof meta !== "object" || !isLibraryMeta(meta)) return undefined;
   return meta.folderId == null ? null : Number(meta.folderId);
 }
 
@@ -131,8 +131,6 @@ export async function appUploadStart(u: User, req: Request, rawId: string) {
   if (!title) return fail("Add a track title.", 400);
   const slot = await claim("app_project_upload", String(u.actor_id), APP_UPLOAD_STARTS_PER_HOUR, HOUR);
   if (slot === null) return tooMany("app_project_upload", String(u.actor_id), HOUR);
-  // The newest rate event before the shared desk limit is taken, so a later refusal can hand that slot back too.
-  const before = Number((await q.get<{ id: number | null }>("SELECT MAX(id) AS id FROM rate_events"))?.id ?? 0);
   try {
     const r = await startLibraryUpload(u, {
       fileName,
@@ -144,17 +142,9 @@ export async function appUploadStart(u: User, req: Request, rawId: string) {
     });
     return json({ uploadId: r.uploadId, target: { url: r.target.url, method: "PUT", headers: r.target.headers } });
   } catch (e) {
-    // A refusal spends nothing: the app slot goes back, and the desk's owner_upload slot if it was taken (a 409 full,
-    // or a project deleted in a race). A 429 there means owner_upload itself refused; it handed its own slot back.
-    if (e instanceof IntakeError && e.status < 500) {
-      await handBack(slot);
-      if (e.status !== 429)
-        await q.run(
-          "DELETE FROM rate_events WHERE id = (SELECT MAX(id) FROM rate_events WHERE bucket = 'owner_upload' AND key = ? AND id > ?)",
-          String(u.id),
-          before,
-        );
-    }
+    // A refusal spends nothing: the app slot goes back here; the desk's owner_upload slot is handed back by
+    // startLibraryUpload itself, only when it took one (never for a refusal before it, such as a project deleted in a race).
+    if (e instanceof IntakeError && e.status < 500) await handBack(slot);
     // The desk's shared limit with the website (owner_upload, keyed on the desk).
     if (e instanceof IntakeError && e.status === 429) return tooMany("owner_upload", String(u.id), HOUR, e.message);
     if (e instanceof IntakeError) return fail(e.message, e.status);
