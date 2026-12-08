@@ -280,3 +280,86 @@ test("while the virus check sleeps the upload is held, and the answer never says
     server.closeAllConnections();
   }
 });
+
+test("hidden characters: NUL and bidi overrides are removed from every field, so the save never fails after the scan", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const file = wav();
+  const bad = "\u0000‮⁦​﻿";
+  const s = await start(tok, "none", { fileName: `so${bad}ng.wav`, size: file.length, title: `ti${bad}tle`, artist: `ar${bad}tist`, genre: `ge${bad}nre` });
+  assert.equal(s.status, 200);
+  const sj = await s.json();
+  const meta = (await q.get<{ meta: string }>("SELECT meta FROM uploads WHERE id = ?", sj.uploadId))!.meta;
+  assert.ok(!/\\u0000|\\u202e|\\u2066|\\u200b|\\ufeff/i.test(meta) && !/[\u0000‮⁦​﻿]/.test(meta), meta);
+  await put(sj.uploadId, file);
+  const c = await complete(tok, "none", { uploadId: sj.uploadId });
+  assert.equal(c.status, 200, "saved on the first try, no failed insert after the scan");
+  const t = (await q.get<{ title: string; artist: string; genre: string; original_name: string }>(
+    "SELECT title, artist, genre, original_name FROM library_tracks WHERE id = ?",
+    (await c.json()).track.id,
+  ))!;
+  assert.deepEqual([t.title, t.artist, t.genre, t.original_name], ["title", "artist", "genre", "song.wav"]);
+});
+
+test("through the routes' own logic: a member-shaped user is refused before anything else", async () => {
+  const { q } = await import("../src/lib/db");
+  const { appUploadStart, appUploadComplete } = await import("../src/lib/app-project-upload");
+  const a = await desk();
+  const b = await desk();
+  const row = (await q.get<Record<string, unknown>>("SELECT * FROM users WHERE id = ?", a))!;
+  const forged = { ...row, id: a, actor_id: b, role: "member" } as never;
+  const r = (path: string) => req("x", path, { fileName: "a.wav", size: 1000, uploadId: "x" });
+  assert.equal((await run(() => appUploadStart(forged, r("/api/v1/projects/none/uploads"), "none"))).status, 403);
+  assert.equal((await run(() => appUploadComplete(forged, r("/api/v1/projects/none/uploads/complete"), "none"))).status, 403);
+  assert.equal(await uploads(a), 0);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket LIKE 'app_project_upload%' AND key = ?", String(b)), 0);
+});
+
+test("retries: a finished upload answers its track even after the project is deleted; B retrying it gets the unknown answer", async () => {
+  const { deleteFolder } = await import("../src/lib/library");
+  const a = await desk();
+  const b = await desk();
+  const ta = await signedIn(a);
+  const tb = await signedIn(b);
+  const ep = await project(a);
+  const file = wav();
+  const s = await (await start(ta, String(ep), { fileName: "keep.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  const first = await (await complete(ta, String(ep), { uploadId: s.uploadId })).json();
+  await deleteFolder({ id: a, actor_id: a }, ep);
+  const again = await complete(ta, String(ep), { uploadId: s.uploadId });
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).track.id, first.track.id);
+
+  const stranger = await complete(tb, "none", { uploadId: s.uploadId });
+  const unknown = await complete(tb, "none", { uploadId: "y".repeat(32) });
+  assert.equal(stranger.status, 410);
+  assert.deepEqual(await stranger.json(), await unknown.json());
+});
+
+test("a sender's upload to this desk can't be claimed or released through the Projects route", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const a = await desk();
+  const ta = await signedIn(a);
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES ('sender-up-1', ?, 'audio/x/s.wav', '.wav', 1, ?, '5.5.5.5', ?)", a, JSON.stringify({ title: "Sent" }), now());
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES ('bad-meta-1', ?, 'audio/x/b.wav', '.wav', 1, 'not json', '5.5.5.5', ?)", a, now());
+  for (const id of ["sender-up-1", "bad-meta-1"]) {
+    const r = await complete(ta, "none", { uploadId: id });
+    assert.equal(r.status, 410, id);
+    assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ? AND claimed_at IS NOT NULL", id), 0, `${id} not claimed`);
+  }
+});
+
+test("analysis out of bounds is dropped: more than 400 peaks, a negative bpm", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const file = wav();
+  const s = await (await start(tok, "none", { fileName: "an.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  const c = await (await complete(tok, "none", { uploadId: s.uploadId, peaks: Array.from({ length: 401 }, () => 0.5), bpm: -5 })).json();
+  const t = (await q.get<{ peaks: unknown; bpm: number | null }>("SELECT peaks, bpm FROM library_tracks WHERE id = ?", c.track.id))!;
+  assert.equal(t.peaks, null);
+  assert.equal(t.bpm, null);
+});

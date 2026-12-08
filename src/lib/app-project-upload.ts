@@ -1,7 +1,10 @@
 import "server-only";
 import { appTrackId } from "./app-track-id";
-import { fail } from "./api-v1";
-import { getFolder } from "./library";
+import { body, fail, json } from "./api-v1";
+import { completeLibraryUpload, getFolder, isLibraryMeta, libraryForUpload, startLibraryUpload } from "./library";
+import { IntakeError, UploadHeld } from "./intake";
+import { allow } from "./ratelimit";
+import { readAnalysis } from "./submission";
 import { now, q, type User } from "./db";
 
 /**
@@ -57,18 +60,32 @@ export function typeMatches(fileName: string, type: unknown) {
   return false;
 }
 
-/** A title as plain text: control characters and path separators (/ \\) removed, then trimmed to 200. Never part of a key. */
-export const cleanTitle = (raw: string) => raw.replace(/[\u0000-\u001f\u007f/\\]/g, "").trim().slice(0, 200);
+/**
+ * Text from the app as plain text: control characters (U+0000–U+001F, U+007F) and every format character (\p{Cf}:
+ * zero-width and bidi overrides such as U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF) removed, so nothing
+ * reaches the database that Postgres refuses (NUL) or that shows reversed. Titles also lose / and \.
+ */
+export const cleanText = (raw: unknown, max: number) => (typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f]|\p{Cf}/gu, "").trim().slice(0, max);
+export const cleanTitle = (raw: string) => cleanText(raw.replace(/[/\\]/g, ""), 200);
 
 /** The title: the one sent, or the file name without its extension, cleaned either way. */
 export const titleFor = (sent: unknown, fileName: string) =>
-  cleanTitle(typeof sent === "string" && sent.trim() ? sent : fileName.replace(/\.(wav|mp3)$/i, ""));
+  cleanTitle(typeof sent === "string" && cleanText(sent, 200) ? sent : fileName.replace(/\.(wav|mp3)$/i, ""));
 
-/** The project an upload of this desk was started for: undefined when there's no such upload for this desk. */
+/**
+ * The project a Projects upload of this desk was started for; undefined when there's no such upload for this desk, or
+ * it isn't a Projects upload (a sender's upload to this desk is never claimed or released through here).
+ */
 export async function uploadProject(deskId: number, uploadId: string): Promise<number | null | undefined> {
   const row = await q.get<{ meta: string }>("SELECT meta FROM uploads WHERE id = ? AND receiver_id = ?", uploadId, deskId);
   if (!row) return undefined;
-  const meta = JSON.parse(row.meta) as { folderId?: number | null };
+  let meta: { kind?: string; folderId?: number | null };
+  try {
+    meta = JSON.parse(row.meta) as typeof meta;
+  } catch {
+    return undefined;
+  }
+  if (!isLibraryMeta(meta)) return undefined;
   return meta.folderId == null ? null : Number(meta.folderId);
 }
 
@@ -76,4 +93,67 @@ export async function uploadProject(deskId: number, uploadId: string): Promise<n
 export async function trackView(deskId: number, id: number) {
   const t = await q.get<{ id: number; title: string; duration: number | null }>("SELECT id, title, duration FROM library_tracks WHERE id = ? AND user_id = ?", id, deskId);
   return t ? { id: Number(t.id), title: t.title, durationSec: t.duration == null ? null : Math.round(Number(t.duration)), status: "ready" as const } : null;
+}
+
+/** One answer for an upload that isn't this desk's, isn't a Projects upload, or doesn't exist (as claimUpload words it). */
+const GONE = "This upload took too long and expired. Upload the track again.";
+/** The same words whatever held it: the app never learns the scanner's state. */
+const HELD = "Received. We're checking it for viruses. It shows in the project as soon as it passes.";
+
+/** Step 1, after the route's sign-in (appUserAgreed): see POST /api/v1/projects/:id/uploads. */
+export async function appUploadStart(u: User, req: Request, rawId: string) {
+  const refused = notOwner(u);
+  if (refused) return refused;
+  // The project first: a wrong one costs no upload slot and writes nothing.
+  const project = await projectFrom(u, rawId);
+  if (project === undefined) return notFound();
+  const b = await body(req);
+  const fileName = cleanText(b.fileName, 255);
+  if (!typeMatches(fileName, b.type)) return fail("Only WAV and MP3 files are accepted.", 400);
+  if (!(await allow("app_project_upload", String(u.actor_id), APP_UPLOAD_STARTS_PER_HOUR, HOUR))) return tooMany("app_project_upload", String(u.actor_id), HOUR);
+  try {
+    const r = await startLibraryUpload(u, {
+      fileName,
+      size: Number(b.size),
+      title: titleFor(b.title, fileName),
+      artist: cleanText(b.artist, 200),
+      genre: cleanText(b.genre, 60),
+      folderId: project,
+    });
+    return json({ uploadId: r.uploadId, target: { url: r.target.url, method: "PUT", headers: r.target.headers } });
+  } catch (e) {
+    // The desk's shared limit with the website (owner_upload, keyed on the desk).
+    if (e instanceof IntakeError && e.status === 429) return tooMany("owner_upload", String(u.id), HOUR, e.message);
+    if (e instanceof IntakeError) return fail(e.message, e.status);
+    console.error("[v1:project-upload:start]", e);
+    return fail("Couldn't start the upload. Nothing was saved. Try again.", 500);
+  }
+}
+
+/** Step 2, after the route's sign-in (appUserAgreed): see POST /api/v1/projects/:id/uploads/complete. */
+export async function appUploadComplete(u: User, req: Request, rawId: string) {
+  const refused = notOwner(u);
+  if (refused) return refused;
+  const b = await body(req);
+  const uploadId = typeof b.uploadId === "string" ? b.uploadId.slice(0, 64) : "";
+  // A finished upload answers its own track, whatever project is in the path now (it may have been deleted since):
+  // only this desk's own uploads are found, so this reveals nothing.
+  const made = uploadId ? await libraryForUpload(u.id, uploadId) : undefined;
+  if (made) return json({ track: await trackView(u.id, Number(made.id)) });
+  const project = await projectFrom(u, rawId);
+  if (project === undefined) return notFound();
+  if (!(await allow("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR))) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
+  // Not yet made: it must be this desk's Projects upload, started for this project. Anything else gets one answer.
+  const started = uploadId ? await uploadProject(u.id, uploadId) : undefined;
+  if (started === undefined) return fail(GONE, 410);
+  if (started !== project) return notFound();
+  try {
+    const row = await completeLibraryUpload(u, uploadId, readAnalysis(b));
+    return json({ track: await trackView(u.id, Number(row.id)) });
+  } catch (e) {
+    if (e instanceof UploadHeld) return json({ track: null, status: "scanning", message: HELD }, 202);
+    if (e instanceof IntakeError) return fail(e.status === 410 ? GONE : e.message, e.status);
+    console.error("[v1:project-upload:complete]", e);
+    return fail("The file arrived but couldn't be saved, so nothing was added. Upload it again.", 500);
+  }
 }
