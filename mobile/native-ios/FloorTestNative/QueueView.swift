@@ -1,11 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// Queue (floor-queue-spec.md, Queue, with nothing-hidden-changes.md 3): one card per track. Tap the artwork to play
-/// or pause (no autoplay); swipe right to Keep, left for Not for me, or use the pinned bar. The last decision is held,
-/// not sent, until the next one (or until the screen goes away), so the bar's Undo never needs the server.
+/// Queue (owner, 8 Dec makeover): a small "N waiting · M min" line, the top track as a card, then Up next as a
+/// tracklist. Tap the artwork to play or pause (no autoplay). Swipe right to Keep, left for Not for me, up for Later
+/// (the track goes to the end with a mark, on the phone only), or use the floating ✓ and ✕. The last choice is held,
+/// not sent, until the next one (or until the screen goes away), so Undo never needs the server.
 struct QueueView: View {
-    static let toastSeconds: UInt64 = 5
+    /// How many Up next covers load at once; the rest show the placeholder until they move up.
+    static let rowArtLimit = 20
 
     @EnvironmentObject var session: SessionStore
     @ObservedObject var player: PlayerStore
@@ -16,6 +18,8 @@ struct QueueView: View {
     /// Keep or Not for me chosen in the full player; carried out here so it gets the same Undo hold and toast.
     var decisionRequest: Binding<QueueDecisionRequest?> = .constant(nil)
     @AppStorage("queueSwipeHintSeen") private var hintSeen = false
+    /// The ✓ and ✕ tucked off the right edge; remembered on this phone.
+    @AppStorage("queueButtonsTucked") private var tucked = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var displayScale
@@ -24,22 +28,21 @@ struct QueueView: View {
     @State private var loaded = false
     @State private var refreshing = false
     @State private var error: String?
-    @State private var drag: CGFloat = 0
+    @State private var drag: CGSize = .zero
+    @State private var swiping = false
     @State private var exitEdge: Edge = .trailing
     @State private var toast: String?
-    @State private var toastTask: Task<Void, Never>?
     @State private var art: [Int: UIImage] = [:]
     @State private var artTried: Set<Int> = []
+    @State private var rowArt: [Int: UIImage] = [:]
+    @State private var rowArtTried: Set<Int> = []
     @State private var artSide: CGFloat = 0
-    @State private var barHeight: CGFloat = 0
     @State private var controlFrames: [CGRect] = []
+    @State private var scrolling = false
+    @State private var scrollIdle: Task<Void, Never>?
 
     var body: some View {
         GeometryReader { geo in
-            let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
-            let inScroll = QueueLayout.buttonsInScroll(
-                barHeight: barHeight, screenHeight: screen, accessibilitySize: typeSize.isAccessibilitySize
-            )
             let side = CGFloat(QueueLayout.artSide(
                 cardWidth: min(geo.size.width, 560) - 32,
                 containerHeight: geo.size.height,
@@ -48,19 +51,22 @@ struct QueueView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     content(side: side)
-                    if showBar, inScroll { barContent }
                 }
                 .padding(16)
+                // Room under the last row, so the floating buttons never sit on it.
+                .padding(.bottom, deck.current == nil ? 0 : 112)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
+                .background(GeometryReader {
+                    Color.clear.preference(key: QueueScrollOffset.self, value: $0.frame(in: .named("queueScroll")).minY)
+                })
             }
-            .safeAreaInset(edge: .bottom) {
-                if showBar, !inScroll { pinnedBar }
-            }
+            .coordinateSpace(name: "queueScroll")
+            .onPreferenceChange(QueueScrollOffset.self) { _ in noteScroll() }
+            .overlay(alignment: .bottomTrailing) { floating }
             .onAppear { artSide = side }
             .onChange(of: side) { artSide = $0 }
         }
-        .onPreferenceChange(QueueBarHeight.self) { barHeight = $0 }
         .refreshable { Task { await load() } }
         .background(Color.boothBlack)
         .navigationTitle("Queue")
@@ -69,6 +75,7 @@ struct QueueView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task { if !loaded { await load() } }
         .task(id: deck.tracks.prefix(2).map(\.id)) { await loadArt() }
+        .task(id: deck.upNext.prefix(Self.rowArtLimit).map(\.id)) { await loadRowArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
         .onAppear { onTopCard(deck.current?.id); takeDecisionRequest() }
@@ -86,25 +93,38 @@ struct QueueView: View {
         decide(request.decision)
     }
 
+    /// The buttons fade while the page moves and come back once it rests.
+    private func noteScroll() {
+        guard loaded else { return }
+        if !scrolling { scrolling = true }
+        scrollIdle?.cancel()
+        scrollIdle = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            scrolling = false
+        }
+    }
+
     @ViewBuilder private func content(side: CGFloat) -> some View {
         if !loaded {
             skeleton(side: side)
         } else if let track = deck.current {
+            if let summary = QueueCopy.summary(deck.tracks) {
+                Text(verbatim: summary).font(.footnote).foregroundStyle(Color.faint)
+            }
             if !hintSeen {
-                Text("Swipe right to keep, left for not for me. Tap the artwork to play.")
+                Text("Swipe right to keep, left for not for me, up for later. Tap the artwork to play.")
                     .font(.footnote).foregroundStyle(Color.mute)
                     .fixedSize(horizontal: false, vertical: true)
             }
             card(track, side: side)
                 .id(track.id)
                 .transition(.asymmetric(insertion: .opacity, removal: reduceMotion ? .opacity : .move(edge: exitEdge)))
-            if let waiting = QueueCopy.waiting(deck.tracks.count) {
-                Text(verbatim: waiting).font(.footnote).foregroundStyle(Color.faint).frame(maxWidth: .infinity)
-            }
             if let error {
                 Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            upNext
         } else {
             empty
         }
@@ -125,93 +145,95 @@ struct QueueView: View {
             drag: drag,
             onSeek: loadedHere ? { player.seek(to: $0) } : nil,
             onPlay: { Task { await play(track) } },
-            onDecide: decide
+            onDecide: decide,
+            onLater: putOff,
+            swipe: swipe(track)
         )
-        .offset(x: drag)
-        .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag) / 25), anchor: .bottom)
-        .gesture(swipe)
+        .offset(x: drag.width, y: drag.height)
+        .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag.width) / 25), anchor: .bottom)
         .onPreferenceChange(QueueControlFrames.self) { controlFrames = $0 }
     }
 
-    /// Horizontal only, so a vertical drag still scrolls and pulls to refresh.
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 20, coordinateSpace: .global)
+    /// Tap and swipe in one: a touch that barely moves plays or pauses; sideways decides, up puts off. It starts at
+    /// once, so a drag that begins on the artwork or words belongs to the card and the page scrolls from below it.
+    private func swipe(_ track: FloorTrack) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
-                guard QueueSwipe.cardOwnsDrag(start: value.startLocation, controls: controlFrames),
-                      abs(value.translation.width) > abs(value.translation.height) else { return }
-                drag = value.translation.width
+                guard QueueSwipe.cardOwnsDrag(start: value.startLocation, controls: controlFrames) else { return }
+                let t = value.translation
+                if !swiping, hypot(t.width, t.height) < 12 { return }
+                swiping = true
+                drag = abs(t.width) > abs(t.height)
+                    ? CGSize(width: t.width, height: 0)
+                    : CGSize(width: 0, height: min(0, t.height))
             }
             .onEnded { value in
-                let decision = drag == 0 ? nil : QueueSwipe.decision(
-                    translation: value.translation.width,
-                    predictedEnd: value.predictedEndTranslation.width
-                )
-                if let decision {
+                defer { swiping = false }
+                guard swiping else {
+                    if QueueSwipe.cardOwnsDrag(start: value.startLocation, controls: controlFrames) {
+                        Task { await play(track) }
+                    }
+                    return
+                }
+                let t = value.translation, p = value.predictedEndTranslation
+                if drag.height < 0, QueueSwipe.later(dx: t.width, dy: t.height, predictedDY: p.height) {
+                    putOff()
+                } else if drag.width != 0,
+                          let decision = QueueSwipe.decision(translation: t.width, predictedEnd: p.width) {
                     decide(decision)
                 } else {
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 1)) { drag = 0 }
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 1)) {
+                        drag = .zero
+                    }
                 }
             }
     }
 
-    // MARK: Decision bar
+    // MARK: Up next
 
-    private var showBar: Bool { loaded && (deck.current != nil || deck.pending != nil) }
-
-    /// Pinned above the tab bar: Booth Black with a top hairline.
-    private var pinnedBar: some View {
-        barContent
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(Color.boothBlack)
-            .overlay(alignment: .top) { Rectangle().fill(Color.boothLine).frame(height: 1) }
-    }
-
-    private var barContent: some View {
-        VStack(spacing: 8) {
-            if let toast { toastView(toast) }
-            buttons.background(GeometryReader { Color.clear.preference(key: QueueBarHeight.self, value: $0.size.height) })
+    @ViewBuilder private var upNext: some View {
+        let rows = deck.upNext
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Eyebrow("Up next")
+                    .padding(.top, 8)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(rows) { track in
+                    QueueUpNextRow(
+                        track: track,
+                        art: rowArt[track.id],
+                        later: deck.laterIDs.contains(track.id),
+                        onPlay: { playFromList(track) }
+                    )
+                }
+            }
         }
     }
 
-    /// The announcement after a decision. Undo itself stays in the bar until the next decision.
-    private func toastView(_ text: String) -> some View {
-        Text(verbatim: text)
-            .font(.footnote)
-            .foregroundStyle(Color.bone)
-            .lineLimit(2)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.horizontal, 14)
-            .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .transition(.opacity)
-            .accessibilityHidden(true) // VoiceOver hears the same words as an announcement.
+    private func playFromList(_ track: FloorTrack) {
+        exitEdge = .bottom
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 1)) {
+            deck.bringToTop(track.id)
+        }
+        Task { await play(track) }
     }
 
-    /// Side by side; stacked at accessibility sizes.
-    private var buttons: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            // Always in the bar, so Undo is never hidden; it works until the next decision.
-            Button { undo() } label: {
-                Text("Undo")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(deck.pending == nil ? Color.faint : Color.cueLimeText)
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 44, minHeight: 48)
-                    .contentShape(Rectangle())
+    // MARK: Floating buttons
+
+    /// The ✓ and ✕ (or their tab) bottom right, with the Undo note to their left.
+    @ViewBuilder private var floating: some View {
+        if loaded, deck.current != nil || toast != nil {
+            HStack(alignment: .bottom, spacing: 12) {
+                if let toast, let held = deck.pending {
+                    QueueUndoToast(text: toast, undoHint: "Puts \(held.track.title) back on top", onUndo: undo)
+                }
+                if deck.current != nil {
+                    QueueDecisionRail(tucked: $tucked, faded: scrolling, onDecide: decide)
+                }
             }
-            .disabled(deck.pending == nil)
-            .accessibilityHint(Text(verbatim: deck.pending.map { "Puts \($0.track.title) back on top" } ?? "Nothing to undo yet"))
-            if deck.current != nil {
-                Button("Not for me") { decide("passed") }
-                    .buttonStyle(FloorButtonStyle(prominent: false))
-                    .accessibilityHint("Removes this track from the Queue")
-                Button("Keep") { decide("kept") }
-                    .buttonStyle(FloorButtonStyle(prominent: true))
-                    .accessibilityHint("Keeps this track and shows the next one")
-            }
+            .padding(.leading, 16)
+            .padding(.trailing, tucked && deck.current != nil ? 0 : 16)
+            .padding(.bottom, 16)
         }
     }
 
@@ -220,14 +242,28 @@ struct QueueView: View {
     private func decide(_ decision: String) {
         guard let track = deck.current else { return }
         if player.trackID == track.id { player.stop() }
-        hintSeen = true
-        error = nil
         exitEdge = decision == "kept" ? .trailing : .leading
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        move { deck.decide(decision) }
+    }
+
+    /// Later: the top track goes to the end with a mark. Nothing is decided and nothing is sent.
+    private func putOff() {
+        guard let track = deck.current else { return }
+        if player.trackID == track.id { player.stop() }
+        exitEdge = .top
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        move { deck.putOff() }
+    }
+
+    /// Runs one Keep, Not for me or Later on the deck, sends the choice it releases, then shows and speaks the result.
+    private func move(_ change: () -> QueueDeck.Pending?) {
+        hintSeen = true
+        error = nil
         var earlier: QueueDeck.Pending?
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.85)) {
-            earlier = deck.decide(decision)
-            drag = 0
+            earlier = change()
+            drag = .zero
         }
         if let earlier { Task { await send(earlier) } }
         guard let held = deck.pending else { return }
@@ -240,30 +276,24 @@ struct QueueView: View {
         }
     }
 
+    /// The note stays, with Undo, until the next choice or until the screen goes away, so Undo is never hidden.
     private func showToast(_ text: String) {
-        toastTask?.cancel()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { toast = text }
-        toastTask = Task {
-            try? await Task.sleep(nanoseconds: Self.toastSeconds * 1_000_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { toast = nil }
-        }
     }
 
     private func undo() {
-        toastTask?.cancel()
         toast = nil
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 1)) { deck.undo() }
     }
 
     /// Sends the held decision now: when the screen goes away or the app leaves the foreground.
     private func flush() {
-        toastTask?.cancel()
         toast = nil
         if let due = deck.commit() { Task { await send(due) } }
     }
 
     private func send(_ pending: QueueDeck.Pending) async {
+        guard pending.needsSending else { return }
         do {
             try await session.access {
                 try await APIClient.shared.decide(trackID: pending.track.id, decision: pending.decision, token: $0)
@@ -300,6 +330,19 @@ struct QueueView: View {
                   !Task.isCancelled
             else { continue }
             art[track.id] = QueueArtLoader.image(data, side: artSide, scale: displayScale)
+        }
+    }
+
+    /// Small covers for the first Up next rows; a failure keeps the placeholder, silently.
+    private func loadRowArt() async {
+        let wanted = Array(deck.upNext.prefix(Self.rowArtLimit))
+        for track in wanted where rowArt[track.id] == nil && !rowArtTried.contains(track.id) {
+            guard let url = APIClient.shared.artURL(track.art, size: .thumb) else { continue }
+            rowArtTried.insert(track.id)
+            guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
+                  !Task.isCancelled
+            else { continue }
+            rowArt[track.id] = QueueArtLoader.image(data, side: 44, scale: displayScale)
         }
     }
 
@@ -360,7 +403,7 @@ struct QueueView: View {
     }
 }
 
-/// Where the card's controls (scrubber, play button) sit on screen, so a drag that starts on one never swipes.
+/// Where the card's controls (the scrubber) sit on screen, so a drag that starts on one never swipes.
 struct QueueControlFrames: PreferenceKey {
     static var defaultValue: [CGRect] = []
     static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
@@ -373,10 +416,10 @@ extension View {
     }
 }
 
-/// The decision buttons' height, for the 40% rule at accessibility sizes.
-private struct QueueBarHeight: PreferenceKey {
+/// Where the Queue's content sits in its scroll, so the floating buttons can fade while it moves.
+private struct QueueScrollOffset: PreferenceKey {
     static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// A Keep or Not for me made in the full player, for one Queue track.

@@ -19,6 +19,12 @@ enum QueueSwipe {
         return translation > 0 ? "kept" : "passed"
     }
 
+    /// True for a swipe up (Later): the drag goes up more than sideways and far enough, or is flicked up.
+    static func later(dx: Double, dy: Double, predictedDY: Double) -> Bool {
+        guard -dy > abs(dx) else { return false }
+        return -dy >= commitDistance || (-dy >= flickMinimum && -predictedDY >= flickDistance)
+    }
+
     /// A drag belongs to the card only when it starts outside every control on it (the scrubber, the play button):
     /// scrubbing or pressing play must never Keep or pass a track. Frames share the drag's (global) space.
     static func cardOwnsDrag(start: CGPoint, controls: [CGRect]) -> Bool {
@@ -26,33 +32,73 @@ enum QueueSwipe {
     }
 }
 
+/// What a touch on the floating ✓ / ✕ (or their tab) means: a tap, a swipe right to tuck them away, a swipe left to
+/// bring them back, or nothing.
+enum QueueRailGesture: Equatable {
+    case tap, tuck, bringBack, none
+
+    static let tapSlop: Double = 10
+    static let swipeDistance: Double = 30
+
+    static func outcome(dx: Double, dy: Double) -> QueueRailGesture {
+        if abs(dx) < tapSlop, abs(dy) < tapSlop { return .tap }
+        guard abs(dx) > abs(dy), abs(dx) >= swipeDistance else { return .none }
+        return dx > 0 ? .tuck : .bringBack
+    }
+}
+
 /// The tracks waiting on Queue, plus the one decision that waits for Undo before it goes to the server.
+/// Later is kept on the phone only: the track moves to the end with a mark, nothing is decided and nothing is sent.
 struct QueueDeck: Equatable {
+    static let later = "later"
+
     struct Pending: Equatable {
         let track: FloorTrack
         let decision: String
+
+        /// Keep and Not for me go to the server; Later never does.
+        var needsSending: Bool { decision != QueueDeck.later }
     }
 
     private(set) var tracks: [FloorTrack]
     private(set) var pending: Pending?
+    /// Tracks put off with Later, shown with a mark in Up next. Phone only, gone when the app closes.
+    private(set) var laterIDs: Set<Int> = []
 
     init(_ tracks: [FloorTrack] = []) { self.tracks = tracks }
 
     var current: FloorTrack? { tracks.first }
+    var upNext: [FloorTrack] { Array(tracks.dropFirst()) }
 
     /// Takes the top track off and holds its decision for Undo. Returns the decision that was held before: it is
-    /// final now and must be sent.
+    /// final now and must be sent (when it needs sending).
     mutating func decide(_ decision: String) -> Pending? {
         guard let top = tracks.first else { return nil }
         let earlier = pending
         tracks.removeFirst()
+        laterIDs.remove(top.id)
         pending = Pending(track: top, decision: decision)
+        return earlier
+    }
+
+    /// Moves the top track to the end with a Later mark, held for Undo like a decision. Returns the earlier held one.
+    mutating func putOff() -> Pending? {
+        guard let top = tracks.first else { return nil }
+        let earlier = pending
+        tracks.removeFirst()
+        tracks.append(top)
+        laterIDs.insert(top.id)
+        pending = Pending(track: top, decision: Self.later)
         return earlier
     }
 
     /// Puts the held track back on top. Nothing was sent, so the server has nothing to undo.
     mutating func undo() {
         guard let held = pending else { return }
+        if held.decision == Self.later {
+            tracks.removeAll { $0.id == held.track.id }
+            laterIDs.remove(held.track.id)
+        }
         tracks.insert(held.track, at: 0)
         pending = nil
     }
@@ -69,9 +115,20 @@ struct QueueDeck: Equatable {
         tracks.insert(failed.track, at: 0)
     }
 
-    /// A fresh list from the server, without the track whose decision is still held.
+    /// A tapped Up next row moves to the top to play; it is no longer put off.
+    mutating func bringToTop(_ id: Int) {
+        guard let index = tracks.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        let track = tracks.remove(at: index)
+        tracks.insert(track, at: 0)
+        laterIDs.remove(id)
+    }
+
+    /// A fresh list from the server, without the track whose decision is still held. Later tracks stay at the end.
     mutating func replace(with fresh: [FloorTrack]) {
-        tracks = fresh.filter { $0.id != pending?.track.id }
+        let held = pending.flatMap { $0.needsSending ? $0.track.id : nil }
+        let kept = fresh.filter { $0.id != held }
+        laterIDs.formIntersection(kept.map(\.id))
+        tracks = kept.filter { !laterIDs.contains($0.id) } + kept.filter { laterIDs.contains($0.id) }
     }
 }
 
@@ -80,20 +137,11 @@ enum QueueLayout {
     static let artMax: Double = 440
     static let artHeightShare: Double = 0.58
     static let artAccessibilityMax: Double = 240
-    static let tabBarHeight: Double = 49
-    static let barShareLimit: Double = 0.4
 
     /// The square artwork's side: min(card width, 440, 0.58 × container height); 240 at most at accessibility sizes.
     static func artSide(cardWidth: Double, containerHeight: Double, accessibilitySize: Bool) -> Double {
         let side = max(0, min(cardWidth, artMax, artHeightShare * containerHeight))
         return accessibilitySize ? min(side, artAccessibilityMax) : side
-    }
-
-    /// At accessibility sizes, when the pinned bar and the tab bar would take more than 40% of the screen, the
-    /// buttons go back into the scroll.
-    static func buttonsInScroll(barHeight: Double, screenHeight: Double, accessibilitySize: Bool) -> Bool {
-        guard accessibilitySize, screenHeight > 0 else { return false }
-        return barHeight + tabBarHeight > barShareLimit * screenHeight
     }
 }
 
@@ -135,9 +183,15 @@ enum QueueScrubber {
 enum QueueCopy {
     static let offlineSaveFailed = "That didn't save because you're offline. The track is back on top."
 
-    static func decisionWord(_ decision: String) -> String { decision == "kept" ? "Kept" : "Not for me" }
+    static func decisionWord(_ decision: String) -> String {
+        switch decision {
+        case "kept": return "Kept"
+        case QueueDeck.later: return "Later"
+        default: return "Not for me"
+        }
+    }
 
-    /// "Kept: {title}" / "Not for me: {title}".
+    /// "Kept: {title}" / "Not for me: {title}" / "Later: {title}".
     static func toast(_ held: QueueDeck.Pending) -> String { "\(decisionWord(held.decision)): \(held.track.title)" }
 
     /// What VoiceOver says after a decision: the result, then the next title.
@@ -154,8 +208,27 @@ enum QueueCopy {
         return parts.joined(separator: ", ")
     }
 
-    /// "{n} waiting" under the card when more than one track waits.
-    static func waiting(_ count: Int) -> String? { count > 1 ? "\(count) waiting" : nil }
+    /// The line at the top: "{n} waiting · {m} min", minutes left out when no track has a length.
+    static func summary(_ tracks: [FloorTrack]) -> String? {
+        guard !tracks.isEmpty else { return nil }
+        let seconds = tracks.compactMap(\.duration).filter { $0.isFinite && $0 > 0 }.reduce(0, +)
+        let minutes = Int((seconds / 60).rounded())
+        return minutes > 0 ? "\(tracks.count) waiting · \(minutes) min" : "\(tracks.count) waiting"
+    }
+
+    /// Under the title in an Up next row: "{artist} · {genre}", leaving out what is empty.
+    static func rowSubtitle(_ track: FloorTrack) -> String {
+        [track.artist, track.genre].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// The BPM in an Up next row, or a dash when the track has none.
+    static func rowBPM(_ track: FloorTrack) -> String { track.bpm.map { "\(Int($0)) BPM" } ?? "—" }
+
+    /// The length in an Up next row, or nothing when unknown.
+    static func rowLength(_ track: FloorTrack) -> String? {
+        guard let duration = track.duration, duration > 0 else { return nil }
+        return QueueScrubber.clock(duration)
+    }
 
     static func isOffline(_ error: Error) -> Bool {
         guard let error = error as? URLError else { return false }
