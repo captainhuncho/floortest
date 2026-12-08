@@ -201,14 +201,16 @@ struct QueueScrubberView: View {
 /// Nothing is cached on disk, redirects are not followed (the token never goes to another host), and any failure
 /// leaves the placeholder with no error.
 enum QueueArtLoader {
-    static let maxBytes = 5_000_000
+    /// Pictures now come as uploaded (covers at most 4,000,000 bytes; track art 4000 px WebP), so this leaves room.
+    static let maxBytes = 12_000_000
     private static let session = APIClient.uncachedSession()
 
     /// Pictures already fetched while the app runs, kept in memory only and never written to the phone: the art is
     /// private. Every screen and the lock screen read through here, so a picture fetched once shows at once everywhere.
     private static let cache: NSCache<NSURL, NSData> = {
         let cache = NSCache<NSURL, NSData>()
-        cache.totalCostLimit = 40_000_000
+        // Room for the warm-up's full-size pictures (owner, 8 Dec); the system still empties it under memory pressure.
+        cache.totalCostLimit = 150_000_000
         return cache
     }()
     private static let inFlight = InFlight()
