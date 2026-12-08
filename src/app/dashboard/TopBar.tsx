@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
 import type { Notice } from "@/lib/notifications";
-import { clearNotifications, markNotificationsRead, quickSearch, type SearchHit } from "./actions/desk";
+import { markNotificationsRead, quickSearch, type SearchHit } from "./actions/desk";
 
 type Props = {
   /** photo: the desk's profile photo (/api/cover/…), or null for none: initials only when there's no photo. */
@@ -150,15 +150,13 @@ function Panel({ children, className = "" }: { children: React.ReactNode; classN
 }
 
 function Notifications({ items, unread, onNavigate, sheet = false }: { items: Notice[]; unread: number; onNavigate: () => void; sheet?: boolean }) {
-  const [clearing, start] = useTransition();
-  const [list, setList] = useState(items);
-  const router = useRouter();
+  const [, start] = useTransition();
+  const list = items;
   // Opening the bell marks everything as seen; the dots stay until the next visit.
   useEffect(() => {
     if (unread) start(() => markNotificationsRead());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const clearable = list.some((n) => n.tone !== "alert");
   const body = (
     <>
       <div className="flex items-center justify-between gap-2 border-b border-line py-2 pl-3 pr-1.5">
@@ -169,22 +167,6 @@ function Notifications({ items, unread, onNavigate, sheet = false }: { items: No
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {clearable && (
-            <button
-              type="button"
-              disabled={clearing}
-              onClick={() =>
-                start(async () => {
-                  await clearNotifications();
-                  setList((l) => l.filter((n) => n.tone === "alert"));
-                  router.refresh();
-                })
-              }
-              className="inline-flex min-h-9 items-center rounded-[11px] border border-line bg-well px-3 text-[12px] font-semibold text-bone transition-colors hover:border-line-2 disabled:opacity-50 pointer-coarse:min-h-11"
-            >
-              {clearing ? "Clearing…" : "Clear all"}
-            </button>
-          )}
           <button type="button" onClick={onNavigate} aria-label="Close notifications" className="grid size-11 place-items-center rounded-[11px] text-mute transition-colors hover:bg-well hover:text-bone">
             <Icon name="x" className="size-4" />
           </button>
