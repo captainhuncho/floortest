@@ -186,6 +186,13 @@ final class QueueCardTests: XCTestCase {
                        "https://floortest.app/api/v1/tracks/5/art?size=original")
     }
 
+    func testLargeForTilesHeadersAndQueueCards() {
+        XCTAssertEqual(api.artURL("/api/v1/projects/7/art?v=abc", size: .large)?.absoluteString,
+                       "https://floortest.app/api/v1/projects/7/art?v=abc&size=large")
+        XCTAssertEqual(api.artURL("/api/v1/tracks/5/art", size: .large)?.query, "size=large")
+        XCTAssertEqual(api.artURL("/api/v1/folders/3/art", size: .large)?.query, "size=thumb")
+    }
+
     func testOriginalFallsBackToThumbWhereItIsNotServed() {
         for odd in ["/api/v1/projects/7/art/extra", "/api/v1/projects/x7/art", "/api/v1/projects//art", "/api/v1/folders/3/art",
                     "/api/v1/tracks/5/art/extra"] {
