@@ -4,6 +4,7 @@ import { now, q, type User } from "./db";
 import { linkNoticesFor, sharedLinksFor, sharingOn } from "./share-links";
 import { canApprove, teamsOn } from "./account-members";
 import { cursorText, isOlder, olderSql, type BellCursor } from "./bell-cursor";
+import { musicLinkPlaysFor } from "./music-links";
 
 export type Notice = { id: string; title: string; detail: string; href: string; at: number; unread: boolean; tone: "info" | "alert" };
 
@@ -175,6 +176,24 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
       },
     });
   }
+  // Listen links from Projects: each play after 10 s heard, for the person who made the link only (teammates can't see
+  // or manage these links). Listeners are anonymous.
+  if (!user.actor_id || user.actor_id === user.id)
+    for (const p of await musicLinkPlaysFor(user.id, olderSql(cursor, "p", "p.at", "p.id"), take))
+      entries.push({
+        at: Number(p.at),
+        ns: "p",
+        id: Number(p.id),
+        notice: {
+          id: `p${p.id}`,
+          title: `Someone played ${p.title ? `“${p.title}”` : "a track"}`,
+          detail: "through your listen link",
+          href: p.kind === "project" ? `/dashboard/projects/${p.item_id}` : "/dashboard/projects",
+          at: Number(p.at),
+          unread: Number(p.at) > seen,
+          tone: "info",
+        },
+      });
   // Share links, the recipient's side: collections newly shared with this account.
   for (const l of linksOn ? await sharedLinksFor(user) : [])
     if (isOlder(cursor, "s", Number(l.added_at), Number(l.id)))
