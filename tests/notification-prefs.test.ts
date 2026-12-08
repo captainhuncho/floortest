@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
+import http from "node:http";
 
 // A choice per kind of notification (board #434 part B): defaults, each person's own rows only, the bell leaving out
 // what a person turned off, and the app's settings API reading and saving the choices.
@@ -11,6 +12,9 @@ delete process.env.DATABASE_URL;
 delete process.env.S3_BUCKET;
 delete process.env.SCAN_URL;
 delete process.env.RESEND_API_KEY;
+// The mail module reads the test sink's address once, when it loads: a fixed loopback port for this file.
+const SINK_PORT = 41000 + (process.pid % 2000);
+process.env.MAIL_SINK_URL = `http://127.0.0.1:${SINK_PORT}/`;
 delete process.env.VERCEL_ENV;
 delete process.env.ADMIN_EMAILS;
 
@@ -221,6 +225,34 @@ test("the digest: plays by email arrive even with track emails off; in the app o
   assert.doesNotMatch(mail[0].body, /unsent/, "no track lines: their track emails are off");
   assert.equal((await mailsTo(inApp)).length, 0);
   assert.equal((await mailsTo(off)).length, 0);
+  // Its one-click unsubscribe stops play and download emails (back to the bell), not track emails.
+  const { applyUnsubscribe } = await import("../src/lib/unsubscribe");
+  const { choicesFor } = await import("../src/lib/notification-prefs");
+  const { unsubToken } = await import("../src/lib/unsubscribe");
+  const { deliver } = await import("../src/lib/mail");
+  const email = (await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", byEmail))!.email;
+  const token = unsubToken(byEmail, "activity", email);
+  const sent: { to: string; body: string }[] = [];
+  const sink = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => { sent.push(JSON.parse(raw)); res.end("ok"); });
+  });
+  await new Promise<void>((r) => sink.listen(SINK_PORT, "127.0.0.1", r));
+  try {
+    const id = (await q.get<{ id: number }>("SELECT id FROM outbox WHERE user_id = ? ORDER BY id DESC LIMIT 1", byEmail))!.id;
+    await deliver(id);
+  } finally {
+    sink.close();
+  }
+  assert.ok(sent.find((m) => m.to === email)?.body.includes(`/unsubscribe/${token}`), "the digest's link is the play-and-download unsubscribe");
+  const other = await setUp("email");
+  await saveChoices(other, { downloads: "email" });
+  assert.equal((await applyUnsubscribe(token))?.kind, "activity");
+  const after = await choicesFor(byEmail);
+  assert.deepEqual([after.plays, after.downloads], ["in_app", "in_app"]);
+  assert.equal((await choicesFor(other)).plays, "email", "only that account changes");
+  await saveChoices(byEmail, { plays: "email" });
   // Run again (and straight after, as two overlapping runs would): nothing more.
   await runDigests();
   await linkPlay(byEmail);

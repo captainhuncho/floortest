@@ -7,6 +7,13 @@ import { normalEmail } from "./email-normal";
 /** Kinds of optional email a person can switch off from the email itself, without signing in. */
 export const UNSUB_KINDS = {
   submissions: { label: "new-track emails and digests", sql: "UPDATE users SET notify_submissions = 'off' WHERE id = ?" },
+  // Plays and downloads by email (board #434 part B) go back to the bell only.
+  activity: {
+    label: "play and download emails",
+    sql: `INSERT INTO notification_prefs (user_id, kind, channel, updated_at)
+      SELECT u.id, k.kind, 'in_app', (extract(epoch from now()) * 1000)::bigint FROM users u CROSS JOIN (VALUES ('plays'), ('downloads')) AS k(kind) WHERE u.id = ?
+      ON CONFLICT (user_id, kind) DO UPDATE SET channel = 'in_app', updated_at = excluded.updated_at`,
+  },
   alerts: { label: "reminders and desk alerts", sql: "UPDATE users SET notify_alerts = 0 WHERE id = ?" },
   product: { label: "the newsletter", sql: "UPDATE users SET notify_product = 0, product_consent_at = NULL WHERE id = ?" },
   marketing: { label: "offers and promotions", sql: "UPDATE users SET notify_marketing = 0, marketing_consent_at = NULL WHERE id = ?" },
