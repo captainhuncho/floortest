@@ -312,7 +312,7 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
   // The row and the upload's removal in one step: the abandoned-upload clean-up never deletes a file a row points at.
   return q.tx(async (db) => {
     const row = await db.get<{ id: number }>(
-      // The project chosen at the start, if it's still there (deleted meanwhile: in no project).
+      // The project chosen at the start, if it's still there and this desk's (deleted meanwhile: in no project).
       `INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, duration, bpm, peaks, upload_ref, folder_id, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,(SELECT id FROM library_folders WHERE id = ? AND user_id = ?),?) RETURNING id`,
       desk.id,

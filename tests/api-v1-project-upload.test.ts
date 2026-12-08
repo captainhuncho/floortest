@@ -683,3 +683,48 @@ test("completion slots: a finished and a held completion each spend one; no toke
     server.closeAllConnections();
   }
 });
+
+test("a project deleted mid-upload, or one that isn't this desk's: the track is saved in no project, 200 with projectGone", async () => {
+  const { deleteFolder } = await import("../src/lib/library");
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const b = await desk();
+  const ta = await signedIn(a);
+  const folderOf = async (id: number) => (await q.get<{ folder_id: number | null }>("SELECT folder_id FROM library_tracks WHERE id = ?", id))!.folder_id;
+
+  // Deleted between start and complete: the app retries with the old project, or with "none"; both save it.
+  for (const path of ["old", "none"] as const) {
+    const ep = await project(a);
+    const file = wav();
+    const s = await (await start(ta, String(ep), { fileName: `${path}.wav`, size: file.length })).json();
+    await put(s.uploadId, file);
+    await deleteFolder({ id: a, actor_id: a }, ep);
+    const r = await complete(ta, path === "old" ? String(ep) : "none", { uploadId: s.uploadId });
+    assert.equal(r.status, 200, path);
+    const j = await r.json();
+    assert.equal(j.projectGone, true, path);
+    assert.equal(await folderOf(j.track.id), null, `${path}: in no project`);
+  }
+
+  // An upload that names another desk's project (never possible through start; written straight in): same path, same
+  // answer, never attached, and the other project is untouched.
+  const theirs = await project(b, "Theirs");
+  const file = wav();
+  const s = await (await start(ta, "none", { fileName: "x.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  await q.run("UPDATE uploads SET meta = jsonb_set(meta::jsonb, '{folderId}', to_jsonb(?::int))::text WHERE id = ?", theirs, s.uploadId);
+  const r = await complete(ta, String(theirs), { uploadId: s.uploadId });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.deepEqual(Object.keys(j).sort(), ["projectGone", "track"]);
+  assert.equal(await folderOf(j.track.id), null);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE folder_id = ?", theirs), 0, "nothing lands in their project");
+
+  // A project still there answers as before, with no flag.
+  const live = await project(a, "Live");
+  const s2 = await (await start(ta, String(live), { fileName: "live.wav", size: file.length })).json();
+  await put(s2.uploadId, file);
+  const ok = await (await complete(ta, String(live), { uploadId: s2.uploadId })).json();
+  assert.equal(ok.projectGone, undefined);
+  assert.equal(Number(await folderOf(ok.track.id)), live);
+});
