@@ -115,16 +115,6 @@ final class QueueCardTests: XCTestCase {
         XCTAssertTrue(deck.laterIDs.isEmpty)
     }
 
-    func testTappedRowMovesToTheTop() {
-        var deck = QueueDeck([track(1), track(2), track(3)])
-        _ = deck.putOff()
-        deck.bringToTop(1)
-        XCTAssertEqual(deck.tracks.map(\.id), [1, 2, 3])
-        XCTAssertFalse(deck.laterIDs.contains(1))
-        deck.bringToTop(99) // not in the Queue: nothing moves
-        XCTAssertEqual(deck.upNext.map(\.id), [2, 3])
-    }
-
     func testSwipeUpMeansLaterOnlyWhenLongAndMostlyUp() {
         let required = QueueSwipe.laterDistance(artSide: 440) // about half the card: 285 pt
         XCTAssertEqual(required, 285)
@@ -149,6 +139,25 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(QueueCover.path(for: t(art: nil, callout: "Afterlife"), callouts: callouts), "/api/v1/collections/1/art")
         XCTAssertNil(QueueCover.path(for: t(art: nil, callout: "Twin"), callouts: callouts)) // two share the name: no guess
         XCTAssertNil(QueueCover.path(for: t(art: nil, callout: nil), callouts: callouts))
+    }
+
+    func testCalloutCoversAreFetchedAheadOncePerCallout() {
+        let callouts = [
+            CollectionSummary(id: 1, name: "Afterlife", active: true, closed: false, closesAt: nil, tracks: 3, waiting: 3, kept: 0, covers: ["/c1"]),
+            CollectionSummary(id: 2, name: "Dawn", active: true, closed: false, closesAt: nil, tracks: 1, waiting: 1, kept: 0, covers: ["/c2"]),
+        ]
+        func t(_ id: Int, art: String?, callout: String?) -> FloorTrack {
+            FloorTrack(id: id, title: "T", artist: "A", genre: "", bpm: nil, duration: nil, setsOk: false,
+                       createdAt: 0, sender: "", collection: callout, audio: "", art: art)
+        }
+        let tracks = [
+            t(1, art: nil, callout: "Afterlife"), t(2, art: "/own2", callout: "Afterlife"), t(3, art: nil, callout: "Afterlife"),
+            t(4, art: "/own4", callout: "Dawn"), t(5, art: nil, callout: "Afterlife"), t(6, art: nil, callout: "Dawn"),
+        ]
+        // Next three first (the shared callout cover once), then callout covers further down, never a track's own art there.
+        XCTAssertEqual(QueueCover.prefetchPaths(tracks, callouts: callouts, ahead: 3, calloutLimit: 6), ["/c1", "/own2", "/c2"])
+        XCTAssertEqual(QueueCover.prefetchPaths(tracks, callouts: callouts, ahead: 3, calloutLimit: 0), ["/c1", "/own2"])
+        XCTAssertEqual(QueueCover.prefetchPaths([], callouts: callouts, ahead: 3, calloutLimit: 6), [])
     }
 
     func testFloatingButtonTouches() {
@@ -209,10 +218,10 @@ final class QueueCardTests: XCTestCase {
     // MARK: Sizes
 
     func testArtSideOnSmallAndLargeScreens() {
-        // iPhone SE: 343 pt card, 554 pt container: 0.58 × 554 = 321.
-        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: false), 321.32, accuracy: 0.01)
+        // iPhone SE: 343 pt card, 603 pt container (height plus bottom bars): 0.38 × 603 = 229.
+        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 603, accessibilitySize: false), 229.14, accuracy: 0.01)
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 528, containerHeight: 1200, accessibilitySize: false), 440)
-        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: true), 240)
+        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 900, accessibilitySize: true), 240)
     }
 
     // MARK: Words

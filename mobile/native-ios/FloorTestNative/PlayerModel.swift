@@ -135,10 +135,10 @@ enum PlayerRules {
     }
 }
 
-/// When the mini player shows (spec 5.4). Decision 6 lives here: 6A hides it on the Queue tab while the loaded track
-/// is the Queue's top card, since that card already plays and pauses it.
+/// When the mini player shows (spec 5.4). Decision 6 lives here: 6A hid it on the Queue tab while the loaded track was
+/// the Queue's top card. Owner, 8 Dec: show it there too, so progress lives in the mini player and the card keeps one size.
 enum MiniPlayerRules {
-    static let hideOnQueueTopCard = true
+    static let hideOnQueueTopCard = false
 
     struct Context: Equatable {
         var trackID: Int?
@@ -197,6 +197,19 @@ enum ExpandedPlayerRules {
 
     /// Decision 3A: after Keep or Not for me the player stops and closes, and the Queue tab shows the next card.
     static let decisionOpensQueue = true
+}
+
+/// The sizes the players fetch a cover in, in order (board #450, owner 8 Dec). The large copy is the one every screen
+/// already holds in memory, so the mini, full and lock screen players show the cover at once; the original then
+/// replaces it where the route serves one. A route that only serves the small copy is fetched once.
+enum PlayerArt {
+    static func sizes(for path: String) -> [ArtSize] {
+        // The route without its "?v=" part, as APIClient.artURL checks it.
+        let route = URLComponents(string: path)?.percentEncodedPath ?? path
+        let first = ArtSize.served(.large, for: route)
+        let last = ArtSize.served(.original, for: route)
+        return first == last ? [first] : [first, last]
+    }
 }
 
 extension FloorTrack {

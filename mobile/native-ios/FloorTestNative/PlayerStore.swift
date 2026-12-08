@@ -28,7 +28,7 @@ final class PlayerStore: ObservableObject {
     @Published var duration: Double?
     var listenReporter: ((Int, String) async -> Void)?
     /// Loads a track's artwork (an API path) with the signed-in token, for the lock screen.
-    var artLoader: ((String) async -> Data?)?
+    var artLoader: ((String, ArtSize) async -> Data?)?
     /// The loaded track's art, loaded once for the lock screen and shared with the mini and full players.
     @Published private(set) var artImage: UIImage?
 
@@ -394,11 +394,14 @@ final class PlayerStore: ObservableObject {
         guard let path = track.art, let artLoader else { return }
         let id = track.id
         artTask = Task { [weak self] in
-            guard let data = await artLoader(path), !Task.isCancelled, let image = UIImage(data: data) else { return }
-            guard let self, self.current?.id == id else { return }
-            self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-            self.artImage = image
-            self.updateNowPlayingInfo()
+            // The large copy first (already in memory from the screen, so no wait), then the original over it.
+            for size in PlayerArt.sizes(for: path) {
+                guard let data = await artLoader(path, size), !Task.isCancelled, let image = UIImage(data: data) else { continue }
+                guard let self, self.current?.id == id else { return }
+                self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                self.artImage = image
+                self.updateNowPlayingInfo()
+            }
         }
     }
 
