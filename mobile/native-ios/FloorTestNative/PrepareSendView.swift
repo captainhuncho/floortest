@@ -350,7 +350,7 @@ struct PrepareView: View {
         let n = tracks.count
         do {
             try await session.access { try await APIClient.shared.clearCrate(token: $0) }
-            player.stop()
+            // The tracks stay Kept, so whatever is playing carries on (owner, 8 Dec).
             crate?.tracks = []
             notice = Notice("New batch started. The \(n) track\(n == 1 ? " is" : "s are") still Kept.")
         } catch {
