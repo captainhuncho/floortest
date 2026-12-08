@@ -496,22 +496,6 @@ enum CollectionsTab: String, CaseIterable, Hashable {
     case projects = "Projects"
 }
 
-/// Swiping across Collections moves to the neighbouring tab (#379), but only on a clear sideways swipe: long enough,
-/// at least twice as wide as it is tall (so the grid's scroll wins), and not from the screen's left edge (the
-/// system's back swipe). Swiping past either end does nothing.
-enum CollectionsSwipe {
-    static let minDistance: CGFloat = 60
-    static let edge: CGFloat = 24
-
-    static func target(from tab: CollectionsTab, dx: CGFloat, dy: CGFloat, startX: CGFloat) -> CollectionsTab? {
-        guard startX > edge, abs(dx) >= minDistance, abs(dx) >= 2 * abs(dy) else { return nil }
-        let all = CollectionsTab.allCases
-        guard let i = all.firstIndex(of: tab) else { return nil }
-        let next = dx < 0 ? i + 1 : i - 1
-        return all.indices.contains(next) ? all[next] : nil
-    }
-}
-
 /// Covers set from the app (POST and DELETE /api/v1/collections|projects/[id]/art, board #385). The owner wants the
 /// uploaded quality kept (8 Dec): the app sends the photo at full size up to 4000 px, as a high-quality JPEG (iPhone
 /// photos are often HEIC), stepping the quality down only if needed to stay under the upload cap.
