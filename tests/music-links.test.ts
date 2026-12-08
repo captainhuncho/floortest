@@ -256,7 +256,12 @@ test("playback: each range request checks the link again; cancel stops the next 
   assert.equal(pr.status, 200);
   const { audio, download } = await pr.json();
   assert.equal(download, null, "listen only by default");
-  assert.ok(!audio.includes(String(t.id)) && !audio.includes(t.key) && !audio.includes(secret), "the address holds no id, key or secret");
+  // The address is one sealed token: no plain id, key or secret. A bare digit check ("3" in a random token) failed by
+  // chance about once in a few hundred runs, so the id is checked as the sealed text it would appear in.
+  const sealed = audio.match(/^\/api\/listen\/a\/([A-Za-z0-9_-]{40,120})$/)?.[1];
+  assert.ok(sealed, "the address is one opaque token");
+  const raw = Buffer.from(sealed, "base64url").toString("latin1");
+  assert.ok(!raw.includes(`.${t.id}.`) && !audio.includes(t.key) && !audio.includes(secret), "the address holds no id, key or secret");
   const part = await media(audio, "bytes=0-99");
   assert.equal(part.status, 206);
   assert.equal(part.headers.get("content-type"), "audio/wav");

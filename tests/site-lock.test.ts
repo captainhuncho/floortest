@@ -123,7 +123,9 @@ test("a slow read times out and keeps the site locked", async () => {
     const t = Date.now();
     assert.ok(await g.gateLock());
     // No good read yet (a new server): it waits the longer first-read timeout, then stays locked.
-    assert.ok(Date.now() - t < g.LOCK_COLD_READ_TIMEOUT_MS + 1_000, "gives up after the timeout");
+    // A few seconds of slack: on a busy machine timers fire late, and 1 s failed a full run at load ~20. It still proves
+    // the read gives up instead of hanging.
+    assert.ok(Date.now() - t < g.LOCK_COLD_READ_TIMEOUT_MS + 4_000, "gives up after the timeout");
   } finally {
     q.get = real;
     console.error = quiet;
