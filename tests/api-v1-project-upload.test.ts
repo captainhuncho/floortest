@@ -240,11 +240,14 @@ test("a start left unfinished is swept with its file, like the website's", async
   const a = await desk();
   const tok = await signedIn(a);
   const s = await (await start(tok, "none", { fileName: "gone.wav", size: 1000 })).json();
-  const key = (await q.get<{ file_key: string }>("SELECT file_key FROM uploads WHERE id = ?", s.uploadId))!.file_key;
+  const { storage } = await import("../src/lib/storage");
+  const key = await put(s.uploadId, wav());
+  assert.ok(await (await storage()).head(key), "the file arrived");
   await q.run("UPDATE uploads SET created_at = ? WHERE id = ?", Date.now() - 3 * 3_600_000, s.uploadId);
   await purgeExpired({ force: true });
-  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", s.uploadId), 0);
-  assert.equal(await q.count("SELECT COUNT(*) AS n FROM storage_deletions WHERE file_key = ?", key), 1, "its file is queued for deletion");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", s.uploadId), 0, "the upload row is gone");
+  // Queued and deleted in the same clean-up run (storage_deletions is drained there), so the file itself is gone.
+  assert.equal(await (await storage()).head(key), null, "its file is deleted");
 });
 
 test("while the virus check sleeps the upload is held, and the answer never says why", async () => {
