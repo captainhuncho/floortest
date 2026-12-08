@@ -6,19 +6,20 @@ import { discardFiles, drainNow } from "./deletion";
 import { recordDigest } from "./file-digests";
 import { reserveFile, settleFile, type FileKind } from "./file-reservations";
 import { setArt, type ArtKind } from "./folder-art";
-import { optimizeImage } from "./image-optimize";
+import { optimizeImage, STORED_QUALITY, STORED_SIDE } from "./image-optimize";
 import { imageKind, IMAGE_TYPES } from "./images";
 import { storage } from "./storage";
 
 /**
  * Cover art for callouts (collections) and projects (library folders): one set of steps for the website and the app.
- * JPG, PNG or WebP up to 8 MB, checked by its bytes, read with a hard cap, re-encoded to WebP without metadata, its
- * fingerprint recorded. Callers check the person and the desk first.
+ * JPG, PNG or WebP up to 4 MB, checked by its bytes, read with a hard cap, re-encoded once to WebP without metadata at
+ * up to 4000px and high quality (board #425), its fingerprint recorded. Callers check the person and the desk first.
+ * The cap was 8 MB until 8 Dec; the host refuses request bodies over about 4.5 MB, so 4 MB is what really fits.
  */
-export const COVER_MAX = 8 * 1024 * 1024;
-/** Each upload decodes up to 8 MB: at most this many a minute per person. */
+export const COVER_MAX = 4_000_000;
+const TOO_BIG = "Images must be under 4 MB.";
+/** Each upload decodes up to 4 MB: at most this many a minute per person. */
 export const COVER_UPLOADS_PER_MINUTE = 30;
-const SIDE = 1000;
 
 export type CoverRefusal = { error: string; status: number };
 
@@ -26,13 +27,13 @@ export type CoverRefusal = { error: string; status: number };
 export async function readCover(req: Request): Promise<Uint8Array | CoverRefusal> {
   // The form is read with a hard cap, so a body bigger than an image can't be buffered first.
   const form = await readFormUpTo(req, COVER_MAX + 64 * 1024);
-  if (form === "too-large") return { error: "Images must be under 8 MB.", status: 413 };
+  if (form === "too-large") return { error: TOO_BIG, status: 413 };
   const file = form?.get("file");
   if (!(file instanceof File) || !file.size) return { error: "Choose an image.", status: 400 };
-  if (file.size > COVER_MAX) return { error: "Images must be under 8 MB.", status: 413 };
+  if (file.size > COVER_MAX) return { error: TOO_BIG, status: 413 };
   const buf = new Uint8Array(await file.arrayBuffer());
   if (!imageKind(buf)) return { error: "Use a JPG, PNG or WebP image.", status: 415 };
-  const opt = await optimizeImage(buf, SIDE).catch(() => null);
+  const opt = await optimizeImage(buf, STORED_SIDE, { quality: STORED_QUALITY }).catch(() => null);
   if (!opt) return { error: "We couldn't read that image. Try another JPG, PNG or WebP.", status: 415 };
   return opt;
 }

@@ -24,7 +24,7 @@ async function ownCollection(raw: string) {
   return user && c && c.user_id === user.id ? { user, c } : null;
 }
 
-/** Upload or replace a collection's artwork (JPG, PNG or WebP, up to 8 MB, checked by its bytes). */
+/** Upload or replace a collection's artwork (JPG, PNG or WebP, up to 4 MB, checked by its bytes). */
 export async function POST(req: Request, ctx: RouteContext<"/api/collection-art/[id]">) {
   const own = await ownCollection((await ctx.params).id);
   if (own instanceof Response) return own;

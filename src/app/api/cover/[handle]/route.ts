@@ -2,6 +2,7 @@ import { userByHandle } from "@/lib/desk";
 import { quarantined } from "@/lib/file-digests";
 import { storage } from "@/lib/storage";
 import { allow, ipFrom } from "@/lib/ratelimit";
+import { originalResponse, wantsOriginal } from "@/lib/art-thumb";
 
 export const runtime = "nodejs";
 
@@ -9,7 +10,7 @@ const TYPES: Record<string, string> = { jpg: "image/jpeg", png: "image/png", web
 
 /**
  * Public: the cover on a receiver's link. The URL carries ?v=<key> and each upload gets a new key,
- * so responses can be cached hard.
+ * so responses can be cached hard. `?size=original` (board #425) streams the stored picture itself, never a redirect.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/cover/[handle]">) {
   // Public and open to anyone before launch too: a connection gets 30 a minute, like the QR code (Safety follow-up to #503).
@@ -17,8 +18,9 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cover/[handle]">
   const u = await userByHandle((await ctx.params).handle);
   // A cover that failed its fingerprint check is held back, like every other stored file.
   if (!u?.cover_key || (await quarantined(u.cover_key))) return new Response("Not found", { status: 404 });
-  const store = await storage();
   const type = TYPES[u.cover_key.split(".").pop() ?? ""] ?? "application/octet-stream";
+  if (wantsOriginal(req)) return originalResponse(u.cover_key, type, "public, max-age=31536000, immutable");
+  const store = await storage();
   const signed = await store.signedGetUrl(u.cover_key, { contentType: type, expiresIn: 86_400 });
   if (signed) return new Response(null, { status: 302, headers: { Location: signed, "Cache-Control": "public, max-age=3600" } });
   const head = await store.head(u.cover_key);

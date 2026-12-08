@@ -145,3 +145,72 @@ for (const kind of ["collections", "projects"] as const) {
     assert.equal(await artOf(kind, id), null);
   });
 }
+
+// Board #425 (owner, 8 Dec): covers keep the quality uploaded. Stored once at up to 4000px, high quality, no metadata;
+// ?size=original answers the stored bytes themselves; the upload cap is 4 MB, what the host really accepts.
+async function getArt(kind: Kind, id: number, token: string, size: string) {
+  const route = kind === "collections" ? await import("../src/app/api/v1/collections/[id]/art/route") : await import("../src/app/api/v1/projects/[id]/art/route");
+  const req = new Request(`http://localhost/api/v1/${kind}/${id}/art?size=${size}`, { headers: { authorization: `Bearer ${token}` } });
+  const ctx = { params: Promise.resolve({ id: String(id) }) } as never;
+  return (await inRequest(new Map(), `198.51.100.${++ip % 250}`, () => route.GET(req, ctx))).answer as Response;
+}
+
+test("a cover keeps its size up to 4000px and ?size=original answers the stored bytes, no redirect, private", async () => {
+  const sharp = (await import("sharp")).default;
+  const { storage } = await import("../src/lib/storage");
+  const me = await person();
+  for (const kind of ["collections", "projects"] as const) {
+    const id = kind === "collections" ? await callout(me.id) : await project(me.id);
+    assert.equal((await app(kind, id, me.token, "POST", await photo(3000))).status, 200);
+    const key = (await artOf(kind, id))!;
+    const store = await storage();
+    const head = (await store.head(key))!;
+    const kept = await store.read(key, 0, head.size - 1);
+    assert.equal((await sharp(kept).metadata()).width, 3000, `${kind}: not shrunk to 1000px any more`);
+
+    const res = await getArt(kind, id, me.token, "original");
+    assert.equal(res.status, 200, kind);
+    assert.equal(res.headers.get("location"), null, `${kind}: no redirect`);
+    assert.equal(res.headers.get("content-type"), "image/webp");
+    assert.match(res.headers.get("cache-control") ?? "", /^private, max-age=\d+$/);
+    assert.deepEqual(new Uint8Array(await res.arrayBuffer()), new Uint8Array(kept), `${kind}: the stored bytes, not re-encoded`);
+  }
+  const big = await project(me.id);
+  assert.equal((await app("projects", big, me.token, "POST", await photo(4400))).status, 200);
+  const store = await storage();
+  const key = (await artOf("projects", big))!;
+  const head = (await store.head(key))!;
+  assert.equal((await sharp(await store.read(key, 0, head.size - 1)).metadata()).width, 4000, "over 4000px is brought down to 4000px");
+});
+
+test("?size=original keeps the same access check: another desk's cover is one 404", async () => {
+  const me = await person();
+  const other = await person();
+  const id = await project(me.id);
+  assert.equal((await app("projects", id, me.token, "POST", await photo())).status, 200);
+  assert.equal((await getArt("projects", id, other.token, "original")).status, 404);
+});
+
+test("the upload cap is 4 MB, said in the refusal", async () => {
+  const me = await person();
+  const id = await project(me.id);
+  const tooBig = new Uint8Array(4_000_001);
+  tooBig.set(await photo());
+  const res = await app("projects", id, me.token, "POST", tooBig);
+  assert.equal(res.status, 413);
+  assert.equal((await res.json()).error, "Images must be under 4 MB.");
+  assert.equal(await artOf("projects", id), null);
+});
+
+test("stored images carry no metadata: GPS and camera details are stripped", async () => {
+  const sharp = (await import("sharp")).default;
+  const { optimizeImage, STORED_QUALITY, STORED_SIDE } = await import("../src/lib/image-optimize");
+  const withGps = new Uint8Array(await sharp({ create: { width: 80, height: 60, channels: 3, background: "#123456" } })
+    .withExif({ IFD0: { Make: "PhoneCo", Model: "X1" }, IFD3: { GPSLatitudeRef: "N", GPSLatitude: "5/1 33/1 0/1" } })
+    .jpeg().toBuffer());
+  assert.ok((await sharp(withGps).metadata()).exif, "the test photo really has EXIF");
+  const out = await optimizeImage(withGps, STORED_SIDE, { quality: STORED_QUALITY });
+  const meta = await sharp(out).metadata();
+  assert.equal(meta.exif, undefined);
+  assert.equal(meta.xmp, undefined);
+});
