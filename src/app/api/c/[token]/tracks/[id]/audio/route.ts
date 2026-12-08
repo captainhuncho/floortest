@@ -1,6 +1,4 @@
-import { q } from "@/lib/db";
 import { gatedTrack } from "@/lib/link-gate";
-import { logLinkEvent } from "@/lib/share-links";
 import { storage } from "@/lib/storage";
 import { quarantined } from "@/lib/file-digests";
 
@@ -15,16 +13,15 @@ export async function GET(req: Request, ctx: RouteContext<"/api/c/[token]/tracks
   const g = await gatedTrack(token, Number(id));
   // Held back if the file failed its fingerprint check (src/lib/file-digests.ts).
   if (!g || (g.track.file_key && (await quarantined(g.track.file_key)))) return new Response("Not found", { status: 404 });
-  const { link, session, track: t } = g;
+  const { track: t } = g;
   const store = await storage();
   const head = await store.head(t.file_key!);
   if (!head) return new Response("Not found", { status: 404 });
   const size = head.size;
   const base = { "Content-Type": t.mime, "Accept-Ranges": "bytes", "Cache-Control": "private, no-store", "Content-Disposition": "inline" };
   const range = req.headers.get("range")?.match(/bytes=(\d*)-(\d*)/);
-  // "Played": recorded once per person and track (playback starting from the beginning), not on every chunk.
-  if ((!range || range[1] === "0") && !(await q.get("SELECT 1 FROM link_events WHERE link_id = ? AND kind = 'listened' AND email = ? AND track_id = ?", link.id, session.email, t.id)))
-    await logLinkEvent(link.id, "listened", { email: session.email, userId: session.user_id }, t.id);
+  // Plays are reported by the page's player when a track starts from the top (…/play), not counted from these
+  // requests: a browser asks for the first bytes more than once per start, and a seek back to 0:00 isn't a play.
   if (range) {
     let start = range[1] ? Number(range[1]) : size - Number(range[2]);
     let end = range[1] && range[2] ? Number(range[2]) : size - 1;

@@ -137,7 +137,7 @@ function Notifications({ items, unread, onNavigate, sheet = false }: { items: No
     if (unread) start(() => markNotificationsRead());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const clearable = list.some((n) => n.tone !== "alert");
+  const clearable = list.some((n) => n.unread && n.tone !== "alert");
   const body = (
     <>
       <div className="flex items-center justify-between gap-2 border-b border-line py-2 pl-3 pr-1.5">
@@ -155,13 +155,13 @@ function Notifications({ items, unread, onNavigate, sheet = false }: { items: No
               onClick={() =>
                 start(async () => {
                   await clearNotifications();
-                  setList((l) => l.filter((n) => n.tone === "alert"));
+                  setList((l) => l.map((n) => (n.tone === "alert" ? n : { ...n, unread: false })));
                   router.refresh();
                 })
               }
               className="inline-flex min-h-9 items-center rounded-[11px] border border-line bg-well px-3 text-[12px] font-semibold text-bone transition-colors hover:border-line-2 disabled:opacity-50 pointer-coarse:min-h-11"
             >
-              {clearing ? "Clearing…" : "Clear all"}
+              {clearing ? "Marking…" : "Mark all read"}
             </button>
           )}
           <button type="button" onClick={onNavigate} aria-label="Close notifications" className="grid size-11 place-items-center rounded-[11px] text-mute transition-colors hover:bg-well hover:text-bone">

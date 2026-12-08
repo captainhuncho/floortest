@@ -71,16 +71,16 @@ export async function lookupReceiver(raw: string): Promise<ReceiverLookup> {
   return receiverLookup(u, raw);
 }
 
-/** "Clear all": the bell starts empty again. Live alerts (desk full, paused) stay while they're true. */
+/** "Mark all read": the full history stays (owner, 8 Dec); every row stops showing as new. */
 export async function clearNotifications() {
   const u = await requireUser();
-  await markBell(u, true);
+  await markBell(u);
   done();
 }
 
 export async function markNotificationsRead() {
   const u = await requireUser();
-  await markBell(u, false);
+  await markBell(u);
   done();
 }
 

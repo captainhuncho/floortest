@@ -168,16 +168,17 @@ test("account holders: open by number while signed in, Shared with you, activity
   await L.logLinkEvent(link.id, "downloaded", { email: mate.email, userId: mate.id }, null);
   const view = (await L.linksFor(o, col)).find((l) => l.id === link.id)!;
   assert.deepEqual([view.recipients[0].visits, view.recipients[0].downloaded], [1, 1]);
-  const notices = await L.linkNoticesFor(o.id, 0);
+  const notices = await L.linkNoticesFor(o.id, Number.MAX_SAFE_INTEGER, 50);
   assert.ok(notices.some((n) => n.kind === "verified" && n.email === mate.email));
   assert.ok(notices.some((n) => n.kind === "downloaded"));
+  assert.ok(notices.some((n) => n.kind === "listened" && n.plays === 1), "plays show in the owner's bell");
 
   // Codes for addresses not on the list: one warning once ten pile up in an hour, then quiet for a day.
   const fires: boolean[] = [];
   for (let i = 0; i < 12; i++) fires.push(await L.noteUnlistedCode(open, `p${i}@probe.io`));
   assert.deepEqual(fires.map((f, i) => (f ? i : -1)).filter((i) => i >= 0), [9]);
   assert.equal(await L.noteUnlistedCode(open, mate.email), false, "people on the list don't count");
-  assert.ok((await L.linkNoticesFor(o.id, 0)).some((n) => n.kind === "probed"));
+  assert.ok((await L.linkNoticesFor(o.id, Number.MAX_SAFE_INTEGER, 50)).some((n) => n.kind === "probed"));
 
   // Removing the account takes it off Shared with you at once.
   await L.removeRecipient(o, m.recipient.id);
@@ -304,4 +305,39 @@ test("the owner's link list groups each link's people, requests and latest 12 ev
 
   // Someone else's collection: nothing.
   assert.deepEqual(await L.linksFor({ id: owner.id + 999, actor_id: owner.id + 999 }, col), []);
+});
+
+test("every play is its own record; the bell shows one row per listener, track and day; seeks never count", async () => {
+  const { q, shared } = await setup();
+  const L = await import("../src/lib/share-links");
+  const o = (await q.get<{ id: number; actor_id: number }>("SELECT id, id AS actor_id FROM users WHERE handle = 'owner'"))!;
+  const col = (await q.get<{ id: number }>("SELECT id FROM collections WHERE user_id = ?", o.id))!.id;
+  const { link } = await L.createLink(o, col, { permission: "listen", days: null, requests: false });
+  const who = { email: "Listener@Plays.io", userId: null };
+  const day = 86_400_000;
+  const t0 = Math.floor(Date.now() / day) * day - 3 * day + 1_000;
+
+  // The guard is off until the owner decides, so a quick repeat is still a play: 50 plays are 50 records.
+  assert.equal(L.PLAY_REPEAT_GUARD_MS, 0);
+  for (const at of [t0, t0, t0 + 60_000]) assert.equal(await L.recordPlay(link.id, who, shared, at), true);
+  await L.recordPlay(link.id, who, shared, t0 + day);
+  const rows = await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM link_events WHERE link_id = ? AND kind = 'listened' AND email = 'listener@plays.io'", link.id);
+  assert.equal(Number(rows!.n), 4);
+
+  const bell = (await L.linkNoticesFor(o.id, Number.MAX_SAFE_INTEGER, 50)).filter((n) => n.kind === "listened" && n.email === "listener@plays.io");
+  assert.deepEqual(bell.map((n) => [n.plays, n.created_at]), [[1, t0 + day], [3, t0 + 60_000]], "one row a day, at its latest play");
+  // Paging past a day's row never shows it again with fewer plays.
+  const older = (await L.linkNoticesFor(o.id, t0 + day, 50)).filter((n) => n.kind === "listened" && n.email === "listener@plays.io");
+  assert.deepEqual(older.map((n) => n.plays), [3]);
+  assert.deepEqual((await L.linkNoticesFor(o.id, t0 + 60_000, 50)).filter((n) => n.kind === "listened" && n.email === "listener@plays.io"), []);
+
+  // The audio stream no longer counts anything; the player reports a start through …/play, behind the link's checks.
+  const fs = await import("node:fs/promises");
+  const audio = await fs.readFile(new URL("../src/app/api/c/[token]/tracks/[id]/audio/route.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(audio, /logLinkEvent|link_events|recordPlay/);
+  const play = await fs.readFile(new URL("../src/app/api/c/[token]/tracks/[id]/play/route.ts", import.meta.url), "utf8");
+  assert.match(play, /export async function POST[\s\S]*gatedTrack\(token, Number\(id\)\)[\s\S]*quarantined[\s\S]*allow\("link_play"[\s\S]*recordPlay\(link\.id/);
+  assert.doesNotMatch(play, /export async function GET/, "a link on another site can't record a play");
+  const player = await fs.readFile(new URL("../src/app/c/[token]/CollectionPlayer.tsx", import.meta.url), "utf8");
+  assert.match(player, /currentTime < START_WINDOW/, "only a start from the top is reported");
 });

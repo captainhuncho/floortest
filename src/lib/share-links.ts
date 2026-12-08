@@ -73,6 +73,29 @@ export async function logLinkEvent(linkId: number, kind: string, who: { email?: 
   await q.run("INSERT INTO link_events (link_id, email, user_id, kind, track_id, detail, created_at) VALUES (?,?,?,?,?,?,?)", linkId, who.email ? cleanEmail(who.email) : null, who.userId ?? null, kind, trackId, detail, now());
 }
 
+/**
+ * Ignore a repeat start by the same listener on the same track within this many milliseconds (a bot or a double
+ * click). Off (0) until the owner decides (8 Dec): until then every start is its own play.
+ */
+export const PLAY_REPEAT_GUARD_MS = 0;
+
+/** One play on a share link: a listener started this track from the top. */
+export async function recordPlay(linkId: number, who: { email: string; userId: number | null }, trackId: number, t = now()) {
+  if (
+    PLAY_REPEAT_GUARD_MS > 0 &&
+    (await q.get(
+      "SELECT 1 FROM link_events WHERE link_id = ? AND kind = 'listened' AND email = ? AND track_id = ? AND created_at > ?",
+      linkId,
+      cleanEmail(who.email),
+      trackId,
+      t - PLAY_REPEAT_GUARD_MS,
+    ))
+  )
+    return false;
+  await logLinkEvent(linkId, "listened", who, trackId);
+  return true;
+}
+
 /* ── The owner's side ── */
 
 /**
@@ -553,18 +576,42 @@ async function recipientsWithActivity(linkIds: number[]) {
   });
 }
 
-/** Owner's bell: who opened what for the first time, downloads, and security warnings about their links. */
-export async function linkNoticesFor(ownerId: number, since: number) {
-  return q.all<{ id: number; kind: string; email: string | null; detail: string; created_at: number; collection_id: number; collection: string; title: string | null }>(
-    `SELECT e.id, e.kind, COALESCE(e.email, u.email) AS email, e.detail, e.created_at, c.id AS collection_id, c.name AS collection, t.title
-     FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
-     LEFT JOIN users u ON u.id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id
-     WHERE c.user_id = ? AND e.created_at > ? AND (e.kind IN ('downloaded', 'requests_paused', 'probed')
-       OR (e.kind = 'verified' AND NOT EXISTS (SELECT 1 FROM link_events p WHERE p.link_id = e.link_id AND p.kind = 'verified' AND p.email = e.email AND p.id < e.id)))
-     ORDER BY e.created_at DESC LIMIT 15`,
-    ownerId,
-    since,
-  );
+/** One bell row about a share link. `plays` is how many times this listener started this track that day (plays only). */
+export type LinkNotice = { id: number; kind: string; email: string | null; detail: string; created_at: number; collection_id: number; collection: string; title: string | null; plays: number };
+
+/**
+ * Owner's bell: who opened what for the first time, every play, downloads, and security warnings about their links,
+ * older than `before`, newest first. Each play is its own record (owner, 8 Dec: "50 plays = 50 records"); the bell
+ * shows one row per listener, track and day, at that day's latest play, so a group never splits across pages.
+ */
+export async function linkNoticesFor(ownerId: number, before: number, limit: number): Promise<LinkNotice[]> {
+  const [others, plays] = await Promise.all([
+    q.all<Omit<LinkNotice, "plays">>(
+      `SELECT e.id, e.kind, COALESCE(e.email, u.email) AS email, e.detail, e.created_at, c.id AS collection_id, c.name AS collection, t.title
+       FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
+       LEFT JOIN users u ON u.id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id
+       WHERE c.user_id = ? AND e.created_at < ? AND (e.kind IN ('downloaded', 'requests_paused', 'probed')
+         OR (e.kind = 'verified' AND NOT EXISTS (SELECT 1 FROM link_events p WHERE p.link_id = e.link_id AND p.kind = 'verified' AND p.email = e.email AND p.id < e.id)))
+       ORDER BY e.created_at DESC, e.id DESC LIMIT ?`,
+      ownerId,
+      before,
+      limit,
+    ),
+    q.all<LinkNotice>(
+      `SELECT MAX(e.id) AS id, 'listened' AS kind, COALESCE(MAX(e.email), MAX(u.email)) AS email, '' AS detail, MAX(e.created_at) AS created_at,
+         c.id AS collection_id, c.name AS collection, t.title, COUNT(*)::int AS plays
+       FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
+       LEFT JOIN users u ON u.id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id
+       WHERE c.user_id = ? AND e.kind = 'listened'
+       GROUP BY e.link_id, e.email, e.track_id, e.created_at / ${DAY}, c.id, c.name, t.title
+       HAVING MAX(e.created_at) < ?
+       ORDER BY MAX(e.created_at) DESC LIMIT ?`,
+      ownerId,
+      before,
+      limit,
+    ),
+  ]);
+  return [...others.map((e) => ({ ...e, plays: 0 })), ...plays.map((e) => ({ ...e, id: Number(e.id), created_at: Number(e.created_at), plays: Number(e.plays) }))];
 }
 
 /**

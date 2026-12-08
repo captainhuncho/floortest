@@ -88,7 +88,7 @@ export default async function SharedLink({ params }: { params: Promise<{ token: 
                       </span>
                       <span className="text-[11.5px] text-mute tnum">{[t.genre, t.bpm ? `${Math.round(t.bpm)} BPM` : null, t.duration ? fmtTime(t.duration) : null].filter(Boolean).join(" · ")}</span>
                     </p>
-                    <audio controls preload="none" controlsList="nodownload" src={`/api/c/${token}/tracks/${t.id}/audio`} className="w-full" aria-label={`Play ${t.title}`} data-title={t.title} data-artist={t.artist ?? ""} />
+                    <audio controls preload="none" controlsList="nodownload" src={`/api/c/${token}/tracks/${t.id}/audio`} className="w-full" aria-label={`Play ${t.title}`} data-title={t.title} data-artist={t.artist ?? ""} data-play={`/api/c/${token}/tracks/${t.id}/play`} />
                     {session.permission === "download" && (
                       <a
                         href={`/api/c/${token}/tracks/${t.id}/download`}
