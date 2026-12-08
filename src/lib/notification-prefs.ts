@@ -1,5 +1,5 @@
 import "server-only";
-import { asPerson, now, q } from "./db";
+import { asPerson, now, q, type Queryable } from "./db";
 
 /**
  * A choice per kind of notification (board #434 part B, owner 8 Dec; table notification_prefs, migration 0169).
@@ -12,6 +12,25 @@ export type NoticeKind = (typeof NOTICE_KINDS)[number];
 export const CHANNELS = ["in_app", "email", "off"] as const;
 export type Channel = (typeof CHANNELS)[number];
 export type Choices = Record<NoticeKind, Channel>;
+
+/**
+ * What each kind may be set to: email only where an email is actually sent for it (new tracks; plays and downloads in
+ * the daily digest). Security notices are always emailed and can't be changed (owner, 8 Dec: "Yes, security emails
+ * always on"), so they are never stored.
+ */
+export const KIND_CHANNELS: Record<NoticeKind, readonly Channel[]> = {
+  submissions: ["in_app", "email", "off"],
+  deletions: ["in_app", "off"],
+  plays: ["in_app", "email", "off"],
+  downloads: ["in_app", "email", "off"],
+  opens: ["in_app", "off"],
+  requests: ["in_app", "off"],
+  security: ["email"],
+  shared: ["in_app", "off"],
+  announcements: ["in_app", "off"],
+  collection_alerts: ["in_app", "off"],
+};
+const FIXED: readonly NoticeKind[] = NOTICE_KINDS.filter((k) => KIND_CHANNELS[k].length === 1);
 
 export const DEFAULT_CHOICES: Choices = {
   submissions: "email",
@@ -30,20 +49,23 @@ const isKind = (k: string): k is NoticeKind => (NOTICE_KINDS as readonly string[
 const isChannel = (c: unknown): c is Channel => typeof c === "string" && (CHANNELS as readonly string[]).includes(c);
 
 /** This person's choices, with the defaults filled in. */
-export async function choicesFor(person: number): Promise<Choices> {
-  const rows = await q.all<{ kind: string; channel: string }>("SELECT kind, channel FROM notification_prefs WHERE user_id = ?", person);
+export async function choicesFor(person: number, db: Queryable = q): Promise<Choices> {
+  const rows = await db.all<{ kind: string; channel: string }>("SELECT kind, channel FROM notification_prefs WHERE user_id = ?", person);
   const out = { ...DEFAULT_CHOICES };
-  for (const r of rows) if (isKind(r.kind) && isChannel(r.channel)) out[r.kind] = r.channel;
+  for (const r of rows) if (isKind(r.kind) && isChannel(r.channel) && KIND_CHANNELS[r.kind].includes(r.channel)) out[r.kind] = r.channel;
   return out;
 }
 
-/** A partial map from a caller: only known kinds with known channels; anything else makes the whole map invalid (null). */
+/**
+ * A partial map from a caller: only known kinds, each with a channel it allows (KIND_CHANNELS); anything else makes the
+ * whole map invalid (null). A fixed kind sent with its one channel is accepted and left out (nothing to store).
+ */
 export function readChoices(raw: unknown): Partial<Choices> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const out: Partial<Choices> = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (!isKind(k) || !isChannel(v)) return null;
-    out[k] = v;
+    if (!isKind(k) || !isChannel(v) || !KIND_CHANNELS[k].includes(v)) return null;
+    if (!FIXED.includes(k)) out[k] = v;
   }
   return out;
 }

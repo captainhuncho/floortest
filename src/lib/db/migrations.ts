@@ -2665,10 +2665,11 @@ alter table uploads add column if not exists held_misses integer;`,
   {
     // A choice per kind of notification (board #434 part B; owner "Yes, approve", 8 Dec): in the app, by email, or off.
     // Per person; user_id is set by the database from the session. No row means the kind's default (notification-prefs.ts).
+    // Security notices are always emailed (owner, 8 Dec: "Yes, security emails always on"), so they are not a kind here.
     id: "0169_notification_prefs",
     sql: `create table if not exists notification_prefs (
   user_id bigint not null default ft_person_id() references users(id) on delete cascade,
-  kind text not null check (kind in ('submissions','deletions','plays','downloads','opens','requests','security','shared','announcements','collection_alerts')),
+  kind text not null check (kind in ('submissions','deletions','plays','downloads','opens','requests','shared','announcements','collection_alerts')),
   channel text not null check (channel in ('in_app','email','off')),
   updated_at bigint not null,
   primary key (user_id, kind)

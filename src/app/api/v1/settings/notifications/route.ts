@@ -1,7 +1,7 @@
 import { body, fail, json } from "@/lib/api-v1";
 import { alertsView, bool, CHECK_SETTINGS, hourOf, settingsUser, str } from "@/lib/app-settings";
 import { audit } from "@/lib/audit";
-import { choicesFor, readChoices, saveChoices } from "@/lib/notification-prefs";
+import { choicesFor, KIND_CHANNELS, readChoices, saveChoices } from "@/lib/notification-prefs";
 import { saveAlerts } from "@/lib/settings-save";
 
 export const runtime = "nodejs";
@@ -9,11 +9,12 @@ export const runtime = "nodejs";
 /** The person whose choices these are: on a team desk, the member signed in, not the desk. */
 const personOf = (u: { id: number; actor_id?: number | null }) => u.actor_id ?? u.id;
 
-const view = async (u: { id: number; actor_id?: number | null }) => ({ ...(await alertsView(u.id)), kinds: await choicesFor(personOf(u)) });
+const view = async (u: { id: number; actor_id?: number | null }) => ({ ...(await alertsView(u.id)), kinds: await choicesFor(personOf(u)), kindChoices: KIND_CHANNELS });
 
 /**
  * GET the signed-in person's email alerts (board #212): mode, digest hour, quiet hours, timezone, email types, and
- * kinds, a choice per kind of notification (in_app, email or off; board #434).
+ * kinds, a choice per kind of notification (board #434), with kindChoices, what each kind may be set to (security is
+ * always email and can't be changed).
  */
 export async function GET(req: Request) {
   const u = await settingsUser(req, "app_settings_read", 600);
@@ -24,7 +25,8 @@ export async function GET(req: Request) {
 /**
  * POST any of { mode, digestHour, quiet, quietStart, quietEnd, tz, alerts, product, marketing, kinds }: the website's
  * rules (updateNotifications); missing keys keep their value. Hours are whole numbers 0–23; an unknown timezone becomes
- * UTC. kinds is a partial map of kind to in_app, email or off; an unknown kind or choice rejects the whole request.
+ * UTC. kinds is a partial map of kind to one of its kindChoices; an unknown kind, or a choice that kind doesn't allow
+ * (security set to anything but email, email for a kind that is never emailed), rejects the whole request.
  */
 export async function POST(req: Request) {
   const u = await settingsUser(req, "app_settings_alerts", 30);

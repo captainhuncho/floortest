@@ -3,7 +3,7 @@ import { activeCollection, capacity, isClosed, isPaused } from "./desk";
 import { now, q, type User } from "./db";
 import { linkNoticesFor, sharedLinksFor, sharingOn } from "./share-links";
 import { canApprove, teamsOn } from "./account-members";
-import { cursorText, isOlder, olderSql, type BellCursor } from "./bell-cursor";
+import { cursorText, isOlder, olderSql, parseCursor, type BellCursor } from "./bell-cursor";
 import { musicLinkPlaysFor } from "./music-links";
 import { choicesFor, type NoticeKind } from "./notification-prefs";
 
@@ -59,6 +59,8 @@ const shortDate = (ts: number, tz: string) => new Date(ts).toLocaleDateString("e
 /** Rows per page of the bell's history, and the most a caller may ask for. */
 export const BELL_PAGE = 50;
 export const BELL_PAGE_MAX = 100;
+/** How many further pages the bell reads when the kinds a person turned off empty a whole page. */
+const BELL_FILL_PAGES = 5;
 
 /** One row of history before it's shown: its place in the bell's order (bell-cursor.ts), and the row or the event. */
 type Entry = { at: number; ns: string; id: number; kind: NoticeKind; notice?: Notice; event?: BellEvent };
@@ -73,7 +75,7 @@ const byBellOrder = (a: Entry, b: Entry) => b.at - a.at || (a.ns < b.ns ? 1 : a.
  * newest `limit` of all of them make the page, and an extra row means there is a next one. History lasts as long as
  * its records are kept (share links: LINK_KEEP_DAYS).
  */
-export async function notificationsFor(user: User, page: { before?: BellCursor | null; limit?: number } = {}) {
+export async function notificationsFor(user: User, page: { before?: BellCursor | null; limit?: number; fill?: boolean } = {}) {
   const row = await bellState(user);
   const seen = row?.s ?? 0;
   const cursor = page.before ?? null;
@@ -217,13 +219,20 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
   entries.sort(byBellOrder);
   const kept = entries.slice(0, limit);
   const last = kept.at(-1);
-  const next = entries.length > limit && last ? cursorText(last) : null;
+  let next = entries.length > limit && last ? cursorText(last) : null;
   // Kinds this person turned off are left out after the page is cut, so paging stays exact (a page may be shorter).
   const choices = await choicesFor(user.actor_id ?? user.id);
   const shown = kept.filter((x) => choices[x.kind] !== "off");
   // Tracks that came in one send still make one row, within the page.
-  const history = [...shown.flatMap((x) => (x.notice ? [x.notice] : [])), ...bellRows(shown.flatMap((x) => (x.event ? [x.event] : [])), seen)];
+  let history = [...shown.flatMap((x) => (x.notice ? [x.notice] : [])), ...bellRows(shown.flatMap((x) => (x.event ? [x.event] : [])), seen)];
   history.sort((a, b) => b.at - a.at);
+  // A page that "off" emptied would look like the end of the history: read on, a few pages at most, so a bell that
+  // shows only the first page (the website's) still finds older rows. Each page keeps its own exact cursor.
+  for (let hop = 0; page.fill !== false && !history.length && next && hop < BELL_FILL_PAGES; hop++) {
+    const more = await notificationsFor(user, { before: parseCursor(next), limit, fill: false });
+    history = more.items;
+    next = more.next;
+  }
   if (!first) return { items: history, unread: history.filter((n) => n.unread).length, next };
 
   // Live alerts: shown while true.

@@ -27,6 +27,8 @@ import { normalEmail } from "@/lib/email-normal";
 import { DELETE_PHRASE, deletePhraseOk } from "@/lib/delete-phrase";
 import { NOTICE_KINDS, readChoices, saveChoices } from "@/lib/notification-prefs";
 
+const NOTICE_KINDS_PER_HOUR = 30;
+
 export async function updateNotifications(_: SettingsState, form: FormData): Promise<SettingsState> {
   const u = await requireRole("owner");
   const mode = String(form.get("notify_submissions"));
@@ -69,6 +71,8 @@ export async function updateNoticeKinds(_: SettingsState, form: FormData): Promi
   const raw = Object.fromEntries(NOTICE_KINDS.flatMap((k) => (form.has(`kind_${k}`) ? [[k, String(form.get(`kind_${k}`))]] : [])));
   const kinds = readChoices(raw);
   if (!kinds) return { error: "Check your choices and try again." };
+  // 30 saves an hour per person, as the app's settings API.
+  if (!(await allow("notice_kinds", String(u.actor_id), NOTICE_KINDS_PER_HOUR, 3_600_000))) return { error: "Too many changes. Try again in an hour." };
   if (Object.keys(kinds).length) await saveChoices(u.actor_id, kinds);
   await audit(u.id, "notifications_updated");
   done();
