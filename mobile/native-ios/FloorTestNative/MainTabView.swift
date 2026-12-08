@@ -6,6 +6,8 @@ import SwiftUI
 struct MainTabView<Floor: View>: View {
     @EnvironmentObject var session: SessionStore
     @StateObject private var player = PlayerStore()
+    /// How many notices are new, for the bell (board #324).
+    @StateObject private var notices = NoticeBadge()
     @State private var tab: AppTab = .floor
     /// The Collections tab's pages, so the Floor can open a collection there (back returns to the list).
     @State private var collectionsPath = NavigationPath()
@@ -46,6 +48,7 @@ struct MainTabView<Floor: View>: View {
             }
         }
         .environmentObject(player)
+        .environmentObject(notices)
         .tint(Color.cueLimeText)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
@@ -64,9 +67,10 @@ struct MainTabView<Floor: View>: View {
         // Leaving the menu (signed out, or a refused refresh) stops the sound and clears the lock screen.
         .onDisappear { player.stop() }
         .task { await refreshSendOn() }
+        .task { await refreshNotices() }
         // The send switch lives on the website too, so it's read again each time the app comes back to the front.
         .onChange(of: scenePhase) { phase in
-            if phase == .active { Task { await refreshSendOn() }; Task { await warmArtwork() } }
+            if phase == .active { Task { await refreshSendOn() }; Task { await warmArtwork() }; Task { await refreshNotices() } }
         }
         // Artwork is fetched as the app opens, so every screen shows its pictures at once (owner, 7 Dec).
         .task { await warmArtwork() }
@@ -139,6 +143,13 @@ struct MainTabView<Floor: View>: View {
         if !sendOn && tab == .send { tab = .floor }
     }
 
+    /// The bell's count, read as the app opens and comes to the front. A failed read leaves the last count.
+    private func refreshNotices() async {
+        if let page = try? await session.access({ try await APIClient.shared.notices(token: $0) }) {
+            notices.unread = page.unread
+        }
+    }
+
     @ViewBuilder private func content(_ item: AppTab) -> some View {
         switch item {
         case .floor: floor
@@ -197,16 +208,14 @@ private struct MiniAccessory: ViewModifier {
     }
 }
 
-/// Search, Notifications and Settings, top right on every tab. Notifications isn't in the app yet, so it opens a page
-/// that says so. Search opens over the whole app, not inside the tab it was opened from (owner, 6 Dec: "when you
+/// Search, Notifications and Settings, top right on every tab. Notifications shows a dot on the bell while something is
+/// new (board #324). Search opens over the whole app, not inside the tab it was opened from (owner, 6 Dec: "when you
 /// select search, it shouldn't pick a menu"), so no tab is highlighted while searching.
 struct TopRightButtons: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             SearchButton()
-            NavigationLink { PlaceholderView(title: "Notifications", icon: "bell") } label: {
-                Label("Notifications", systemImage: "bell")
-            }
+            NotificationsButton()
             NavigationLink { SettingsView() } label: {
                 Label("Settings", systemImage: "gearshape")
             }
