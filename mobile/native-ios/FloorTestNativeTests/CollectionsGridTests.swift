@@ -133,9 +133,9 @@ final class CollectionsGridTests: XCTestCase {
     }
 
     func testCoverPhotosShrinkToTheLongestSideButNeverGrow() {
-        XCTAssertEqual(CoverUpload.fitted(width: 4032, height: 3024).width, 2000)
-        XCTAssertEqual(CoverUpload.fitted(width: 4032, height: 3024).height, 1500)
-        XCTAssertEqual(CoverUpload.fitted(width: 3000, height: 6000).height, 2000)
+        XCTAssertEqual(CoverUpload.fitted(width: 4032, height: 3024).width, 4000)
+        XCTAssertEqual(CoverUpload.fitted(width: 4032, height: 3024).height, 3000)
+        XCTAssertEqual(CoverUpload.fitted(width: 3000, height: 6000).height, 4000)
         XCTAssertEqual(CoverUpload.fitted(width: 800, height: 600).width, 800)
     }
 

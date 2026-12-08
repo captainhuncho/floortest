@@ -30,11 +30,19 @@ are placeholders (`scan.example.com`, `<server>`).
   detection is "infected".
   - **Engine down** (clamd or YARA-X unreachable, down, timing out or failing to run): 503
     `{ "error": "Scanner unavailable", "reason": "…" }`. The app waits, asks again, then holds the upload as "scanner
-    down" without using up any of its tries, so a long outage never ends in a refused upload. The whole service or
+    down" without using up any of its tries, and a scanner hold doesn't run out for 30 days (owner, 8 Dec: uploads are never refused because
+    the scanner is unavailable; any upload still sealed 30 days after it started is refused, its file deleted and the
+    sender told). A run stops after one wait when the scanner never answers; a 5xx or an answer without a verdict for one
+    file only backs that file off (15 minutes doubling, at most 6 hours) and the run goes on, so an outage shorter than that never ends in a refused upload: held uploads wait, sealed, and the batch
+    rescans them every 15 minutes until one passes. Those unanswered retries are refunded to the daily scan budget, so an
+    outage never spends it. The over-an-hour held alert (`/api/health` 503, admin email) is how
+    an outage is noticed. The whole service or
     server being down looks the same to the app (Caddy's own 502 with no JSON, or no answer).
   - **This file can't be checked** (it can't be read from the bucket, or clamd itself answers an error for this file):
-    502 `{ "error": "Scan failed", "reason": "…" }`, exactly as the Cloudflare scanner answers. The app holds it and
-    counts one try; after 3 the sender is told to export the track again.
+    502 `{ "error": "Scan failed", "reason": "…" }`, exactly as the Cloudflare scanner answers. The app counts a try
+    only when the reason says the file is missing (`NoSuchKey`, `NotFound`); after 3 the sender is told to export the
+    track again. Any other reason (`AccessDenied` from wrong or rotated bucket keys, a clamd or socket error, none) is
+    treated as the scanner failing: the upload stays a scanner hold, no try counted, the call refunded.
 - **clamd** (Ubuntu's `clamav-daemon`) on its local socket only, group `clamav`, mode 660. Never a TCP port.
 - **freshclam** (Ubuntu's `clamav-freshclam` service) updates the signatures and tells clamd to reload. No cron job,
   no curl or wget.
