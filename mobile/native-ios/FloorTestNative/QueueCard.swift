@@ -59,12 +59,12 @@ struct QueueCard<Swipe: Gesture>: View {
                 Image(systemName: "music.note").font(.system(size: 56)).foregroundStyle(Color.faint)
             }
         }
-        .frame(width: artSide, height: artSide)
+        // Full card width at `artSide` tall, cropped, so a shorter card never shows bars beside the cover (owner, 8 Dec).
+        .frame(maxWidth: .infinity)
+        .frame(height: artSide)
         .clipped()
         .overlay(alignment: .bottomLeading) { playTag }
         .overlay(alignment: stampAlignment) { stamp }
-        .frame(maxWidth: .infinity)
-        .background(Color.boothRaised)
         .accessibilityHidden(true)
     }
 

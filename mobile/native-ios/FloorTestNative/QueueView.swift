@@ -42,6 +42,8 @@ struct QueueView: View {
     @State private var rowArt: [Int: UIImage] = [:]
     @State private var rowArtTried: Set<Int> = []
     @State private var artSide: CGFloat = 0
+    /// The card's width: covers are decoded at this size, since they fill the card's width.
+    @State private var cardWidth: CGFloat = 0
     @State private var controlFrames: [CGRect] = []
     @State private var scrolling = false
     @State private var scrollIdle: Task<Void, Never>?
@@ -50,7 +52,9 @@ struct QueueView: View {
         GeometryReader { geo in
             let side = CGFloat(QueueLayout.artSide(
                 cardWidth: min(geo.size.width, 560) - 32,
-                containerHeight: geo.size.height,
+                // Height plus the bottom bars, which stays the same when the mini player comes and goes,
+                // so the card never changes size when a track starts (owner, 8 Dec).
+                containerHeight: geo.size.height + geo.safeAreaInsets.bottom,
                 accessibilitySize: typeSize.isAccessibilitySize
             ))
             VStack(spacing: 0) {
@@ -64,8 +68,9 @@ struct QueueView: View {
                 list(side: side)
             }
             .overlay(alignment: .bottomTrailing) { floating }
-            .onAppear { artSide = side }
+            .onAppear { artSide = side; cardWidth = min(geo.size.width, 560) - 32 }
             .onChange(of: side) { artSide = $0 }
+            .onChange(of: geo.size.width) { cardWidth = min($0, 560) - 32 }
         }
         .refreshable { Task { await load() } }
         .background(Color.boothBlack)
@@ -231,11 +236,8 @@ struct QueueView: View {
         }
     }
 
+    /// A tapped Up next row only plays: the card on top, the order and every decision stay as they are (owner, 8 Dec).
     private func playFromList(_ track: FloorTrack) {
-        exitEdge = .bottom
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 1)) {
-            deck.bringToTop(track.id)
-        }
         Task { await play(track) }
     }
 
@@ -356,7 +358,7 @@ struct QueueView: View {
             let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) })
             if Task.isCancelled { artTried.remove(path); return }
             guard let data else { continue }
-            art[path] = QueueArtLoader.image(data, side: artSide, scale: displayScale)
+            art[path] = QueueArtLoader.image(data, side: max(artSide, cardWidth), scale: displayScale)
         }
     }
 

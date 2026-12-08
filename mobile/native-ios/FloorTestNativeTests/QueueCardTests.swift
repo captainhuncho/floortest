@@ -115,16 +115,6 @@ final class QueueCardTests: XCTestCase {
         XCTAssertTrue(deck.laterIDs.isEmpty)
     }
 
-    func testTappedRowMovesToTheTop() {
-        var deck = QueueDeck([track(1), track(2), track(3)])
-        _ = deck.putOff()
-        deck.bringToTop(1)
-        XCTAssertEqual(deck.tracks.map(\.id), [1, 2, 3])
-        XCTAssertFalse(deck.laterIDs.contains(1))
-        deck.bringToTop(99) // not in the Queue: nothing moves
-        XCTAssertEqual(deck.upNext.map(\.id), [2, 3])
-    }
-
     func testSwipeUpMeansLaterOnlyWhenLongAndMostlyUp() {
         let required = QueueSwipe.laterDistance(artSide: 440) // about half the card: 285 pt
         XCTAssertEqual(required, 285)
@@ -228,10 +218,10 @@ final class QueueCardTests: XCTestCase {
     // MARK: Sizes
 
     func testArtSideOnSmallAndLargeScreens() {
-        // iPhone SE: 343 pt card, 554 pt container: 0.46 × 554 = 255.
-        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: false), 254.84, accuracy: 0.01)
+        // iPhone SE: 343 pt card, 603 pt container (height plus bottom bars): 0.38 × 603 = 229.
+        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 603, accessibilitySize: false), 229.14, accuracy: 0.01)
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 528, containerHeight: 1200, accessibilitySize: false), 440)
-        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: true), 240)
+        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 900, accessibilitySize: true), 240)
     }
 
     // MARK: Words
