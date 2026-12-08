@@ -195,5 +195,9 @@ test("the profile picture keeps up to 4000px, and ?size=original streams the sto
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("location"), null, "no redirect");
   assert.equal(res.headers.get("content-type"), "image/webp");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=3600", "an hour, so a hold or takedown reaches cached viewers");
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()), new Uint8Array(kept));
+  const stale = await (await inRequest(new Map(), "203.0.113.202", () =>
+    cover.GET(new Request(`http://localhost/api/cover/${a.handle}?size=original&v=old`), { params: Promise.resolve({ handle: a.handle }) } as never))).answer as Response;
+  assert.equal(stale.headers.get("cache-control"), "public, max-age=3600", "a stale or missing v gets no longer cache");
 });

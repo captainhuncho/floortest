@@ -19,7 +19,9 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cover/[handle]">
   // A cover that failed its fingerprint check is held back, like every other stored file.
   if (!u?.cover_key || (await quarantined(u.cover_key))) return new Response("Not found", { status: 404 });
   const type = TYPES[u.cover_key.split(".").pop() ?? ""] ?? "application/octet-stream";
-  if (wantsOriginal(req)) return originalResponse(u.cover_key, type, "public, max-age=31536000, immutable");
+  // An hour, like the redirect below: a cover that is held or taken down keeps its key, so a longer cache here would
+  // keep showing it to anyone who already loaded it.
+  if (wantsOriginal(req)) return originalResponse(u.cover_key, type, "public, max-age=3600");
   const store = await storage();
   const signed = await store.signedGetUrl(u.cover_key, { contentType: type, expiresIn: 86_400 });
   if (signed) return new Response(null, { status: 302, headers: { Location: signed, "Cache-Control": "public, max-age=3600" } });
