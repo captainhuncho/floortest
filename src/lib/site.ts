@@ -28,7 +28,6 @@ export function footerGroups(): { title: string; links: FooterLink[] }[] {
         page("Your Privacy Choices", "/privacy-choices"),
         page("Notice and Takedown", "/takedown"),
         page("Law Enforcement", "/law-enforcement"),
-        page("Third-party licenses", "/licenses"),
       ],
     },
     { title: "Follow", links: [...ext("Shop", env("SHOP_URL")), ...ext("Instagram", INSTAGRAM_URL)] },
