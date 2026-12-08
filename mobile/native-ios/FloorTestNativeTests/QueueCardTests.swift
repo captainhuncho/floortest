@@ -82,6 +82,98 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(deck.current?.id, 1)
     }
 
+    // MARK: Later
+
+    func testLaterMovesTheTrackToTheEndAndSendsNothing() {
+        var deck = QueueDeck([track(1), track(2), track(3)])
+        XCTAssertNil(deck.putOff())
+        XCTAssertEqual(deck.tracks.map(\.id), [2, 3, 1])
+        XCTAssertTrue(deck.laterIDs.contains(1))
+        XCTAssertEqual(deck.pending?.decision, QueueDeck.later)
+        let released = deck.decide("kept") // the next choice releases Later, which is never sent
+        XCTAssertEqual(released?.track.id, 1)
+        XCTAssertEqual(released?.needsSending, false)
+        XCTAssertEqual(deck.tracks.map(\.id), [3, 1])
+    }
+
+    func testUndoLaterPutsTheTrackBackOnTop() {
+        var deck = QueueDeck([track(1), track(2), track(3)])
+        _ = deck.putOff()
+        deck.undo()
+        XCTAssertEqual(deck.tracks.map(\.id), [1, 2, 3])
+        XCTAssertTrue(deck.laterIDs.isEmpty)
+        XCTAssertNil(deck.pending)
+    }
+
+    func testLaterTracksStayAtTheEndAfterARefresh() {
+        var deck = QueueDeck([track(1), track(2), track(3)])
+        _ = deck.putOff()
+        _ = deck.commit()
+        deck.replace(with: [track(1), track(2), track(3), track(4)])
+        XCTAssertEqual(deck.tracks.map(\.id), [2, 3, 4, 1])
+        deck.replace(with: [track(2), track(3)]) // decided elsewhere: the mark goes too
+        XCTAssertTrue(deck.laterIDs.isEmpty)
+    }
+
+    func testTappedRowMovesToTheTop() {
+        var deck = QueueDeck([track(1), track(2), track(3)])
+        _ = deck.putOff()
+        deck.bringToTop(1)
+        XCTAssertEqual(deck.tracks.map(\.id), [1, 2, 3])
+        XCTAssertFalse(deck.laterIDs.contains(1))
+        deck.bringToTop(99) // not in the Queue: nothing moves
+        XCTAssertEqual(deck.upNext.map(\.id), [2, 3])
+    }
+
+    func testSwipeUpMeansLaterOnlyWhenLongAndMostlyUp() {
+        let required = QueueSwipe.laterDistance(artSide: 440) // about half the card: 285 pt
+        XCTAssertEqual(required, 285)
+        XCTAssertTrue(QueueSwipe.later(dx: 10, dy: -290, required: required))
+        XCTAssertFalse(QueueSwipe.later(dx: 0, dy: -150, required: required)) // a scroll-sized drag: not Later
+        XCTAssertFalse(QueueSwipe.later(dx: 300, dy: -290, required: required)) // more sideways than up
+        XCTAssertFalse(QueueSwipe.later(dx: 0, dy: 300, required: required)) // down
+        XCTAssertEqual(QueueSwipe.laterDistance(artSide: 0), QueueSwipe.commitDistance) // never shorter than a decision
+    }
+
+    func testCoverFallsBackToTheCalloutCover() {
+        let callouts = [
+            CollectionSummary(id: 1, name: "Afterlife", active: true, closed: false, closesAt: nil, tracks: 3, waiting: 1, kept: 0, covers: ["/api/v1/collections/1/art"]),
+            CollectionSummary(id: 2, name: "Twin", active: true, closed: false, closesAt: nil, tracks: 1, waiting: 1, kept: 0, covers: ["/a"]),
+            CollectionSummary(id: 3, name: "Twin", active: true, closed: false, closesAt: nil, tracks: 1, waiting: 1, kept: 0, covers: ["/b"]),
+        ]
+        func t(art: String?, callout: String?) -> FloorTrack {
+            FloorTrack(id: 1, title: "T", artist: "A", genre: "", bpm: nil, duration: nil, setsOk: false,
+                       createdAt: 0, sender: "", collection: callout, audio: "", art: art)
+        }
+        XCTAssertEqual(QueueCover.path(for: t(art: "/own", callout: "Afterlife"), callouts: callouts), "/own") // own art first
+        XCTAssertEqual(QueueCover.path(for: t(art: nil, callout: "Afterlife"), callouts: callouts), "/api/v1/collections/1/art")
+        XCTAssertNil(QueueCover.path(for: t(art: nil, callout: "Twin"), callouts: callouts)) // two share the name: no guess
+        XCTAssertNil(QueueCover.path(for: t(art: nil, callout: nil), callouts: callouts))
+    }
+
+    func testFloatingButtonTouches() {
+        XCTAssertEqual(QueueRailGesture.outcome(dx: 3, dy: -4), .tap)
+        XCTAssertEqual(QueueRailGesture.outcome(dx: 40, dy: 2), .tuck) // a swipe right never Keeps
+        XCTAssertEqual(QueueRailGesture.outcome(dx: -35, dy: 5), .bringBack)
+        XCTAssertEqual(QueueRailGesture.outcome(dx: 20, dy: 0), .none)
+        XCTAssertEqual(QueueRailGesture.outcome(dx: 5, dy: 60), .none)
+    }
+
+    func testLongTitleRestsThenSlidesAndComesRound() {
+        // 200 pt to slide at 40 pt/s after a 2 s rest: one pass is 7 s.
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 1, width: 200, speed: 40, pause: 2), 0)
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 3, width: 200, speed: 40, pause: 2), 40)
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 7.5, width: 200, speed: 40, pause: 2), 0) // round again, resting
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 5, width: 0, speed: 40, pause: 2), 0)
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: .nan, width: 200, speed: 40, pause: 2), 0)
+    }
+
+    func testLaterWords() {
+        let held = QueueDeck.Pending(track: track(1), decision: QueueDeck.later)
+        XCTAssertEqual(QueueCopy.toast(held), "Later: Track 1")
+        XCTAssertFalse(QueueCopy.toast(held).contains("!"))
+    }
+
     // MARK: Scrubber
 
     func testScrubberFraction() {
@@ -123,12 +215,6 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: true), 240)
     }
 
-    func testButtonsMoveIntoTheScrollOnlyWhenTheBarIsTooTall() {
-        XCTAssertFalse(QueueLayout.buttonsInScroll(barHeight: 260, screenHeight: 667, accessibilitySize: false))
-        XCTAssertFalse(QueueLayout.buttonsInScroll(barHeight: 200, screenHeight: 667, accessibilitySize: true))
-        XCTAssertTrue(QueueLayout.buttonsInScroll(barHeight: 230, screenHeight: 667, accessibilitySize: true))
-    }
-
     // MARK: Words
 
     func testToastAndAnnouncement() {
@@ -146,9 +232,23 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(QueueCopy.cardLabel(bare), "T by A")
     }
 
-    func testWaitingCount() {
-        XCTAssertNil(QueueCopy.waiting(1))
-        XCTAssertEqual(QueueCopy.waiting(4), "4 waiting")
+    func testSummaryLine() {
+        XCTAssertNil(QueueCopy.summary([]))
+        XCTAssertEqual(QueueCopy.summary([track(1), track(2), track(3)]), "3 waiting · 11 min") // 3 × 220 s
+        let noLength = FloorTrack(id: 9, title: "T", artist: "A", genre: "", bpm: nil, duration: nil, setsOk: false,
+                                  createdAt: 0, sender: "", collection: nil, audio: "")
+        XCTAssertEqual(QueueCopy.summary([noLength]), "1 waiting")
+    }
+
+    func testUpNextRowWords() {
+        XCTAssertEqual(QueueCopy.rowSubtitle(track(1)), "Artist · House")
+        XCTAssertEqual(QueueCopy.rowBPM(track(1)), "124 BPM")
+        XCTAssertEqual(QueueCopy.rowLength(track(1)), "3:40")
+        let bare = FloorTrack(id: 2, title: "T", artist: "A", genre: "", bpm: nil, duration: nil, setsOk: false,
+                              createdAt: 0, sender: "", collection: nil, audio: "")
+        XCTAssertEqual(QueueCopy.rowSubtitle(bare), "A")
+        XCTAssertEqual(QueueCopy.rowBPM(bare), "—")
+        XCTAssertNil(QueueCopy.rowLength(bare))
     }
 
     func testOfflineSaveFailure() {
