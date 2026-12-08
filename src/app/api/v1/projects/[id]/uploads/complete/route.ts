@@ -1,9 +1,10 @@
-import { body, fail, json } from "@/lib/api-v1";
+import { appUserAgreed } from "@/lib/app-auth";
+import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
 import { IntakeError, UploadHeld } from "@/lib/intake";
 import { completeLibraryUpload, libraryForUpload } from "@/lib/library";
 import { readAnalysis } from "@/lib/submission";
-import { APP_UPLOAD_DONES_PER_HOUR, HOUR, notFound, projectFrom, tooMany, trackView, uploadOwner, uploadProject } from "@/lib/app-project-upload";
+import { APP_UPLOAD_DONES_PER_HOUR, HOUR, notFound, projectFrom, tooMany, trackView, notOwner, uploadProject } from "@/lib/app-project-upload";
 
 export const runtime = "nodejs";
 /** Room for the virus check of a large file (up to 45 s in the request; a sleeping scanner means the file is held). */
@@ -21,8 +22,11 @@ const HELD = "Received. We're checking it for viruses. It shows in the project a
  * { track: null, status: "scanning", message }. A retry answers the same track, never a second copy.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/projects/[id]/uploads/complete">) {
-  const u = await uploadOwner(req);
+  const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
+  if (!u) return unauthorized();
+  const refused = notOwner(u);
+  if (refused) return refused;
   const project = await projectFrom(u, (await ctx.params).id);
   if (project === undefined) return notFound();
   const b = await body(req);

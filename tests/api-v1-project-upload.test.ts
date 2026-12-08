@@ -169,6 +169,9 @@ test("refused: no token, Terms not ticked, a member-shaped user, and bad files, 
   assert.equal(ownsDesk({ id: a, actor_id: fresh, role: "owner" }), false);
   assert.equal(ownsDesk({ id: a, actor_id: a, role: "admin" }), false);
   assert.equal(ownsDesk({ id: a, actor_id: a, role: "owner" }), true);
+  const { notOwner } = await import("../src/lib/app-project-upload");
+  assert.equal(notOwner({ id: a, actor_id: fresh, role: "member" })?.status, 403, "the routes answer 403");
+  assert.equal(notOwner({ id: a, actor_id: a, role: "owner" }), null);
 });
 
 test("two accounts: B can't start into A's project, finish A's upload, or move an upload into another project", async () => {

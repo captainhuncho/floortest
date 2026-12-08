@@ -1,7 +1,6 @@
 import "server-only";
-import { appUserAgreed } from "./app-auth";
 import { appTrackId } from "./app-track-id";
-import { fail, unauthorized } from "./api-v1";
+import { fail } from "./api-v1";
 import { getFolder } from "./library";
 import { now, q, type User } from "./db";
 
@@ -21,16 +20,10 @@ export const APP_UPLOAD_DONES_PER_HOUR = 60;
 export const ownsDesk = (u: Pick<User, "role" | "id" | "actor_id">) => u.role === "owner" && u.id === u.actor_id;
 
 /**
- * The signed-in owner working their own desk, or an answer to send. Fails closed: anything that isn't the owner on
- * their own desk (a member mapped onto a team desk, should the app ever do that) is refused.
+ * Fails closed: anything that isn't the owner on their own desk (a member mapped onto a team desk, should the app ever
+ * do that) gets a 403. Null when the person may add music.
  */
-export async function uploadOwner(req: Request): Promise<User | Response> {
-  const u = await appUserAgreed(req);
-  if (u instanceof Response) return u;
-  if (!u) return unauthorized();
-  if (!ownsDesk(u)) return fail("Only the account owner can add music here.", 403);
-  return u;
-}
+export const notOwner = (u: Pick<User, "role" | "id" | "actor_id">) => (ownsDesk(u) ? null : fail("Only the account owner can add music here.", 403));
 
 /**
  * The project in the path: "none" (no project, null), the person's own project's id, or undefined for anything else.

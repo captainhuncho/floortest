@@ -1,8 +1,9 @@
-import { body, fail, json } from "@/lib/api-v1";
+import { appUserAgreed } from "@/lib/app-auth";
+import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
 import { IntakeError } from "@/lib/intake";
 import { startLibraryUpload } from "@/lib/library";
-import { APP_UPLOAD_STARTS_PER_HOUR, HOUR, notFound, projectFrom, titleFor, tooMany, typeMatches, uploadOwner } from "@/lib/app-project-upload";
+import { APP_UPLOAD_STARTS_PER_HOUR, HOUR, notFound, projectFrom, titleFor, tooMany, typeMatches, notOwner } from "@/lib/app-project-upload";
 
 export const runtime = "nodejs";
 
@@ -13,8 +14,11 @@ export const runtime = "nodejs";
  * …/uploads/complete. Same rules as the website's upload; a project that is gone or not yours is "Not found".
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/projects/[id]/uploads">) {
-  const u = await uploadOwner(req);
+  const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
+  if (!u) return unauthorized();
+  const refused = notOwner(u);
+  if (refused) return refused;
   // The project first: a wrong one costs no upload slot and writes nothing.
   const project = await projectFrom(u, (await ctx.params).id);
   if (project === undefined) return notFound();
