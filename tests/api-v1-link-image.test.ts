@@ -200,4 +200,9 @@ test("the profile picture keeps up to 4000px, and ?size=original streams the sto
   const stale = await (await inRequest(new Map(), "203.0.113.202", () =>
     cover.GET(new Request(`http://localhost/api/cover/${a.handle}?size=original&v=old`), { params: Promise.resolve({ handle: a.handle }) } as never))).answer as Response;
   assert.equal(stale.headers.get("cache-control"), "public, max-age=3600", "a stale or missing v gets no longer cache");
+  // Without a signed-link store (as here) the plain path streams too: the same hour.
+  const plain = await (await inRequest(new Map(), "203.0.113.203", () =>
+    cover.GET(new Request(`http://localhost/api/cover/${a.handle}`), { params: Promise.resolve({ handle: a.handle }) } as never))).answer as Response;
+  if (plain.status === 200) assert.equal(plain.headers.get("cache-control"), "public, max-age=3600", "the stream fallback has the same takedown window");
+  else assert.match(plain.headers.get("cache-control") ?? "", /max-age=3600/, "the redirect keeps its hour");
 });

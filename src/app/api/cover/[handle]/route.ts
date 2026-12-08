@@ -9,8 +9,8 @@ export const runtime = "nodejs";
 const TYPES: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
 /**
- * Public: the cover on a receiver's link. The URL carries ?v=<key> and each upload gets a new key,
- * so responses can be cached hard. `?size=original` (board #425) streams the stored picture itself, never a redirect.
+ * Public: the cover on a receiver's link. The URL carries ?v=<key> and each upload gets a new key. Every answer is
+ * cached for an hour at most: a held or taken-down cover keeps its key, so it must stop showing within the hour. `?size=original` (board #425) streams the stored picture itself, never a redirect.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/cover/[handle]">) {
   // Public and open to anyone before launch too: a connection gets 30 a minute, like the QR code (Safety follow-up to #503).
@@ -32,7 +32,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cover/[handle]">
     headers: {
       "Content-Type": type,
       "Content-Length": String(head.size),
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Cache-Control": "public, max-age=3600",
       "X-Content-Type-Options": "nosniff",
     },
   });
