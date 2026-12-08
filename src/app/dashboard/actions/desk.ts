@@ -71,13 +71,6 @@ export async function lookupReceiver(raw: string): Promise<ReceiverLookup> {
   return receiverLookup(u, raw);
 }
 
-/** "Mark all read": the full history stays (owner, 8 Dec); every row stops showing as new. */
-export async function clearNotifications() {
-  const u = await requireUser();
-  await markBell(u);
-  done();
-}
-
 export async function markNotificationsRead() {
   const u = await requireUser();
   await markBell(u);

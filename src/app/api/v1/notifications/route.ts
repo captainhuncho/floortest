@@ -54,7 +54,7 @@ export async function GET(req: Request) {
   });
 }
 
-/** Opening the screen marks everything seen. { clear: true } does the same: the history stays (owner, 8 Dec). */
+/** Opening the screen marks everything read. Notifications never clear (owner, 8 Dec), so a `clear` field changes nothing. */
 export async function POST(req: Request) {
   const u = await appUserAgreed(req);
   if (u instanceof Response) return u;

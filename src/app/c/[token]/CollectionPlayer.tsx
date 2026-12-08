@@ -10,11 +10,8 @@ import { useMediaSession } from "@/lib/use-media-session";
  * The shared collection page's tracks, one native player each. This adds what a page of players needs: one track at a
  * time (starting one pauses the rest), the media keys and lock screen for the one playing (with next / previous through
  * the list), and keys: Space play/pause, ← / → 10 s, ↑ / ↓ volume, M mute. Each <audio> carries data-title and
- * data-artist for the lock screen, and data-play: where a start from the top is reported, so the owner sees each play.
+ * data-artist for the lock screen.
  */
-/** Seconds from the start within which pressing play counts as starting the track (a resume after that doesn't). */
-const START_WINDOW = 1;
-
 export function CollectionPlayer({ children }: { children: React.ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<HTMLAudioElement | null>(null);
@@ -43,9 +40,6 @@ export function CollectionPlayer({ children }: { children: React.ReactNode }) {
       if (!(e.target instanceof HTMLAudioElement)) return;
       for (const a of audios()) if (a !== e.target && !a.paused) a.pause();
       setActive(e.target);
-      // A play is a start from the top (owner, 8 Dec: every play counts, seeks don't): resuming or seeking isn't one.
-      const url = e.target.dataset.play;
-      if (url && e.target.currentTime < START_WINDOW) void fetch(url, { method: "POST", keepalive: true }).catch(() => {});
     };
     el.addEventListener("play", onPlay, true);
     return () => el.removeEventListener("play", onPlay, true);

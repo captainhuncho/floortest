@@ -129,9 +129,9 @@ export async function notificationsFor(user: User, page: { before?: number; limi
     tone: "info" as const,
   })));
   // Share links, the owner's side: first visit by each person, plays, downloads, and security warnings.
-  const LINK_TITLE: Record<string, (x: { email: string | null; collection: string; title: string | null; plays: number }) => string> = {
+  const LINK_TITLE: Record<string, (x: { email: string | null; collection: string; title: string | null }) => string> = {
     verified: (x) => `${x.email} opened ${x.collection}`,
-    listened: (x) => `${x.email} played ${x.title ? `“${x.title}”` : "a track"}${x.plays > 1 ? ` ${x.plays} times` : ""}`,
+    listened: (x) => `${x.email} played ${x.title ? `“${x.title}”` : "a track"}`,
     downloaded: (x) => `${x.email} downloaded ${x.title ? `“${x.title}”` : "a track"}`,
     requests_paused: (x) => `A share link for ${x.collection} stopped taking requests`,
     probed: (x) => `Someone may have your share link for ${x.collection}`,
@@ -204,8 +204,8 @@ async function bellState(user: Pick<User, "id" | "actor_id">) {
 }
 
 /**
- * Opening the bell, or Clear, marks everything read for this person on this desk. Since the full history is kept
- * (owner, 8 Dec), Clear no longer hides rows; notifications_cleared_at is left as it is and no longer read.
+ * Opening the bell marks everything read for this person on this desk. Notifications never clear (owner, 8 Dec):
+ * there is no Clear, and notifications_cleared_at is left as it is and no longer read.
  */
 export async function markBell(user: Pick<User, "id" | "actor_id">) {
   const t = now();

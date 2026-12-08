@@ -84,7 +84,7 @@ test("the list is the bell's, with only the Notice fields, no-store, and links t
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("cache-control"), "no-store");
   const data = await res.json();
-  assert.deepEqual(Object.keys(data).sort(), ["items", "unread"]);
+  assert.deepEqual(Object.keys(data).sort(), ["items", "next", "unread"]);
   const titles = data.items.map((n: { title: string }) => n.title);
   assert.ok(!titles.includes("Not mine"), "another desk's announcement never shows");
   for (const n of data.items) {
