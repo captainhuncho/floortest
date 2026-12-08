@@ -151,6 +151,25 @@ final class QueueCardTests: XCTestCase {
         XCTAssertNil(QueueCover.path(for: t(art: nil, callout: nil), callouts: callouts))
     }
 
+    func testCalloutCoversAreFetchedAheadOncePerCallout() {
+        let callouts = [
+            CollectionSummary(id: 1, name: "Afterlife", active: true, closed: false, closesAt: nil, tracks: 3, waiting: 3, kept: 0, covers: ["/c1"]),
+            CollectionSummary(id: 2, name: "Dawn", active: true, closed: false, closesAt: nil, tracks: 1, waiting: 1, kept: 0, covers: ["/c2"]),
+        ]
+        func t(_ id: Int, art: String?, callout: String?) -> FloorTrack {
+            FloorTrack(id: id, title: "T", artist: "A", genre: "", bpm: nil, duration: nil, setsOk: false,
+                       createdAt: 0, sender: "", collection: callout, audio: "", art: art)
+        }
+        let tracks = [
+            t(1, art: nil, callout: "Afterlife"), t(2, art: "/own2", callout: "Afterlife"), t(3, art: nil, callout: "Afterlife"),
+            t(4, art: "/own4", callout: "Dawn"), t(5, art: nil, callout: "Afterlife"), t(6, art: nil, callout: "Dawn"),
+        ]
+        // Next three first (the shared callout cover once), then callout covers further down, never a track's own art there.
+        XCTAssertEqual(QueueCover.prefetchPaths(tracks, callouts: callouts, ahead: 3, calloutLimit: 6), ["/c1", "/own2", "/c2"])
+        XCTAssertEqual(QueueCover.prefetchPaths(tracks, callouts: callouts, ahead: 3, calloutLimit: 0), ["/c1", "/own2"])
+        XCTAssertEqual(QueueCover.prefetchPaths([], callouts: callouts, ahead: 3, calloutLimit: 6), [])
+    }
+
     func testFloatingButtonTouches() {
         XCTAssertEqual(QueueRailGesture.outcome(dx: 3, dy: -4), .tap)
         XCTAssertEqual(QueueRailGesture.outcome(dx: 40, dy: 2), .tuck) // a swipe right never Keeps

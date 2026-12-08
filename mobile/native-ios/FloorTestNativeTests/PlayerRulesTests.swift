@@ -81,14 +81,14 @@ final class PlayerRulesTests: XCTestCase {
         XCTAssertEqual(PlayerRules.failure(for: FloorTestError.message("Not found")), .unavailable)
     }
 
-    func testMiniShowsOnlyWithATrackAndHidesForKeyboardExpandedAndQueueTopCard() {
+    func testMiniShowsOnlyWithATrackAndHidesForKeyboardAndExpanded() {
         typealias C = MiniPlayerRules.Context
         XCTAssertFalse(MiniPlayerRules.isShown(C()))
         XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7)))
         XCTAssertFalse(MiniPlayerRules.isShown(C(trackID: 7, keyboardUp: true)))
         XCTAssertFalse(MiniPlayerRules.isShown(C(trackID: 7, expandedOpen: true)))
-        // 6A: the Queue's top card already controls this track.
-        XCTAssertFalse(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: true, queueTopID: 7)))
+        // Owner, 8 Dec: shown on the Queue top card too, so progress lives in the mini player and the card keeps one size.
+        XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: true, queueTopID: 7)))
         // Another track (from Prepare), or the same track on another tab, still shows.
         XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: true, queueTopID: 8)))
         XCTAssertTrue(MiniPlayerRules.isShown(C(trackID: 7, onQueueTab: false, queueTopID: 7)))

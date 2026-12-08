@@ -2,21 +2,16 @@ import SwiftUI
 import UIKit
 
 /// One Queue card (floor-queue-spec.md, Queue): square artwork you tap to play or pause, then artist, title,
-/// genre · sender and BPM, and the scrubber once the track is loaded. Art and words are one VoiceOver element with
-/// Keep, Not for me and Later as actions; the scrubber is its own adjustable element. Playing shows as a 2 pt lime
+/// genre · sender and BPM. Every line is one line and progress lives in the mini player, so every card is the same
+/// size (owner, 8 Dec). Art and words are one VoiceOver element with Keep, Not for me and Later as actions. Playing shows as a 2 pt lime
 /// edge (olive by day) and a "Playing" tag; idle shows "Tap to play".
 struct QueueCard<Swipe: Gesture>: View {
     let track: FloorTrack
     let art: UIImage?
     let artSide: CGFloat
-    let loaded: Bool
     let playing: Bool
-    let elapsed: Double
-    let duration: Double?
     /// The card's drag: sideways for Keep or Not for me, up for Later.
     let drag: CGSize
-    /// Nil while the player can't seek: the bar then shows progress only.
-    var onSeek: ((Double) -> Void)?
     let onPlay: () -> Void
     let onDecide: (String) -> Void
     let onLater: () -> Void
@@ -24,14 +19,7 @@ struct QueueCard<Swipe: Gesture>: View {
     let swipe: Swipe
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            details
-            if loaded {
-                QueueScrubberView(elapsed: elapsed, duration: duration, onSeek: onSeek)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-            }
-        }
+        details
         .background(Color.boothCard)
         .overlay(
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -44,7 +32,7 @@ struct QueueCard<Swipe: Gesture>: View {
         VStack(alignment: .leading, spacing: 0) {
             artwork
             VStack(alignment: .leading, spacing: 8) {
-                Eyebrow(track.artist)
+                Eyebrow(track.artist).lineLimit(1)
                 MarqueeText(text: track.title, font: .title.weight(.bold))
                 meta
             }
@@ -117,97 +105,19 @@ struct QueueCard<Swipe: Gesture>: View {
 
     private var metaLine: String { [track.genre, track.sender].filter { !$0.isEmpty }.joined(separator: " · ") }
 
+    /// One line, so a long genre or sender never makes the card taller; it ends in "…" instead.
     private var meta: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) { metaParts }
-            VStack(alignment: .leading, spacing: 4) { metaParts }
-        }
-        .font(.footnote)
+        HStack(alignment: .firstTextBaseline, spacing: 6) { metaParts }
+            .font(.footnote)
+            .lineLimit(1)
     }
 
     @ViewBuilder private var metaParts: some View {
         if !metaLine.isEmpty {
-            Text(verbatim: metaLine).foregroundStyle(Color.faint).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: metaLine).foregroundStyle(Color.faint).truncationMode(.tail)
         }
         if let bpm = track.bpm {
             Text(verbatim: "\(Int(bpm)) BPM").font(.readout()).foregroundStyle(Color.mute)
-        }
-    }
-}
-
-/// The bone progress bar with mono times. A 44 pt tall drag target and VoiceOver-adjustable when it can seek.
-struct QueueScrubberView: View {
-    let elapsed: Double
-    let duration: Double?
-    var onSeek: ((Double) -> Void)?
-    @State private var dragSeconds: Double?
-
-    private var shown: Double { dragSeconds ?? elapsed }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.boothRaised).frame(height: 4)
-                    Capsule()
-                        .fill(Color.bone)
-                        .frame(width: geo.size.width * QueueScrubber.fraction(elapsed: shown, duration: duration), height: 4)
-                }
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                // Always takes the touch, even before it can seek, so the card never swipes or plays from here.
-                .highPriorityGesture(scrub(width: geo.size.width))
-            }
-            .frame(height: 44)
-            .queueControlFrame()
-            HStack {
-                Text(verbatim: QueueScrubber.clock(shown))
-                Spacer()
-                if let duration, duration > 0 { Text(verbatim: QueueScrubber.clock(duration)) }
-            }
-            .font(.readout())
-            .foregroundStyle(Color.mute)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Playback progress")
-        .accessibilityValue(Text(verbatim: QueueScrubber.spoken(elapsed: shown, duration: duration)))
-        // Until the player can seek, the bar only shows progress and VoiceOver says so.
-        .accessibilityHint(onSeek == nil ? "Shows progress only" : "")
-        .modifier(Adjustable(elapsed: elapsed, duration: duration, onSeek: onSeek))
-    }
-
-    private func scrub(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                guard onSeek != nil, let duration, duration > 0 else { return }
-                dragSeconds = QueueScrubber.seconds(atX: value.location.x, width: width, duration: duration)
-            }
-            .onEnded { value in
-                if let duration, duration > 0 {
-                    onSeek?(QueueScrubber.seconds(atX: value.location.x, width: width, duration: duration))
-                }
-                dragSeconds = nil
-            }
-    }
-
-    /// Swipe up or down with VoiceOver to move 10 seconds; added only when the player can seek.
-    private struct Adjustable: ViewModifier {
-        let elapsed: Double
-        let duration: Double?
-        let onSeek: ((Double) -> Void)?
-
-        func body(content: Content) -> some View {
-            if let onSeek, let duration, duration > 0 {
-                content.accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: onSeek(QueueScrubber.stepped(elapsed, forward: true, duration: duration))
-                    case .decrement: onSeek(QueueScrubber.stepped(elapsed, forward: false, duration: duration))
-                    @unknown default: break
-                    }
-                }
-            } else {
-                content
-            }
         }
     }
 }

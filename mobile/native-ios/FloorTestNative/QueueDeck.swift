@@ -77,6 +77,23 @@ enum QueueCover {
         guard matches.count == 1 else { return nil }
         return matches[0].covers?.first
     }
+
+    /// Covers to have ready, in order: the next `ahead` tracks' covers, then the callout covers used further down the
+    /// queue (at most `calloutLimit`). Each path appears once, so one callout cover is fetched once for all its tracks.
+    static func prefetchPaths(_ tracks: [FloorTrack], callouts: [CollectionSummary], ahead: Int, calloutLimit: Int) -> [String] {
+        var paths: [String] = []
+        for track in tracks.prefix(ahead) {
+            if let path = path(for: track, callouts: callouts), !paths.contains(path) { paths.append(path) }
+        }
+        var calloutCovers = 0
+        for track in tracks.dropFirst(ahead) where calloutCovers < calloutLimit && (track.art ?? "").isEmpty {
+            if let path = path(for: track, callouts: callouts), !paths.contains(path) {
+                paths.append(path)
+                calloutCovers += 1
+            }
+        }
+        return paths
+    }
 }
 
 /// The tracks waiting on Queue, plus the one decision that waits for Undo before it goes to the server.

@@ -8,6 +8,8 @@ import UIKit
 struct QueueView: View {
     /// How many Up next covers load at once; the rest show the placeholder until they move up.
     static let rowArtLimit = 20
+    /// Callout covers fetched ahead, so a card from that callout shows its cover the moment it reaches the top.
+    static let calloutCoverLimit = 6
 
     @EnvironmentObject var session: SessionStore
     @ObservedObject var player: PlayerStore
@@ -32,8 +34,9 @@ struct QueueView: View {
     @State private var swiping = false
     @State private var exitEdge: Edge = .trailing
     @State private var toast: String?
-    @State private var art: [Int: UIImage] = [:]
-    @State private var artTried: Set<Int> = []
+    /// Large covers by cover path: one callout cover is fetched once and shared by every card from that callout.
+    @State private var art: [String: UIImage] = [:]
+    @State private var artTried: Set<String> = []
     /// The person's callouts, for the cover of a track that has no artwork of its own.
     @State private var callouts: [CollectionSummary] = []
     @State private var rowArt: [Int: UIImage] = [:]
@@ -76,7 +79,7 @@ struct QueueView: View {
         .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task { if !loaded { await load() } }
-        .task(id: deck.tracks.prefix(2).map(\.id) + [callouts.count]) { await loadArt() }
+        .task(id: deck.tracks.map(\.id) + [callouts.count]) { await loadArt() }
         .task(id: deck.upNext.prefix(Self.rowArtLimit).map(\.id) + [callouts.count]) { await loadRowArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
@@ -138,14 +141,10 @@ struct QueueView: View {
         let loadedHere = player.trackID == track.id
         return QueueCard(
             track: track,
-            art: art[track.id],
+            art: QueueCover.path(for: track, callouts: callouts).flatMap { art[$0] },
             artSide: side,
-            loaded: loadedHere,
             playing: loadedHere && player.playing,
-            elapsed: loadedHere ? player.elapsed : 0,
-            duration: loadedHere ? (player.duration ?? track.duration) : track.duration,
             drag: drag,
-            onSeek: loadedHere ? { player.seek(to: $0) } : nil,
             onPlay: { Task { await play(track) } },
             onDecide: decide,
             onLater: putOff,
@@ -315,26 +314,30 @@ struct QueueView: View {
         defer { refreshing = false; loaded = true }
         do {
             async let calloutsRead = try? session.access { try await APIClient.shared.collections(token: $0) }
-            deck.replace(with: try await session.access { try await APIClient.shared.queue(token: $0) })
+            let tracks = try await session.access { try await APIClient.shared.queue(token: $0) }
+            // Callouts first, so the first card already knows its callout cover instead of showing a placeholder.
             if let list = await calloutsRead { callouts = list }
+            deck.replace(with: tracks)
             error = nil
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    /// Artwork for the current and next track only; the rest is let go. A failure keeps the placeholder, silently.
+    /// Covers for the current and next two tracks, then the callout covers the rest of the queue uses, so a card
+    /// coming up is already drawn. Anything else is let go. A failure keeps the placeholder, silently.
     private func loadArt() async {
-        let wanted = Array(deck.tracks.prefix(2))
-        let ids = Set(wanted.map(\.id))
-        art = art.filter { ids.contains($0.key) }
-        for track in wanted where art[track.id] == nil && !artTried.contains(track.id) {
-            guard let url = APIClient.shared.artURL(QueueCover.path(for: track, callouts: callouts), size: .large) else { continue }
-            artTried.insert(track.id)
-            guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
-                  !Task.isCancelled
-            else { continue }
-            art[track.id] = QueueArtLoader.image(data, side: artSide, scale: displayScale)
+        let wanted = QueueCover.prefetchPaths(deck.tracks, callouts: callouts, ahead: 3, calloutLimit: Self.calloutCoverLimit)
+        let keep = Set(wanted)
+        art = art.filter { keep.contains($0.key) }
+        artTried = artTried.filter { keep.contains($0) }
+        for path in wanted where art[path] == nil && !artTried.contains(path) {
+            guard let url = APIClient.shared.artURL(path, size: .large) else { continue }
+            artTried.insert(path)
+            let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) })
+            if Task.isCancelled { artTried.remove(path); return }
+            guard let data else { continue }
+            art[path] = QueueArtLoader.image(data, side: artSide, scale: displayScale)
         }
     }
 
