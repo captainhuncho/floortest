@@ -125,12 +125,30 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(deck.upNext.map(\.id), [2, 3])
     }
 
-    func testSwipeUpMeansLaterOnlyWhenMostlyUp() {
-        XCTAssertTrue(QueueSwipe.later(dx: 10, dy: -120, predictedDY: -130))
-        XCTAssertTrue(QueueSwipe.later(dx: 0, dy: -40, predictedDY: -300)) // flick
-        XCTAssertFalse(QueueSwipe.later(dx: 130, dy: -120, predictedDY: -130)) // more sideways than up
-        XCTAssertFalse(QueueSwipe.later(dx: 0, dy: 140, predictedDY: 200)) // down
-        XCTAssertFalse(QueueSwipe.later(dx: 0, dy: -60, predictedDY: -80)) // too short
+    func testSwipeUpMeansLaterOnlyWhenLongAndMostlyUp() {
+        let required = QueueSwipe.laterDistance(artSide: 440) // about half the card: 285 pt
+        XCTAssertEqual(required, 285)
+        XCTAssertTrue(QueueSwipe.later(dx: 10, dy: -290, required: required))
+        XCTAssertFalse(QueueSwipe.later(dx: 0, dy: -150, required: required)) // a scroll-sized drag: not Later
+        XCTAssertFalse(QueueSwipe.later(dx: 300, dy: -290, required: required)) // more sideways than up
+        XCTAssertFalse(QueueSwipe.later(dx: 0, dy: 300, required: required)) // down
+        XCTAssertEqual(QueueSwipe.laterDistance(artSide: 0), QueueSwipe.commitDistance) // never shorter than a decision
+    }
+
+    func testCoverFallsBackToTheCalloutCover() {
+        let callouts = [
+            CollectionSummary(id: 1, name: "Afterlife", active: true, closed: false, closesAt: nil, tracks: 3, waiting: 1, kept: 0, covers: ["/api/v1/collections/1/art"]),
+            CollectionSummary(id: 2, name: "Twin", active: true, closed: false, closesAt: nil, tracks: 1, waiting: 1, kept: 0, covers: ["/a"]),
+            CollectionSummary(id: 3, name: "Twin", active: true, closed: false, closesAt: nil, tracks: 1, waiting: 1, kept: 0, covers: ["/b"]),
+        ]
+        func t(art: String?, callout: String?) -> FloorTrack {
+            FloorTrack(id: 1, title: "T", artist: "A", genre: "", bpm: nil, duration: nil, setsOk: false,
+                       createdAt: 0, sender: "", collection: callout, audio: "", art: art)
+        }
+        XCTAssertEqual(QueueCover.path(for: t(art: "/own", callout: "Afterlife"), callouts: callouts), "/own") // own art first
+        XCTAssertEqual(QueueCover.path(for: t(art: nil, callout: "Afterlife"), callouts: callouts), "/api/v1/collections/1/art")
+        XCTAssertNil(QueueCover.path(for: t(art: nil, callout: "Twin"), callouts: callouts)) // two share the name: no guess
+        XCTAssertNil(QueueCover.path(for: t(art: nil, callout: nil), callouts: callouts))
     }
 
     func testFloatingButtonTouches() {

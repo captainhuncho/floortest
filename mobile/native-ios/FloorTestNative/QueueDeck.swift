@@ -19,10 +19,19 @@ enum QueueSwipe {
         return translation > 0 ? "kept" : "passed"
     }
 
-    /// True for a swipe up (Later): the drag goes up more than sideways and far enough, or is flicked up.
-    static func later(dx: Double, dy: Double, predictedDY: Double) -> Bool {
-        guard -dy > abs(dx) else { return false }
-        return -dy >= commitDistance || (-dy >= flickMinimum && -predictedDY >= flickDistance)
+    /// The card's words and progress under the artwork, roughly, for sizing the swipe up.
+    static let cardTextHeight: Double = 130
+
+    /// How far up the finger must travel for Later: about half the card, never less than a decision swipe, so a
+    /// scroll that starts on the card can't put a track off by mistake (owner, 8 Dec).
+    static func laterDistance(artSide: Double) -> Double {
+        max(commitDistance, (max(artSide, 0) + cardTextHeight) / 2)
+    }
+
+    /// True for a swipe up (Later): the drag goes up more than sideways, the whole required distance. A quick
+    /// flick doesn't count, and pulling back down before letting go cancels it.
+    static func later(dx: Double, dy: Double, required: Double) -> Bool {
+        -dy > abs(dx) && -dy >= required
     }
 
     /// A drag belongs to the card only when it starts outside every control on it (the scrubber, the play button):
@@ -55,6 +64,18 @@ enum MarqueeMotion {
         let slide = width / speed
         let t = elapsed.truncatingRemainder(dividingBy: pause + slide)
         return t < pause ? 0 : min((t - pause) * speed, width)
+    }
+}
+
+/// The picture for a Queue track: its own artwork, else its callout's cover (owner, 8 Dec). The Queue names the
+/// callout, so it is matched by name among the person's own callouts and left out when two share the name.
+enum QueueCover {
+    static func path(for track: FloorTrack, callouts: [CollectionSummary]) -> String? {
+        if let art = track.art, !art.isEmpty { return art }
+        guard let name = track.collection, !name.isEmpty else { return nil }
+        let matches = callouts.filter { $0.name == name }
+        guard matches.count == 1 else { return nil }
+        return matches[0].covers?.first
     }
 }
 

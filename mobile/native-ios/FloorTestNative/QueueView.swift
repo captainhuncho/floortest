@@ -34,6 +34,8 @@ struct QueueView: View {
     @State private var toast: String?
     @State private var art: [Int: UIImage] = [:]
     @State private var artTried: Set<Int> = []
+    /// The person's callouts, for the cover of a track that has no artwork of its own.
+    @State private var callouts: [CollectionSummary] = []
     @State private var rowArt: [Int: UIImage] = [:]
     @State private var rowArtTried: Set<Int> = []
     @State private var artSide: CGFloat = 0
@@ -74,8 +76,8 @@ struct QueueView: View {
         .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task { if !loaded { await load() } }
-        .task(id: deck.tracks.prefix(2).map(\.id)) { await loadArt() }
-        .task(id: deck.upNext.prefix(Self.rowArtLimit).map(\.id)) { await loadRowArt() }
+        .task(id: deck.tracks.prefix(2).map(\.id) + [callouts.count]) { await loadArt() }
+        .task(id: deck.upNext.prefix(Self.rowArtLimit).map(\.id) + [callouts.count]) { await loadRowArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
         .onAppear { onTopCard(deck.current?.id); takeDecisionRequest() }
@@ -176,7 +178,8 @@ struct QueueView: View {
                     return
                 }
                 let t = value.translation, p = value.predictedEndTranslation
-                if drag.height < 0, QueueSwipe.later(dx: t.width, dy: t.height, predictedDY: p.height) {
+                let laterDistance = QueueSwipe.laterDistance(artSide: Double(artSide))
+                if drag.height < 0, QueueSwipe.later(dx: t.width, dy: t.height, required: laterDistance) {
                     putOff()
                 } else if drag.width != 0,
                           let decision = QueueSwipe.decision(translation: t.width, predictedEnd: p.width) {
@@ -311,7 +314,9 @@ struct QueueView: View {
         refreshing = true
         defer { refreshing = false; loaded = true }
         do {
+            async let calloutsRead = try? session.access { try await APIClient.shared.collections(token: $0) }
             deck.replace(with: try await session.access { try await APIClient.shared.queue(token: $0) })
+            if let list = await calloutsRead { callouts = list }
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -324,7 +329,7 @@ struct QueueView: View {
         let ids = Set(wanted.map(\.id))
         art = art.filter { ids.contains($0.key) }
         for track in wanted where art[track.id] == nil && !artTried.contains(track.id) {
-            guard let url = APIClient.shared.artURL(track.art, size: .large) else { continue }
+            guard let url = APIClient.shared.artURL(QueueCover.path(for: track, callouts: callouts), size: .large) else { continue }
             artTried.insert(track.id)
             guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
                   !Task.isCancelled
@@ -337,7 +342,7 @@ struct QueueView: View {
     private func loadRowArt() async {
         let wanted = Array(deck.upNext.prefix(Self.rowArtLimit))
         for track in wanted where rowArt[track.id] == nil && !rowArtTried.contains(track.id) {
-            guard let url = APIClient.shared.artURL(track.art, size: .thumb) else { continue }
+            guard let url = APIClient.shared.artURL(QueueCover.path(for: track, callouts: callouts), size: .thumb) else { continue }
             rowArtTried.insert(track.id)
             guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
                   !Task.isCancelled

@@ -111,7 +111,7 @@ struct QueueCard<Swipe: Gesture>: View {
                 .background(Color.boothBlack.opacity(0.85), in: Capsule())
                 .environment(\.colorScheme, .dark)
                 .padding(12)
-                .opacity(min(dragDistance / QueueSwipe.commitDistance, 1))
+                .opacity(min(dragDistance / (goingUp ? QueueSwipe.laterDistance(artSide: Double(artSide)) : QueueSwipe.commitDistance), 1))
         }
     }
 
