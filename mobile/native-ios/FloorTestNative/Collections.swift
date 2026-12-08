@@ -521,8 +521,9 @@ enum CoverUpload {
     /// The longest side sent (owner, 8 Dec: 2a). Any phone photo fits whole.
     static let maxSide: Double = 4000
     /// JPEG qualities tried in turn; the first that fits `maxBytes` is sent.
-    static let qualities: [CGFloat] = [0.92, 0.85, 0.75]
-    static let maxBytes = 8 * 1024 * 1024
+    static let qualities: [CGFloat] = [0.92, 0.88, 0.84, 0.8, 0.75, 0.7, 0.6]
+    /// The server's cap for covers, folder covers and the profile picture (BACKEND, 8 Dec: at most 4,000,000 bytes).
+    static let maxBytes = 4_000_000
 
     /// The size to draw a picked photo at: never larger than it is, the longest side at most `maxSide`.
     static func fitted(width: Double, height: Double) -> (width: Double, height: Double) {
