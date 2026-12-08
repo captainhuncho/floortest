@@ -47,6 +47,17 @@ enum QueueRailGesture: Equatable {
     }
 }
 
+/// Where a sliding title is at a moment: it rests at 0 for `pause` seconds, then slides `width` points (one copy
+/// plus the gap) at `speed`, which lands the second copy exactly where the first began, and starts again.
+enum MarqueeMotion {
+    static func offset(elapsed: Double, width: Double, speed: Double, pause: Double) -> Double {
+        guard width > 0, speed > 0, elapsed.isFinite, elapsed > 0 else { return 0 }
+        let slide = width / speed
+        let t = elapsed.truncatingRemainder(dividingBy: pause + slide)
+        return t < pause ? 0 : min((t - pause) * speed, width)
+    }
+}
+
 /// The tracks waiting on Queue, plus the one decision that waits for Undo before it goes to the server.
 /// Later is kept on the phone only: the track moves to the end with a mark, nothing is decided and nothing is sent.
 struct QueueDeck: Equatable {

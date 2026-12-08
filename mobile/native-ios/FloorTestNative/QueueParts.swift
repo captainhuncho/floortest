@@ -179,3 +179,67 @@ struct QueueUndoToast: View {
         .transition(.opacity)
     }
 }
+
+/// A title on one line that never makes the card taller (owner, 8 Dec): when it doesn't fit, it waits, then slides
+/// left at a steady pace and comes round again, with soft edges. With Reduce Motion it stays still and ends in "…".
+/// The card speaks the whole title, so this is hidden from VoiceOver.
+struct MarqueeText: View {
+    let text: String
+    let font: Font
+    var color: Color = .bone
+    /// Points per second while sliding.
+    var speed: Double = 32
+    /// Seconds it rests at the start of each pass.
+    var pause: Double = 2
+    var gap: CGFloat = 48
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var textWidth: CGFloat = 0
+    @State private var start = Date()
+
+    private var label: some View { Text(verbatim: text).font(font).foregroundStyle(color).lineLimit(1) }
+
+    var body: some View {
+        // The hidden line sets the height; the visible one sits over it.
+        label.hidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                GeometryReader { geo in
+                    if textWidth > geo.size.width, !reduceMotion {
+                        TimelineView(.animation) { context in
+                            let x = MarqueeMotion.offset(
+                                elapsed: context.date.timeIntervalSince(start),
+                                width: Double(textWidth + gap), speed: speed, pause: pause
+                            )
+                            HStack(spacing: gap) { label.fixedSize(); label.fixedSize() }
+                                .offset(x: -CGFloat(x))
+                                .frame(width: geo.size.width, alignment: .leading)
+                                .clipped()
+                                .mask(edges(leading: min(CGFloat(x), 12)))
+                        }
+                    } else {
+                        label.truncationMode(.tail).frame(width: geo.size.width, alignment: .leading)
+                    }
+                }
+            }
+            .background(
+                Text(verbatim: text).font(font).fixedSize().hidden()
+                    .background(GeometryReader { Color.clear.preference(key: MarqueeWidth.self, value: $0.size.width) })
+            )
+            .onPreferenceChange(MarqueeWidth.self) { textWidth = $0 }
+            .onChange(of: text) { _ in start = Date() }
+            .accessibilityHidden(true)
+    }
+
+    private func edges(leading: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: leading)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 20)
+        }
+    }
+}
+
+private struct MarqueeWidth: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}

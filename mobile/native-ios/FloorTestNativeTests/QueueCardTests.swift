@@ -141,6 +141,15 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(QueueRailGesture.outcome(dx: 5, dy: 60), .none)
     }
 
+    func testLongTitleRestsThenSlidesAndComesRound() {
+        // 200 pt to slide at 40 pt/s after a 2 s rest: one pass is 7 s.
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 1, width: 200, speed: 40, pause: 2), 0)
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 3, width: 200, speed: 40, pause: 2), 40)
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 7.5, width: 200, speed: 40, pause: 2), 0) // round again, resting
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: 5, width: 0, speed: 40, pause: 2), 0)
+        XCTAssertEqual(MarqueeMotion.offset(elapsed: .nan, width: 200, speed: 40, pause: 2), 0)
+    }
+
     func testLaterWords() {
         let held = QueueDeck.Pending(track: track(1), decision: QueueDeck.later)
         XCTAssertEqual(QueueCopy.toast(held), "Later: Track 1")

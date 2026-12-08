@@ -45,10 +45,7 @@ struct QueueCard<Swipe: Gesture>: View {
             artwork
             VStack(alignment: .leading, spacing: 8) {
                 Eyebrow(track.artist)
-                Text(verbatim: track.title)
-                    .font(.title.weight(.bold))
-                    .foregroundStyle(Color.bone)
-                    .fixedSize(horizontal: false, vertical: true)
+                MarqueeText(text: track.title, font: .title.weight(.bold))
                 meta
             }
             .padding(16)
