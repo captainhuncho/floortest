@@ -10,10 +10,12 @@ import { storage } from "./storage";
  */
 export const THUMB_SIDE = 192;
 /**
- * Full-screen covers in older app builds (board #411): `?size=large` gives up to 1080px on the longest side, as WebP,
- * served by the route itself. Newer builds ask for `?size=original` instead.
+ * Tiles, headers and Queue cards in the app (board #411; owner 8 Dec, option 1): `?size=large` gives up to 1080px on the
+ * longest side, as WebP at high quality, made from the full-size stored file and served by the route itself. Only a
+ * picture that fills the screen asks for `?size=original`.
  */
 export const LARGE_SIDE = 1080;
+export const LARGE_QUALITY = 90;
 /** Stored artwork is re-encoded at up to 4000px (board #425), a few MB at most; anything bigger isn't resized here. */
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
 
@@ -44,13 +46,13 @@ export async function originalResponse(key: string, contentType: string, cacheCo
 
 /**
  * The artwork at `key` as a WebP at most `side` px (192 by default), or 404. `maxAge`: how long the browser may keep it
- * (no longer than access lasts).
+ * (no longer than access lasts). `quality`: the WebP quality (82 by default; LARGE_QUALITY for ?size=large).
  */
-export async function thumbResponse(key: string, maxAge: number, side = THUMB_SIDE): Promise<Response> {
+export async function thumbResponse(key: string, maxAge: number, side = THUMB_SIDE, quality?: number): Promise<Response> {
   const store = await storage();
   const head = await store.head(key);
   if (!head || head.size <= 0 || head.size > MAX_SOURCE_BYTES) return new Response("Not found", { status: 404 });
-  const small = await optimizeImage(await store.read(key, 0, head.size - 1), side).catch(() => null);
+  const small = await optimizeImage(await store.read(key, 0, head.size - 1), side, { quality }).catch(() => null);
   if (!small) return new Response("Not found", { status: 404 });
   return new Response(small, {
     headers: { "Content-Type": "image/webp", "Content-Length": String(small.byteLength), "Cache-Control": `private, max-age=${maxAge}`, "X-Content-Type-Options": "nosniff" },

@@ -84,6 +84,15 @@ test("own artwork is served as its image type with safe headers; thumb is a priv
   assert.equal(thumb.status, 200);
   assert.equal(thumb.headers.get("content-type"), "image/webp");
   assert.match(thumb.headers.get("cache-control") ?? "", /^private/);
+  // Board #425 (owner 8 Dec, option 1): Queue cards ask for ?size=large, a direct 200 like the cover routes (the app
+  // refuses redirects), and ?size=original for a full-screen picture.
+  for (const size of ["large", "original"]) {
+    const r = await getArt(token, String(id), `?size=${size}`);
+    assert.equal(r.status, 200, size);
+    assert.equal(r.headers.get("location"), null, `${size}: no redirect`);
+    assert.match(r.headers.get("cache-control") ?? "", /^private/, size);
+  }
+  assert.equal((await getArt(token, String(id), "?size=large")).headers.get("content-type"), "image/webp");
 });
 
 test("another desk's artwork, a missing track, no artwork and bad ids all get the same 404", async () => {

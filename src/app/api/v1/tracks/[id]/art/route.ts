@@ -1,7 +1,7 @@
 import { appUserAgreed } from "@/lib/app-auth";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, unauthorized } from "@/lib/api-v1";
-import { originalResponse, thumbResponse, wantsOriginal, wantsThumb } from "@/lib/art-thumb";
+import { LARGE_QUALITY, LARGE_SIDE, originalResponse, thumbResponse, wantsLarge, wantsOriginal, wantsThumb } from "@/lib/art-thumb";
 import { fileAccess } from "@/lib/file-access";
 import { IMAGE_TYPES } from "@/lib/images";
 import { storage } from "@/lib/storage";
@@ -12,8 +12,8 @@ const IMAGE_MIMES = new Set<string>(Object.values(IMAGE_TYPES));
 
 /**
  * A track's artwork in the app, with the same check as the website's (src/app/api/track-art/[ref]/route.ts): the
- * person's own desk, not deleted, not held by the fingerprint check. `?size=thumb` answers a small WebP, `?size=original`
- * the stored artwork as stored (board #425). Anything not theirs, missing or held gets one answer.
+ * person's own desk, not deleted, not held by the fingerprint check. `?size=thumb` answers a small WebP, `?size=large` a
+ * 1080px one at high quality for Queue cards, `?size=original` the stored artwork as stored (board #425). Anything not theirs, missing or held gets one answer.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/art">) {
   const u = await appUserAgreed(req);
@@ -24,6 +24,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/a
   if (!f || !IMAGE_MIMES.has(f.mime)) return fail("Not found", 404);
   const keep = Math.max(0, Math.floor(f.maxLinkSeconds * 0.8));
   if (wantsThumb(req)) return thumbResponse(f.key, keep);
+  if (wantsLarge(req)) return thumbResponse(f.key, keep, LARGE_SIDE, LARGE_QUALITY);
   if (wantsOriginal(req)) return originalResponse(f.key, f.mime, `private, max-age=${keep}`);
   const store = await storage();
   // A short-lived link, as on the website, so access that ends (a teammate removed) ends with it.

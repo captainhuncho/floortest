@@ -4,7 +4,7 @@ import { appCollectionArt } from "@/lib/app-covers";
 import { CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, json, unauthorized } from "@/lib/api-v1";
-import { LARGE_SIDE, originalResponse, thumbResponse, wantsLarge, wantsOriginal, wantsThumb } from "@/lib/art-thumb";
+import { LARGE_QUALITY, LARGE_SIDE, originalResponse, thumbResponse, wantsLarge, wantsOriginal, wantsThumb } from "@/lib/art-thumb";
 import { clearCollectionArt, COVER_UPLOADS_PER_MINUTE, readCover, storeCollectionArt } from "@/lib/cover-upload";
 import { asPerson, q, type Collection } from "@/lib/db";
 import { quarantined } from "@/lib/file-digests";
@@ -36,7 +36,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[
   if (!mime) return fail("Not found", 404);
   const keep = Math.floor(LINK_SECONDS * 0.8);
   if (wantsThumb(req)) return thumbResponse(key, keep);
-  if (wantsLarge(req)) return thumbResponse(key, keep, LARGE_SIDE);
+  if (wantsLarge(req)) return thumbResponse(key, keep, LARGE_SIDE, LARGE_QUALITY);
   if (wantsOriginal(req)) return originalResponse(key, mime, `private, max-age=${keep}`);
   const store = await storage();
   const signed = await store.signedGetUrl(key, { contentType: mime, expiresIn: LINK_SECONDS });

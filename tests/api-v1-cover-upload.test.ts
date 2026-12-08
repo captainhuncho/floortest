@@ -214,3 +214,22 @@ test("stored images carry no metadata: GPS and camera details are stripped", asy
   assert.equal(meta.exif, undefined);
   assert.equal(meta.xmp, undefined);
 });
+
+test("?size=large is a 1080px WebP made at high quality from the full-size cover (board #425, option 1)", async () => {
+  const sharp = (await import("sharp")).default;
+  const { optimizeImage } = await import("../src/lib/image-optimize");
+  const me = await person();
+  const id = await project(me.id);
+  assert.equal((await app("projects", id, me.token, "POST", await photo(3000))).status, 200);
+  const res = await getArt("projects", id, me.token, "large");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("location"), null);
+  const large = new Uint8Array(await res.arrayBuffer());
+  assert.equal((await sharp(large).metadata()).width, 1080);
+  const { storage } = await import("../src/lib/storage");
+  const key = (await artOf("projects", id))!;
+  const store = await storage();
+  const src = await store.read(key, 0, (await store.head(key))!.size - 1);
+  const atDefault = await optimizeImage(src, 1080);
+  assert.ok(large.byteLength > atDefault.byteLength, "encoded above the default quality");
+});
