@@ -10,7 +10,6 @@ struct CollectionsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: CollectionsTab = .callouts
     @State private var sort: CollectionSort = .receivingFirst
     @State private var collections: [CollectionSummary]?
@@ -30,36 +29,41 @@ struct CollectionsView: View {
     /// The create sheet open from + Add or an empty tab.
     @State private var making: CollectionsAddItem?
     @State private var makingFolder = false
+    /// How far the pages have moved (0 Callouts, 1 Projects). Only the switch watches it, so a swipe redraws the switch,
+    /// never the grids.
+    @State private var pages = CollectionsPageProgress()
 
     var body: some View {
         GeometryReader { geo in
             let grid = CollectionsGrid(width: geo.size.width, accessibilitySize: typeSize.isAccessibilitySize)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    controls
-                    if let playError {
-                        Text(playError).font(.footnote).foregroundStyle(Color.danger)
+            VStack(alignment: .leading, spacing: 0) {
+                controls
+                    .padding(.horizontal, grid.gutter)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                // The two tabs are pages side by side (owner, 8 Dec: "swapping should be more fluid"): a sideways
+                // swipe moves them with the finger and the system settles the page, so nothing snaps or jumps.
+                // The system pager only takes a mostly sideways drag, so up-and-down scrolling stays the grid's.
+                TabView(selection: $tab) {
+                    page(grid) {
+                        if let playError {
+                            Text(playError).font(.footnote).foregroundStyle(Color.danger)
+                        }
+                        if collections?.isEmpty == false { sortMenu }
+                        callouts(grid)
                     }
-                    switch tab {
-                    case .callouts: callouts(grid)
-                    case .projects: projectsTab(grid)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { x in
+                        pages.calloutsX = x
                     }
+                    .tag(CollectionsTab.callouts)
+                    page(grid) { projectsTab(grid) }
+                        .tag(CollectionsTab.projects)
                 }
-                .padding(.horizontal, grid.gutter)
-                .padding(.top, 8)
-                // Room under the last row, so + Add never covers it.
-                .padding(.bottom, addItems.isEmpty ? 8 : 88)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    pages.frame = frame
+                }
             }
-            // Swipe sideways to move between Callouts and Projects (#379); the switch above still taps, and
-            // VoiceOver uses its buttons. Simultaneous, so the grid keeps scrolling; it acts only on release.
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 24).onEnded { drag in
-                    guard let next = CollectionsSwipe.target(from: tab, dx: drag.translation.width,
-                                                             dy: drag.translation.height, startX: drag.startLocation.x)
-                    else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { tab = next }
-                }
-            )
             .overlay(alignment: .bottom) { addButton }
         }
         .background(Color.boothBlack)
@@ -100,8 +104,6 @@ struct CollectionsView: View {
                 .presentationDetents([.medium])
             }
         }
-        // Its own task: the pull's task can be cancelled part-way, which left Projects unrefreshed.
-        .refreshable { await Task { await load() }.value }
         .task { if collections == nil { await load() } }
         // Coming back re-reads the counts, so a track played meanwhile stops being new.
         .onAppear { if collections != nil { Task { await load() } } }
@@ -109,17 +111,24 @@ struct CollectionsView: View {
 
     // MARK: Switch and sort
 
-    @ViewBuilder private var controls: some View {
-        let isPad = sizeClass == .regular
-        let layout = isPad && !typeSize.isAccessibilitySize
-            ? AnyLayout(HStackLayout(alignment: .center, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-        layout {
-            CollectionSwitch(tab: $tab, counts: [.callouts: collections?.count])
-                .frame(maxWidth: isPad ? 260 : .infinity)
-            if tab == .callouts, collections?.isEmpty == false {
-                sortMenu
-            }
+    /// The switch stays put above the pages; the sort menu lives on the Callouts page, so changing tab moves nothing
+    /// above the grid.
+    private var controls: some View {
+        CollectionSwitch(tab: $tab, pages: pages, counts: [.callouts: collections?.count])
+            .frame(maxWidth: sizeClass == .regular ? 260 : .infinity)
+    }
+
+    /// One tab's page: its own scroll and pull to refresh, with room under the last row so + Add never covers it.
+    private func page<Content: View>(_ grid: CollectionsGrid, @ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) { content() }
+                .padding(.horizontal, grid.gutter)
+                .padding(.top, 4)
+                .padding(.bottom, addItems.isEmpty ? 8 : 88)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Its own task: the pull's task can be cancelled part-way, which left Projects unrefreshed.
+        .refreshable { await Task { await load() }.value }
     }
 
     /// Sort is a rare action, so it's a menu; its label always says the current order.
@@ -328,34 +337,45 @@ struct CollectionsView: View {
     private func openWebsite() { openURL(CollectionsWebsite.url(host: APIClient.shared.host)) }
 }
 
-/// The website's boxed Callouts / Projects switch: the selected segment a neutral raised fill, never green. Tap
-/// it, or swipe sideways across the grid (#379); it slides in 0.2 s, or at once under Reduce Motion.
+/// Where the Callouts and Projects pages sit, read from their frames as they move. Held outside the view's state and
+/// watched only by the switch, so a swipe redraws the switch alone.
+final class CollectionsPageProgress: ObservableObject {
+    @Published var calloutsX: CGFloat = 0
+    @Published var frame: CGRect = .zero
+
+    /// 0 on Callouts, 1 on Projects, in between while a swipe or a tap moves the pages.
+    var progress: CGFloat {
+        guard frame.width > 0 else { return 0 }
+        return min(max((frame.minX - calloutsX) / frame.width, 0), 1)
+    }
+}
+
+/// The website's boxed Callouts / Projects switch: the selected segment a neutral raised fill, never green. Slim on
+/// screen (owner, 8 Dec: "a bit thin") but each half still takes a 44 pt tap. The fill follows the pages as they move,
+/// so it glides with a swipe; a tap springs the pages over without overshoot, or moves at once under Reduce Motion.
 private struct CollectionSwitch: View {
     @Binding var tab: CollectionsTab
+    @ObservedObject var pages: CollectionsPageProgress
     let counts: [CollectionsTab: Int?]
-    @Namespace private var selection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The drawn box; it grows with larger text so the words always fit.
+    @ScaledMetric(relativeTo: .subheadline) private var barHeight: CGFloat = 36
+    private let inset: CGFloat = 2
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(CollectionsTab.allCases, id: \.self) { item in
                 let selected = item == tab
                 Button {
                     guard !selected else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { tab = item }
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) { tab = item }
                     let count = (counts[item] ?? nil).map { ", \($0)" } ?? ""
                     UIAccessibility.post(notification: .announcement, argument: "\(item.rawValue)\(count)")
                 } label: {
                     Text(item.rawValue)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(selected ? Color.bone : Color.mute)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.boothRaised)
-                                    .matchedGeometryEffect(id: "segment", in: selection)
-                            }
-                        }
+                        .frame(maxWidth: .infinity, minHeight: max(44, barHeight))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -363,8 +383,19 @@ private struct CollectionSwitch: View {
                 .accessibilityHint(selected ? "" : "Shows your \(item.rawValue.lowercased())")
             }
         }
-        .padding(3)
-        .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
+        .background {
+            GeometryReader { g in
+                let segment = max(0, (g.size.width - inset * 2) / 2)
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothLine, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.boothRaised)
+                        .frame(width: segment, height: barHeight - inset * 2)
+                        .offset(x: inset + segment * pages.progress)
+                }
+                .frame(height: barHeight)
+                .frame(maxHeight: .infinity)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Collections")
     }
