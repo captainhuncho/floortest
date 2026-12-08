@@ -261,6 +261,43 @@ test("the digest: plays by email arrive even with track emails off; in the app o
   assert.equal((await mailsTo(byEmail)).length, 2, "two runs at once send one digest");
 });
 
+test("a digest with new tracks and plays: its one link stops both kinds of email, and security mail stays on", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { sendDigest } = await import("../src/lib/notify");
+  const { saveChoices, choicesFor } = await import("../src/lib/notification-prefs");
+  const { applyUnsubscribe, unsubToken } = await import("../src/lib/unsubscribe");
+  const { deliver } = await import("../src/lib/mail");
+  const a = await person();
+  await q.run("UPDATE users SET notify_submissions = 'digest', last_digest_at = ? WHERE id = ?", now() - 60_000, a);
+  await saveChoices(a, { plays: "email", downloads: "email" });
+  await senderTrack(a, "mixed-track");
+  await linkPlay(a);
+  assert.equal(await sendDigest(a), 1);
+  const email = (await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", a))!.email;
+  const token = unsubToken(a, "digest", email);
+  const sent: { to: string; body: string }[] = [];
+  const sink = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => { sent.push(JSON.parse(raw)); res.end("ok"); });
+  });
+  await new Promise<void>((r) => sink.listen(SINK_PORT, "127.0.0.1", r));
+  try {
+    const id = (await q.get<{ id: number }>("SELECT id FROM outbox WHERE user_id = ? ORDER BY id DESC LIMIT 1", a))!.id;
+    await deliver(id);
+  } finally {
+    sink.close();
+  }
+  const body = sent.find((m) => m.to === email)?.body ?? "";
+  assert.match(body, /mixed-track/);
+  assert.match(body, /1 play through your links/);
+  assert.ok(body.includes(`/unsubscribe/${token}`), "the mixed digest's link is the one that stops both");
+  assert.equal((await applyUnsubscribe(token))?.kind, "digest");
+  assert.equal((await q.get<{ notify_submissions: string }>("SELECT notify_submissions FROM users WHERE id = ?", a))!.notify_submissions, "off");
+  const after = await choicesFor(a);
+  assert.deepEqual([after.plays, after.downloads, after.security], ["in_app", "in_app", "email"]);
+});
+
 test("downloads follow their own choice in the digest", async () => {
   const { q, now } = await import("../src/lib/db");
   const { sendDigest } = await import("../src/lib/notify");

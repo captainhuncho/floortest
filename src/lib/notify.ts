@@ -283,8 +283,8 @@ export async function sendDigest(userId: number) {
     if (items.length && !claimed.length) return 0;
     await queueMail(
       {
-        // A digest of only plays and downloads unsubscribes from those; one with new tracks, from track emails.
-        unsubscribe: items.length ? "submissions" : "activity",
+        // The link stops what the digest carries: track emails, play and download emails, or both (owner, 8 Dec).
+        unsubscribe: items.length && activity.length ? "digest" : items.length ? "submissions" : "activity",
         userId,
         audience: "receiver",
         to: p.email,
