@@ -3,11 +3,12 @@
  * first, then by source letter, then by id, all descending, so every row has one place and paging never skips or
  * repeats one, even when many share a time (owner, 8 Dec: full history).
  *
- * Sources: a announcements, e track events, l share-link activity, m link moves, r access requests, s shared with you.
+ * Sources: a announcements, e track events, l share-link activity, m link moves, p plays on the owner's listen links,
+ * r access requests, s shared with you.
  */
 export type BellCursor = { at: number; ns: string; id: number };
 
-const SOURCES = /^[aelmrs]$/;
+const SOURCES = /^[aelmprs]$/;
 
 export const cursorText = (c: BellCursor) => `${c.at}.${c.ns}.${c.id}`;
 

@@ -74,6 +74,7 @@ const routes = async () => ({
   link: await import("../src/app/api/v1/music-links/[id]/route"),
   open: await import("../src/app/api/listen/open/route"),
   play: await import("../src/app/api/listen/play/route"),
+  heard: await import("../src/app/api/listen/heard/route"),
   a: await import("../src/app/api/listen/a/[token]/route"),
   d: await import("../src/app/api/listen/d/[token]/route"),
   i: await import("../src/app/api/listen/i/[token]/route"),
@@ -86,6 +87,13 @@ async function make(tok: string, body: Record<string, unknown>) {
 }
 const open = async (secret: unknown, ip?: string) => (await routes()).open.POST(post("/api/listen/open", { secret }, ip));
 const play = async (secret: string, n: number, ip?: string) => (await routes()).play.POST(post("/api/listen/play", { secret, n }, ip));
+// Heard runs in a request: it checks who is signed in (website cookie or app token), so the maker is never counted.
+const heard = async (secret: string, n: number, ip?: string, as: { jar?: Map<string, string>; bearer?: string } = {}) => {
+  const r = await routes();
+  const req = post("/api/listen/heard", { secret, n }, ip);
+  if (as.bearer) req.headers.set("authorization", `Bearer ${as.bearer}`);
+  return (await inRequest(as.jar ?? new Map(), ip ?? "203.0.113.9", () => r.heard.POST(req), { dropAfter: true })).answer as Response;
+};
 const media = async (path: string, range?: string, ip?: string) => {
   const r = await routes();
   const [, , , p, tokenPart] = path.split("/");
@@ -548,8 +556,8 @@ test("open and play: a body over 1 KB is refused without reading it, and the per
   assert.equal((await r.open.POST(big({}))).status, 404);
   assert.ok(pulls <= 3, "an unstated body stops being read once it passes the limit");
   const src = fs.readFileSync("src/lib/music-links.ts", "utf8");
-  for (const fn of ["openLink", "playLink"]) {
-    const body = src.slice(src.indexOf(`export async function ${fn}(`), src.indexOf("\n}\n", src.indexOf(`export async function ${fn}(`)));
+  for (const fn of ["openLink", "listenTarget"]) {
+    const body = src.slice(src.indexOf(`async function ${fn}(`), src.indexOf("\n}\n", src.indexOf(`async function ${fn}(`)));
     assert.ok(body.indexOf("listen_post_ip") > 0 && body.indexOf("listen_post_ip") < body.indexOf("readBody("), `${fn}: the address limit runs before the body is read`);
   }
 });
@@ -564,4 +572,77 @@ test("the live-link cap holds when links are made at the same moment", async () 
     await q.run("INSERT INTO music_links (id_hash, user_id, kind, item_id, created_at, expires_at) VALUES (?, ?, 'track', ?, ?, ?)", `race-${a}-${i}`, a, t.id, now(), now() + DAY);
   const results = await Promise.all([1, 2, 3].map(() => make(tok, { kind: "track", itemId: t.id })));
   assert.deepEqual(results.map((x) => x.res.status).sort(), [201, 409, 409]);
+});
+
+test("a play counts only once 10 s are heard, each start its own, and the link's maker sees it in the bell as Someone", async () => {
+  await switches(true);
+  const { q } = await import("../src/lib/db");
+  const { notificationsFor } = await import("../src/lib/notifications");
+  const a = await user();
+  const other = await user();
+  const tok = await token(a);
+  const t = await track(a, null, "Heard me");
+  const { secret, j } = await make(tok, { kind: "track", itemId: t.id });
+  const counts = async () => (await q.get<{ plays: number; logged: number }>(
+    "SELECT l.plays, (SELECT COUNT(*)::int FROM music_link_plays p WHERE p.link_id = l.id) AS logged FROM music_links l WHERE l.id = ?",
+    j.link.id,
+  ))!;
+
+  // Pressing play gives the audio and counts nothing.
+  assert.equal((await play(secret, 1)).status, 200);
+  assert.deepEqual([Number((await counts()).plays), Number((await counts()).logged)], [0, 0], "a start isn't a play");
+  // Each start that reaches 10 s heard is its own play.
+  for (let i = 0; i < 3; i++) assert.deepEqual(await (await heard(secret, 1)).json(), { ok: true });
+  assert.deepEqual([Number((await counts()).plays), Number((await counts()).logged)], [3, 3]);
+  assert.equal((await heard(secret, 9)).status, 404, "a track not on the link");
+  assert.equal((await heard("x".repeat(32), 1)).status, 404, "an unknown link");
+
+  const row = async (id: number, actor: number) => {
+    const u = await q.get<Record<string, unknown>>("SELECT * FROM users WHERE id = ?", id);
+    return notificationsFor({ ...u, id, actor_id: actor } as never);
+  };
+  const mine = (await row(a, a)).items.filter((n) => n.id.startsWith("p"));
+  assert.equal(mine.length, 3, "one bell row per play");
+  assert.ok(mine.every((n) => n.title === "Someone played “Heard me”" && n.detail === "through your listen link"));
+  assert.equal((await row(other, other)).items.filter((n) => n.id.startsWith("p")).length, 0, "another desk sees none");
+  assert.equal((await row(a, other)).items.filter((n) => n.id.startsWith("p")).length, 0, "a teammate on the desk sees none");
+
+  // At the day's cap a heard play isn't counted; with the feature off nothing answers and the bell shows none.
+  await q.run("UPDATE music_links SET plays_day = ?, plays_today = 500 WHERE id = ?", Math.floor(Date.now() / DAY), j.link.id);
+  assert.equal((await heard(secret, 1)).status, 410);
+  await switches(false);
+  assert.equal((await heard(secret, 1)).status, 404);
+  assert.equal((await row(a, a)).items.filter((n) => n.id.startsWith("p")).length, 0);
+  await switches(true);
+});
+
+test("the link's maker listening never counts: not signed in on the website, not in the app; a stranger still counts", async () => {
+  await switches(true);
+  const { q } = await import("../src/lib/db");
+  const { createSession } = await import("../src/lib/auth");
+  const a = await user();
+  const stranger = await user();
+  const tok = await token(a);
+  const t = await track(a, null, "Mine");
+  const { secret, j } = await make(tok, { kind: "track", itemId: t.id });
+  const counts = async () => {
+    const r = (await q.get<{ plays: number; logged: number }>(
+      "SELECT l.plays, (SELECT COUNT(*)::int FROM music_link_plays p WHERE p.link_id = l.id) AS logged FROM music_links l WHERE l.id = ?",
+      j.link.id,
+    ))!;
+    return [Number(r.plays), Number(r.logged)];
+  };
+  const makerJar = new Map<string, string>();
+  await inRequest(makerJar, "203.0.113.9", () => createSession(a));
+  const strangerJar = new Map<string, string>();
+  await inRequest(strangerJar, "203.0.113.9", () => createSession(stranger));
+
+  // Same answer as a counted play, but nothing is stored: no play, no log row, so no bell row.
+  assert.deepEqual(await (await heard(secret, 1, undefined, { jar: makerJar })).json(), { ok: true });
+  assert.deepEqual(await (await heard(secret, 1, undefined, { bearer: tok })).json(), { ok: true });
+  assert.deepEqual(await counts(), [0, 0], "the maker's own plays are not counted");
+
+  assert.deepEqual(await (await heard(secret, 1, undefined, { jar: strangerJar })).json(), { ok: true });
+  assert.deepEqual(await (await heard(secret, 1)).json(), { ok: true });
+  assert.deepEqual(await counts(), [2, 2], "a signed-in stranger and an anonymous listener both count");
 });
