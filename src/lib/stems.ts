@@ -2,7 +2,7 @@ import "server-only";
 import { discardFiles } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import crypto from "node:crypto";
-import { claimUpload, HELD_MAX_TRIES, IntakeError, pointAtSealed, releaseUpload, UploadHeld } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, type CompleteOpts } from "./intake";
 import { now, q, type Sender, type Track, type User } from "./db";
 import { APP_URL, sendMail, sendMailLater } from "./mail";
 import { MAX_UPLOAD_BYTES } from "./plans";
@@ -164,7 +164,7 @@ export async function startStemUpload(token: string, fileName: string, size: num
  * "batch" (the held-uploads job, src/lib/held-uploads.ts, which has woken the scanner and waits for it, up to
  * `scanDeadlineMs` when given).
  */
-export async function completeStemUpload(token: string, uploadId: string, opts: { from?: "request" | "batch"; scanDeadlineMs?: number } = {}) {
+export async function completeStemUpload(token: string, uploadId: string, opts: CompleteOpts = {}) {
   const t = await trackForStems(token, "complete", uploadId);
   // Claimed first: of two completes sent at the same moment, only one goes on.
   const up = await claimUpload<{ id: string; file_key: string; size: number; meta: string; held_at: number | null; held_tries: number }>(
@@ -217,6 +217,7 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
     : charge && !charge.ok
       ? { verdict: "unavailable", error: "scanner budget spent" }
       : await scanStored(fileKey, from === "request" ? { deadlineMs: 45_000 } : opts.scanDeadlineMs ? { deadlineMs: opts.scanDeadlineMs } : {});
+  if (scannerAnswered(scan)) opts.onScanned?.();
   if (scan.verdict === "infected") {
     await discard();
     await recordIncident("upload_rejected", "Virus check flagged an upload", `${scan.signature} · receiver #${t.user_id}`, "stem upload");
@@ -230,15 +231,9 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
       throw new IntakeError(SCAN_FAILED, 400);
     }
     // Held, not refused: the sealed stem stays with its upload and is attached only after the batch's check passes.
-    await q.run(
-      "UPDATE uploads SET held_at = COALESCE(held_at, ?), held_tries = held_tries + ?, claimed_at = NULL WHERE id = ?",
-      now(),
-      scan.file ? 1 : 0,
-      up.id,
-    );
-    if (charge && !charge.ok) throw new UploadHeld(charge.scope === "all" ? "budget_all" : "budget");
-    if (!asleep) await recordIncident("upload_failed", "Virus check unavailable; a stem upload is held for the next batch", scan.error, "stem upload");
-    throw new UploadHeld(scan.file ? "file" : "scanner");
+    const held = await holdUnscanned(up.id, charge, scan, asleep);
+    if (held.reason !== "budget" && held.reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a stem upload is held for the next batch", scan.error, "stem upload");
+    throw held;
   }
   const name = meta.name || "Stem";
   // Counted and added in one statement, so the cap holds however many finish at once.

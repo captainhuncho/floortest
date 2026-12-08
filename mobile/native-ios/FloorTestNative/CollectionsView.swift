@@ -79,14 +79,13 @@ struct CollectionsView: View {
         .navigationDestination(for: ProjectFolder.self) { folder in
             ProjectFolderView(folder: folder, projects: projects?.projects(in: folder) ?? [])
         }
-        .ftDialog(isPresented: $makingFolder) {
-            NewFolderDialog {
-                withoutSlide { makingFolder = false }
+        .sheet(isPresented: $makingFolder) {
+            NewFolderSheet(existing: projects?.folders?.map(\.name) ?? []) {
+                makingFolder = false
                 tab = .projects
                 Task { await load() }
-            } onCancel: {
-                withoutSlide { makingFolder = false }
             }
+            .presentationDetents([.medium])
         }
         .sheet(item: $making) { item in
             if item == .callout {
@@ -272,7 +271,7 @@ struct CollectionsView: View {
     private func add(_ item: CollectionsAddItem) {
         switch item {
         case .importAudio: openWebsite()
-        case .folder: withoutSlide { makingFolder = true }
+        case .folder: makingFolder = true
         default: making = item
         }
     }
@@ -825,26 +824,58 @@ struct ProjectFolderView: View {
     }
 }
 
-/// A new project folder, as an [untitled]-style pop-up. The name is needed; the server's own words show if it says no.
-private struct NewFolderDialog: View {
+/// A new project folder, made the way a project is (owner, 8 Dec): the name can be left blank, and the folder then
+/// takes the next "FloorTest Folder NN" and can be renamed later. The server's own words show if it says no.
+private struct NewFolderSheet: View {
+    let existing: [String]
     let onMade: () -> Void
-    let onCancel: () -> Void
     @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var saving = false
     @State private var problem: String?
+    @FocusState private var focused: Bool
+
+    private var fallback: String { NewCollectionName.defaultFolder(existing: existing) }
 
     var body: some View {
-        FTDialogCard(title: "New folder", message: "Move projects in from each project's page.",
-                     primaryTitle: "Create folder", primaryEnabled: NewCollectionName.valid(name) != nil,
-                     busy: saving, problem: problem, onPrimary: { Task { await save() } }, onCancel: onCancel) {
-            FTDialogField(placeholder: "Folder name, e.g. Sunday sets", text: $name,
-                          maxLength: NewCollectionName.maxLength) { Task { await save() } }
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(fallback, text: $name)
+                        .font(.body)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await save() } }
+                        .onChange(of: name) { new in
+                            if new.count > NewCollectionName.maxLength { name = String(new.prefix(NewCollectionName.maxLength)) }
+                        }
+                } footer: {
+                    Text("Leave it blank to call it \(fallback). You can rename it later. Move projects in from each project's page.")
+                }
+                if let problem {
+                    Text(problem).foregroundStyle(Color.danger)
+                }
+            }
+            .navigationTitle("New folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving { ProgressView() } else {
+                        Button("Create") { Task { await save() } }
+                    }
+                }
+            }
         }
+        .onAppear { focused = true }
     }
 
     private func save() async {
-        guard !saving, let clean = NewCollectionName.valid(name) else { return }
+        guard !saving else { return }
+        let clean = NewCollectionName.valid(name) ?? fallback
         saving = true
         defer { saving = false }
         do {
