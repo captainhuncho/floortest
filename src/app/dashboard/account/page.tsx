@@ -231,7 +231,6 @@ export default async function Account() {
               </SendFeedbackRow>
               <Row href="/trust" icon="shield" title="Trust & security" sub="How we keep music private" external />
               <Row href="/terms" icon="prep" title="Terms & conditions" external />
-              <Row href="/licenses" icon="prep" title="Legal" external />
               <Row href="/privacy" icon="lock" title="Privacy policy" external />
             </Group>
             <form action={logout}>
