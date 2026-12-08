@@ -95,4 +95,11 @@ final class CollectionsCreateTests: XCTestCase {
         XCTAssertEqual(NewCollectionName.defaultProject(existing: ["FloorTest Project 09"]), "FloorTest Project 10")
         XCTAssertEqual(NewCollectionName.defaultProject(existing: ["FloorTest Project Draft"]), "FloorTest Project 01")
     }
+
+    func testBlankFolderTakesTheNextDefaultName() {
+        XCTAssertEqual(NewCollectionName.defaultFolder(existing: []), "FloorTest Folder 01")
+        XCTAssertEqual(NewCollectionName.defaultFolder(existing: ["Sunday sets", "FloorTest Folder 02"]), "FloorTest Folder 03")
+        // Project names don't count toward folder numbers.
+        XCTAssertEqual(NewCollectionName.defaultFolder(existing: ["FloorTest Project 05"]), "FloorTest Folder 01")
+    }
 }

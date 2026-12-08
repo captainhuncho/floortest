@@ -434,8 +434,12 @@ enum NewCollectionName {
 
     /// The name a project gets when the person leaves it blank: "FloorTest Project 01", then 02 and on, one past the
     /// highest number already used that way, so each unnamed project can still be told apart.
-    static func defaultProject(existing: [String]) -> String {
-        let prefix = "FloorTest Project "
+    static func defaultProject(existing: [String]) -> String { nextDefault("FloorTest Project ", existing: existing) }
+
+    /// The name a folder gets when the person leaves it blank: "FloorTest Folder 01", then 02 and on, as projects do.
+    static func defaultFolder(existing: [String]) -> String { nextDefault("FloorTest Folder ", existing: existing) }
+
+    private static func nextDefault(_ prefix: String, existing: [String]) -> String {
         let used = existing.compactMap { name -> Int? in
             guard name.hasPrefix(prefix) else { return nil }
             return Int(name.dropFirst(prefix.count))
