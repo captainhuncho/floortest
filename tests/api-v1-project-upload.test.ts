@@ -582,3 +582,42 @@ test("an upload row whose meta is JSON null is the unknown answer, not a crash",
   assert.equal((await complete(tok, "none", { uploadId: "nul-1" })).status, 410);
   assert.equal((await bucketCounts(a, a)).done, 0);
 });
+
+test("uploads at once at the shared desk limit: the refused one takes nothing, the others keep their slots", async () => {
+  const lib = await import("../src/lib/library");
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const row = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))!;
+  const web = { ...row, actor_id: a, actor_name: "N", role: "owner" } as never as Parameters<typeof lib.startLibraryUpload>[0];
+  // Two desk slots left this hour.
+  await q.run("INSERT INTO rate_events (bucket, key, created_at) SELECT 'owner_upload', ?, ? FROM generate_series(1, ?)", String(a), Date.now(), lib.LIBRARY_UPLOADS_PER_HOUR - 2);
+  const seeded = (await q.all<{ id: number }>("SELECT id FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a))).map((r) => r.id);
+
+  // Three starts at once, two from the app and one from the website. The limit adds its row, then counts, so starts that
+  // land together may all count each other and step back: at most two get through, and at least one is refused.
+  const statuses = await Promise.all([
+    start(tok, "none", { fileName: "c1.wav", size: 1000 }).then((r) => r.status),
+    start(tok, "none", { fileName: "c2.wav", size: 1000 }).then((r) => r.status),
+    lib.startLibraryUpload(web, { fileName: "c3.wav", size: 1000, title: "C3", artist: "", genre: "" }).then(() => 200, (e: { status?: number }) => e.status),
+  ]);
+  const through = statuses.filter((s) => s === 200).length;
+  assert.ok(statuses.every((s) => s === 200 || s === 429), `statuses ${statuses}`);
+  assert.ok(through >= 1 && through <= 2, `through ${through}`);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE receiver_id = ?", a), through, "one upload row per start that got through");
+
+  // A refusal gave back only its own slot: every earlier slot is still there, plus one per start that got through.
+  const rows = (await q.all<{ id: number }>("SELECT id FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a))).map((r) => r.id);
+  assert.ok(seeded.every((id) => rows.includes(id)), "every earlier slot is still there");
+  assert.equal(rows.length, seeded.length + through, "no slot lost, none taken from another start");
+  const appStarts = await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'app_project_upload' AND key = ?", String(a));
+  assert.equal(appStarts, statuses.slice(0, 2).filter((s) => s === 200).length, "the app's own slot only for an app start that got through");
+
+  // Sequential at the limit: fill to exactly the limit, then one more is refused and the count doesn't move.
+  while ((await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a))) < lib.LIBRARY_UPLOADS_PER_HOUR)
+    assert.equal((await start(tok, "none", { fileName: "fill.wav", size: 1000 })).status, 200);
+  const full = (await q.all<{ id: number }>("SELECT id FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a))).map((r) => r.id);
+  assert.equal((await start(tok, "none", { fileName: "over.wav", size: 1000 })).status, 429);
+  const after = (await q.all<{ id: number }>("SELECT id FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a))).map((r) => r.id);
+  assert.deepEqual(after.sort(), full.sort(), "the refused start left every other slot as it was");
+});
