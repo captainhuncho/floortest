@@ -228,8 +228,8 @@ final class QueueCardTests: XCTestCase {
     // MARK: Sizes
 
     func testArtSideOnSmallAndLargeScreens() {
-        // iPhone SE: 343 pt card, 554 pt container: 0.58 × 554 = 321.
-        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: false), 321.32, accuracy: 0.01)
+        // iPhone SE: 343 pt card, 554 pt container: 0.46 × 554 = 255.
+        XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: false), 254.84, accuracy: 0.01)
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 528, containerHeight: 1200, accessibilitySize: false), 440)
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 554, accessibilitySize: true), 240)
     }

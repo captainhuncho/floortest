@@ -53,21 +53,16 @@ struct QueueView: View {
                 containerHeight: geo.size.height,
                 accessibilitySize: typeSize.isAccessibilitySize
             ))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    content(side: side)
+            VStack(spacing: 0) {
+                // The hero card stays put; only Up next scrolls, and its rows slide under the card (owner, 8 Dec).
+                if loaded, let track = deck.current {
+                    VStack(alignment: .leading, spacing: 16) { hero(track, side: side) }
+                        .padding([.horizontal, .top], 16)
+                        .frame(maxWidth: 560)
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(16)
-                // Room under the last row, so the floating buttons never sit on it.
-                .padding(.bottom, deck.current == nil ? 0 : 112)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-                .background(GeometryReader {
-                    Color.clear.preference(key: QueueScrollOffset.self, value: $0.frame(in: .named("queueScroll")).minY)
-                })
+                list(side: side)
             }
-            .coordinateSpace(name: "queueScroll")
-            .onPreferenceChange(QueueScrollOffset.self) { _ in noteScroll() }
             .overlay(alignment: .bottomTrailing) { floating }
             .onAppear { artSide = side }
             .onChange(of: side) { artSide = $0 }
@@ -110,28 +105,52 @@ struct QueueView: View {
         }
     }
 
-    @ViewBuilder private func content(side: CGFloat) -> some View {
-        if !loaded {
-            skeleton(side: side)
-        } else if let track = deck.current {
-            if let summary = QueueCopy.summary(deck.tracks) {
-                Text(verbatim: summary).font(.footnote).foregroundStyle(Color.faint)
+    /// Up next (or the skeleton, or the empty state) in the page's only scroll view.
+    private func list(side: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !loaded {
+                    skeleton(side: side)
+                } else if deck.current != nil {
+                    upNext
+                } else {
+                    empty
+                }
             }
-            if !hintSeen {
-                Text("Swipe right to keep, left for not for me, up for later. Tap the artwork to play.")
-                    .font(.footnote).foregroundStyle(Color.mute)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            card(track, side: side)
-                .id(track.id)
-                .transition(.asymmetric(insertion: .opacity, removal: reduceMotion ? .opacity : .move(edge: exitEdge)))
-            if let error {
-                Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            upNext
-        } else {
-            empty
+            .padding(16)
+            // Room under the last row, so the floating buttons never sit on it.
+            .padding(.bottom, deck.current == nil ? 0 : 112)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(GeometryReader {
+                Color.clear.preference(key: QueueScrollOffset.self, value: $0.frame(in: .named("queueScroll")).minY)
+            })
+        }
+        .coordinateSpace(name: "queueScroll")
+        .onPreferenceChange(QueueScrollOffset.self) { _ in noteScroll() }
+        // A short fade at the top, so rows read as passing under the card rather than being cut.
+        .mask(VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12)
+            Color.black
+        })
+    }
+
+    /// The summary, the first-time hint, the card and any error: pinned above Up next.
+    @ViewBuilder private func hero(_ track: FloorTrack, side: CGFloat) -> some View {
+        if let summary = QueueCopy.summary(deck.tracks) {
+            Text(verbatim: summary).font(.footnote).foregroundStyle(Color.faint)
+        }
+        if !hintSeen {
+            Text("Swipe right to keep, left for not for me, up for later. Tap the artwork to play.")
+                .font(.footnote).foregroundStyle(Color.mute)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        card(track, side: side)
+            .id(track.id)
+            .transition(.asymmetric(insertion: .opacity, removal: reduceMotion ? .opacity : .move(edge: exitEdge)))
+        if let error {
+            Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

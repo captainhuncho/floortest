@@ -184,10 +184,11 @@ struct QueueDeck: Equatable {
 /// Queue's sizes without the screen (floor-queue-spec.md, Queue).
 enum QueueLayout {
     static let artMax: Double = 440
-    static let artHeightShare: Double = 0.58
+    /// 0.46 (was 0.58): a little smaller, so the pinned card and the mini player leave room for Up next (owner, 8 Dec).
+    static let artHeightShare: Double = 0.46
     static let artAccessibilityMax: Double = 240
 
-    /// The square artwork's side: min(card width, 440, 0.58 × container height); 240 at most at accessibility sizes.
+    /// The square artwork's side: min(card width, 440, 0.46 × container height); 240 at most at accessibility sizes.
     static func artSide(cardWidth: Double, containerHeight: Double, accessibilitySize: Bool) -> Double {
         let side = max(0, min(cardWidth, artMax, artHeightShare * containerHeight))
         return accessibilitySize ? min(side, artAccessibilityMax) : side
