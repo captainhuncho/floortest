@@ -168,7 +168,7 @@ test("account holders: open by number while signed in, Shared with you, activity
   await L.logLinkEvent(link.id, "downloaded", { email: mate.email, userId: mate.id }, null);
   const view = (await L.linksFor(o, col)).find((l) => l.id === link.id)!;
   assert.deepEqual([view.recipients[0].visits, view.recipients[0].downloaded], [1, 1]);
-  const notices = await L.linkNoticesFor(o.id, Number.MAX_SAFE_INTEGER, 50);
+  const notices = await L.linkNoticesFor(o.id, ["TRUE", []], 50);
   assert.ok(notices.some((n) => n.kind === "verified" && n.email === mate.email));
   assert.ok(notices.some((n) => n.kind === "downloaded"));
   assert.ok(notices.some((n) => n.kind === "listened"), "first plays show in the owner's bell");
@@ -178,7 +178,7 @@ test("account holders: open by number while signed in, Shared with you, activity
   for (let i = 0; i < 12; i++) fires.push(await L.noteUnlistedCode(open, `p${i}@probe.io`));
   assert.deepEqual(fires.map((f, i) => (f ? i : -1)).filter((i) => i >= 0), [9]);
   assert.equal(await L.noteUnlistedCode(open, mate.email), false, "people on the list don't count");
-  assert.ok((await L.linkNoticesFor(o.id, Number.MAX_SAFE_INTEGER, 50)).some((n) => n.kind === "probed"));
+  assert.ok((await L.linkNoticesFor(o.id, ["TRUE", []], 50)).some((n) => n.kind === "probed"));
 
   // Removing the account takes it off Shared with you at once.
   await L.removeRecipient(o, m.recipient.id);

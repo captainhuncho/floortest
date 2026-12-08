@@ -3,6 +3,7 @@ import { activeCollection, capacity, isClosed, isPaused } from "./desk";
 import { now, q, type User } from "./db";
 import { linkNoticesFor, sharedLinksFor, sharingOn } from "./share-links";
 import { canApprove, teamsOn } from "./account-members";
+import { cursorText, isOlder, olderSql, type BellCursor } from "./bell-cursor";
 
 export type Notice = { id: string; title: string; detail: string; href: string; at: number; unread: boolean; tone: "info" | "alert" };
 
@@ -57,78 +58,98 @@ const shortDate = (ts: number, tz: string) => new Date(ts).toLocaleDateString("e
 export const BELL_PAGE = 50;
 export const BELL_PAGE_MAX = 100;
 
+/** One row of history before it's shown: its place in the bell's order (bell-cursor.ts), and the row or the event. */
+type Entry = { at: number; ns: string; id: number; notice?: Notice; event?: BellEvent };
+const byBellOrder = (a: Entry, b: Entry) => b.at - a.at || (a.ns < b.ns ? 1 : a.ns > b.ns ? -1 : 0) || b.id - a.id;
+
 /**
  * The bell: the full history, newest first, one page at a time (owner, 8 Dec: keep full history), plus live alerts
- * about the link on the first page. `before` is the `next` of the previous page; rows sharing the last row's time stay
- * together, so paging never skips one. History lasts as long as its records are kept (share links: LINK_KEEP_DAYS).
+ * about the link on the first page. `before` is the `next` of the previous page: a cursor of time, source and id, so
+ * paging never skips or repeats a row (bell-cursor.ts). Each source gives up to limit + 1 rows after the cursor; the
+ * newest `limit` of all of them make the page, and an extra row means there is a next one. History lasts as long as
+ * its records are kept (share links: LINK_KEEP_DAYS).
  */
-export async function notificationsFor(user: User, page: { before?: number; limit?: number } = {}) {
+export async function notificationsFor(user: User, page: { before?: BellCursor | null; limit?: number } = {}) {
   const row = await bellState(user);
   const seen = row?.s ?? 0;
-  const first = page.before === undefined;
-  const before = page.before ?? Number.MAX_SAFE_INTEGER;
+  const cursor = page.before ?? null;
+  const first = cursor === null;
   const limit = Math.min(Math.max(1, Math.floor(page.limit ?? BELL_PAGE)), BELL_PAGE_MAX);
+  const take = limit + 1;
+  const [eOlder, eArgs] = olderSql(cursor, "e", "e.created_at", "e.id");
   const events = await q.all<BellEvent>(
     // A copy added from Projects (board #406) reads "from your projects", never the owner's name.
     `SELECT e.id, e.type, e.track_id, e.created_at, t.title, CASE WHEN t.project_track_id IS NOT NULL THEN 'your projects' ELSE s.name END AS sender, c.name AS collection,
        COALESCE('r:' || t.release_id, 'b:' || t.batch_id) AS send
      FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
      LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = e.user_id
-     WHERE e.user_id = ? AND e.created_at < ? AND e.type IN ('submitted', 'expired') ORDER BY e.created_at DESC, e.id DESC LIMIT ?`,
+     WHERE e.user_id = ? AND ${eOlder} AND e.type IN ('submitted', 'expired') ORDER BY e.created_at DESC, e.id DESC LIMIT ?`,
     user.id,
-    before,
-    limit,
+    ...eArgs,
+    take,
   );
 
   // The nightly job moved the link off a closed collection: say where it goes now.
+  const [mOlder, mArgs] = olderSql(cursor, "m", "created_at", "id");
   const moves = await q.all<{ id: number; detail: string; created_at: number }>(
-    "SELECT id, detail, created_at FROM account_log WHERE user_id = ? AND action = 'link_rerouted' AND created_at < ? ORDER BY created_at DESC, id DESC LIMIT ?",
+    `SELECT id, detail, created_at FROM account_log WHERE user_id = ? AND action = 'link_rerouted' AND ${mOlder} ORDER BY created_at DESC, id DESC LIMIT ?`,
     user.id,
-    before,
-    limit,
+    ...mArgs,
+    take,
   );
+  const [aOlder, aArgs] = olderSql(cursor, "a", "a.created_at", "a.id");
   const news = await q.all<{ id: number; title: string; body: string; href: string; created_at: number }>(
-    "SELECT a.id, a.title, a.body, a.href, a.created_at FROM announcements a JOIN announcement_recipients r ON r.announcement_id = a.id AND r.user_id = ? WHERE a.created_at < ? ORDER BY a.created_at DESC, a.id DESC LIMIT ?",
+    `SELECT a.id, a.title, a.body, a.href, a.created_at FROM announcements a JOIN announcement_recipients r ON r.announcement_id = a.id AND r.user_id = ? WHERE ${aOlder} ORDER BY a.created_at DESC, a.id DESC LIMIT ?`,
     user.id,
-    before,
-    limit,
+    ...aArgs,
+    take,
   );
-  const items: Notice[] = news.map((n) => ({
-    id: `a${n.id}`,
-    title: n.title,
-    detail: n.body,
-    href: n.href || "/dashboard/review",
-    at: n.created_at,
-    unread: n.created_at > seen,
-    tone: "info" as const,
+  const entries: Entry[] = news.map((n) => ({
+    at: Number(n.created_at),
+    ns: "a",
+    id: Number(n.id),
+    notice: { id: `a${n.id}`, title: n.title, detail: n.body, href: n.href || "/dashboard/review", at: n.created_at, unread: n.created_at > seen, tone: "info" as const },
   }));
-  items.push(...moves.map((m) => ({
-    id: `m${m.id}`,
-    title: `Your link now goes to ${m.detail.replace(/ \(.*\)$/, "")}`,
-    detail: `${m.detail.match(/\((.*)\)$/)?.[1] ?? "The collection it pointed at closed"}. Change it under Collections.`,
-    href: "/dashboard/collections",
-    at: m.created_at,
-    unread: m.created_at > seen,
-    tone: "info" as const,
-  })));
+  for (const m of moves)
+    entries.push({
+      at: Number(m.created_at),
+      ns: "m",
+      id: Number(m.id),
+      notice: {
+        id: `m${m.id}`,
+        title: `Your link now goes to ${m.detail.replace(/ \(.*\)$/, "")}`,
+        detail: `${m.detail.match(/\((.*)\)$/)?.[1] ?? "The collection it pointed at closed"}. Change it under Collections.`,
+        href: "/dashboard/collections",
+        at: m.created_at,
+        unread: m.created_at > seen,
+        tone: "info" as const,
+      },
+    });
   // Share links: each request to join, until it's answered.
+  const [rOlder, rArgs] = olderSql(cursor, "r", "r.created_at", "r.id");
   const asks = await q.all<{ id: number; name: string; email: string; created_at: number; collection_id: number; collection: string }>(
     `SELECT r.id, r.name, r.email, r.created_at, r.collection_id, c.name AS collection FROM link_requests r JOIN collections c ON c.id = r.collection_id
-     WHERE c.user_id = ? AND r.status = 'pending' AND r.created_at < ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+     WHERE c.user_id = ? AND r.status = 'pending' AND ${rOlder} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
     user.id,
-    before,
-    limit,
+    ...rArgs,
+    take,
   );
-  items.push(...asks.map((r) => ({
-    id: `r${r.id}`,
-    title: `${r.name || r.email} asked to hear ${r.collection}`,
-    detail: "Approve or decline under the collection's share links",
-    href: `/dashboard/collections/${r.collection_id}`,
-    at: r.created_at,
-    unread: r.created_at > seen,
-    tone: "info" as const,
-  })));
-  // Share links, the owner's side: first visit by each person, plays, downloads, and security warnings.
+  for (const r of asks)
+    entries.push({
+      at: Number(r.created_at),
+      ns: "r",
+      id: Number(r.id),
+      notice: {
+        id: `r${r.id}`,
+        title: `${r.name || r.email} asked to hear ${r.collection}`,
+        detail: "Approve or decline under the collection's share links",
+        href: `/dashboard/collections/${r.collection_id}`,
+        at: r.created_at,
+        unread: r.created_at > seen,
+        tone: "info" as const,
+      },
+    });
+  // Share links, the owner's side: first visit by each person, first plays, downloads, and security warnings.
   const LINK_TITLE: Record<string, (x: { email: string | null; collection: string; title: string | null }) => string> = {
     verified: (x) => `${x.email} opened ${x.collection}`,
     listened: (x) => `${x.email} played ${x.title ? `“${x.title}”` : "a track"}`,
@@ -137,29 +158,41 @@ export async function notificationsFor(user: User, page: { before?: number; limi
     probed: (x) => `Someone may have your share link for ${x.collection}`,
   };
   const linksOn = await sharingOn();
-  for (const e of linksOn ? await linkNoticesFor(user.id, before, limit) : []) {
+  for (const e of linksOn ? await linkNoticesFor(user.id, olderSql(cursor, "l", "e.created_at", "e.id"), take) : []) {
     const warn = e.kind === "requests_paused" || e.kind === "probed";
-    items.push({
-      id: `l${e.id}`,
-      title: LINK_TITLE[e.kind]?.(e) ?? e.kind,
-      detail: warn ? "It may have been shared publicly. Check the people and requests, or reset the link." : e.kind === "downloaded" || e.kind === "listened" ? `through a share link · ${e.collection}` : "through a share link",
-      href: `/dashboard/collections/${e.collection_id}`,
-      at: e.created_at,
-      unread: e.created_at > seen,
-      tone: warn ? "alert" : "info",
+    entries.push({
+      at: Number(e.created_at),
+      ns: "l",
+      id: Number(e.id),
+      notice: {
+        id: `l${e.id}`,
+        title: LINK_TITLE[e.kind]?.(e) ?? e.kind,
+        detail: warn ? "It may have been shared publicly. Check the people and requests, or reset the link." : e.kind === "downloaded" || e.kind === "listened" ? `through a share link · ${e.collection}` : "through a share link",
+        href: `/dashboard/collections/${e.collection_id}`,
+        at: e.created_at,
+        unread: e.created_at > seen,
+        tone: warn ? "alert" : "info",
+      },
     });
   }
   // Share links, the recipient's side: collections newly shared with this account.
-  for (const l of (linksOn ? await sharedLinksFor(user) : []).filter((l) => l.added_at < before))
-    items.push({ id: `s${l.id}`, title: `${l.owner_name} shared ${l.collection_name} with you`, detail: "Private: listen while signed in", href: l.href, at: l.added_at, unread: l.added_at > seen, tone: "info" });
-  items.push(...bellRows(events, seen));
-  items.sort((a, b) => b.at - a.at);
-  // Each source gave at most `limit` rows older than `before`; keep the newest `limit` of them, plus any that share
-  // the last kept row's time, so the next page (older than that time) skips nothing.
-  let cut = Math.min(limit, items.length);
-  while (cut > 0 && cut < items.length && items[cut].at === items[cut - 1].at) cut++;
-  const history = items.slice(0, cut);
-  const next = items.length > cut || history.length >= limit ? (history.at(-1)?.at ?? null) : null;
+  for (const l of linksOn ? await sharedLinksFor(user) : [])
+    if (isOlder(cursor, "s", Number(l.added_at), Number(l.id)))
+      entries.push({
+        at: Number(l.added_at),
+        ns: "s",
+        id: Number(l.id),
+        notice: { id: `s${l.id}`, title: `${l.owner_name} shared ${l.collection_name} with you`, detail: "Private: listen while signed in", href: l.href, at: l.added_at, unread: l.added_at > seen, tone: "info" },
+      });
+  for (const e of events) entries.push({ at: Number(e.created_at), ns: "e", id: Number(e.id), event: e });
+
+  entries.sort(byBellOrder);
+  const kept = entries.slice(0, limit);
+  const last = kept.at(-1);
+  const next = entries.length > limit && last ? cursorText(last) : null;
+  // Tracks that came in one send still make one row, within the page.
+  const history = [...kept.flatMap((x) => (x.notice ? [x.notice] : [])), ...bellRows(kept.flatMap((x) => (x.event ? [x.event] : [])), seen)];
+  history.sort((a, b) => b.at - a.at);
   if (!first) return { items: history, unread: history.filter((n) => n.unread).length, next };
 
   // Live alerts: shown while true.

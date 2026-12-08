@@ -148,7 +148,36 @@ test("the full history comes a page at a time: no row twice, none skipped, next 
   } while (next !== null && pages < 10);
   assert.equal(next, null, "the last page says so");
   assert.deepEqual([...seen].sort(), ["Page 0", "Page 1", "Page 2", "Page 3", "Page 4", "Page 5", "Page 6"], "every row once");
-  for (const bad of ["?limit=0", "?limit=101", "?limit=x", "?before=-1", "?before=1e3"]) assert.equal((await page(bad)).status, 400, bad);
+  for (const bad of ["?limit=0", "?limit=101", "?limit=x", "?before=-1", "?before=1e3", "?before=5", "?before=5.x.1", "?before=5.a", "?before=5.a.1.2"]) assert.equal((await page(bad)).status, 400, bad);
+});
+
+test("rows from different sources at the very same time page through exactly once", async () => {
+  const { q } = await import("../src/lib/db");
+  const me = await desk();
+  const at = 1_700_000_500_000;
+  const want: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const id = Number((await q.get<{ id: number }>("INSERT INTO announcements (title, body, href, created_at) VALUES (?, 'b', '/dashboard/review', ?) RETURNING id", `Same ${i}`, at))!.id);
+    await q.run("INSERT INTO announcement_recipients (announcement_id, user_id) VALUES (?, ?)", id, me);
+    want.push(`Same ${i}`);
+    await q.run("INSERT INTO account_log (user_id, action, detail, created_at) VALUES (?, 'link_rerouted', ?, ?)", me, `Spot ${i} (closed)`, at);
+    want.push(`Your link now goes to Spot ${i}`);
+  }
+  const token = await signedIn(me);
+  const { GET } = await import("../src/app/api/v1/notifications/route");
+  const titles: string[] = [];
+  let next: string | null = null;
+  for (let pages = 0; pages < 20; pages++) {
+    const qs: string = `?limit=3${next === null ? "" : `&before=${encodeURIComponent(next)}`}`;
+    const res: Response = await run(async () => GET(new Request(`http://localhost/api/v1/notifications${qs}`, { headers: { authorization: `Bearer ${token}` } })));
+    const data: { items: { title: string; tone: string }[]; next: string | null } = await res.json();
+    assert.ok(data.items.filter((n: { tone: string }) => n.tone !== "alert").length <= 3, "a page never holds more than its limit");
+    titles.push(...data.items.map((n: { title: string }) => n.title).filter((t: string) => t.startsWith("Same ") || t.startsWith("Your link now goes to Spot")));
+    next = data.next;
+    if (next === null) break;
+  }
+  assert.equal(next, null);
+  assert.deepEqual([...titles].sort(), [...want].sort(), "all ten, each once, across pages of three");
 });
 
 test("the approval alert follows the website's rule: an approver sees it, a Member doesn't", async () => {

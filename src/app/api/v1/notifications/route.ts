@@ -1,5 +1,6 @@
 import { appUserAgreed } from "@/lib/app-auth";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
+import { parseCursor } from "@/lib/bell-cursor";
 import { BELL_PAGE_MAX, markBell, notificationsFor } from "@/lib/notifications";
 import { allow } from "@/lib/ratelimit";
 import { localPath } from "@/lib/safe-links";
@@ -34,8 +35,8 @@ function tooMany(windowMs: number) {
  * website bell, by notificationsFor(), for this person on this desk. Only the Notice fields leave the server, and each
  * href is a path on FloorTest itself, so the app never opens another site.
  *
- * The full history, a page at a time: ?limit= (1–100, default 50) and ?before= (the `next` of the previous page).
- * `next` is null on the last page. Live alerts come only on the first page.
+ * The full history, a page at a time: ?limit= (1–100, default 50) and ?before= (the `next` of the previous page, an
+ * opaque "time.source.id" cursor). `next` is null on the last page. Live alerts come only on the first page.
  */
 export async function GET(req: Request) {
   const u = await appUserAgreed(req);
@@ -43,9 +44,9 @@ export async function GET(req: Request) {
   if (!u) return unauthorized();
   if (!(await allow("app_notices_read", String(u.actor_id), READ_LIMIT, HOUR))) return tooMany(HOUR);
   const params = new URL(req.url).searchParams;
-  const before = whole(params.get("before"), Number.MAX_SAFE_INTEGER);
+  const before = parseCursor(params.get("before"));
   const limit = whole(params.get("limit"), BELL_PAGE_MAX);
-  if (before === null || limit === null || limit === 0) return fail("Check the page and try again.", 400);
+  if (before === undefined || limit === null || limit === 0) return fail("Check the page and try again.", 400);
   const { items, unread, next } = await notificationsFor(u, { before, limit });
   return json({
     unread,
