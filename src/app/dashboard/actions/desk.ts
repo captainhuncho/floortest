@@ -71,16 +71,9 @@ export async function lookupReceiver(raw: string): Promise<ReceiverLookup> {
   return receiverLookup(u, raw);
 }
 
-/** "Clear all": the bell starts empty again. Live alerts (desk full, paused) stay while they're true. */
-export async function clearNotifications() {
-  const u = await requireUser();
-  await markBell(u, true);
-  done();
-}
-
 export async function markNotificationsRead() {
   const u = await requireUser();
-  await markBell(u, false);
+  await markBell(u);
   done();
 }
 

@@ -4,7 +4,7 @@ import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
 
 // The app's Notifications screen (board #324): bearer only, the website bell's list for this person, only the Notice
-// fields, links that stay on FloorTest, and a mark-seen/clear that touches nothing but the caller's own state.
+// fields, links that stay on FloorTest, the full history in pages, and a mark-read that touches only the caller's state.
 process.env.DATA_DIR = testDataDir("ft-api-v1-notifications-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
@@ -84,7 +84,7 @@ test("the list is the bell's, with only the Notice fields, no-store, and links t
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("cache-control"), "no-store");
   const data = await res.json();
-  assert.deepEqual(Object.keys(data).sort(), ["items", "unread"]);
+  assert.deepEqual(Object.keys(data).sort(), ["items", "next", "unread"]);
   const titles = data.items.map((n: { title: string }) => n.title);
   assert.ok(!titles.includes("Not mine"), "another desk's announcement never shows");
   for (const n of data.items) {
@@ -97,7 +97,7 @@ test("the list is the bell's, with only the Notice fields, no-store, and links t
   assert.equal(data.unread, data.items.filter((n: { unread: boolean }) => n.unread).length);
 });
 
-test("opening marks seen, clear empties the list, and the body can't touch anyone else's bell", async () => {
+test("opening marks seen, clear marks read and keeps the history, and the body can't touch anyone else's bell", async () => {
   const { q } = await import("../src/lib/db");
   const me = await desk();
   const other = await desk();
@@ -110,16 +110,74 @@ test("opening marks seen, clear empties the list, and the body can't touch anyon
   const seen = await mark(token, { user_id: other, account_id: other, clear: "yes" });
   assert.deepEqual(await seen.json(), { ok: true });
   const after = await (await list(token)).json();
-  assert.equal(after.unread, 0, "seen, not cleared: a non-boolean clear is ignored");
+  assert.equal(after.unread, 0, "opening marks everything seen");
   assert.ok(after.items.some((n: { title: string }) => n.title === "Hello"));
-  const theirs = await q.get<{ s: number | null; c: number | null }>("SELECT notifications_seen_at AS s, notifications_cleared_at AS c FROM users WHERE id = ?", other);
+  const theirs = await q.get<{ s: number | null }>("SELECT notifications_seen_at AS s FROM users WHERE id = ?", other);
   assert.equal(theirs?.s ?? null, null, "the other desk's bell is untouched");
-  assert.equal(theirs?.c ?? null, null);
   assert.ok((await (await list(otherToken)).json()).unread >= 1);
 
   await mark(token, { clear: true });
   const cleared = await (await list(token)).json();
-  assert.ok(!cleared.items.some((n: { title: string }) => n.title === "Hello"), "clear empties the list");
+  assert.ok(cleared.items.some((n: { title: string; unread: boolean }) => n.title === "Hello" && !n.unread), "clear keeps the row, read");
+});
+
+test("the full history comes a page at a time: no row twice, none skipped, next is null at the end", async () => {
+  const { q } = await import("../src/lib/db");
+  const me = await desk();
+  const t0 = 1_700_000_000_000;
+  // 7 rows: two share a time, so a page edge on them must keep them together.
+  for (const [i, at] of [t0, t0 + 1, t0 + 2, t0 + 2, t0 + 3, t0 + 4, t0 + 5].entries()) {
+    const id = Number((await q.get<{ id: number }>("INSERT INTO announcements (title, body, href, created_at) VALUES (?, 'b', '/dashboard/review', ?) RETURNING id", `Page ${i}`, at))!.id);
+    await q.run("INSERT INTO announcement_recipients (announcement_id, user_id) VALUES (?, ?)", id, me);
+  }
+  const token = await signedIn(me);
+  const page = async (qs: string) => {
+    const { GET } = await import("../src/app/api/v1/notifications/route");
+    return run(async () => GET(new Request(`http://localhost/api/v1/notifications${qs}`, { headers: { authorization: `Bearer ${token}` } })));
+  };
+  const seen: string[] = [];
+  let next: number | null = null;
+  let pages = 0;
+  do {
+    const res = await page(`?limit=3${next === null ? "" : `&before=${next}`}`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    seen.push(...data.items.filter((n: { title: string }) => n.title.startsWith("Page ")).map((n: { title: string }) => n.title));
+    next = data.next;
+    pages++;
+  } while (next !== null && pages < 10);
+  assert.equal(next, null, "the last page says so");
+  assert.deepEqual([...seen].sort(), ["Page 0", "Page 1", "Page 2", "Page 3", "Page 4", "Page 5", "Page 6"], "every row once");
+  for (const bad of ["?limit=0", "?limit=101", "?limit=x", "?before=-1", "?before=1e3", "?before=5", "?before=5.x.1", "?before=5.a", "?before=5.a.1.2"]) assert.equal((await page(bad)).status, 400, bad);
+});
+
+test("rows from different sources at the very same time page through exactly once", async () => {
+  const { q } = await import("../src/lib/db");
+  const me = await desk();
+  const at = 1_700_000_500_000;
+  const want: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const id = Number((await q.get<{ id: number }>("INSERT INTO announcements (title, body, href, created_at) VALUES (?, 'b', '/dashboard/review', ?) RETURNING id", `Same ${i}`, at))!.id);
+    await q.run("INSERT INTO announcement_recipients (announcement_id, user_id) VALUES (?, ?)", id, me);
+    want.push(`Same ${i}`);
+    await q.run("INSERT INTO account_log (user_id, action, detail, created_at) VALUES (?, 'link_rerouted', ?, ?)", me, `Spot ${i} (closed)`, at);
+    want.push(`Your link now goes to Spot ${i}`);
+  }
+  const token = await signedIn(me);
+  const { GET } = await import("../src/app/api/v1/notifications/route");
+  const titles: string[] = [];
+  let next: string | null = null;
+  for (let pages = 0; pages < 20; pages++) {
+    const qs: string = `?limit=3${next === null ? "" : `&before=${encodeURIComponent(next)}`}`;
+    const res: Response = await run(async () => GET(new Request(`http://localhost/api/v1/notifications${qs}`, { headers: { authorization: `Bearer ${token}` } })));
+    const data: { items: { title: string; tone: string }[]; next: string | null } = await res.json();
+    assert.ok(data.items.filter((n: { tone: string }) => n.tone !== "alert").length <= 3, "a page never holds more than its limit");
+    titles.push(...data.items.map((n: { title: string }) => n.title).filter((t: string) => t.startsWith("Same ") || t.startsWith("Your link now goes to Spot")));
+    next = data.next;
+    if (next === null) break;
+  }
+  assert.equal(next, null);
+  assert.deepEqual([...titles].sort(), [...want].sort(), "all ten, each once, across pages of three");
 });
 
 test("the approval alert follows the website's rule: an approver sees it, a Member doesn't", async () => {
@@ -143,6 +201,6 @@ test("the approval alert follows the website's rule: an approver sees it, a Memb
 test("the app route reads the list as the signed-in desk owner, like every app session today", async () => {
   const fs = await import("node:fs/promises");
   const src = await fs.readFile(new URL("../src/app/api/v1/notifications/route.ts", import.meta.url), "utf8");
-  assert.match(src, /const u = await appUserAgreed\(req\);[\s\S]*notificationsFor\(u\)/);
-  assert.match(src, /markBell\(u, clear === true\)/);
+  assert.match(src, /const u = await appUserAgreed\(req\);[\s\S]*notificationsFor\(u, \{ before, limit \}\)/);
+  assert.match(src, /markBell\(u\)/);
 });
