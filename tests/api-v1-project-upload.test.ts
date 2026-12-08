@@ -621,3 +621,65 @@ test("uploads at once at the shared desk limit: the refused one takes nothing, t
   const after = (await q.all<{ id: number }>("SELECT id FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a))).map((r) => r.id);
   assert.deepEqual(after.sort(), full.sort(), "the refused start left every other slot as it was");
 });
+
+test("no upload address: the start saves nothing and gives back its desk slot, and the address's own error is the answer", async () => {
+  const lib = await import("../src/lib/library");
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const a = await desk();
+  const row = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))!;
+  const web = { ...row, actor_id: a, actor_name: "N", role: "owner" } as never as Parameters<typeof lib.startLibraryUpload>[0];
+  // One earlier start keeps its row and its slot.
+  const kept = await lib.startLibraryUpload(web, { fileName: "k.wav", size: 1000, title: "Kept", artist: "", genre: "" });
+  const store = await storage();
+  const real = store.uploadTarget;
+  const boom = new Error("storage unreachable");
+  store.uploadTarget = async () => {
+    throw boom;
+  };
+  try {
+    await assert.rejects(lib.startLibraryUpload(web, { fileName: "x.wav", size: 1000, title: "X", artist: "", genre: "" }), (e: unknown) => e === boom);
+  } finally {
+    store.uploadTarget = real;
+  }
+  assert.deepEqual(await q.all("SELECT id FROM uploads WHERE receiver_id = ?", a), [{ id: kept.uploadId }], "only the earlier start's row is left");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a)), 1, "only the earlier start's slot is left");
+});
+
+test("completion slots: a finished and a held completion each spend one; no token and Terms not ticked spend none", async () => {
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const a = await desk();
+  const tok = await signedIn(a);
+
+  // Refused before anything else: nothing is spent.
+  const file = wav();
+  const s1 = await (await start(tok, "none", { fileName: "one.wav", size: file.length })).json();
+  await put(s1.uploadId, file);
+  assert.equal((await complete(null, "none", { uploadId: s1.uploadId })).status, 401);
+  const unticked = (await issueAppSession(await desk(), "test")).accessToken;
+  assert.equal((await complete(unticked, "none", { uploadId: s1.uploadId })).status, 403);
+  assert.equal((await bucketCounts(a, a)).done, 0);
+
+  // Finished: one slot.
+  assert.equal((await complete(tok, "none", { uploadId: s1.uploadId })).status, 200);
+  assert.equal((await bucketCounts(a, a)).done, 1);
+
+  // Held for the virus check: one slot.
+  const server = http.createServer((r, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(r.url === "/status" ? { worker: true, container: "stopped" } : { clean: true }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const s2 = await (await start(tok, "none", { fileName: "two.wav", size: file.length })).json();
+    await put(s2.uploadId, file);
+    assert.equal((await complete(tok, "none", { uploadId: s2.uploadId })).status, 202);
+    assert.equal((await bucketCounts(a, a)).done, 2);
+  } finally {
+    delete process.env.SCAN_URL;
+    delete process.env.SCAN_SECRET;
+    server.close();
+    server.closeAllConnections();
+  }
+});
