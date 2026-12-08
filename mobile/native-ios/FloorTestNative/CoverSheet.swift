@@ -210,7 +210,7 @@ struct CoverSheet: View {
     }
 
     private func loadArt() async {
-        guard let url = APIClient.shared.artURL(current, size: .large) else { artData = nil; return }
+        guard let url = APIClient.shared.artURL(current, size: .original) else { artData = nil; return }
         artData = try? await session.access { try await QueueArtLoader.data(from: url, token: $0) }
     }
 

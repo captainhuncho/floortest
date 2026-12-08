@@ -1877,18 +1877,24 @@ enum SearchQuery {
 /// most 1000px) as WebP, answered directly (no redirect), but only on the project and callout cover routes so far
 /// (board #411, piece 1); anywhere else an unknown size means the full route's redirect, which the app refuses.
 enum ArtSize: String {
-    case thumb, large
+    /// A small copy made at list-row size, for small spots (owner, 8 Dec: 3b).
+    case thumb
+    /// A 1080 px copy made from the uploaded picture: as sharp as the original on a tile or a page header, a fraction
+    /// of the bytes (owner, 8 Dec: option 1).
+    case large
+    /// The stored picture as uploaded, sent as it is, where it fills the screen (owner, 8 Dec: option 1).
+    case original
 
-    /// The size to send for `path`: `large` only where it is served, otherwise `thumb`.
+    /// The size to send for `path`: `large` or `original` only on the art routes that serve them, otherwise `thumb`.
     static func served(_ wanted: ArtSize, for path: String) -> ArtSize {
-        guard wanted == .large else { return .thumb }
+        guard wanted != .thumb else { return .thumb }
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        // "", "api", "v1", "projects" | "collections", <id>, "art"
+        // "", "api", "v1", "projects" | "collections" | "tracks", <id>, "art"
         guard parts.count == 6, parts[0].isEmpty, parts[1] == "api", parts[2] == "v1",
-              parts[3] == "projects" || parts[3] == "collections",
+              parts[3] == "projects" || parts[3] == "collections" || parts[3] == "tracks",
               !parts[4].isEmpty, parts[4].allSatisfy(\.isNumber), parts[5] == "art"
         else { return .thumb }
-        return .large
+        return wanted
     }
 }
 
