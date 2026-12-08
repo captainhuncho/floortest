@@ -20,8 +20,8 @@ test("a report needs a track on this desk, a known reason and a rate limit befor
   assert.match(body, /\.slice\(0, 2000\)/);
 });
 
-test("blocking in the same step is for admins and owners only", () => {
-  assert.match(src, /form\.get\("block"\) === "on" && !!sender && !sender\.blocked_at && atLeast\(u\.role, "admin"\)/);
+test("blocking in the same step is for admins and owners only, and never for a copy from your projects", () => {
+  assert.match(src, /form\.get\("block"\) === "on" && !!sender && !sender\.blocked_at && atLeast\(u\.role, "admin"\) && !\(await isProjectCopy\(u\.id, t\.id\)\)/);
   assert.match(src, /await ownedSender\(u, t\.sender_id\)/);
 });
 

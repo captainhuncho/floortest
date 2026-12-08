@@ -10,6 +10,7 @@ import { currentPerson, requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { ownedSender, ownedTrack } from "@/lib/desk";
 import { sendMail } from "@/lib/mail";
+import { isProjectCopy } from "@/lib/project-track-actions";
 import { allow } from "@/lib/ratelimit";
 import { setBlocked } from "@/lib/review";
 import { supportEmail } from "@/lib/site";
@@ -66,8 +67,9 @@ export async function reportTrack(trackId: number, _: ReportState, form: FormDat
   });
   await audit(u.id, "reported", trackLabel(t), t.id);
 
-  // Blocking follows the desk's own rule: admins and owners only, like the Block button on the sender's page.
-  const block = form.get("block") === "on" && !!sender && !sender.blocked_at && atLeast(u.role, "admin");
+  // Blocking follows the desk's own rule: admins and owners only, like the Block button on the sender's page. A copy added
+  // from Projects (board #406) has no outside sender: its sender row is the desk's own, so the box is ignored for it.
+  const block = form.get("block") === "on" && !!sender && !sender.blocked_at && atLeast(u.role, "admin") && !(await isProjectCopy(u.id, t.id));
   if (block && sender) {
     await setBlocked(u, sender, true);
     await audit(u.id, "blocked", sender.name);
