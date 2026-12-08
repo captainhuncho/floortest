@@ -181,7 +181,7 @@ struct FloorView: View {
     }
 
     private func loadCalloutArt() async {
-        guard let url = APIClient.shared.artURL(calloutCover) else { calloutArt = nil; return }
+        guard let url = APIClient.shared.artURL(calloutCover, size: .large) else { calloutArt = nil; return }
         guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
               !Task.isCancelled
         else { return }
