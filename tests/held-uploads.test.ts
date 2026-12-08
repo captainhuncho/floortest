@@ -370,6 +370,37 @@ test("hold expiry: a budget hold still runs out after a day; a scanner hold and 
   assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'g3'"), "a hold from before held_reason counts as a scanner hold");
 });
 
+test("hold expiry: the 30-day backstop refuses a scanner hold at 31 days and keeps one at 29", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { HELD_SCANNER_MAX } = await import("../src/lib/intake");
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const store = await storage();
+  await q.run("DELETE FROM uploads");
+  const t = Date.now();
+  const DAY = 24 * 3_600_000;
+  assert.equal(HELD_SCANNER_MAX, 30 * DAY);
+  const uid = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES ('k@x.io','h','Kai','kai','pro','UTC',?,?) RETURNING id", t, t))!.id;
+  const held = async (id: string, heldAt: number) => {
+    const key = `audio/${uid}/${id}.wav`;
+    await store.put(key, wav(), "audio/wav");
+    const meta = { name: "S", email: `${id}@sender.io`, title: id, artist: "A", message: "", releaseStatus: "unsigned", aiUse: "none", mixStatus: "mastered", genre: "House", originalName: "t.wav", emailConfirmed: true };
+    await q.run(
+      "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason) VALUES (?,?,?,?,?,?,?,?,?,'scanner')",
+      id, uid, key, ".wav", 4, JSON.stringify(meta), "x", heldAt, heldAt,
+    );
+    return key;
+  };
+  await held("k29", t - 29 * DAY);
+  const oldKey = await held("k31", t - 31 * DAY);
+  const out = await scanHeldUploads(t, { until: Date.now() });
+  assert.equal(out.gaveUp, 1);
+  assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'k29'"), "29 days: still held");
+  assert.equal(await q.get("SELECT 1 FROM uploads WHERE id = 'k31'"), undefined, "31 days: refused");
+  assert.equal(await store.head(oldKey), null, "its stored file is deleted");
+  assert.match((await q.get<{ subject: string }>("SELECT subject FROM outbox WHERE to_email = 'k31@sender.io' ORDER BY id DESC LIMIT 1"))?.subject ?? "", /wasn't sent: k31/);
+});
+
 test("holdUpload: leaving a scanner hold for a budget hold starts the day again; a scanner hold keeps its first time", async () => {
   const { q } = await import("../src/lib/db");
   const { holdUpload } = await import("../src/lib/intake");

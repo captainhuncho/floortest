@@ -57,10 +57,18 @@ export class UploadHeld extends Error {
  * A row held before held_reason existed (null) counts as a scanner hold.
  */
 export const HELD_TTL = 24 * HOUR;
-/** SQL: a held upload past HELD_TTL (bind `now - HELD_TTL`) that runs out; never a scanner hold. */
-export const HELD_EXPIRED = "held_at < ? AND COALESCE(held_reason, 'scanner') <> 'scanner'";
-/** SQL: a held upload that hasn't run out (bind `now - HELD_TTL`). The exact opposite of HELD_EXPIRED. */
-export const HELD_LIVE = "held_at IS NOT NULL AND (held_at >= ? OR COALESCE(held_reason, 'scanner') = 'scanner')";
+/**
+ * The backstop for a scanner hold (owner, 8 Dec): one still sealed this long after its hold started is refused and its
+ * file deleted, like any other hold that runs out.
+ */
+export const HELD_SCANNER_MAX = 30 * DAY;
+const HELD_RUNS_OUT = "(held_at < ? AND COALESCE(held_reason, 'scanner') <> 'scanner') OR held_at < ?";
+/** SQL: a held upload that has run out. Bind heldCutoffs(now): past HELD_TTL (not a scanner hold), or HELD_SCANNER_MAX. */
+export const HELD_EXPIRED = `held_at IS NOT NULL AND (${HELD_RUNS_OUT})`;
+/** SQL: a held upload that hasn't run out, with the same binds. The exact opposite of HELD_EXPIRED. */
+export const HELD_LIVE = `held_at IS NOT NULL AND NOT (${HELD_RUNS_OUT})`;
+/** The binds for HELD_EXPIRED and HELD_LIVE, in order. */
+export const heldCutoffs = (t: number) => [t - HELD_TTL, t - HELD_SCANNER_MAX] as const;
 
 /**
  * Marks an upload held, with why. HELD_TTL counts from the first hold; an upload leaving a scanner hold (the scanner is
@@ -322,11 +330,11 @@ export async function claimUpload<T>(uploadId: string, receiverId: number, cols 
     uploadId,
     receiverId,
     t - UPLOAD_TTL,
-    t - HELD_TTL,
+    ...heldCutoffs(t),
     t - CLAIM_MS,
   );
   if (up) return up;
-  if (await q.get(`SELECT 1 FROM uploads WHERE id = ? AND receiver_id = ? AND (created_at > ? OR (${HELD_LIVE}))`, uploadId, receiverId, t - UPLOAD_TTL, t - HELD_TTL))
+  if (await q.get(`SELECT 1 FROM uploads WHERE id = ? AND receiver_id = ? AND (created_at > ? OR (${HELD_LIVE}))`, uploadId, receiverId, t - UPLOAD_TTL, ...heldCutoffs(t)))
     throw new IntakeError(BEING_SAVED, 409);
   throw new IntakeError("This upload took too long and expired, so nothing was sent. Send the track again.", 410);
 }
