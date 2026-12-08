@@ -346,6 +346,24 @@ test("blank-drawing letters and symbol look-alikes can't sneak the reserved name
     assert.equal(isReservedSenderName(name), true, name);
   }
   for (const name of ["Ama $ Kofi", "DJ K!d", "Projects + friends", "From your ears to mine"]) assert.equal(isReservedSenderName(name), false, name);
+  // One letter swapped for another plain letter, with the other 15 right.
+  for (const name of ["From your proiects", "From your prolects", "From your pro|ects", "From your pro!ects", "From yovr projects"]) {
+    assert.equal(isReservedSenderName(name), true, name);
+  }
+  assert.equal(isReservedSenderName("From your project"), false, "15 letters, no swap");
+});
+
+test("bidi controls never reach a sender's stored name", async () => {
+  const { q } = await import("../src/lib/db");
+  const { readSubmission } = await import("../src/lib/submission");
+  const a = await desk();
+  const receiver = (await q.get<never>("SELECT * FROM users WHERE id = ?", a))!;
+  const body = { fileName: "t.mp3", title: "T", genre: "House", mix_status: "mastered", release_status: "unsigned", email: "y@example.test", sender_instagram: "@ama", artist: "Ama", ai_use: "none", size: 1000 };
+  for (const name of ["\u202eStcejorp ruoy morF", "Ama\u2066 Kofi\u2069", "\u200fAma\u200e", "\u061cAma\u202a\u202b\u202c\u202d"]) {
+    const read = await readSubmission({ ...body, name }, receiver, null);
+    assert.ok("meta" in read, JSON.stringify(read));
+    assert.ok(!/[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/u.test(read.meta.name), JSON.stringify(read.meta.name));
+  }
 });
 
 test("a copy that doesn't match its source's fingerprint is refused and its file goes", async () => {

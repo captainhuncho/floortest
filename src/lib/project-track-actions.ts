@@ -59,7 +59,7 @@ export async function addProjectTrack(desk: User, libraryTrackId: number, to: Ad
   await store.copy(t.file_key, key, t.mime);
   // Held for a check while it was being copied: the copy goes too, so it can't come out as a clean file.
   if (await quarantined(t.file_key)) {
-    await queueDeletion(q, [key], "project track held during copy", now());
+    await queueDeletion(q, [key], "project track held during copy", now()).catch((d) => console.error("[project-track-actions] queueing the copy for deletion failed", d));
     return { ok: false, error: "That track is held for a check and can't be added right now.", status: 409 };
   }
   // The copy must be the same file the source was fingerprinted as, or a changed source would come out as a clean copy.
@@ -67,7 +67,7 @@ export async function addProjectTrack(desk: User, libraryTrackId: number, to: Ad
   if (source) {
     const copied = await digestStored(store, key).catch(() => null);
     if (copied?.sha256 !== source.sha256) {
-      await queueDeletion(q, [key], "project track copy didn't match", now());
+      await queueDeletion(q, [key], "project track copy didn't match", now()).catch((d) => console.error("[project-track-actions] queueing the copy for deletion failed", d));
       return { ok: false, error: "That track is held for a check and can't be added right now.", status: 409 };
     }
   }

@@ -19,6 +19,8 @@ const LOOK_ALIKES: Record<string, string> = {
 };
 
 const RESERVED = "fromyourprojects";
+/** Bidi controls (embeddings, overrides, isolates, marks): a name can't reorder how its own letters are drawn. */
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/gu;
 /** Of the label's 16 letters, at least this many must be plain a–z for a match; the rest may be any other letter. */
 const RESERVED_EXACT = 10;
 
@@ -45,17 +47,23 @@ export function isReservedSenderName(name: string): boolean {
   return [asSeparators, asLetters].some((s) => readsAsReserved(s.replace(/rn/g, "m").replace(/[^a-z?]/gu, "?")));
 }
 
-/** Whether any 16-letter stretch matches the label, letter for letter, with at least RESERVED_EXACT plain matches. */
+/**
+ * Whether any 16-letter stretch matches the label: letter for letter with at least RESERVED_EXACT plain matches, or
+ * with all but one letter matching and that one a different plain letter ("proiects", "yovr").
+ */
 function readsAsReserved(letters: string): boolean {
   for (let i = 0; i + RESERVED.length <= letters.length; i++) {
     let exact = 0;
-    let fits = true;
-    for (let j = 0; j < RESERVED.length && fits; j++) {
+    let wrong = 0;
+    let slots = 0;
+    for (let j = 0; j < RESERVED.length; j++) {
       const c = letters[i + j];
       if (c === RESERVED[j]) exact++;
-      else if (c !== "?") fits = false;
+      else if (c === "?") slots++;
+      else wrong++;
     }
-    if (fits && exact >= RESERVED_EXACT) return true;
+    if (wrong === 0 && exact >= RESERVED_EXACT) return true;
+    if (wrong === 1 && slots === 0) return true;
   }
   return false;
 }
@@ -92,7 +100,8 @@ export async function readSubmission(
   if (account && account.id === receiver.id) return bad("That's your own link. Share it with others to receive music.");
   // Sending as an account files the track under that email's sender history, so the account must have proved the email.
   if (account && !account.email_verified_at) return bad("Confirm your email before sending from your account. Check your inbox for the link.", 403);
-  const name = account ? account.name : str("name", 100);
+  // Bidi controls never reach the stored name: "\u202eStcejorp ruoy morF" would draw as a label it isn't.
+  const name = (account ? account.name : str("name", 100)).replace(BIDI_CONTROLS, "").trim();
   const email = account ? account.email.toLowerCase() : normalEmail(str("email", 200));
   const title = str("title", 200);
   const genre = cleanGenre(String(body.genre ?? ""));
