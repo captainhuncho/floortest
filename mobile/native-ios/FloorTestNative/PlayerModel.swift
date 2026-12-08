@@ -135,10 +135,10 @@ enum PlayerRules {
     }
 }
 
-/// When the mini player shows (spec 5.4). Decision 6 lives here: 6A hides it on the Queue tab while the loaded track
-/// is the Queue's top card, since that card already plays and pauses it.
+/// When the mini player shows (spec 5.4). Decision 6 lives here: 6A hid it on the Queue tab while the loaded track was
+/// the Queue's top card. Owner, 8 Dec: show it there too, so progress lives in the mini player and the card keeps one size.
 enum MiniPlayerRules {
-    static let hideOnQueueTopCard = true
+    static let hideOnQueueTopCard = false
 
     struct Context: Equatable {
         var trackID: Int?

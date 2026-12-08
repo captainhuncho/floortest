@@ -77,6 +77,23 @@ enum QueueCover {
         guard matches.count == 1 else { return nil }
         return matches[0].covers?.first
     }
+
+    /// Covers to have ready, in order: the next `ahead` tracks' covers, then the callout covers used further down the
+    /// queue (at most `calloutLimit`). Each path appears once, so one callout cover is fetched once for all its tracks.
+    static func prefetchPaths(_ tracks: [FloorTrack], callouts: [CollectionSummary], ahead: Int, calloutLimit: Int) -> [String] {
+        var paths: [String] = []
+        for track in tracks.prefix(ahead) {
+            if let path = path(for: track, callouts: callouts), !paths.contains(path) { paths.append(path) }
+        }
+        var calloutCovers = 0
+        for track in tracks.dropFirst(ahead) where calloutCovers < calloutLimit && (track.art ?? "").isEmpty {
+            if let path = path(for: track, callouts: callouts), !paths.contains(path) {
+                paths.append(path)
+                calloutCovers += 1
+            }
+        }
+        return paths
+    }
 }
 
 /// The tracks waiting on Queue, plus the one decision that waits for Undo before it goes to the server.
@@ -148,13 +165,6 @@ struct QueueDeck: Equatable {
     }
 
     /// A tapped Up next row moves to the top to play; it is no longer put off.
-    mutating func bringToTop(_ id: Int) {
-        guard let index = tracks.firstIndex(where: { $0.id == id }), index > 0 else { return }
-        let track = tracks.remove(at: index)
-        tracks.insert(track, at: 0)
-        laterIDs.remove(id)
-    }
-
     /// A fresh list from the server, without the track whose decision is still held. Later tracks stay at the end.
     mutating func replace(with fresh: [FloorTrack]) {
         let held = pending.flatMap { $0.needsSending ? $0.track.id : nil }
@@ -167,10 +177,12 @@ struct QueueDeck: Equatable {
 /// Queue's sizes without the screen (floor-queue-spec.md, Queue).
 enum QueueLayout {
     static let artMax: Double = 440
-    static let artHeightShare: Double = 0.58
+    /// 0.38 of the full height including the bottom bars (was 0.58 of the height above them): a little smaller, so
+    /// the pinned card and the mini player leave room for Up next, and the same size with or without the mini player (owner, 8 Dec).
+    static let artHeightShare: Double = 0.38
     static let artAccessibilityMax: Double = 240
 
-    /// The square artwork's side: min(card width, 440, 0.58 × container height); 240 at most at accessibility sizes.
+    /// The square artwork's side: min(card width, 440, 0.38 × container height); 240 at most at accessibility sizes.
     static func artSide(cardWidth: Double, containerHeight: Double, accessibilitySize: Bool) -> Double {
         let side = max(0, min(cardWidth, artMax, artHeightShare * containerHeight))
         return accessibilitySize ? min(side, artAccessibilityMax) : side
