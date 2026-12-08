@@ -403,7 +403,8 @@ export async function openLink(req: Request, ip: string) {
 }
 
 /** POST {secret, n}: counts a play (up to the daily pause) and hands out addresses for track n. */
-export async function playLink(req: Request, ip: string) {
+/** The link and track a recipient's POST {secret, n} names, after the same checks for every listen step; else the answer. */
+async function listenTarget(req: Request, ip: string): Promise<{ link: LinkRow; track: LiveTrack; ipk: string } | Response> {
   if (await closed()) return notAvailable();
   const ipk = ipTag(ip);
   if (!(await allow("listen_post_ip", ipk, ...LIMITS.postIp)) || !(await allow("listen_issue", ipk, ...LIMITS.issue))) return tooMany();
@@ -419,9 +420,42 @@ export async function playLink(req: Request, ip: string) {
     return notAvailable();
   }
   if (state === "expired") return expiredAnswer();
-  const link = l!;
-  const track = (await liveTracks(link)).find((tr) => Number(tr.n) === b?.n);
+  const track = (await liveTracks(l!)).find((tr) => Number(tr.n) === b?.n);
   if (!track) return notAvailable();
+  return { link: l!, track, ipk };
+}
+
+/** Seconds of a start a recipient must hear before it counts as a play (owner, 8 Dec: "projects after 10 seconds"). */
+export const HEARD_SECONDS = 10;
+
+/**
+ * POST {secret, n}: the track's audio (and download) address. Starting a track no longer counts: the page reports a
+ * play once HEARD_SECONDS of that start have been heard (heardLink). A link paused for the day plays nothing.
+ */
+export async function playLink(req: Request, ip: string) {
+  const target = await listenTarget(req, ip);
+  if (target instanceof Response) return target;
+  const { link, track } = target;
+  const t = now();
+  if (link.plays_day === utcDay(t) && Number(link.plays_today) >= DAILY_PLAYS) return pausedAnswer();
+  const exp = mediaExp(track.duration, t);
+  return answer({
+    audio: `/api/listen/a/${mediaAddress("a", link.id, track.id, exp)}`,
+    download: link.allow_download ? `/api/listen/d/${mediaAddress("d", link.id, track.id, exp)}` : null,
+  });
+}
+
+/**
+ * POST {secret, n}: the recipient has heard HEARD_SECONDS of a start of this track, so it's one play (owner, 8 Dec:
+ * every start that reaches it is its own play). Counted on the link, within its daily cap, and logged for the owner's
+ * bell with only a keyed hash of the address, kept PLAY_LOG_DAYS.
+ */
+export async function heardLink(req: Request, ip: string, viewer: number[] = []) {
+  const target = await listenTarget(req, ip);
+  if (target instanceof Response) return target;
+  const { link, track, ipk } = target;
+  // The maker's own listening never counts (owner, 8 Dec): no play, no log row, no bell. Same answer, nothing stored.
+  if (viewer.includes(Number(link.user_id))) return answer({ ok: true });
   const t = now();
   const day = utcDay(t);
   const counted = await q.get(
@@ -432,11 +466,24 @@ export async function playLink(req: Request, ip: string) {
   );
   if (!counted) return pausedAnswer();
   await q.run("INSERT INTO music_link_plays (link_id, track_id, ip_hash, at) VALUES (?,?,?,?)", link.id, track.id, ipk, t);
-  const exp = mediaExp(track.duration, t);
-  return answer({
-    audio: `/api/listen/a/${mediaAddress("a", link.id, track.id, exp)}`,
-    download: link.allow_download ? `/api/listen/d/${mediaAddress("d", link.id, track.id, exp)}` : null,
-  });
+  return answer({ ok: true });
+}
+
+/**
+ * The owner's bell: plays on their own listen links, newest first after the bell's cursor (`older`: SQL from
+ * bell-cursor.ts with fixed column names and bound values). Listeners are anonymous, so each row is "Someone".
+ * Rows last as long as the play log (PLAY_LOG_DAYS); nothing shows while the feature is off.
+ */
+export async function musicLinkPlaysFor(ownerId: number, [older, olderArgs]: [string, number[]], limit: number) {
+  if (await closed()) return [];
+  return q.all<{ id: number; at: number; title: string | null; kind: LinkKind; item_id: number }>(
+    `SELECT p.id, p.at, t.title, l.kind, l.item_id
+     FROM music_link_plays p JOIN music_links l ON l.id = p.link_id LEFT JOIN library_tracks t ON t.id = p.track_id AND t.user_id = l.user_id
+     WHERE l.user_id = ? AND ${older} ORDER BY p.at DESC, p.id DESC LIMIT ?`,
+    ownerId,
+    ...olderArgs,
+    limit,
+  );
 }
 
 /** A download name with nothing that could break the header: letters kept, separators and quotes dropped. */
