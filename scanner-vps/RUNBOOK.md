@@ -30,7 +30,10 @@ are placeholders (`scan.example.com`, `<server>`).
   detection is "infected".
   - **Engine down** (clamd or YARA-X unreachable, down, timing out or failing to run): 503
     `{ "error": "Scanner unavailable", "reason": "…" }`. The app waits, asks again, then holds the upload as "scanner
-    down" without using up any of its tries, so a long outage never ends in a refused upload. The whole service or
+    down" without using up any of its tries, and a scanner hold never runs out (owner, 8 Dec: uploads are never refused because the
+    scanner is unavailable), so a long outage never ends in a refused upload: held uploads wait, sealed, and the batch
+    rescans them every 15 minutes until one passes. The over-an-hour held alert (`/api/health` 503, admin email) is how
+    an outage is noticed. The whole service or
     server being down looks the same to the app (Caddy's own 502 with no JSON, or no answer).
   - **This file can't be checked** (it can't be read from the bucket, or clamd itself answers an error for this file):
     502 `{ "error": "Scan failed", "reason": "…" }`, exactly as the Cloudflare scanner answers. The app holds it and

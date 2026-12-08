@@ -1,7 +1,7 @@
 import "server-only";
 import { discardFiles } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
-import { BEING_SAVED, completeUpload, HELD_TTL, IntakeError, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
+import { BEING_SAVED, completeUpload, HELD_EXPIRED, HELD_TTL, IntakeError, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
 import { recordIncident, recordIncidentOnce } from "./incidents";
 import { APP_URL, sendMailLater } from "./mail";
 import { SCAN_REFUSED, wakeScanner } from "./scan";
@@ -19,10 +19,11 @@ import { receiptToken, receiptUrl } from "./receipt-token";
  *   clean             the track is made and the sender's "Delivered" email goes out (their receipt)
  *   flagged           the file is discarded; the sender is emailed that it couldn't be accepted
  *   refused           anything else that stops it (the desk closed or filled up meanwhile): discarded, sender emailed why
- *   still no scanner  stays held; the rest of the batch waits for the next run instead of each waiting 150 s
+ *   still no scanner  stays held, however long the scanner is down (owner, 8 Dec: an upload is never refused because
+ *                     the scanner is unavailable); the rest of the batch waits for the next run instead of each waiting
  *   can't be checked  the scanner is up but fails on this file: tried again next run, refused after HELD_MAX_TRIES
  *   budget spent      (src/lib/scan-budget.ts) stays held for the next day's budget; the scanner isn't woken for it
- *   held a day        (HELD_TTL) the sender is told it wasn't sent, and the file is deleted
+ *   held a day        (HELD_TTL, every reason but "scanner") the sender is told it wasn't sent, and the file is deleted
  *
  * Nothing unscanned ever becomes a track: completeUpload runs the full check again, scan included.
  */
@@ -72,8 +73,9 @@ async function drop(up: Held, reason: string) {
 export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BUDGET_MS } = {}) {
   const out = { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 };
 
-  // Held for a day: the scanner never came back. Tell the sender and let the file go.
-  const expired = await q.all<Held>("SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE held_at < ? LIMIT ?", at - HELD_TTL, HELD_BATCH);
+  // Held for a day for a reason other than the scanner being unavailable (a spent budget, a file it couldn't check):
+  // tell the sender and let the file go. A scanner hold never runs out; it's rescanned below every run.
+  const expired = await q.all<Held>(`SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE ${HELD_EXPIRED} LIMIT ?`, at - HELD_TTL, HELD_BATCH);
   for (const up of expired) {
     const receiver = await q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, up.receiver_id);
     const d = receiver ? await describe(up, receiver) : null;

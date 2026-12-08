@@ -7,7 +7,7 @@ import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
 import { quarantined } from "./file-digests";
 import { alertIfFull } from "./notify";
-import { claimUpload, HELD_MAX_TRIES, IntakeError, pointAtSealed, releaseUpload, UploadHeld, UPLOAD_TTL, type Analysis } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdReason, holdUpload, IntakeError, pointAtSealed, releaseUpload, UploadHeld, UPLOAD_TTL, type Analysis } from "./intake";
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
@@ -293,16 +293,10 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
       await recordIncident("upload_failed", "The virus check kept failing on one Projects upload; it was refused", `${scan.error} · account #${desk.id}`, "library upload");
       throw new IntakeError(SCAN_FAILED, 400);
     }
-    await q.run(
-      "UPDATE uploads SET held_at = COALESCE(held_at, ?), held_analysis = ?, held_tries = held_tries + ?, claimed_at = NULL WHERE id = ?",
-      now(),
-      JSON.stringify(analysis),
-      scan.file ? 1 : 0,
-      up.id,
-    );
-    if (charge && !charge.ok) throw new UploadHeld(charge.scope === "all" ? "budget_all" : "budget");
-    if (!asleep) await recordIncident("upload_failed", "Virus check unavailable; a Projects upload is held for the next batch", scan.error, "library upload");
-    throw new UploadHeld(scan.file ? "file" : "scanner");
+    const reason = holdReason(charge, scan.file);
+    await holdUpload(up.id, reason, analysis);
+    if (reason !== "budget" && reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a Projects upload is held for the next batch", scan.error, "library upload");
+    throw new UploadHeld(reason);
   }
   // The row and the upload's removal in one step: the abandoned-upload clean-up never deletes a file a row points at.
   return q.tx(async (db) => {

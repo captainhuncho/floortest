@@ -2,7 +2,7 @@ import "server-only";
 import { discardFiles } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import crypto from "node:crypto";
-import { claimUpload, HELD_MAX_TRIES, IntakeError, pointAtSealed, releaseUpload, UploadHeld } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdReason, holdUpload, IntakeError, pointAtSealed, releaseUpload, UploadHeld } from "./intake";
 import { now, q, type Sender, type Track, type User } from "./db";
 import { APP_URL, sendMail, sendMailLater } from "./mail";
 import { MAX_UPLOAD_BYTES } from "./plans";
@@ -230,15 +230,10 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
       throw new IntakeError(SCAN_FAILED, 400);
     }
     // Held, not refused: the sealed stem stays with its upload and is attached only after the batch's check passes.
-    await q.run(
-      "UPDATE uploads SET held_at = COALESCE(held_at, ?), held_tries = held_tries + ?, claimed_at = NULL WHERE id = ?",
-      now(),
-      scan.file ? 1 : 0,
-      up.id,
-    );
-    if (charge && !charge.ok) throw new UploadHeld(charge.scope === "all" ? "budget_all" : "budget");
-    if (!asleep) await recordIncident("upload_failed", "Virus check unavailable; a stem upload is held for the next batch", scan.error, "stem upload");
-    throw new UploadHeld(scan.file ? "file" : "scanner");
+    const reason = holdReason(charge, scan.file);
+    await holdUpload(up.id, reason);
+    if (reason !== "budget" && reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a stem upload is held for the next batch", scan.error, "stem upload");
+    throw new UploadHeld(reason);
   }
   const name = meta.name || "Stem";
   // Counted and added in one statement, so the cap holds however many finish at once.

@@ -139,14 +139,21 @@ test("hold and scan: an asleep scanner holds the upload without waking; the batc
     assert.equal((await q.get<{ held_tries: number }>("SELECT held_tries FROM uploads WHERE id = 'c1'"))?.held_tries, 0);
     assert.equal((await tracks()).length, 2, "still nothing unscanned on the desk");
 
-    // 5. Held for a day: the sender is told to send again, and the file is deleted; the younger one waits on.
-    await q.run("UPDATE uploads SET held_at = ? WHERE id = 'c1'", Date.now() - HELD_TTL - 1);
+    // 5. Held over a day because the scanner is down (owner, 8 Dec): never expired, never deleted, the sender isn't told
+    // it failed; it's rescanned every run and delivered once the scanner is back.
+    assert.equal((await q.get<{ held_reason: string }>("SELECT held_reason FROM uploads WHERE id = 'c1'"))?.held_reason, "scanner");
+    await q.run("UPDATE uploads SET held_at = ?, claimed_at = NULL WHERE id = 'c1'", Date.now() - 3 * HELD_TTL);
     const sealedC1 = await keyOf("c1");
-    assert.equal((await scanHeldUploads()).gaveUp, 1);
-    assert.equal(await q.get("SELECT 1 FROM uploads WHERE id = 'c1'"), undefined);
-    assert.equal(await store.head(sealedC1), null, "its file is deleted");
-    assert.match((await mailTo("c1@sender.io"))?.subject ?? "", /wasn't sent: Waiting One/);
-    assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'c2'"), "the younger one is still held");
+    assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 2 });
+    assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'c1' AND held_at IS NOT NULL"), "still held after three days");
+    assert.ok(await store.head(sealedC1), "its sealed file is kept");
+    assert.equal(await mailTo("c1@sender.io"), undefined, "the sender isn't told it wasn't sent");
+    assert.equal((await tracks()).length, 2, "still nothing unscanned on the desk");
+    process.env.SCAN_DEADLINE_MS = "10000";
+    fake.state.answer = "clean";
+    await q.run("UPDATE uploads SET claimed_at = NULL");
+    assert.deepEqual(await scanHeldUploads(), { delivered: 2, refused: 0, gaveUp: 0, waiting: 0 });
+    assert.deepEqual((await tracks()).map((r) => r.title).slice(2).sort(), ["Waiting One", "Waiting Two"]);
   } finally {
     fake.close();
     delete process.env.SCAN_URL;
@@ -314,6 +321,7 @@ test("hold and scan: a file the running scanner can't check doesn't hold up the 
     assert.deepEqual(await scanHeldUploads(), { delivered: 1, refused: 0, gaveUp: 0, waiting: 1 });
     assert.deepEqual(await titles(), ["f2"]);
     assert.equal(await tries("f1"), 1);
+    assert.equal((await q.get<{ held_reason: string }>("SELECT held_reason FROM uploads WHERE id = 'f1'"))?.held_reason, "file");
     // 2. Next runs: a second try, then the third gives up on it: file deleted, sender told, never on the desk.
     await q.run("UPDATE uploads SET claimed_at = NULL");
     assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 1 });
@@ -327,4 +335,57 @@ test("hold and scan: a file the running scanner can't check doesn't hold up the 
     fake.close();
     delete process.env.SCAN_URL;
   }
+});
+
+test("hold expiry: a budget hold still runs out after a day; a scanner hold and an older hold without a reason don't", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { HELD_TTL } = await import("../src/lib/intake");
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const store = await storage();
+  await q.run("DELETE FROM uploads");
+  const t = Date.now();
+  const uid = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES ('g@x.io','h','Gus','gus','pro','UTC',?,?) RETURNING id", t, t))!.id;
+  const old = t - HELD_TTL - 60_000;
+  const held = async (id: string, reason: string | null) => {
+    const key = `audio/${uid}/${id}.wav`;
+    await store.put(key, wav(), "audio/wav");
+    const meta = { name: "S", email: `${id}@sender.io`, title: id, artist: "A", message: "", releaseStatus: "unsigned", aiUse: "none", mixStatus: "mastered", genre: "House", originalName: "t.wav", emailConfirmed: true };
+    await q.run(
+      "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      id, uid, key, ".wav", 4, JSON.stringify(meta), "x", old, old, reason,
+    );
+    return key;
+  };
+  const budgetKey = await held("g1", "budget");
+  await held("g2", "scanner");
+  await held("g3", null);
+  // `until` already passed: only the expiry pass runs, nothing is scanned.
+  const out = await scanHeldUploads(t, { until: Date.now() });
+  assert.equal(out.gaveUp, 1);
+  assert.equal(await q.get("SELECT 1 FROM uploads WHERE id = 'g1'"), undefined, "the budget hold ran out as before");
+  assert.equal(await store.head(budgetKey), null, "its file is deleted");
+  assert.match((await q.get<{ subject: string }>("SELECT subject FROM outbox WHERE to_email = 'g1@sender.io' ORDER BY id DESC LIMIT 1"))?.subject ?? "", /wasn't sent: g1/);
+  assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'g2'"), "a scanner hold never runs out");
+  assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'g3'"), "a hold from before held_reason counts as a scanner hold");
+});
+
+test("holdUpload: leaving a scanner hold for a budget hold starts the day again; a scanner hold keeps its first time", async () => {
+  const { q } = await import("../src/lib/db");
+  const { holdUpload } = await import("../src/lib/intake");
+  await q.run("DELETE FROM uploads");
+  const t = Date.now();
+  const uid = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES ('h@x.io','h','Hal','hal','pro','UTC',?,?) RETURNING id", t, t))!.id;
+  const first = t - 5 * 24 * 3_600_000;
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason) VALUES ('h1', ?, 'k', '.wav', 4, '{}', 'x', ?, ?, 'scanner')", uid, first, first);
+  const row = () => q.get<{ held_at: number; held_reason: string; held_tries: number }>("SELECT held_at, held_reason, held_tries FROM uploads WHERE id = 'h1'");
+  await holdUpload("h1", "scanner");
+  assert.equal(Number((await row())!.held_at), first, "still down: the first hold time is kept");
+  await holdUpload("h1", "budget");
+  const r = (await row())!;
+  assert.equal(r.held_reason, "budget");
+  assert.ok(Number(r.held_at) >= t, "the budget's day starts now, not five days ago");
+  assert.equal(r.held_tries, 0, "only a file the scanner failed on counts a try");
+  await holdUpload("h1", "budget");
+  assert.equal(Number((await row())!.held_at), Number(r.held_at), "a budget hold keeps its own start");
 });
