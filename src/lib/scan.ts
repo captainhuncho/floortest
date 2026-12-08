@@ -24,9 +24,12 @@ export type ScanResult =
   | { verdict: "clean" | "off" }
   | { verdict: "infected"; signature: string }
   // `file`: the scanner works but this file can't be checked (missing from storage, or a key it refuses).
-  // `answered`: the scanner answered for this file but gave no verdict (a 5xx, an unexpected 400, a body without one).
-  // Neither is set when it never answered at all (asleep, unreachable, timed out, still waking at the deadline).
-  | { verdict: "unavailable"; error: string; file?: true; answered?: true };
+  // `answered`: the scanner answered for this file but gave no verdict (a 5xx, a 400, a body without one): a held upload
+  // is backed off (uploads.held_misses), never counted against.
+  // `stop`: with `answered`, the scanner itself is failing (a 502 "Scan failed" that isn't a missing file: its bucket
+  // keys, clamd): the held-uploads batch stops for this run rather than asking about every file.
+  // None is set when it never answered at all (asleep, unreachable, timed out, still waking at the deadline).
+  | { verdict: "unavailable"; error: string; file?: true; answered?: true; stop?: true };
 
 /** The "Scan failed" reasons that mean the file itself is missing from storage (the scanner works; this file can't be read). */
 const FILE_MISSING = new Set(["NoSuchKey", "NotFound"]);
@@ -90,12 +93,13 @@ export async function scanStored(key: string, timing: ScanTiming = {}): Promise<
     // The container answered that the scan failed: asking again won't change that, so it's answered at once rather than
     // waited on like a wake-up. Only a missing file (NoSuchKey, NotFound) is this file's fault and counts a try. Every
     // other reason (AccessDenied from bad or rotated bucket keys, clamd down, a socket error, none given) is the scanner
-    // failing: a scanner hold, refunded, no try counted, so a scanner-side outage never refuses a good upload.
+    // failing: a scanner hold, refunded, no try counted, so a scanner-side outage never refuses a good upload. It backs
+    // that upload off and stops the batch's run, so a fault with one odd file can't stop every run.
     if (r.status === 502 && r.headers.get("content-type")?.includes("application/json")) {
       const body = (await r.json().catch(() => ({}))) as { error?: string; reason?: string };
       if (body.error === "Scan failed") {
         const reason = String(body.reason ?? "unknown").slice(0, 60);
-        return FILE_MISSING.has(reason) ? { verdict: "unavailable", error: `scan failed: ${reason}`, file: true } : { verdict: "unavailable", error: `scan failed: ${reason}` };
+        return FILE_MISSING.has(reason) ? { verdict: "unavailable", error: `scan failed: ${reason}`, file: true } : { verdict: "unavailable", error: `scan failed: ${reason}`, answered: true, stop: true };
       }
       last = "scanner answered 502";
       await pause(attempt);
@@ -108,16 +112,17 @@ export async function scanStored(key: string, timing: ScanTiming = {}): Promise<
       await pause(attempt);
       continue;
     }
-    // 400 "Bad key": the scanner won't read this key. Asking again gives the same answer, so it counts as this file
-    // failing: a held upload uses up its tries instead of waking the scanner every batch forever. Only that exact answer
-    // counts (a used-up try can end in the file being deleted); any other 400 stays a plain "unavailable".
+    // 400 "Bad key": the scanner won't read this key. Both scanners list the folders they read, so this is the scanner's
+    // list being behind the app (a new folder shipped before a scanner redeploy, or a scanner rollback), not a bad file:
+    // never counted against the upload. Like any answer without a verdict it's held, refunded and backed off
+    // (held_misses), so it doesn't wake the scanner every batch; the 30-day limit bounds the wait. The admins are told.
     if (r.status === 400) {
       const body = (await r.json().catch(() => ({}))) as { error?: string };
       if (body.error === "Bad key") {
         // Should never happen: the app stored a file in a folder the scanner won't read, so every upload there is stuck.
         const folder = `${key.split("/")[0].slice(0, 40)}/`;
         await recordIncidentOnce("scanner_bad_key", 6 * 60 * 60_000, "upload_failed", "The virus scanner refuses a storage folder: uploads stored there can't be checked", `folder ${folder}`, "virus check", { folder });
-        return { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true };
+        return { verdict: "unavailable", error: "scanner answered 400 Bad key", answered: true };
       }
       return { verdict: "unavailable", error: "scanner answered 400", answered: true };
     }

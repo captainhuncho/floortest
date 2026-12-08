@@ -241,7 +241,7 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
     // Any other reason is the scanner failing (its bucket keys, clamd, a socket): never counted against the file.
     for (const other of ["AccessDenied", "Error", "ECONNREFUSED", undefined]) {
       reason = other;
-      assert.deepEqual(await scanStored("audio/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: `scan failed: ${other ?? "unknown"}` }, String(other));
+      assert.deepEqual(await scanStored("audio/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: `scan failed: ${other ?? "unknown"}`, answered: true, stop: true }, String(other));
     }
   } finally {
     server.close();
@@ -250,10 +250,9 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
   }
 });
 
-test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once; any other 400 does not", async () => {
-  // Safety P2, 7 Dec: Projects files were refused with 400 "Bad key"; without `file` the held upload never used up its
-  // tries, so every batch woke the scanner for it again and spent the sender's daily budget. A used-up try can end in
-  // the file being deleted, so only that exact answer counts.
+test("a 400 \"Bad key\" from the scanner is the scanner's fault, never the file's: asked once, one incident", async () => {
+  // Safety, 8 Dec: "Bad key" means the scanner's folder list is behind the app. Counting it against the file could end
+  // in refusing a good upload, so it is an answer without a verdict: refunded, backed off by the batch, never a try.
   let asks = 0;
   let answer: unknown = { error: "Bad key" };
   const server = http.createServer((req, res) => {
@@ -268,7 +267,7 @@ test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once
   process.env.SCAN_SECRET = "s".repeat(40);
   try {
     const r = await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] });
-    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true });
+    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400 Bad key", answered: true });
     assert.equal(asks, 1, "asked once");
     // The admins hear about it once, not on every refused file.
     await scanStored("library/1/y.wav", { deadlineMs: 5_000, backoffMs: [200] });

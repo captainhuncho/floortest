@@ -1,7 +1,7 @@
 import "server-only";
 import { discardFiles } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
-import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, heldCutoffs, IntakeError, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
+import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, HELD_LIVE, heldCutoffs, IntakeError, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
 import { recordIncident, recordIncidentOnce } from "./incidents";
 import { APP_URL, sendMailLater } from "./mail";
 import { SCAN_REFUSED, wakeScanner } from "./scan";
@@ -135,11 +135,13 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
     );
   }
 
-  // Longest-untried first; one the scanner keeps answering without a verdict sits out its backoff.
+  // Longest-untried first; one the scanner keeps answering without a verdict sits out its backoff. One that has run
+  // out (past the expiry pass's limit of HELD_BATCH a run) is left for a later expiry pass, never scanned.
   const due = await q.all<Held>(
-    `SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE held_at IS NOT NULL AND (claimed_at IS NULL OR claimed_at < ?)
+    `SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE ${HELD_LIVE} AND (claimed_at IS NULL OR claimed_at < ?)
        AND (COALESCE(held_misses, 0) = 0 OR held_last_try IS NULL OR held_last_try < ? - LEAST(? * POWER(2, LEAST(held_misses, 6) - 1), ?))
      ORDER BY held_last_try NULLS FIRST, held_at LIMIT ?`,
+    ...heldCutoffs(at),
     at - CLAIM_MS,
     at,
     HELD_BACKOFF_MS,
@@ -206,12 +208,12 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
       if (e instanceof UploadHeld) {
         // This sender's budget is spent (their file waits for tomorrow), the scanner can't check this file (it's tried
         // again next run), or it answered for this file without a verdict (backed off): the rest of the batch goes on.
-        if (e.reason === "budget" || e.reason === "file" || (e.reason === "scanner" && e.answered)) {
+        if (e.reason === "budget" || e.reason === "file" || (e.reason === "scanner" && e.answered && !e.stop)) {
           out.waiting++;
           continue;
         }
-        // No answer at all from the scanner after waiting for it, or everyone's budget is spent: the rest stay held for
-        // the next run, so a down scanner costs one wait per run.
+        // No answer at all from the scanner after waiting for it, the scanner says it's failing (backed off), or
+        // everyone's budget is spent: the rest stay held for the next run, so a down scanner costs one wait per run.
         out.waiting += due.length - i;
         break;
       }

@@ -45,10 +45,14 @@ export const UPLOAD_HELD =
  */
 export type HoldReason = "scanner" | "file" | "budget" | "budget_all";
 export class UploadHeld extends Error {
-  /** `answered`: a scanner hold where the scanner did answer for this file, without a verdict (the batch goes on). */
+  /**
+   * `answered`: a scanner hold where the scanner did answer for this file, without a verdict (backed off; the batch goes
+   * on). `stop`: the scanner itself is failing, so the batch stops this run even so.
+   */
   constructor(
     readonly reason: HoldReason = "scanner",
     readonly answered = false,
+    readonly stop = false,
   ) {
     super(UPLOAD_HELD);
   }
@@ -119,7 +123,7 @@ export async function holdUnscanned(uploadId: string, charge: ScanCharge | null,
   const answered = reason === "scanner" && scan.answered === true;
   await holdUpload(uploadId, reason, analysis, { asleep, answered });
   if (reason === "scanner") await refundScanner(charge).catch((e) => console.error("[intake] couldn't hand back a scanner charge", e));
-  return new UploadHeld(reason, answered);
+  return new UploadHeld(reason, answered, answered && scan.stop === true);
 }
 /** How many times a running scanner may fail to check one file before it's refused (uploads.held_tries). */
 export const HELD_MAX_TRIES = 3;
