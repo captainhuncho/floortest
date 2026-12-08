@@ -199,6 +199,19 @@ enum ExpandedPlayerRules {
     static let decisionOpensQueue = true
 }
 
+/// The sizes the players fetch a cover in, in order (board #450, owner 8 Dec). The large copy is the one every screen
+/// already holds in memory, so the mini, full and lock screen players show the cover at once; the original then
+/// replaces it where the route serves one. A route that only serves the small copy is fetched once.
+enum PlayerArt {
+    static func sizes(for path: String) -> [ArtSize] {
+        // The route without its "?v=" part, as APIClient.artURL checks it.
+        let route = URLComponents(string: path)?.percentEncodedPath ?? path
+        let first = ArtSize.served(.large, for: route)
+        let last = ArtSize.served(.original, for: route)
+        return first == last ? [first] : [first, last]
+    }
+}
+
 extension FloorTrack {
     /// Played from a project or a callout: the player shows that project's or callout's cover. With no cover set,
     /// the track keeps its own art (and with none of either, the player shows the Crest).
