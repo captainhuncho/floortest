@@ -11,7 +11,7 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, "");
 
 /**
- * The frame every public reading page shares (legal pages, Trust, licenses, contact): light or dark with the
+ * The frame every public reading page shares (legal pages, Trust, contact): light or dark with the
  * visitor's device, the mark at the top, one readable column, and a quiet foot with the way home. Layout only:
  * what each page says is its own.
  */
