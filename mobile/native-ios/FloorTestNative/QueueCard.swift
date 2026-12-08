@@ -201,14 +201,16 @@ struct QueueScrubberView: View {
 /// Nothing is cached on disk, redirects are not followed (the token never goes to another host), and any failure
 /// leaves the placeholder with no error.
 enum QueueArtLoader {
-    static let maxBytes = 5_000_000
+    /// Pictures now come as uploaded (covers at most 4,000,000 bytes; track art 4000 px WebP), so this leaves room.
+    static let maxBytes = 12_000_000
     private static let session = APIClient.uncachedSession()
 
     /// Pictures already fetched while the app runs, kept in memory only and never written to the phone: the art is
     /// private. Every screen and the lock screen read through here, so a picture fetched once shows at once everywhere.
     private static let cache: NSCache<NSURL, NSData> = {
         let cache = NSCache<NSURL, NSData>()
-        cache.totalCostLimit = 40_000_000
+        // Room for the warm-up's full-size pictures (owner, 8 Dec); the system still empties it under memory pressure.
+        cache.totalCostLimit = 150_000_000
         return cache
     }()
     private static let inFlight = InFlight()
@@ -224,8 +226,8 @@ enum QueueArtLoader {
     static func clear() { cache.removeAllObjects() }
 
     /// Fetches `paths` into the memory cache as the app opens, four at a time. A picture that fails is skipped; its
-    /// screen asks again when it shows. Covers are fetched large where the server has it (the size their screens ask
-    /// for), so the warmed copy is the one shown; track art stays the thumb.
+    /// screen asks again when it shows. Pictures are fetched as the 1080 px copy (`large`) the tiles,
+    /// headers and Queue cards show, so the warmed copy is the one shown.
     static func warm(_ paths: [String], session: SessionStore) async {
         let urls = paths.compactMap { APIClient.shared.artURL($0, size: .large) }
         await withTaskGroup(of: Void.self) { group in

@@ -177,19 +177,27 @@ final class QueueCardTests: XCTestCase {
         XCTAssertTrue(QueueSwipe.cardOwnsDrag(start: CGPoint(x: 100, y: 622), controls: [.zero, .null]))
     }
 
-    func testLargeOnlyForProjectAndCalloutCovers() {
-        XCTAssertEqual(api.artURL("/api/v1/projects/7/art?v=abc", size: .large)?.absoluteString,
-                       "https://floortest.app/api/v1/projects/7/art?v=abc&size=large")
-        XCTAssertEqual(api.artURL("/api/v1/collections/12/art", size: .large)?.absoluteString,
-                       "https://floortest.app/api/v1/collections/12/art?size=large")
+    func testOriginalForCoversAndTrackArt() {
+        XCTAssertEqual(api.artURL("/api/v1/projects/7/art?v=abc", size: .original)?.absoluteString,
+                       "https://floortest.app/api/v1/projects/7/art?v=abc&size=original")
+        XCTAssertEqual(api.artURL("/api/v1/collections/12/art", size: .original)?.absoluteString,
+                       "https://floortest.app/api/v1/collections/12/art?size=original")
+        XCTAssertEqual(api.artURL("/api/v1/tracks/5/art", size: .original)?.absoluteString,
+                       "https://floortest.app/api/v1/tracks/5/art?size=original")
     }
 
-    func testLargeFallsBackToThumbWhereItIsNotServed() {
-        // Track art answers an unknown size with a redirect the app refuses, so it stays thumb.
-        XCTAssertEqual(api.artURL("/api/v1/tracks/5/art", size: .large)?.absoluteString,
-                       "https://floortest.app/api/v1/tracks/5/art?size=thumb")
-        for odd in ["/api/v1/projects/7/art/extra", "/api/v1/projects/x7/art", "/api/v1/projects//art", "/api/v1/folders/3/art"] {
-            XCTAssertEqual(api.artURL(odd, size: .large)?.query, "size=thumb", odd)
+    func testLargeForTilesHeadersAndQueueCards() {
+        XCTAssertEqual(api.artURL("/api/v1/projects/7/art?v=abc", size: .large)?.absoluteString,
+                       "https://floortest.app/api/v1/projects/7/art?v=abc&size=large")
+        XCTAssertEqual(api.artURL("/api/v1/tracks/5/art", size: .large)?.query, "size=large")
+        XCTAssertEqual(api.artURL("/api/v1/folders/3/art", size: .large)?.query, "size=thumb")
+    }
+
+    func testOriginalFallsBackToThumbWhereItIsNotServed() {
+        for odd in ["/api/v1/projects/7/art/extra", "/api/v1/projects/x7/art", "/api/v1/projects//art", "/api/v1/folders/3/art",
+                    "/api/v1/tracks/5/art/extra"] {
+            XCTAssertEqual(api.artURL(odd, size: .original)?.query, "size=thumb", odd)
         }
+        XCTAssertEqual(api.artURL("/api/v1/projects/7/art")?.query, "size=thumb", "small spots keep the thumb")
     }
 }

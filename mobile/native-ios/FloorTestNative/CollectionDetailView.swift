@@ -387,7 +387,8 @@ struct ProjectDetailView: View {
 
 // MARK: Covers (board #386)
 
-/// Turns a picked photo (often HEIC) into a JPEG the cover route takes, no larger than `CoverUpload.maxSide`.
+/// Turns a picked photo (often HEIC) into a JPEG the cover route takes, no larger than `CoverUpload.maxSide`, at the
+/// highest of `CoverUpload.qualities` that fits `CoverUpload.maxBytes`.
 enum CoverPhoto {
     static func jpeg(from data: Data) -> Data? {
         guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
@@ -396,8 +397,8 @@ enum CoverPhoto {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        guard let jpeg = drawn.jpegData(compressionQuality: 0.85), jpeg.count <= CoverUpload.maxBytes else { return nil }
-        return jpeg
+        return CoverUpload.qualities.lazy.compactMap { drawn.jpegData(compressionQuality: $0) }
+            .first { $0.count <= CoverUpload.maxBytes }
     }
 
     /// Reads a PhotosPicker choice. PhotosPicker runs outside the app, so no photo-library permission is asked.
