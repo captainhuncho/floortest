@@ -31,6 +31,7 @@ import { ReviewInfo } from "./review/ReviewInfo";
 import { MoveToProjects } from "./projects/MoveToProjects";
 import { listFolders } from "@/lib/library";
 import { CARD, Icon } from "@/components/Kit";
+import { isProjectCopy } from "@/lib/project-track-actions";
 
 export async function ReviewPanel({
   track: t,
@@ -102,7 +103,9 @@ export async function ReviewPanel({
   };
   const removal = deletesAt(t);
   // A track the desk added itself (sent from its own account) can move to Projects; a sender's never can (owner, 13 Nov).
-  const ownUpload = !!desk && desk.role !== "member" && sender.account_id === t.user_id && desk.id === t.user_id;
+  // A copy added from Projects (board #406) has no sender: no Reply, no sender card, and it can't move to Projects again.
+  const fromProjects = await isProjectCopy(t.user_id, t.id);
+  const ownUpload = !fromProjects && !!desk && desk.role !== "member" && sender.account_id === t.user_id && desk.id === t.user_id;
   const projects = ownUpload ? await listFolders(desk) : [];
   const collectionName = collections.find((c) => c.id === t.collection_id)?.name ?? null;
 
@@ -196,7 +199,10 @@ export async function ReviewPanel({
     </>
   );
   // The sender in one grey line: "From max1max, verified · kept 3 of 8". Only an unchecked email takes colour.
-  const senderLine = (
+  const senderLine = fromProjects ? (
+    // A copy added from Projects (board #406): no sender, email or history to show.
+    <span data-sender-line>From your projects{collectionName ? ` via ${collectionName}` : ""}</span>
+  ) : (
     <span data-sender-line>
       From {sender.name}
       {collectionName ? ` via ${collectionName}` : ""}, {sender.verified_at ? "verified" : <span className={AMBER}>Unverified email</span>}
@@ -232,7 +238,9 @@ export async function ReviewPanel({
   );
 
   // Info, Sender: who sent it and what this desk did with them before.
-  const senderInfo = (
+  const senderInfo = fromProjects ? (
+    <p className="text-[12.5px] text-mute">Added from your projects, so there is no sender to reply to or block.</p>
+  ) : (
     <section aria-labelledby={`sender-h-${t.id}`} className="text-[12.5px]">
       <div className="flex items-center justify-between gap-2">
         <h3 id={`sender-h-${t.id}`} className="truncate text-[14px] font-semibold text-bone">
@@ -323,12 +331,12 @@ export async function ReviewPanel({
               trackId={t.id}
               href={selfHref}
               senderName={sender.name}
-              onReply={replyToSender.bind(null, sender.id, t.id)}
+              onReply={fromProjects ? undefined : replyToSender.bind(null, sender.id, t.id)}
               prev={prev}
               next={next}
               move={moveForm}
               project={ownUpload ? <MoveToProjects trackId={t.id} title={t.title} folders={projects.map((f) => ({ id: f.id, name: f.name }))} after={next?.href ?? "/dashboard/projects"} /> : undefined}
-              report={{ action: reportTrack.bind(null, t.id), senderName: sender.name, canBlock: !!desk && atLeast(desk.role, "admin") && !sender.blocked_at }}
+              report={{ action: reportTrack.bind(null, t.id), senderName: sender.name, canBlock: !fromProjects && !!desk && atLeast(desk.role, "admin") && !sender.blocked_at }}
               onDelete={desk?.role !== "member" ? deleteTrack.bind(null, t.id, next?.href ?? "/dashboard/review") : undefined}
             />
           </DecisionRail>
@@ -360,7 +368,7 @@ export async function ReviewPanel({
           </>
         )}
 
-        {stemsOn && <StemsBox track={t} senderName={sender.name} />}
+        {stemsOn && !fromProjects && <StemsBox track={t} senderName={sender.name} />}
 
         {/* Team desks: Review together stays where #681 had it, folded under the card (no Team tab yet). */}
         {team > 0 && (

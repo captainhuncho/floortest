@@ -1,6 +1,7 @@
 "use server";
 
 /** Reviewing tracks: decisions, undo, moving, deleting, played out, notes, replies, stems, sharing, set prep and blocking. */
+import { isProjectCopy, NO_REPLY_FROM_PROJECTS } from "@/lib/project-track-actions";
 import { redirect } from "next/navigation";
 import { trackUse } from "@/lib/usage";
 import { clearKeptTracks, sendReply, type ReplyResult } from "@/lib/prepare-actions";
@@ -189,6 +190,9 @@ export async function addNote(senderId: number, trackId: number | null, form: Fo
 export type { ReplyResult } from "@/lib/prepare-actions";
 
 export async function replyToSender(senderId: number, trackId: number | null, form: FormData): Promise<ReplyResult> {
+  // Signed in first; then a copy added from Projects (board #406) has no one to reply to.
+  const desk = await requireUser();
+  if (await isProjectCopy(desk.id, trackId)) return { status: "refused", message: NO_REPLY_FROM_PROJECTS };
   const r = await sendReply(await requireUser(), senderId, trackId, String(form.get("body") || ""));
   // A refused reply changed nothing, so the page needn't refresh.
   if (r.status !== "refused") done();

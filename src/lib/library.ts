@@ -370,7 +370,7 @@ export async function moveTrackToProjects(desk: User, trackId: number, folder: n
     q.get<T>(
       `SELECT t.id, t.sender_id, t.title, t.artist, t.genre, t.file_key, t.original_name, t.mime, t.size, t.duration, t.bpm, t.peaks
        FROM tracks t JOIN senders s ON s.id = t.sender_id
-       WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ?`,
+       WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ? AND t.project_track_id IS NULL`,
       trackId,
       desk.id,
       desk.id,
@@ -425,12 +425,12 @@ export async function moveTrackToProjects(desk: User, trackId: number, folder: n
   return { ok: true, id: moved };
 }
 
-/** The desk's own uploads still in its collections (tracks it added itself, never a sender's): what "Move all" would move. */
+/** The desk's own uploads still in its collections (tracks it added itself, never a sender's, never a copy from Projects): what "Move all" would move. */
 async function ownCollectionTrackIds(desk: User) {
   const rows = await asPerson(desk.actor_id, () =>
     q.all<{ id: number }>(
       `SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id
-       WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ?
+       WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ? AND t.project_track_id IS NULL
        ORDER BY t.created_at, t.id`,
       desk.id,
       desk.id,

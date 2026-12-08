@@ -122,7 +122,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
     key === "you"
       ? []
       : q.all<EventRow & { track_title: string | null; sender_name: string; actor_name: string | null }>(
-          `SELECT e.*, t.title AS track_title, s.name AS sender_name, (SELECT a.name FROM users a WHERE a.id = e.actor_id AND e.actor_id <> e.user_id) AS actor_name FROM events e
+          `SELECT e.*, t.title AS track_title, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, (SELECT a.name FROM users a WHERE a.id = e.actor_id AND e.actor_id <> e.user_id) AS actor_name FROM events e
        LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id
        WHERE e.user_id = ? ${types ? `AND e.type IN (${types.map(() => "?").join(",")})` : "AND e.type != 'note'"}
        ORDER BY e.created_at DESC LIMIT 200`,
