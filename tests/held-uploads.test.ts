@@ -42,14 +42,16 @@ async function fakeScanner() {
     failKey: "",
     // How the scanner answers for failKey: it can't check the file (502 Scan failed), refuses the key (400 Bad key), or
     // answers a plain server error without a verdict (500).
-    fail: "scanfailed" as "scanfailed" | "badkey" | "error500",
+    fail: "scanfailed" as "scanfailed" | "badkey" | "error500" | "accessdenied",
+    // Runs inside the scan request, before the answer (a test can change the database mid-scan).
+    onScan: null as null | (() => Promise<void>),
     seen: [] as string[],
     scanned: [] as string[],
   };
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
-    req.on("end", () => {
+    req.on("end", async () => {
       state.seen.push(`${req.method} ${req.url}`);
       const send = (status: number, body: unknown) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
       if (req.url === "/status") return send(200, { worker: true, container: state.awake ? "healthy" : "stopped" });
@@ -59,10 +61,13 @@ async function fakeScanner() {
       }
       if (state.answer === "down") return send(503, { error: "Scanner starting" });
       state.scanned.push(String((JSON.parse(body || "{}") as { key?: string }).key ?? ""));
+      if (state.onScan) await state.onScan();
       // The container couldn't read or check this one file.
       if (state.failKey && body.includes(state.failKey)) {
         if (state.fail === "badkey") return send(400, { error: "Bad key" });
         if (state.fail === "error500") return send(500, { error: "Internal" });
+        // The scanner's own bucket keys are wrong or rotated: every file fails the same way.
+        if (state.fail === "accessdenied") return send(502, { error: "Scan failed", reason: "AccessDenied" });
         return send(502, { error: "Scan failed", reason: "NoSuchKey" });
       }
       state.awake = true;
@@ -740,4 +745,133 @@ test("holdUpload: a hold only because the scanner sleeps keeps an earlier budget
   // Not asleep: a scanner hold replaces the reason as before.
   await holdUpload("s1", "scanner");
   assert.equal((await q.get<{ held_reason: string }>("SELECT held_reason FROM uploads WHERE id = 's1'"))?.held_reason, "scanner");
+});
+
+test("hold and scan: a 502 'Scan failed' that isn't the file (AccessDenied) is a scanner hold, never refused; NoSuchKey is still a file hold", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, hold, scanHeldUploads } = await heldDesk("ad");
+    const k1 = await hold("a1");
+    fake.state.failKey = k1;
+    fake.state.fail = "accessdenied";
+    const row = () => q.get<{ held_reason: string; held_tries: number }>("SELECT held_reason, held_tries FROM uploads WHERE id = 'a1'");
+    for (let i = 0; i < 4; i++) {
+      await q.run("UPDATE uploads SET claimed_at = NULL, held_last_try = NULL");
+      assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 1 });
+      assert.deepEqual({ ...(await row())! }, { held_reason: "scanner", held_tries: 0 }, `run ${i + 1}: still held, no try counted`);
+    }
+    assert.equal(Number((await q.get<{ n: number }>("SELECT COALESCE(SUM(wakes), 0)::int AS n FROM scanner_budget WHERE scope = 'all'"))?.n), 0, "every run refunded");
+    // The file really is missing: a file hold, one try counted.
+    fake.state.fail = "scanfailed";
+    await q.run("UPDATE uploads SET claimed_at = NULL");
+    assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 1 });
+    assert.deepEqual({ ...(await row())! }, { held_reason: "file", held_tries: 1 });
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("held-uploads batch: a sender whose budget is spent never blocks a funded sender behind them", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, uid, hold, titles, scanHeldUploads } = await heldDesk("sp");
+    const { senderScope } = await import("../src/lib/scan-budget");
+    await hold("p1");
+    await hold("p2");
+    // p1's sender has used up today's wake-ups.
+    await q.run("INSERT INTO scanner_budget (day, scope, wakes, awake_ms, awake_until) VALUES (?, ?, 1000, 0, 0)", new Date().toISOString().slice(0, 10), senderScope("p1@sender.io", uid));
+    assert.deepEqual(await scanHeldUploads(), { delivered: 1, refused: 0, gaveUp: 0, waiting: 1 });
+    assert.deepEqual(await titles(), ["p2"]);
+    assert.ok((await q.get<{ held_last_try: number | null }>("SELECT held_last_try FROM uploads WHERE id = 'p1'"))?.held_last_try, "p1 goes to the back of the queue");
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("held-uploads batch: the no-verdict backoff waits 15 min, then 30 min, doubling to at most 6 h", async () => {
+  const { q } = await import("../src/lib/db");
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  await q.run("DELETE FROM uploads");
+  const t = Date.now();
+  const uid = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES ('backoff@x.io','h','Bo','backoff','pro','UTC',?,?) RETURNING id", t, t))!.id;
+  const min = 60_000;
+  // How many of the held uploads the batch would take now (`until` passed: it counts them as waiting, scans none).
+  const due = async (misses: number, triedAgo: number) => {
+    await q.run("DELETE FROM uploads");
+    await q.run(
+      "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason, held_misses, held_last_try) VALUES ('bo1', ?, 'k', '.wav', 4, '{}', 'x', ?, ?, 'scanner', ?, ?)",
+      uid, t - 3_600_000, t - 3_600_000, misses, t - triedAgo,
+    );
+    return (await scanHeldUploads(t, { until: Date.now() })).waiting;
+  };
+  assert.equal(await due(0, 1 * min), 1, "no misses: no backoff");
+  assert.equal(await due(1, 14 * min), 0);
+  assert.equal(await due(1, 16 * min), 1, "after one miss: 15 minutes");
+  assert.equal(await due(2, 29 * min), 0);
+  assert.equal(await due(2, 31 * min), 1, "after two: 30 minutes");
+  assert.equal(await due(3, 59 * min), 0);
+  assert.equal(await due(3, 61 * min), 1, "after three: 1 hour");
+  assert.equal(await due(10, 359 * min), 0);
+  assert.equal(await due(10, 361 * min), 1, "capped at 6 hours");
+});
+
+test("a hold is written before its refund: a refund that fails still leaves the upload held", async () => {
+  const fake = await fakeScanner();
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  try {
+    const { uid, hold } = await heldDesk("ho");
+    const { completeUpload, UploadHeld } = await import("../src/lib/intake");
+    const { storage } = await import("../src/lib/storage");
+    const store = await storage();
+    const receiver = (await q.get(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, uid))!;
+    void hold;
+    const key = `audio/${uid}/h1.wav`;
+    const file = wav();
+    await store.put(key, file, "audio/wav");
+    const meta = { name: "S", email: "h1@sender.io", title: "h1", artist: "A", message: "", releaseStatus: "unsigned", aiUse: "none", mixStatus: "mastered", genre: "House", originalName: "t.wav", emailConfirmed: true };
+    await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", "h1", uid, key, ".wav", file.length, JSON.stringify(meta), "x", Date.now());
+    // Awake, so the request scans; the scanner answers 500 for every file, and the budget table vanishes mid-scan, so
+    // the refund that follows the hold fails.
+    fake.state.awake = true;
+    fake.state.failKey = "audio/";
+    fake.state.fail = "error500";
+    fake.state.onScan = () => q.run("ALTER TABLE scanner_budget RENAME TO scanner_budget_gone").then(() => undefined);
+    await assert.rejects(completeUpload(receiver as never, "h1", { duration: 61, bpm: 124, peaks: null }), (e: unknown) => e instanceof UploadHeld);
+    const r = await q.get<{ held_at: number | null; held_reason: string }>("SELECT held_at, held_reason FROM uploads WHERE id = 'h1'");
+    assert.ok(r?.held_at, "held");
+    assert.equal(r?.held_reason, "scanner");
+  } finally {
+    await q.run("ALTER TABLE IF EXISTS scanner_budget_gone RENAME TO scanner_budget").catch(() => {});
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("refundScanner never takes a budget below zero, and leaves 'awake until' alone once a later charge moved it", async () => {
+  const { q } = await import("../src/lib/db");
+  const { chargeScanner, refundScanner } = await import("../src/lib/scan-budget");
+  await q.run("DELETE FROM scanner_budget");
+  process.env.SCAN_URL = "http://127.0.0.1:9";
+  try {
+    const t = Date.now();
+    const day = new Date(t).toISOString().slice(0, 10);
+    const rows = () => q.all<{ scope: string; wakes: number; awake_ms: number; awake_until: number }>("SELECT scope, wakes, awake_ms, awake_until FROM scanner_budget WHERE day = ? ORDER BY scope", day);
+    const first = await chargeScanner("sender:one", t);
+    // The day's counts were reset meanwhile: the refund stops at zero.
+    await q.run("UPDATE scanner_budget SET wakes = 0, awake_ms = 0");
+    await refundScanner(first);
+    assert.ok((await rows()).every((r) => Number(r.wakes) === 0 && Number(r.awake_ms) === 0), "never below zero");
+    // A later charge moved "awake until": refunding the earlier one leaves it where the later one put it.
+    await q.run("DELETE FROM scanner_budget");
+    const a = await chargeScanner("sender:one", t);
+    const b = await chargeScanner("sender:two", t + 60_000);
+    const later = Number((await rows()).find((r) => r.scope === "all")!.awake_until);
+    await refundScanner(a);
+    assert.equal(Number((await rows()).find((r) => r.scope === "all")!.awake_until), later);
+    void b;
+  } finally {
+    delete process.env.SCAN_URL;
+  }
 });

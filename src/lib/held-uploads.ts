@@ -243,7 +243,7 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
       await recordIncident("upload_failed", "A held upload couldn't be finished", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
     }
   }
-  if (woken && !answered) await refundScanner(wakeCharge);
+  if (woken && !answered) await refundScanner(wakeCharge).catch((e) => console.error("[held-uploads] couldn't hand back the wake-up charge", e));
   return out;
 }
 

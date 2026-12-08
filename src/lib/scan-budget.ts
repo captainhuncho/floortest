@@ -17,9 +17,13 @@ import { recordIncident } from "./incidents";
  * job tries it again with the next day's budget (days are UTC). Ops gets one incident per day for each budget that runs
  * out. The owner can raise the limits with the env settings below; a budget hold still runs out after HELD_TTL.
  *
- * A call the scanner never answered (asleep past the wait, down, timing out, 503) is refunded (refundScanner, owner
- * 8 Dec): an outage mustn't use up the budgets and turn scanner holds into budget holds that run out. A scanner that
- * answered, even "can't check this file", was running and stays charged.
+ * Refunds (refundScanner, owner 8 Dec): an outage mustn't use up the budgets and turn scanner holds into budget holds
+ * that run out. A scan whose upload ends up a scanner hold is handed back: the scanner never answered (asleep past the
+ * wait, down, timing out, 503), answered without a verdict (a 5xx, an unexpected 400, no verdict), or said the scan
+ * failed for a reason that isn't the file (AccessDenied, clamd down: src/lib/scan.ts). Only a verdict, or "this file is
+ * missing" / "this key is refused" (a file hold), stays charged. The held-uploads batch hands back its wake-up unless a
+ * file in that run got such an answer. A refund never takes a budget below zero, and moves "awake until" back only if
+ * no later charge has moved it since.
  */
 export const SCANNER_AWAKE_MS = 10 * 60_000;
 const DAY_MS = 86_400_000;

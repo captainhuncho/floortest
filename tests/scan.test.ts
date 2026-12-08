@@ -219,11 +219,12 @@ test("waking: the held-uploads batch asks the scanner to wake with the secret; h
 
 test("a scan that failed on the file itself (502 'Scan failed' from the container) is answered at once, not waited on like a wake-up", async () => {
   let asks = 0;
+  let reason: string | undefined = "NoSuchKey";
   const server = http.createServer((req, res) => {
     req.resume();
     req.on("end", () => {
       asks++;
-      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Scan failed", reason: "NoSuchKey" }));
+      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Scan failed", reason }));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -235,6 +236,13 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
     assert.deepEqual(r, { verdict: "unavailable", error: "scan failed: NoSuchKey", file: true });
     assert.equal(asks, 1, "asked once");
     assert.ok(Date.now() - started < 1_000, "no waiting for a wake-up");
+    reason = "NotFound";
+    assert.deepEqual(await scanStored("audio/1/gone.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scan failed: NotFound", file: true });
+    // Any other reason is the scanner failing (its bucket keys, clamd, a socket): never counted against the file.
+    for (const other of ["AccessDenied", "Error", "ECONNREFUSED", undefined]) {
+      reason = other;
+      assert.deepEqual(await scanStored("audio/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: `scan failed: ${other ?? "unknown"}` }, String(other));
+    }
   } finally {
     server.close();
     server.closeAllConnections();

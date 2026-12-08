@@ -23,10 +23,13 @@ import { recordIncidentOnce } from "./incidents";
 export type ScanResult =
   | { verdict: "clean" | "off" }
   | { verdict: "infected"; signature: string }
-  // `file`: the scanner is up but couldn't check this file (it couldn't read it, or ClamAV failed on it).
+  // `file`: the scanner works but this file can't be checked (missing from storage, or a key it refuses).
   // `answered`: the scanner answered for this file but gave no verdict (a 5xx, an unexpected 400, a body without one).
   // Neither is set when it never answered at all (asleep, unreachable, timed out, still waking at the deadline).
   | { verdict: "unavailable"; error: string; file?: true; answered?: true };
+
+/** The "Scan failed" reasons that mean the file itself is missing from storage (the scanner works; this file can't be read). */
+const FILE_MISSING = new Set(["NoSuchKey", "NotFound"]);
 
 /** Longest one check may take in all, wake-up included. The upload routes allow 180 s (`maxDuration`). */
 const SCAN_DEADLINE_MS = 150_000;
@@ -84,11 +87,16 @@ export async function scanStored(key: string, timing: ScanTiming = {}): Promise<
       await pause(attempt);
       continue;
     }
-    // The container itself answered that this file failed (it couldn't read it, or ClamAV couldn't check it): asking
-    // again won't change that, so it's answered at once rather than waited on like a wake-up.
+    // The container answered that the scan failed: asking again won't change that, so it's answered at once rather than
+    // waited on like a wake-up. Only a missing file (NoSuchKey, NotFound) is this file's fault and counts a try. Every
+    // other reason (AccessDenied from bad or rotated bucket keys, clamd down, a socket error, none given) is the scanner
+    // failing: a scanner hold, refunded, no try counted, so a scanner-side outage never refuses a good upload.
     if (r.status === 502 && r.headers.get("content-type")?.includes("application/json")) {
       const body = (await r.json().catch(() => ({}))) as { error?: string; reason?: string };
-      if (body.error === "Scan failed") return { verdict: "unavailable", error: `scan failed: ${String(body.reason ?? "unknown").slice(0, 60)}`, file: true };
+      if (body.error === "Scan failed") {
+        const reason = String(body.reason ?? "unknown").slice(0, 60);
+        return FILE_MISSING.has(reason) ? { verdict: "unavailable", error: `scan failed: ${reason}`, file: true } : { verdict: "unavailable", error: `scan failed: ${reason}` };
+      }
       last = "scanner answered 502";
       await pause(attempt);
       continue;
