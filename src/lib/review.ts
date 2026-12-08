@@ -57,10 +57,13 @@ async function signal(user: User, t: Track, type: "played" | "downloaded" | "pla
   const id = await q.tx(async (db) => {
     if (!(await db.run(...change)).changes) return null;
     await logEvent({ user_id: user.id, actor_id: user.actor_id, sender_id: s.id, track_id: t.id, type, detail }, db);
+    // A copy added from Projects (board #406) has no sender to tell: the change and its log entry, no email.
+    const fromProjects = (await db.get<{ p: number | null }>("SELECT project_track_id AS p FROM tracks WHERE id = ?", t.id))?.p != null;
+    if (fromProjects) return 0;
     return queueMail({ userId: user.id, to: s.email, secrets: [receiptToken(t)], ...text }, db);
   });
   if (id === null) return false;
-  deliverLater(id);
+  if (id) deliverLater(id);
   return true;
 }
 
@@ -223,6 +226,8 @@ export async function clearDecisions(user: Pick<User, "id" | "role">, tracks: Pi
 export async function reply(user: User, s: Sender, t: Track | undefined, body: string) {
   // The email, the track's "replied" mark and the log entry together (Codex review, phase B item 4).
   const id = await q.tx(async (db) => {
+    // Never emails about a copy added from Projects (board #406); the callers refuse first, this is the backstop.
+    if (t && (await db.get<{ p: number | null }>("SELECT project_track_id AS p FROM tracks WHERE id = ?", t.id))?.p != null) return 0;
     if (t) await db.run("UPDATE tracks SET replied_at = COALESCE(replied_at, ?) WHERE id = ?", now(), t.id);
     await logEvent({ user_id: user.id, actor_id: user.actor_id, sender_id: s.id, track_id: t?.id ?? null, type: "reply", detail: body }, db);
     return queueMail(
@@ -236,7 +241,7 @@ export async function reply(user: User, s: Sender, t: Track | undefined, body: s
       db,
     );
   });
-  deliverLater(id);
+  if (id) deliverLater(id);
 }
 
 /* ───────────────────────── Removal & retention ───────────────────────── */

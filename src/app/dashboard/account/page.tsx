@@ -65,7 +65,7 @@ export default async function Account() {
   const plan = await planOf(user.plan);
   const count = async (sql: string) => (await q.get<{ n: number }>(sql, user.id))?.n ?? 0;
   const [reviewed, collections, contacts] = await Promise.all([
-    count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ? AND decision IS NOT NULL"),
+    count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ? AND decision IS NOT NULL AND project_track_id IS NULL"),
     count("SELECT COUNT(*) AS n FROM collections WHERE user_id = ?"),
     count("SELECT COUNT(*) AS n FROM senders WHERE user_id = ?"),
   ]);

@@ -108,9 +108,10 @@ export async function openPostgres(url: string): Promise<Db> {
   const sql = postgres(url, {
     max,
     idle_timeout: 20,
-    // Give up on a connection that hasn't opened after 10 s (postgres.js waits 30 s by default); one retry follows
-    // (src/lib/db/retry.ts).
-    connect_timeout: 10,
+    // Give up on a connection that hasn't opened after 5 s (postgres.js waits 30 s by default); one retry follows
+    // (src/lib/db/retry.ts). 5 s, not 10 (owner, 8 Dec, board #419): a stuck first connect after the database has been
+    // idle retries sooner, so a cold page waits about half as long at worst.
+    connect_timeout: 5,
     // Works behind transaction-mode poolers (Supabase :6543, PgBouncer).
     prepare: false,
     // Any database across the internet (Neon) must be encrypted; it fails rather than falling back to plain text.

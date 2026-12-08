@@ -29,13 +29,13 @@ export async function contactHistory(actor: number, desk: number, senderId: numb
     q.get<{ sent: number; kept: number; downloaded: number; first_at: number | null; last_at: number | null }>(
       `SELECT COUNT(*)::int AS sent, (COUNT(*) FILTER (WHERE decision = 'kept'))::int AS kept,
          (COUNT(*) FILTER (WHERE downloaded_at IS NOT NULL))::int AS downloaded, MIN(created_at) AS first_at, MAX(created_at) AS last_at
-       FROM tracks WHERE sender_id = ? AND user_id = ?`,
+       FROM tracks WHERE sender_id = ? AND user_id = ? AND project_track_id IS NULL`,
       senderId,
       desk,
     ),
     q.all<ContactTrack>(
       `SELECT t.id, t.title, t.duration, t.decision, t.played_at, t.downloaded_at, t.deleted_at, t.created_at, c.name AS collection_name
-         FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id WHERE t.sender_id = ? AND t.user_id = ? ORDER BY t.created_at DESC, t.id DESC LIMIT ?`,
+         FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id WHERE t.sender_id = ? AND t.user_id = ? AND t.project_track_id IS NULL ORDER BY t.created_at DESC, t.id DESC LIMIT ?`,
       senderId,
       desk,
       shown,
@@ -43,10 +43,10 @@ export async function contactHistory(actor: number, desk: number, senderId: numb
     q.all<{ kind: ContactMessage["kind"]; at: number; text: string; track: string | null; track_id: number | null }>(
       `SELECT kind, at, text, track, track_id FROM (
          SELECT 'message' AS kind, t.created_at AS at, t.message AS text, t.title AS track, t.id AS track_id FROM tracks t
-           WHERE t.sender_id = ? AND t.user_id = ? AND t.message != ''
+           WHERE t.sender_id = ? AND t.user_id = ? AND t.message != '' AND t.project_track_id IS NULL
          UNION ALL
          SELECT e.type, e.created_at, e.detail, t.title, e.track_id FROM events e LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
-           WHERE e.sender_id = ? AND e.user_id = ? AND e.type IN ('reply', 'note')
+           WHERE e.sender_id = ? AND e.user_id = ? AND e.type IN ('reply', 'note') AND t.project_track_id IS NULL
        ) m ORDER BY at DESC LIMIT ?`,
       senderId,
       desk,

@@ -59,7 +59,8 @@ export async function notificationsFor(user: User) {
   const seen = row?.s ?? 0;
   const cleared = row?.c ?? 0;
   const events = await q.all<BellEvent>(
-    `SELECT e.id, e.type, e.track_id, e.created_at, t.title, s.name AS sender, c.name AS collection,
+    // A copy added from Projects (board #406) reads "from your projects", never the owner's name.
+    `SELECT e.id, e.type, e.track_id, e.created_at, t.title, CASE WHEN t.project_track_id IS NOT NULL THEN 'your projects' ELSE s.name END AS sender, c.name AS collection,
        COALESCE('r:' || t.release_id, 'b:' || t.batch_id) AS send
      FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
      LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = e.user_id

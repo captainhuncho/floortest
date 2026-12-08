@@ -60,7 +60,8 @@ export async function searchDesk(desk: Pick<User, "id" | "actor_id">, query: str
         CLOSE_ENOUGH, SEARCH_TIMEOUT_MS,
       );
       const tracks = await t.all<{ id: number; title: string; artist: string; sender: string }>(
-        `SELECT t.id, t.title, t.artist, s.name AS sender FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
+        // A copy added from Projects (board #406) reads "from your projects", never the owner's name.
+        `SELECT t.id, t.title, t.artist, CASE WHEN t.project_track_id IS NOT NULL THEN 'your projects' ELSE s.name END AS sender FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
          WHERE t.user_id = ? AND t.deleted_at IS NULL
            AND (${close(title)}${close(artist)}${close(genre)}${anyLike(title)} OR ${anyLike(artist)} OR ${anyLike(genre)})
          ORDER BY (${title} = ? OR ${artist} = ?) DESC,

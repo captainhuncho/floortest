@@ -154,7 +154,7 @@ export async function warnExpiring(at = now()) {
   const day = 86_400_000;
   const rows = await q.all<{ id: number; user_id: number; title: string; artist: string; decision: string | null; email: string }>(
     `SELECT t.id, t.user_id, t.title, t.artist, t.decision, u.email FROM tracks t JOIN users u ON u.id = t.user_id
-     WHERE t.deleted_at IS NULL AND t.expiry_warned_at IS NULL AND u.notify_alerts = 1 AND u.suspended_at IS NULL AND (
+     WHERE t.deleted_at IS NULL AND t.expiry_warned_at IS NULL AND t.project_track_id IS NULL AND u.notify_alerts = 1 AND u.suspended_at IS NULL AND (
        (t.decision IS NULL AND t.created_at < ?) OR (t.decision = 'passed' AND t.decided_at < ?))
      ORDER BY t.user_id, t.created_at LIMIT 2000`,
     at - (RETAIN_UNREVIEWED_DAYS - WARN_DAYS) * day,
@@ -208,6 +208,7 @@ export async function sendDigest(userId: number) {
   const items = await q.all<Pending>(
     `SELECT t.id, t.title, t.artist, s.name AS sender FROM tracks t JOIN senders s ON s.id = t.sender_id
      WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.receiver_notified_at IS NULL AND t.decision IS NULL
+       AND t.project_track_id IS NULL
      ORDER BY t.created_at`,
     userId,
   );

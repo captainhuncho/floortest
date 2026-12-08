@@ -27,7 +27,8 @@ test("blocking in the same step is for admins and owners only", () => {
 
 test("every role on the desk sees Report; the block box only shows to admins and owners", () => {
   assert.match(panel, /<ReportTrack action=\{reportTrack\.bind\(null, t\.id\)\}/);
-  assert.match(panel, /canBlock=\{!!desk && atLeast\(desk\.role, "admin"\) && !sender\.blocked_at\}/);
+  // A copy from your projects has no outside sender to block (board #406).
+  assert.match(panel, /canBlock=\{!fromProjects && !!desk && atLeast\(desk\.role, "admin"\) && !sender\.blocked_at\}/);
   // Report sits outside the members-can't-delete guard.
   const report = panel.indexOf("<ReportTrack");
   const guard = panel.indexOf('{desk?.role !== "member" && (', report);
