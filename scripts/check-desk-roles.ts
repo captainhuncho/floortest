@@ -22,7 +22,7 @@ const ROLES: Record<string, Record<string, Need>> = {
   "batch.ts": { batchTracks: "member" }, // deleting in a batch is refused to members inside the action
   "report.ts": { reportTrack: "member" }, // blocking in the same step is refused to members inside the action
   "collections.ts": { createCollection: "callouts", setActiveCollection: "admin", updateCollection: "callouts", deleteCollection: "admin" },
-  "desk.ts": { sendFeedback: "member", closeFeedbackAsk: "member", dismissOnboarding: "admin", markTourSeen: "person", dismissNotice: "person", markLinkShared: "person", lookupReceiver: "member", clearNotifications: "member", markNotificationsRead: "member", quickSearch: "member", pauseLink: "admin", resumeLink: "admin" },
+  "desk.ts": { sendFeedback: "member", closeFeedbackAsk: "member", dismissOnboarding: "admin", markTourSeen: "person", dismissNotice: "person", markLinkShared: "person", lookupReceiver: "member", markNotificationsRead: "member", quickSearch: "member", pauseLink: "admin", resumeLink: "admin" },
   "folders.ts": { createFolder: "admin", renameFolder: "admin", deleteFolder: "admin", fileCallout: "admin", fileProject: "admin" },
   "music.ts": { renameMusic: "admin", deleteMusic: "admin", moveMusic: "admin", createProject: "admin", renameProject: "admin", deleteProject: "admin", moveToProjects: "admin", moveAllToProjects: "admin", moveManyToProjects: "admin", addMusicTo: "member" }, // board #406: anyone on the desk adds a Projects track to the queue or Prepare
   "links.ts": { createShareLink: "admin", resetShareLink: "admin", revokeShareLink: "admin", addLinkRecipients: "admin", removeLinkRecipient: "admin", answerLinkRequest: "admin", setLinkRequests: "admin" },
