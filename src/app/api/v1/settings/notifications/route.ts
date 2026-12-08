@@ -1,20 +1,30 @@
 import { body, fail, json } from "@/lib/api-v1";
 import { alertsView, bool, CHECK_SETTINGS, hourOf, settingsUser, str } from "@/lib/app-settings";
 import { audit } from "@/lib/audit";
+import { choicesFor, readChoices, saveChoices } from "@/lib/notification-prefs";
 import { saveAlerts } from "@/lib/settings-save";
 
 export const runtime = "nodejs";
 
-/** GET the signed-in person's email alerts (board #212): mode, digest hour, quiet hours, timezone, email types. */
+/** The person whose choices these are: on a team desk, the member signed in, not the desk. */
+const personOf = (u: { id: number; actor_id?: number | null }) => u.actor_id ?? u.id;
+
+const view = async (u: { id: number; actor_id?: number | null }) => ({ ...(await alertsView(u.id)), kinds: await choicesFor(personOf(u)) });
+
+/**
+ * GET the signed-in person's email alerts (board #212): mode, digest hour, quiet hours, timezone, email types, and
+ * kinds, a choice per kind of notification (in_app, email or off; board #434).
+ */
 export async function GET(req: Request) {
   const u = await settingsUser(req, "app_settings_read", 600);
   if (u instanceof Response) return u;
-  return json(await alertsView(u.id));
+  return json(await view(u));
 }
 
 /**
- * POST any of { mode, digestHour, quiet, quietStart, quietEnd, tz, alerts, product, marketing }: the website's rules
- * (updateNotifications); missing keys keep their value. Hours are whole numbers 0–23; an unknown timezone becomes UTC.
+ * POST any of { mode, digestHour, quiet, quietStart, quietEnd, tz, alerts, product, marketing, kinds }: the website's
+ * rules (updateNotifications); missing keys keep their value. Hours are whole numbers 0–23; an unknown timezone becomes
+ * UTC. kinds is a partial map of kind to in_app, email or off; an unknown kind or choice rejects the whole request.
  */
 export async function POST(req: Request) {
   const u = await settingsUser(req, "app_settings_alerts", 30);
@@ -29,6 +39,8 @@ export async function POST(req: Request) {
   const quiet = bool(b.quiet);
   const flags = { alerts: bool(b.alerts), product: bool(b.product), marketing: bool(b.marketing) };
   const tzIn = str(b.tz, 64);
+  const kinds = b.kinds === undefined ? {} : readChoices(b.kinds);
+  if (!kinds) return fail(CHECK_SETTINGS, 400);
   if ([digestHour, qs, qe].includes(false) || digestHour === null || [quiet, tzIn, ...Object.values(flags)].includes(null)) return fail(CHECK_SETTINGS, 400);
   let tz = tzIn === undefined ? now.tz : (tzIn as string).slice(0, 64) || "UTC";
   try {
@@ -49,6 +61,7 @@ export async function POST(req: Request) {
     tz,
   });
   if (problem) return fail(problem, 500);
+  if (Object.keys(kinds).length) await saveChoices(personOf(u), kinds);
   await audit(u.id, "notifications_updated");
-  return json(await alertsView(u.id));
+  return json(await view(u));
 }

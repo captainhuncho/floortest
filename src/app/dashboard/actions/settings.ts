@@ -9,7 +9,7 @@ import { LINK_FIELD_CHARS, requestLink } from "@/lib/socials";
 import { isAccountType, TOOL_IDS, toolOverrides, type Tool } from "@/lib/account-types";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { destroySession, requireOwnAccount, requireRole } from "@/lib/auth";
+import { destroySession, requireOwnAccount, requireRole, requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { requestDeletion } from "@/lib/account-deletion";
 import { cancelEmailChange, changeHandle, requestEmailChange, resetVerified } from "@/lib/accounts";
@@ -25,6 +25,7 @@ import { done } from "./common";
 import { REQUEST_KINDS, VOLUMES, pendingRequest, type RequestKind } from "@/lib/plan-requests";
 import { normalEmail } from "@/lib/email-normal";
 import { DELETE_PHRASE, deletePhraseOk } from "@/lib/delete-phrase";
+import { NOTICE_KINDS, readChoices, saveChoices } from "@/lib/notification-prefs";
 
 export async function updateNotifications(_: SettingsState, form: FormData): Promise<SettingsState> {
   const u = await requireRole("owner");
@@ -54,6 +55,21 @@ export async function updateNotifications(_: SettingsState, form: FormData): Pro
     tz,
   });
   if (problem) return { error: problem };
+  await audit(u.id, "notifications_updated");
+  done();
+  return { ok: true };
+}
+
+/**
+ * A choice per kind of notification (board #434): form fields kind_<kind> set to in_app, email or off. Any member may
+ * set their own; each person's choices are their own, also on a team desk. An unknown choice saves nothing.
+ */
+export async function updateNoticeKinds(_: SettingsState, form: FormData): Promise<SettingsState> {
+  const u = await requireUser();
+  const raw = Object.fromEntries(NOTICE_KINDS.flatMap((k) => (form.has(`kind_${k}`) ? [[k, String(form.get(`kind_${k}`))]] : [])));
+  const kinds = readChoices(raw);
+  if (!kinds) return { error: "Check your choices and try again." };
+  if (Object.keys(kinds).length) await saveChoices(u.actor_id, kinds);
   await audit(u.id, "notifications_updated");
   done();
   return { ok: true };

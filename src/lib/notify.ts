@@ -4,6 +4,7 @@ import { now, q, type Queryable } from "./db";
 import { APP_URL, deliverLater, queueMail, sendMail } from "./mail";
 import { recordIncident } from "./incidents";
 import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "./plans";
+import { choicesFor } from "./notification-prefs";
 
 /** How a receiver hears about new tracks. Emails go to the receiver's own address. */
 export type NotifyPrefs = {
@@ -199,6 +200,40 @@ export async function warnExpiring(at = now()) {
 
 type Pending = { id: number; title: string; artist: string; sender: string };
 
+const DAY_MS = 86_400_000;
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * Plays and downloads since the last digest, as counts, for a person who chose email for them (board #434, owner "Yes,
+ * digest only"): never their own email of their own. Counts only; no listener names (those wait on the owner).
+ */
+async function activityLines(userId: number, since: number) {
+  const c = await choicesFor(userId);
+  const lines: string[] = [];
+  if (c.plays === "email") {
+    const shared = await q.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
+       WHERE c.user_id = ? AND e.kind = 'listened' AND e.created_at > ?`,
+      userId,
+      since,
+    );
+    const open = await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM music_link_plays p JOIN music_links l ON l.id = p.link_id WHERE l.user_id = ? AND p.at > ?", userId, since);
+    const n = Number(shared?.n ?? 0) + Number(open?.n ?? 0);
+    if (n) lines.push(`• ${plural(n, "play")} through your links`);
+  }
+  if (c.downloads === "email") {
+    const d = await q.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
+       WHERE c.user_id = ? AND e.kind = 'downloaded' AND e.created_at > ?`,
+      userId,
+      since,
+    );
+    const n = Number(d?.n ?? 0);
+    if (n) lines.push(`• ${plural(n, "download")} through your links`);
+  }
+  return lines;
+}
+
 /**
  * Queues one receiver's digest of tracks they haven't been emailed about; the mail job sends it. Returns how many tracks it
  * covered. The tracks are marked and the email queued in one transaction: one never exists without the other.
@@ -212,33 +247,38 @@ export async function sendDigest(userId: number) {
      ORDER BY t.created_at`,
     userId,
   );
-  if (!items.length) {
+  const activity = await activityLines(userId, p.last_digest_at ?? now() - DAY_MS);
+  if (!items.length && !activity.length) {
     await q.run("UPDATE users SET last_digest_at = ? WHERE id = ?", now(), userId);
     return 0;
   }
   const marks = items.map(() => "?").join(",");
   const lines = items.slice(0, 25).map((t) => `• ${t.artist} – ${t.title} (from ${t.sender})`);
   if (items.length > 25) lines.push(`• …and ${items.length - 25} more`);
+  if (activity.length) lines.push(...(lines.length ? [""] : []), ...activity);
   return q.tx(async (db) => {
     // Claimed in the same transaction, so a second run at the same moment can't email them twice.
-    const claimed = await db.all<{ id: number }>(
-      `UPDATE tracks SET receiver_notified_at = ? WHERE id IN (${marks}) AND receiver_notified_at IS NULL RETURNING id`,
-      now(),
-      ...items.map((t) => t.id),
-    );
-    if (!claimed.length) return 0;
+    const claimed = items.length
+      ? await db.all<{ id: number }>(
+          `UPDATE tracks SET receiver_notified_at = ? WHERE id IN (${marks}) AND receiver_notified_at IS NULL RETURNING id`,
+          now(),
+          ...items.map((t) => t.id),
+        )
+      : [];
+    if (items.length && !claimed.length) return 0;
     await queueMail(
       {
         unsubscribe: "submissions",
         userId,
         audience: "receiver",
         to: p.email,
-        subject: `${items.length} new track${items.length === 1 ? "" : "s"} waiting on FloorTest`,
+        subject: items.length ? `${plural(items.length, "new track")} waiting on FloorTest` : "New activity on your FloorTest links",
         body: [`Hi ${p.name.split(/\s+/)[0]},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
       },
       db,
     );
     await db.run("UPDATE users SET last_digest_at = ? WHERE id = ?", now(), userId);
+    // The count stays tracks only: sendDigestNow and the run report count tracks.
     return items.length;
   });
 }

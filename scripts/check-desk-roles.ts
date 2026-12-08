@@ -34,7 +34,7 @@ const ROLES: Record<string, Record<string, Need>> = {
   "security.ts": { changePassword: "owner", signOutOtherDevices: "owner", signOutAllMyDevices: "owner", signOutDevice: "owner", startTwoFactor: "owner", confirmTwoFactor: "owner", disableTwoFactor: "owner", setSigninAlerts: "owner", disconnectGoogle: "owner" },
   "passkeys.ts": { startAddPasskey: "owner", finishAddPasskey: "owner", deletePasskey: "owner" },
   "settings.ts": {
-    updateNotifications: "owner", sendDigestNow: "owner", updateSettings: "owner", updatePublicPage: "admin", setPlan: "owner", confirmBetaUpgrade: "owner",
+    updateNotifications: "owner", updateNoticeKinds: "member", sendDigestNow: "owner", updateSettings: "owner", updatePublicPage: "admin", setPlan: "owner", confirmBetaUpgrade: "owner",
     identityCode: "owner", submitIdentity: "owner", deleteAccount: "own", changeMyEmail: "owner", cancelMyEmailChange: "owner", setTheme: "public",
     requestPlan: "owner", withdrawPlanRequest: "owner", setRerouteClosed: "admin",
   },
