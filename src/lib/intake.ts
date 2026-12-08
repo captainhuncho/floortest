@@ -45,7 +45,11 @@ export const UPLOAD_HELD =
  */
 export type HoldReason = "scanner" | "file" | "budget" | "budget_all";
 export class UploadHeld extends Error {
-  constructor(readonly reason: HoldReason = "scanner") {
+  /** `answered`: a scanner hold where the scanner did answer for this file, without a verdict (the batch goes on). */
+  constructor(
+    readonly reason: HoldReason = "scanner",
+    readonly answered = false,
+  ) {
     super(UPLOAD_HELD);
   }
 }
@@ -58,43 +62,65 @@ export class UploadHeld extends Error {
  */
 export const HELD_TTL = 24 * HOUR;
 /**
- * The backstop for a scanner hold (owner, 8 Dec): one still sealed this long after its upload started (uploads.created_at,
- * which nothing changes, so switching between a scanner and a budget hold can't push it back) is refused and its file
+ * The hard limit for every hold (owner, 8 Dec): one still sealed this long after its upload started (uploads.created_at,
+ * which nothing changes, so switching between a scanner, budget or file hold can't push it back) is refused and its file
  * deleted, like any other hold that runs out.
  */
 export const HELD_SCANNER_MAX = 30 * DAY;
-const HELD_RUNS_OUT =
-  "(COALESCE(held_reason, 'scanner') <> 'scanner' AND held_at < ?) OR (COALESCE(held_reason, 'scanner') = 'scanner' AND created_at < ?)";
+const HELD_RUNS_OUT = "created_at < ? OR (COALESCE(held_reason, 'scanner') <> 'scanner' AND held_at < ?)";
 /**
- * SQL: a held upload that has run out. Bind heldCutoffs(now): a budget or file hold held past HELD_TTL (its own clock,
- * unchanged), or a scanner hold (or one from before held_reason) whose upload started more than HELD_SCANNER_MAX ago.
+ * SQL: a held upload that has run out. Bind heldCutoffs(now): any hold whose upload started more than HELD_SCANNER_MAX
+ * ago, or a budget or file hold held past HELD_TTL (a scanner hold, or one from before held_reason, has no daily clock).
  */
 export const HELD_EXPIRED = `held_at IS NOT NULL AND (${HELD_RUNS_OUT})`;
 /** SQL: a held upload that hasn't run out, with the same binds. The exact opposite of HELD_EXPIRED. */
 export const HELD_LIVE = `held_at IS NOT NULL AND NOT (${HELD_RUNS_OUT})`;
 /** The binds for HELD_EXPIRED and HELD_LIVE, in order. */
-export const heldCutoffs = (t: number) => [t - HELD_TTL, t - HELD_SCANNER_MAX] as const;
+export const heldCutoffs = (t: number) => [t - HELD_SCANNER_MAX, t - HELD_TTL] as const;
+
+/** After this many answers without a verdict for one held upload, the admins are told (receiver id only). */
+export const HELD_MISSES_ALERT = 5;
 
 /**
  * Marks an upload held, with why. HELD_TTL counts from the first hold; an upload leaving a scanner hold (the scanner is
  * back, but now this sender's budget is spent) starts the clock again, so a long outage doesn't use up its day. A try
  * counts only when the running scanner failed on this file. `analysis` null keeps what's stored. The claim is let go.
+ * `asleep`: held only because the scanner sleeps, so an earlier budget or file reason (and its clock) is kept.
+ * `answered`: the scanner answered for this file without a verdict; counted in held_misses for the batch's backoff.
  */
-export async function holdUpload(uploadId: string, reason: HoldReason, analysis: Analysis | null = null) {
+export async function holdUpload(uploadId: string, reason: HoldReason, analysis: Analysis | null = null, { asleep = false, answered = false } = {}) {
   const heldAt = reason === "scanner" ? "COALESCE(held_at, ?)" : "CASE WHEN held_at IS NULL OR COALESCE(held_reason, 'scanner') = 'scanner' THEN ? ELSE held_at END";
-  await q.run(
-    `UPDATE uploads SET held_at = ${heldAt}, held_reason = ?, held_analysis = COALESCE(?, held_analysis), held_tries = held_tries + ?, claimed_at = NULL WHERE id = ?`,
+  const heldReason = reason === "scanner" && asleep ? "CASE WHEN held_reason IS NOT NULL AND held_reason <> 'scanner' THEN held_reason ELSE ? END" : "?";
+  const row = await q.get<{ receiver_id: number; held_misses: number | null }>(
+    `UPDATE uploads SET held_at = ${heldAt}, held_reason = ${heldReason}, held_analysis = COALESCE(?, held_analysis), held_tries = held_tries + ?,
+       held_misses = COALESCE(held_misses, 0) + ?, claimed_at = NULL WHERE id = ? RETURNING receiver_id, held_misses`,
     now(),
     reason,
     analysis ? JSON.stringify(analysis) : null,
     reason === "file" ? 1 : 0,
+    answered ? 1 : 0,
     uploadId,
   );
+  if (answered && Number(row?.held_misses ?? 0) === HELD_MISSES_ALERT + 1)
+    await recordIncident("upload_failed", `The virus scanner has answered without a verdict more than ${HELD_MISSES_ALERT} times for one held upload`, `receiver #${row!.receiver_id}`, "held uploads");
 }
 
 /** Why a scan that didn't answer holds the upload: everyone's or this sender's budget, this one file, or the scanner. */
 export const holdReason = (charge: ScanCharge | null, file: boolean | undefined): HoldReason =>
   charge && !charge.ok ? (charge.scope === "all" ? "budget_all" : "budget") : file ? "file" : "scanner";
+
+/**
+ * Holds an upload whose scan gave no verdict, and hands back the scan's charge when the scanner gave no usable answer
+ * (src/lib/scan-budget.ts). The hold is written first: a failed refund never leaves the upload unheld. Returns the
+ * UploadHeld for the caller to throw (after its own incident).
+ */
+export async function holdUnscanned(uploadId: string, charge: ScanCharge | null, scan: Extract<ScanResult, { verdict: "unavailable" }>, asleep: boolean, analysis: Analysis | null = null) {
+  const reason = holdReason(charge, scan.file);
+  const answered = reason === "scanner" && scan.answered === true;
+  await holdUpload(uploadId, reason, analysis, { asleep, answered });
+  if (reason === "scanner") await refundScanner(charge).catch((e) => console.error("[intake] couldn't hand back a scanner charge", e));
+  return new UploadHeld(reason, answered);
+}
 /** How many times a running scanner may fail to check one file before it's refused (uploads.held_tries). */
 export const HELD_MAX_TRIES = 3;
 /** Longest an upload's own request waits for an awake scanner before holding the file instead. */
@@ -378,7 +404,11 @@ export async function trackForUpload(receiverId: number, uploadId: string) {
   return t ? { ...t, token: receiptToken(t) } : undefined;
 }
 
-type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number };
+/** `onScanned`: called once the scanner has given a real answer for the file (a verdict, or that it can't check it). */
+export type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number; onScanned?: () => void };
+
+/** A real answer from the scanner about this file: a verdict, or that it can't check it. */
+export const scannerAnswered = (scan: ScanResult) => scan.verdict === "clean" || scan.verdict === "infected" || (scan.verdict === "unavailable" && scan.file === true);
 
 /**
  * `from`: "request" (the sender's own request: a sleeping scanner isn't woken, the file is held for the next batch) or
@@ -450,6 +480,7 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
     : charge && !charge.ok
       ? { verdict: "unavailable", error: "scanner budget spent" }
       : await scanStored(fileKey, from === "request" ? { deadlineMs: REQUEST_SCAN_MS } : opts.scanDeadlineMs ? { deadlineMs: opts.scanDeadlineMs } : {});
+  if (scannerAnswered(scan)) opts.onScanned?.();
   if (scan.verdict === "infected") {
     await discard();
     await recordIncident("upload_rejected", "Virus check flagged an upload", `${scan.signature} · receiver #${receiver.id}`, "upload");
@@ -464,14 +495,11 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
     }
     // Held, not refused: the sealed file stays with its upload, so nobody sends it twice, and nothing reaches the desk
     // until the batch's check passes. The claim is let go so the batch can take it.
-    const reason = holdReason(charge, scan.file);
-    // The scanner never answered: the charge is handed back (src/lib/scan-budget.ts).
-    if (reason === "scanner") await refundScanner(charge);
-    await holdUpload(up.id, reason, analysis);
+    const held = await holdUnscanned(up.id, charge, scan, asleep, analysis);
     // Asleep is the normal case and a spent budget has its own incident; anything else (down, too slow, misconfigured)
     // is worth a look.
-    if (reason !== "budget" && reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; an upload is held for the next batch", scan.error, "upload");
-    throw new UploadHeld(reason);
+    if (held.reason !== "budget" && held.reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; an upload is held for the next batch", scan.error, "upload");
+    throw held;
   }
 
   const meta = JSON.parse(up.meta) as SubmissionMeta;

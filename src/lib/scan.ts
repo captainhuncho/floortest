@@ -24,7 +24,9 @@ export type ScanResult =
   | { verdict: "clean" | "off" }
   | { verdict: "infected"; signature: string }
   // `file`: the scanner is up but couldn't check this file (it couldn't read it, or ClamAV failed on it).
-  | { verdict: "unavailable"; error: string; file?: true };
+  // `answered`: the scanner answered for this file but gave no verdict (a 5xx, an unexpected 400, a body without one).
+  // Neither is set when it never answered at all (asleep, unreachable, timed out, still waking at the deadline).
+  | { verdict: "unavailable"; error: string; file?: true; answered?: true };
 
 /** Longest one check may take in all, wake-up included. The upload routes allow 180 s (`maxDuration`). */
 const SCAN_DEADLINE_MS = 150_000;
@@ -109,13 +111,15 @@ export async function scanStored(key: string, timing: ScanTiming = {}): Promise<
         await recordIncidentOnce("scanner_bad_key", 6 * 60 * 60_000, "upload_failed", "The virus scanner refuses a storage folder: uploads stored there can't be checked", `folder ${folder}`, "virus check", { folder });
         return { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true };
       }
-      return { verdict: "unavailable", error: "scanner answered 400" };
+      return { verdict: "unavailable", error: "scanner answered 400", answered: true };
     }
-    if (!r.ok) return { verdict: "unavailable", error: `scanner answered ${r.status}` };
+    // The scanner answered for this file but gave no verdict: still "unavailable" (never counted against the file), but a
+    // held upload is backed off and the batch goes on to the next file instead of stopping (src/lib/held-uploads.ts).
+    if (!r.ok) return { verdict: "unavailable", error: `scanner answered ${r.status}`, answered: true };
     const body = (await r.json().catch(() => ({}))) as { clean?: boolean; signature?: string };
     if (body.clean === true) return { verdict: "clean" };
     if (body.clean === false) return { verdict: "infected", signature: String(body.signature ?? "unknown").slice(0, 120) };
-    return { verdict: "unavailable", error: "scanner gave no verdict" };
+    return { verdict: "unavailable", error: "scanner gave no verdict", answered: true };
   }
 }
 

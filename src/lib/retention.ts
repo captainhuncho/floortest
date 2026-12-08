@@ -157,7 +157,7 @@ export async function purgeExpired({ force = false } = {}) {
   // short. Expiry never waits for this: sessions, codes and links are checked against their expiry when read.
 
   // A held upload (waiting for its virus check) isn't abandoned: the held-uploads job tells its sender and removes it
-  // after HELD_TTL (a scanner hold HELD_SCANNER_MAX after its upload started, src/lib/intake.ts); this only catches one that job somehow
+  // after HELD_TTL (a scanner hold has no daily clock; every hold goes HELD_SCANNER_MAX after its upload started, src/lib/intake.ts); this only catches one that job somehow
   // missed, an hour later. One being saved right now (a live claim) isn't abandoned
   // either: its file would be deleted under the save.
   const abandoned = await q.all<{ id: string; file_key: string }>(

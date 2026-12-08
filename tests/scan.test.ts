@@ -268,9 +268,10 @@ test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once
     const rows = await q.all<{ message: string; detail: string }>("SELECT message, detail FROM incidents WHERE message LIKE 'The virus scanner refuses a storage folder%'");
     assert.equal(rows.length, 1, "one incident for repeated Bad key answers");
     assert.equal(rows[0].detail, "folder library/");
+    // Any other 400 is an answer without a verdict: never counted against the file (the batch backs it off instead).
     for (const other of [{ error: "Bad request" }, {}, "not json"]) {
       answer = other;
-      assert.deepEqual(await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scanner answered 400" }, JSON.stringify(other));
+      assert.deepEqual(await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scanner answered 400", answered: true }, JSON.stringify(other));
     }
   } finally {
     server.close();

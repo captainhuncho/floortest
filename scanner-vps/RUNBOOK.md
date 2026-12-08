@@ -31,8 +31,9 @@ are placeholders (`scan.example.com`, `<server>`).
   - **Engine down** (clamd or YARA-X unreachable, down, timing out or failing to run): 503
     `{ "error": "Scanner unavailable", "reason": "…" }`. The app waits, asks again, then holds the upload as "scanner
     down" without using up any of its tries, and a scanner hold doesn't run out for 30 days (owner, 8 Dec: uploads are never refused because
-    the scanner is unavailable; one still sealed 30 days after the upload started is refused, its file deleted and the
-    sender told), so an outage shorter than that never ends in a refused upload: held uploads wait, sealed, and the batch
+    the scanner is unavailable; any upload still sealed 30 days after it started is refused, its file deleted and the
+    sender told). A run stops after one wait when the scanner never answers; a 5xx or an answer without a verdict for one
+    file only backs that file off (15 minutes doubling, at most 6 hours) and the run goes on, so an outage shorter than that never ends in a refused upload: held uploads wait, sealed, and the batch
     rescans them every 15 minutes until one passes. Those unanswered retries are refunded to the daily scan budget, so an
     outage never spends it. The over-an-hour held alert (`/api/health` 503, admin email) is how
     an outage is noticed. The whole service or

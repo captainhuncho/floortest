@@ -2653,4 +2653,13 @@ create unique index if not exists tracks_project_track on tracks(user_id, projec
     id: "0167_held_reason",
     sql: `alter table uploads add column if not exists held_reason text;`,
   },
+  {
+    // The held-uploads batch takes the longest-untried upload first and backs off one the scanner keeps answering
+    // without a verdict (src/lib/held-uploads.ts), so no single file sits at the head of the queue. held_last_try: when
+    // the batch last tried it (null: never). held_misses: how many times the scanner answered for it without a verdict
+    // (null counts as none). Additive and nullable: code without them orders by held_at as before.
+    id: "0168_held_last_try",
+    sql: `alter table uploads add column if not exists held_last_try bigint;
+alter table uploads add column if not exists held_misses integer;`,
+  },
 ];

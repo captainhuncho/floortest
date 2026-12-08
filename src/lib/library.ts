@@ -7,13 +7,13 @@ import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
 import { quarantined } from "./file-digests";
 import { alertIfFull } from "./notify";
-import { claimUpload, HELD_MAX_TRIES, holdReason, holdUpload, IntakeError, pointAtSealed, releaseUpload, UploadHeld, UPLOAD_TTL, type Analysis } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, UploadHeld, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { allow } from "./ratelimit";
 import { scannerAwake, scanStored, SCAN_FAILED, SCAN_REFUSED, type ScanResult } from "./scan";
-import { chargeScanner, refundScanner, senderScope } from "./scan-budget";
+import { chargeScanner, senderScope } from "./scan-budget";
 import { sealUpload, storage } from "./storage";
 import { validateAudio } from "./validate";
 import { folderId, recordId } from "./ids";
@@ -222,7 +222,6 @@ export async function libraryForUpload(deskId: number, uploadId: string) {
 export const isLibraryMeta = (meta: { kind?: string }) => meta.kind === LIBRARY_KIND;
 
 type ClaimedUpload = { id: string; file_key: string; size: number; meta: string; held_at: number | null; held_tries: number };
-type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number };
 
 /**
  * Step 2: the file is in storage. Checked like any send (sealed copy, right size, real audio, virus check), then added.
@@ -282,6 +281,7 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
     : charge && !charge.ok
       ? { verdict: "unavailable", error: "scanner budget spent" }
       : await scanStored(fileKey, from === "request" ? { deadlineMs: 45_000 } : opts.scanDeadlineMs ? { deadlineMs: opts.scanDeadlineMs } : {});
+  if (scannerAnswered(scan)) opts.onScanned?.();
   if (scan.verdict === "infected") {
     await discard();
     await recordIncident("upload_rejected", "Virus check flagged an upload", `${scan.signature} · account #${desk.id}`, "library upload");
@@ -293,12 +293,9 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
       await recordIncident("upload_failed", "The virus check kept failing on one Projects upload; it was refused", `${scan.error} · account #${desk.id}`, "library upload");
       throw new IntakeError(SCAN_FAILED, 400);
     }
-    const reason = holdReason(charge, scan.file);
-    // The scanner never answered: the charge is handed back (src/lib/scan-budget.ts).
-    if (reason === "scanner") await refundScanner(charge);
-    await holdUpload(up.id, reason, analysis);
-    if (reason !== "budget" && reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a Projects upload is held for the next batch", scan.error, "library upload");
-    throw new UploadHeld(reason);
+    const held = await holdUnscanned(up.id, charge, scan, asleep, analysis);
+    if (held.reason !== "budget" && held.reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a Projects upload is held for the next batch", scan.error, "library upload");
+    throw held;
   }
   // The row and the upload's removal in one step: the abandoned-upload clean-up never deletes a file a row points at.
   return q.tx(async (db) => {
