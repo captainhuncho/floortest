@@ -224,10 +224,10 @@ enum QueueArtLoader {
     static func clear() { cache.removeAllObjects() }
 
     /// Fetches `paths` into the memory cache as the app opens, four at a time. A picture that fails is skipped; its
-    /// screen asks again when it shows. Covers are fetched large where the server has it (the size their screens ask
-    /// for), so the warmed copy is the one shown; track art stays the thumb.
+    /// screen asks again when it shows. Pictures are fetched as uploaded (`original`), the copy the big
+    /// screens show, so the warmed copy is the one shown.
     static func warm(_ paths: [String], session: SessionStore) async {
-        let urls = paths.compactMap { APIClient.shared.artURL($0, size: .large) }
+        let urls = paths.compactMap { APIClient.shared.artURL($0, size: .original) }
         await withTaskGroup(of: Void.self) { group in
             let first = min(4, urls.count)
             for url in urls.prefix(first) {

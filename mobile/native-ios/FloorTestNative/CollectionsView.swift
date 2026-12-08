@@ -482,7 +482,7 @@ private struct SleeveFace: View {
     @Environment(\.displayScale) private var displayScale
     @State private var cover: UIImage?
 
-    private var coverURL: URL? { APIClient.shared.artURL(collection.covers?.first, size: .large) }
+    private var coverURL: URL? { APIClient.shared.artURL(collection.covers?.first, size: .original) }
 
     var body: some View {
         GeometryReader { geo in
@@ -574,7 +574,7 @@ struct ProjectCard: View {
     }
 
     private func load(side: CGFloat) async {
-        guard let url = APIClient.shared.artURL(project.art, size: .large) else { cover = nil; return }
+        guard let url = APIClient.shared.artURL(project.art, size: .original) else { cover = nil; return }
         guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
               !Task.isCancelled
         else { return }

@@ -512,14 +512,16 @@ enum CollectionsSwipe {
     }
 }
 
-/// Covers set from the app (POST and DELETE /api/v1/collections|projects/[id]/art, board #385). The server re-encodes
-/// every upload to a 1000 px WebP; the app only turns the photo into a JPEG it accepts (iPhone photos are often HEIC)
-/// and keeps it well under the server's 8 MB.
+/// Covers set from the app (POST and DELETE /api/v1/collections|projects/[id]/art, board #385). The owner wants the
+/// uploaded quality kept (8 Dec): the app sends the photo at full size up to 4000 px, as a high-quality JPEG (iPhone
+/// photos are often HEIC), stepping the quality down only if needed to stay under the upload cap.
 enum CoverUpload {
     enum Kind: String, Sendable { case callout = "collections", project = "projects" }
 
-    /// The longest side sent. Big enough for the server's 1000 px, small enough to stay far under 8 MB as a JPEG.
-    static let maxSide: Double = 2000
+    /// The longest side sent (owner, 8 Dec: 2a). Any phone photo fits whole.
+    static let maxSide: Double = 4000
+    /// JPEG qualities tried in turn; the first that fits `maxBytes` is sent.
+    static let qualities: [CGFloat] = [0.92, 0.85, 0.75]
     static let maxBytes = 8 * 1024 * 1024
 
     /// The size to draw a picked photo at: never larger than it is, the longest side at most `maxSide`.

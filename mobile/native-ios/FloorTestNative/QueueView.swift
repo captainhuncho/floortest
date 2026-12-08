@@ -294,7 +294,7 @@ struct QueueView: View {
         let ids = Set(wanted.map(\.id))
         art = art.filter { ids.contains($0.key) }
         for track in wanted where art[track.id] == nil && !artTried.contains(track.id) {
-            guard let url = APIClient.shared.artURL(track.art) else { continue }
+            guard let url = APIClient.shared.artURL(track.art, size: .original) else { continue }
             artTried.insert(track.id)
             guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
                   !Task.isCancelled
