@@ -219,11 +219,12 @@ test("waking: the held-uploads batch asks the scanner to wake with the secret; h
 
 test("a scan that failed on the file itself (502 'Scan failed' from the container) is answered at once, not waited on like a wake-up", async () => {
   let asks = 0;
+  let reason: string | undefined = "NoSuchKey";
   const server = http.createServer((req, res) => {
     req.resume();
     req.on("end", () => {
       asks++;
-      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Scan failed", reason: "NoSuchKey" }));
+      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Scan failed", reason }));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -235,6 +236,13 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
     assert.deepEqual(r, { verdict: "unavailable", error: "scan failed: NoSuchKey", file: true });
     assert.equal(asks, 1, "asked once");
     assert.ok(Date.now() - started < 1_000, "no waiting for a wake-up");
+    reason = "NotFound";
+    assert.deepEqual(await scanStored("audio/1/gone.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scan failed: NotFound", file: true });
+    // Any other reason is the scanner failing (its bucket keys, clamd, a socket): never counted against the file.
+    for (const other of ["AccessDenied", "Error", "ECONNREFUSED", undefined]) {
+      reason = other;
+      assert.deepEqual(await scanStored("audio/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: `scan failed: ${other ?? "unknown"}`, answered: true, stop: true }, String(other));
+    }
   } finally {
     server.close();
     server.closeAllConnections();
@@ -242,10 +250,9 @@ test("a scan that failed on the file itself (502 'Scan failed' from the containe
   }
 });
 
-test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once; any other 400 does not", async () => {
-  // Safety P2, 7 Dec: Projects files were refused with 400 "Bad key"; without `file` the held upload never used up its
-  // tries, so every batch woke the scanner for it again and spent the sender's daily budget. A used-up try can end in
-  // the file being deleted, so only that exact answer counts.
+test("a 400 \"Bad key\" from the scanner is the scanner's fault, never the file's: asked once, one incident", async () => {
+  // Safety, 8 Dec: "Bad key" means the scanner's folder list is behind the app. Counting it against the file could end
+  // in refusing a good upload, so it is an answer without a verdict: refunded, backed off by the batch, never a try.
   let asks = 0;
   let answer: unknown = { error: "Bad key" };
   const server = http.createServer((req, res) => {
@@ -260,7 +267,7 @@ test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once
   process.env.SCAN_SECRET = "s".repeat(40);
   try {
     const r = await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] });
-    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400 Bad key", file: true });
+    assert.deepEqual(r, { verdict: "unavailable", error: "scanner answered 400 Bad key", answered: true });
     assert.equal(asks, 1, "asked once");
     // The admins hear about it once, not on every refused file.
     await scanStored("library/1/y.wav", { deadlineMs: 5_000, backoffMs: [200] });
@@ -268,9 +275,10 @@ test("a 400 \"Bad key\" from the scanner counts as this file failing, asked once
     const rows = await q.all<{ message: string; detail: string }>("SELECT message, detail FROM incidents WHERE message LIKE 'The virus scanner refuses a storage folder%'");
     assert.equal(rows.length, 1, "one incident for repeated Bad key answers");
     assert.equal(rows[0].detail, "folder library/");
+    // Any other 400 is an answer without a verdict: never counted against the file (the batch backs it off instead).
     for (const other of [{ error: "Bad request" }, {}, "not json"]) {
       answer = other;
-      assert.deepEqual(await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scanner answered 400" }, JSON.stringify(other));
+      assert.deepEqual(await scanStored("library/1/x.wav", { deadlineMs: 5_000, backoffMs: [200] }), { verdict: "unavailable", error: "scanner answered 400", answered: true }, JSON.stringify(other));
     }
   } finally {
     server.close();
