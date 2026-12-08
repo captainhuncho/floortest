@@ -547,6 +547,19 @@ actor APIClient {
         return listed.message
     }
 
+    /// The Notifications list (GET /api/v1/notifications, board #324): the website bell's list for this person. A 429
+    /// carries the server's own words, which the screen shows without trying again by itself.
+    func notices(token: String) async throws -> NoticesPage {
+        try await send("/api/v1/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Marks the list seen (the badge goes to 0), or with `clear` also empties it; live alerts stay while they're true.
+    func markNotices(clear: Bool, token: String) async throws {
+        struct Mark: Encodable { let clear: Bool }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/notifications", method: "POST", body: Mark(clear: clear), token: token, timeout: 15)
+    }
+
     private func send<Response: Decodable, Body: Encodable>(
         _ path: String,
         method: String,
@@ -1882,5 +1895,50 @@ enum ArtSize: String {
               !parts[4].isEmpty, parts[4].allSatisfy(\.isNumber), parts[5] == "art"
         else { return .thumb }
         return wanted
+    }
+}
+
+// MARK: Notifications (board #324)
+
+/// One row of the Notifications list: a notice from the website bell. `href` is always a path on FloorTest.
+struct AppNotice: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let detail: String
+    let href: String
+    /// When it happened, in milliseconds since 1970.
+    let at: Double
+    let unread: Bool
+    /// "info" or "alert"; an alert is a live problem that stays until it is fixed.
+    let tone: String
+
+    var isAlert: Bool { tone == "alert" }
+}
+
+struct NoticesPage: Decodable, Sendable {
+    let unread: Int
+    let items: [AppNotice]
+}
+
+/// Where a notice opens in the app. The Queue opens at its top card (it can't yet jump to one track); a link the app
+/// doesn't know, or one that isn't a plain FloorTest path, opens nothing.
+enum NoticeLink: Equatable, Sendable {
+    case queue, collection(Int), collections, floor, none
+
+    static func destination(_ href: String) -> NoticeLink {
+        guard href.hasPrefix("/"), !href.hasPrefix("//"), !href.contains("\\"),
+              let parts = URLComponents(string: href), parts.scheme == nil, parts.host == nil
+        else { return .none }
+        let segments = parts.path.split(separator: "/").map(String.init)
+        guard segments.first == "dashboard" else { return .none }
+        switch Array(segments.dropFirst()) {
+        case ["review"]: return .queue
+        case ["floor"]: return .floor
+        case ["collections"]: return .collections
+        case let rest where rest.count == 2 && rest[0] == "collections":
+            guard let id = Int(rest[1]), id > 0, rest[1].allSatisfy(\.isNumber) else { return .none }
+            return .collection(id)
+        default: return .none
+        }
     }
 }
