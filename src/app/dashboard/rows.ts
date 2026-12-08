@@ -31,7 +31,7 @@ export async function loadRows(userId: number, opts: { collectionId?: number; ke
   if (opts.inSet) where.push("t.decision = 'kept' AND t.set_cleared_at IS NULL");
   const read = () =>
     q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; collection_name: string | null }>(
-      `SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, c.name AS collection_name FROM tracks t
+      `SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, c.name AS collection_name FROM tracks t
        JOIN senders s ON s.id = t.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
        WHERE ${where.join(" AND ")} ORDER BY ${opts.keptOnly || opts.inSet ? "t.decided_at DESC" : "t.created_at DESC"} LIMIT 500`,
       ...args,

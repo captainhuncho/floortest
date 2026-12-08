@@ -85,9 +85,12 @@ export function Callout({
           >
             Not for me
           </button>
-          <button type="button" onClick={onReply} aria-pressed={replying} aria-keyshortcuts="R" aria-label={`Reply to ${r.sender}`} title="Reply (R)" className={ROUND}>
-            <Icon name="reply" className="size-[18px]" />
-          </button>
+          {/* A copy added from Projects (board #406) has no one to reply to. */}
+          {r.canReply !== false && (
+            <button type="button" onClick={onReply} aria-pressed={replying} aria-keyshortcuts="R" aria-label={`Reply to ${r.sender}`} title="Reply (R)" className={ROUND}>
+              <Icon name="reply" className="size-[18px]" />
+            </button>
+          )}
           <a href={`/api/tracks/${r.id}/download`} aria-label={`Download original of ${r.title}`} title="Download original" className={ROUND}>
             <Icon name="dl" className="size-[18px]" />
           </a>

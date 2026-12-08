@@ -27,7 +27,8 @@ test("blocking in the same step is for admins and owners only", () => {
 
 test("every role on the desk sees Report; the block box only shows to admins and owners", () => {
   // Report is an item in the review card's More menu (option 1; owner, 20 Nov), given to every role.
-  assert.match(panel, /report=\{\{ action: reportTrack\.bind\(null, t\.id\), senderName: sender\.name, canBlock: !!desk && atLeast\(desk\.role, "admin"\) && !sender\.blocked_at \}\}/);
+  assert.match(panel, /report=\{\{ action: reportTrack\.bind\(null, t\.id\), senderName: sender\.name, canBlock: !fromProjects && !!desk && atLeast\(desk\.role, "admin"\) && !sender\.blocked_at \}\}/);
+  // A copy from your projects has no outside sender to block (board #406).
   // Delete is the only item behind the members-can't-delete guard.
   assert.match(panel, /onDelete=\{desk\?\.role !== "member" \? deleteTrack\.bind\(null, t\.id, next\?\.href \?\? "\/dashboard\/review"\) : undefined\}/);
   const menu = fs.readFileSync(new URL("../src/app/dashboard/review/MoreMenu.tsx", import.meta.url), "utf8");

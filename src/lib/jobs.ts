@@ -14,7 +14,7 @@ export async function runNudges(at = now()) {
     `SELECT t.id, t.user_id, t.title, t.artist, s.name AS sender FROM tracks t
        JOIN senders s ON s.id = t.sender_id JOIN users u ON u.id = t.user_id
      WHERE t.deleted_at IS NULL AND t.played_at IS NULL AND t.decision IS NULL AND t.nudged_at IS NULL
-       AND t.created_at < ? AND u.suspended_at IS NULL AND u.notify_alerts = 1
+       AND t.project_track_id IS NULL AND t.created_at < ? AND u.suspended_at IS NULL AND u.notify_alerts = 1
      ORDER BY t.user_id, t.created_at LIMIT 500`,
     at - 14 * DAY,
   );
