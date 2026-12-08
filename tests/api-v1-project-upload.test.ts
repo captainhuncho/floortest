@@ -728,3 +728,23 @@ test("a project deleted mid-upload, or one that isn't this desk's: the track is 
   assert.equal(ok.projectGone, undefined);
   assert.equal(Number(await folderOf(ok.track.id)), live);
 });
+
+test("a start project still there: :id naming a project that doesn't exist or another desk's live one is 404, same body, nothing saved", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const b = await desk();
+  const ta = await signedIn(a);
+  const mine = await project(a, "Mine");
+  const theirs = await project(b, "Theirs");
+  const file = wav();
+  const s = await (await start(ta, String(mine), { fileName: "live.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  const missing = await complete(ta, "999999999", { uploadId: s.uploadId });
+  const other = await complete(ta, String(theirs), { uploadId: s.uploadId });
+  assert.equal(missing.status, 404);
+  assert.equal(other.status, 404);
+  assert.deepEqual(await other.json(), await missing.json(), "another desk's project reads as one that doesn't exist");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", a), 0, "nothing saved");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", s.uploadId), 1, "the upload still waits for its own project");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE folder_id = ?", theirs), 0);
+});
