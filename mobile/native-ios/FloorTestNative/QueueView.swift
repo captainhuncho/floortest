@@ -374,7 +374,8 @@ struct QueueView: View {
     }
 
     private func play(_ track: FloorTrack) async {
-        let item = PlayerItem(track: track) {
+        // Same picture as the card: the track's own art, else its callout's cover, for the mini, full and lock screen players.
+        let item = PlayerItem(track: track.showingCover(QueueCover.path(for: track, callouts: callouts))) {
             try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
         }
         if !(await player.play(item, origin: .queue)) { error = "That track couldn't play. Try again." }
