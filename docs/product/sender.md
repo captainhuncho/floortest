@@ -63,7 +63,7 @@ Where: send form
 
 ## Virus check and held uploads
 
-Every track and stem is virus-checked before anyone sees it. When the scanner is asleep, down, too slow or erroring, the upload is still accepted: it's kept sealed, the receiver sees nothing, and the sender sees "Received. We're checking it for viruses…" with the receipt by email once it passes. Held uploads are checked again every 15 minutes until a scan passes or fails for real; an upload is never refused because the scanner is unavailable (owner, 8 Dec), up to a backstop: one still waiting 30 days after it was held is refused, its file deleted and the sender emailed to send again. A file the scanner itself can't check is refused after 3 tries, and one held because a daily scan budget is spent is refused after a day; in both cases the sender is emailed to send again. Details: `docs/operations.md` (Uploads, Held uploads).
+Every track and stem is virus-checked before anyone sees it. When the scanner is asleep, down, too slow or erroring, the upload is still accepted: it's kept sealed, the receiver sees nothing, and the sender sees "Received. We're checking it for viruses…" with the receipt by email once it passes. Held uploads are checked again every 15 minutes until a scan passes or fails for real; an upload is never refused because the scanner is unavailable (owner, 8 Dec), up to a backstop: one still waiting 30 days after the upload started is refused, its file deleted and the sender emailed to send again. A file the scanner itself can't check is refused after 3 tries, and one held because a daily scan budget is spent is refused after a day; in both cases the sender is emailed to send again. Details: `docs/operations.md` (Uploads, Held uploads).
 
 ## Receipt
 

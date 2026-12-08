@@ -5,7 +5,7 @@ import { BEING_SAVED, completeUpload, HELD_EXPIRED, heldCutoffs, IntakeError, tr
 import { recordIncident, recordIncidentOnce } from "./incidents";
 import { APP_URL, sendMailLater } from "./mail";
 import { SCAN_REFUSED, wakeScanner } from "./scan";
-import { chargeScanner, senderScope } from "./scan-budget";
+import { chargeScanner, refundScanner, senderScope, type ScanCharge } from "./scan-budget";
 import { completeStemUpload } from "./stems";
 import { completeLibraryUpload, isLibraryMeta, libraryForUpload } from "./library";
 import { receiptToken, receiptUrl } from "./receipt-token";
@@ -24,7 +24,7 @@ import { receiptToken, receiptUrl } from "./receipt-token";
  *   can't be checked  the scanner is up but fails on this file: tried again next run, refused after HELD_MAX_TRIES
  *   budget spent      (src/lib/scan-budget.ts) stays held for the next day's budget; the scanner isn't woken for it
  *   held a day        (HELD_TTL, every reason but "scanner") the sender is told it wasn't sent, and the file is deleted
- *   held 30 days      (HELD_SCANNER_MAX, the backstop for a scanner hold) the same
+ *   30 days old       (HELD_SCANNER_MAX, from when the upload started: the backstop for a scanner hold) the same
  *
  * Nothing unscanned ever becomes a track: completeUpload runs the full check again, scan included.
  */
@@ -75,7 +75,7 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
   const out = { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 };
 
   // Held for a day for a reason other than the scanner being unavailable (a spent budget, a file it couldn't check), or
-  // a scanner hold still sealed after HELD_SCANNER_MAX: tell the sender and let the file go. A younger scanner hold
+  // a scanner hold whose upload started more than HELD_SCANNER_MAX ago: tell the sender and let the file go. A younger scanner hold
   // doesn't run out; it's rescanned below every run.
   const expired = await q.all<Held>(`SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE ${HELD_EXPIRED} LIMIT ?`, ...heldCutoffs(at), HELD_BATCH);
   for (const up of expired) {
@@ -134,6 +134,9 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
   // One wake-up for the whole batch, sent just before the first file whose sender has budget left and charged to them,
   // so held files nobody may scan today never wake the scanner. Each check below still waits for it to be ready.
   let woken = false;
+  // The wake-up's charge is handed back if no file in the run got an answer from the scanner (src/lib/scan-budget.ts).
+  let wakeCharge: ScanCharge | null = null;
+  let answered = false;
   for (const [i, up] of due.entries()) {
     if (left() < HELD_MIN_LEFT_MS) {
       out.waiting += due.length - i;
@@ -158,6 +161,7 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
       }
       await wakeScanner();
       woken = true;
+      wakeCharge = charge;
     }
     const analysis = JSON.parse(up.held_analysis ?? "null") as Analysis | null;
     try {
@@ -166,11 +170,13 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
       if (d.kind === "stem") await completeStemUpload(d.token!, up.id, { from: "batch", scanDeadlineMs });
       else if ("library" in d) await completeLibraryUpload(receiver, up.id, analysis ?? { duration: null, bpm: null, peaks: null }, { from: "batch", scanDeadlineMs });
       else await completeUpload(receiver, up.id, analysis ?? { duration: null, bpm: null, peaks: null }, { from: "batch", scanDeadlineMs });
+      answered = true;
       out.delivered++;
     } catch (e) {
       if (e instanceof UploadHeld) {
         // This sender's budget is spent (their file waits for tomorrow), or the scanner failed on this file only (it's
         // tried again next run): the rest of the batch goes on.
+        if (e.reason === "file") answered = true;
         if (e.reason === "budget" || e.reason === "file") {
           out.waiting++;
           continue;
@@ -182,6 +188,7 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
       // The sender's own retry got there first: leave it to that request.
       if (e instanceof IntakeError && e.message === BEING_SAVED) continue;
       if (e instanceof IntakeError) {
+        answered = true;
         // The completion has already discarded a flagged file; anything else it refused is discarded here.
         if (e.status !== 422) await drop(up, "held upload refused");
         if ("library" in d) await mailSender(receiver, d, `Your track wasn't added to Projects: ${d.label}`, e.status === 422 ? `"${d.label}": ${SCAN_REFUSED}` : `"${d.label}" wasn't added to Projects: ${e.message}`);
@@ -207,6 +214,7 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
       await recordIncident("upload_failed", "A held upload couldn't be finished", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
     }
   }
+  if (woken && !answered) await refundScanner(wakeCharge);
   return out;
 }
 

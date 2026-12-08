@@ -18,7 +18,7 @@ import { allow } from "./ratelimit";
 import { sealUpload, storage } from "./storage";
 import { validateAudio } from "./validate";
 import { scannerAwake, scanStored, SCAN_FAILED, SCAN_REFUSED, type ScanResult } from "./scan";
-import { chargeScanner, senderScope, type ScanCharge } from "./scan-budget";
+import { chargeScanner, refundScanner, senderScope, type ScanCharge } from "./scan-budget";
 import { recordIncident } from "./incidents";
 import { recordStoredDigest } from "./file-digests";
 import { activeCollection, capacity, isClosed, isFull, isPaused, linkNotOpenYet, NOT_OPEN_YET, pausedMessage, rewardReferral } from "./desk";
@@ -58,12 +58,17 @@ export class UploadHeld extends Error {
  */
 export const HELD_TTL = 24 * HOUR;
 /**
- * The backstop for a scanner hold (owner, 8 Dec): one still sealed this long after its hold started is refused and its
- * file deleted, like any other hold that runs out.
+ * The backstop for a scanner hold (owner, 8 Dec): one still sealed this long after its upload started (uploads.created_at,
+ * which nothing changes, so switching between a scanner and a budget hold can't push it back) is refused and its file
+ * deleted, like any other hold that runs out.
  */
 export const HELD_SCANNER_MAX = 30 * DAY;
-const HELD_RUNS_OUT = "(held_at < ? AND COALESCE(held_reason, 'scanner') <> 'scanner') OR held_at < ?";
-/** SQL: a held upload that has run out. Bind heldCutoffs(now): past HELD_TTL (not a scanner hold), or HELD_SCANNER_MAX. */
+const HELD_RUNS_OUT =
+  "(COALESCE(held_reason, 'scanner') <> 'scanner' AND held_at < ?) OR (COALESCE(held_reason, 'scanner') = 'scanner' AND created_at < ?)";
+/**
+ * SQL: a held upload that has run out. Bind heldCutoffs(now): a budget or file hold held past HELD_TTL (its own clock,
+ * unchanged), or a scanner hold (or one from before held_reason) whose upload started more than HELD_SCANNER_MAX ago.
+ */
 export const HELD_EXPIRED = `held_at IS NOT NULL AND (${HELD_RUNS_OUT})`;
 /** SQL: a held upload that hasn't run out, with the same binds. The exact opposite of HELD_EXPIRED. */
 export const HELD_LIVE = `held_at IS NOT NULL AND NOT (${HELD_RUNS_OUT})`;
@@ -460,6 +465,8 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
     // Held, not refused: the sealed file stays with its upload, so nobody sends it twice, and nothing reaches the desk
     // until the batch's check passes. The claim is let go so the batch can take it.
     const reason = holdReason(charge, scan.file);
+    // The scanner never answered: the charge is handed back (src/lib/scan-budget.ts).
+    if (reason === "scanner") await refundScanner(charge);
     await holdUpload(up.id, reason, analysis);
     // Asleep is the normal case and a spent budget has its own incident; anything else (down, too slow, misconfigured)
     // is worth a look.

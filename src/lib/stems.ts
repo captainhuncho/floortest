@@ -12,7 +12,7 @@ import { recentCount, record } from "./ratelimit";
 import { sealUpload, storage } from "./storage";
 import { validateAudio } from "./validate";
 import { scannerAwake, scanStored, SCAN_FAILED, SCAN_REFUSED, type ScanResult } from "./scan";
-import { chargeScanner, senderScope } from "./scan-budget";
+import { chargeScanner, refundScanner, senderScope } from "./scan-budget";
 import { recordIncident } from "./incidents";
 import { receiptToken, receiptUrl, receiptWhere } from "./receipt-token";
 import { receiptLife } from "./receipt-life";
@@ -231,6 +231,8 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
     }
     // Held, not refused: the sealed stem stays with its upload and is attached only after the batch's check passes.
     const reason = holdReason(charge, scan.file);
+    // The scanner never answered: the charge is handed back (src/lib/scan-budget.ts).
+    if (reason === "scanner") await refundScanner(charge);
     await holdUpload(up.id, reason);
     if (reason !== "budget" && reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a stem upload is held for the next batch", scan.error, "stem upload");
     throw new UploadHeld(reason);

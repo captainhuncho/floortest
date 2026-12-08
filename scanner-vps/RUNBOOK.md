@@ -31,9 +31,10 @@ are placeholders (`scan.example.com`, `<server>`).
   - **Engine down** (clamd or YARA-X unreachable, down, timing out or failing to run): 503
     `{ "error": "Scanner unavailable", "reason": "…" }`. The app waits, asks again, then holds the upload as "scanner
     down" without using up any of its tries, and a scanner hold doesn't run out for 30 days (owner, 8 Dec: uploads are never refused because
-    the scanner is unavailable; one still sealed 30 days after its hold started is refused, its file deleted and the
+    the scanner is unavailable; one still sealed 30 days after the upload started is refused, its file deleted and the
     sender told), so an outage shorter than that never ends in a refused upload: held uploads wait, sealed, and the batch
-    rescans them every 15 minutes until one passes. The over-an-hour held alert (`/api/health` 503, admin email) is how
+    rescans them every 15 minutes until one passes. Those unanswered retries are refunded to the daily scan budget, so an
+    outage never spends it. The over-an-hour held alert (`/api/health` 503, admin email) is how
     an outage is noticed. The whole service or
     server being down looks the same to the app (Caddy's own 502 with no JSON, or no answer).
   - **This file can't be checked** (it can't be read from the bucket, or clamd itself answers an error for this file):

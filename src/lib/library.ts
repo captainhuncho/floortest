@@ -13,7 +13,7 @@ import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { allow } from "./ratelimit";
 import { scannerAwake, scanStored, SCAN_FAILED, SCAN_REFUSED, type ScanResult } from "./scan";
-import { chargeScanner, senderScope } from "./scan-budget";
+import { chargeScanner, refundScanner, senderScope } from "./scan-budget";
 import { sealUpload, storage } from "./storage";
 import { validateAudio } from "./validate";
 import { folderId, recordId } from "./ids";
@@ -294,6 +294,8 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
       throw new IntakeError(SCAN_FAILED, 400);
     }
     const reason = holdReason(charge, scan.file);
+    // The scanner never answered: the charge is handed back (src/lib/scan-budget.ts).
+    if (reason === "scanner") await refundScanner(charge);
     await holdUpload(up.id, reason, analysis);
     if (reason !== "budget" && reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a Projects upload is held for the next batch", scan.error, "library upload");
     throw new UploadHeld(reason);

@@ -15,7 +15,11 @@ import { recordIncident } from "./incidents";
  *
  * Over the budget, nothing is sent to the scanner: the upload is held (never accepted unscanned) and the held-uploads
  * job tries it again with the next day's budget (days are UTC). Ops gets one incident per day for each budget that runs
- * out. The owner can raise the limits with the env settings below; a held upload still runs out after HELD_TTL.
+ * out. The owner can raise the limits with the env settings below; a budget hold still runs out after HELD_TTL.
+ *
+ * A call the scanner never answered (asleep past the wait, down, timing out, 503) is refunded (refundScanner, owner
+ * 8 Dec): an outage mustn't use up the budgets and turn scanner holds into budget holds that run out. A scanner that
+ * answered, even "can't check this file", was running and stays charged.
  */
 export const SCANNER_AWAKE_MS = 10 * 60_000;
 const DAY_MS = 86_400_000;
@@ -45,7 +49,9 @@ export function senderScope(email: string | null | undefined, receiverId: number
 }
 
 type Row = { wakes: number; awake_ms: number; awake_until: number; spent_at: number | null };
-export type ScanCharge = { ok: true } | { ok: false; scope: "all" | "sender" };
+/** What a charge added, so it can be handed back if the scanner never answered. */
+type Refund = { day: string; scope: string; wake: number; adds: number; until: number; prevUntil: number };
+export type ScanCharge = { ok: true; refund?: Refund } | { ok: false; scope: "all" | "sender" };
 
 /**
  * Charges one scanner call (a wake-up or a scan) to the platform and to `scope` (from senderScope), or refuses it when
@@ -74,11 +80,11 @@ export async function chargeScanner(scope: string, at = now()): Promise<ScanChar
     }
     await db.run("UPDATE scanner_budget SET wakes = wakes + ?, awake_ms = awake_ms + ?, awake_until = ? WHERE day = ? AND scope = 'all'", wake, adds, at + SCANNER_AWAKE_MS, day);
     await db.run("UPDATE scanner_budget SET wakes = wakes + ?, awake_ms = awake_ms + ? WHERE day = ? AND scope = ?", wake, adds, day, scope);
-    return { ok: true as const, wake };
+    return { ok: true as const, wake, refund: { day, scope, wake, adds, until: at + SCANNER_AWAKE_MS, prevUntil: until } };
   });
   // Days before last week are no longer needed: cleared as each wake-up is charged.
   if (result.ok && result.wake) await q.run("DELETE FROM scanner_budget WHERE day < ?", new Date(at - 7 * DAY_MS).toISOString().slice(0, 10));
-  if (result.ok) return { ok: true };
+  if (result.ok) return { ok: true, refund: result.refund };
   if (result.first) {
     const all = result.scope === "all";
     await recordIncident(
@@ -90,4 +96,20 @@ export async function chargeScanner(scope: string, at = now()): Promise<ScanChar
     );
   }
   return { ok: false, scope: result.scope };
+}
+
+/**
+ * Hands back a charge the scanner never answered (see above): the wake-up and minutes leave both budgets, and the
+ * platform's "awake until" goes back to what it was if no later charge has moved it since.
+ */
+export async function refundScanner(charge: ScanCharge | null | undefined) {
+  if (!charge?.ok || !charge.refund) return;
+  const r = charge.refund;
+  await q.tx(async (db) => {
+    await db.run(
+      "UPDATE scanner_budget SET wakes = GREATEST(wakes - ?, 0), awake_ms = GREATEST(awake_ms - ?, 0), awake_until = CASE WHEN awake_until = ? THEN ? ELSE awake_until END WHERE day = ? AND scope = 'all'",
+      r.wake, r.adds, r.until, r.prevUntil, r.day,
+    );
+    await db.run("UPDATE scanner_budget SET wakes = GREATEST(wakes - ?, 0), awake_ms = GREATEST(awake_ms - ?, 0) WHERE day = ? AND scope = ?", r.wake, r.adds, r.day, r.scope);
+  });
 }
