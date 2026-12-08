@@ -20,10 +20,14 @@ test("the notices name both self-hosted fonts with their copyright lines and the
 });
 
 test("every runtime dependency that ships to the browser has a notice", () => {
+  // The direct dependencies found in the browser source maps (8 Dec 2026); the rest are server-only.
+  const shippedDeps = ["next", "@sentry/nextjs", "@simplewebauthn/browser", "@vercel/analytics", "music-metadata", "simple-icons", "web-vitals"];
   const deps = Object.keys(pkg.dependencies);
-  const shipped = CLIENT_PACKAGES.filter((name) => deps.includes(name));
-  assert.ok(shipped.length >= 8, "the client list still covers the direct dependencies");
-  for (const name of CLIENT_PACKAGES) assert.ok(notices().includes(`\n${name}\n\n`), name);
+  for (const name of shippedDeps) {
+    assert.ok(deps.includes(name), `${name} is still a runtime dependency`);
+    assert.ok(CLIENT_PACKAGES.some((p) => p.name === name), `${name} is on the client list`);
+  }
+  for (const { name } of [...CLIENT_PACKAGES, { name: "core-js" }]) assert.ok(notices().includes(`\n${name}\n\n`), name);
 });
 
 test("the notices carry no version numbers and no page links to them", () => {
