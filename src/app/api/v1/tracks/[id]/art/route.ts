@@ -1,6 +1,7 @@
 import { appUserAgreed } from "@/lib/app-auth";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, unauthorized } from "@/lib/api-v1";
+import { allow } from "@/lib/ratelimit";
 import { LARGE_QUALITY, LARGE_SIDE, originalResponse, thumbResponse, wantsLarge, wantsOriginal, wantsThumb } from "@/lib/art-thumb";
 import { fileAccess } from "@/lib/file-access";
 import { IMAGE_TYPES } from "@/lib/images";
@@ -9,6 +10,8 @@ import { storage } from "@/lib/storage";
 export const runtime = "nodejs";
 
 const IMAGE_MIMES = new Set<string>(Object.values(IMAGE_TYPES));
+/** Image loads per person per hour, like project and callout covers: a Queue of cards, scrolled and refreshed. */
+const READS_PER_HOUR = 1200;
 
 /**
  * A track's artwork in the app, with the same check as the website's (src/app/api/track-art/[ref]/route.ts): the
@@ -19,6 +22,11 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/a
   const u = await appUserAgreed(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  if (!(await allow("app_track_art", String(u.actor_id), READS_PER_HOUR, 3_600_000))) {
+    const slow = fail("Too many requests. Try again shortly.", 429, { retryAfter: 60 });
+    slow.headers.set("Retry-After", "60");
+    return slow;
+  }
   const f = await fileAccess(u, "art", appTrackId((await ctx.params).id));
   // Only the three image types are ever served (never SVG or a guessed type).
   if (!f || !IMAGE_MIMES.has(f.mime)) return fail("Not found", 404);

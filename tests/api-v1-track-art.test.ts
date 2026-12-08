@@ -152,3 +152,27 @@ test("queue rows carry art only when there is artwork, and never the storage key
   const keys = Object.keys(rows[0]).sort();
   assert.deepEqual(keys, ["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "played", "sender", "setsOk", "title"]);
 });
+
+test("track art reads are rate limited per person before any work, and size comes from a fixed list", async () => {
+  const fs = await import("node:fs/promises");
+  const src = await fs.readFile(new URL("../src/app/api/v1/tracks/[id]/art/route.ts", import.meta.url), "utf8");
+  assert.match(src, /allow\("app_track_art", String\(u\.actor_id\), READS_PER_HOUR, 3_600_000\)[\s\S]*fileAccess\(/, "the limit comes before the lookup");
+  assert.match(src, /fileAccess\([\s\S]*wantsThumb[\s\S]*wantsLarge[\s\S]*wantsOriginal/, "every size is served only after the access check");
+  const a = await user(40);
+  const token = await signedIn(a);
+  const key = `art/${a}-sizes.png`;
+  await putArt(key);
+  const id = await track(a, key);
+  const odd = await getArt(token, String(id), "?size=huge");
+  const plain = await getArt(token, String(id));
+  assert.equal(odd.status, plain.status, "an unknown size gets the default answer");
+  assert.equal(odd.headers.get("content-type"), plain.headers.get("content-type"));
+  const b = await user(41);
+  const other = await signedIn(b);
+  for (const size of ["large", "original", "thumb"]) {
+    const theirs = await getArt(other, String(id), `?size=${size}`);
+    const missing = await getArt(other, "99999999", `?size=${size}`);
+    assert.equal(theirs.status, 404, size);
+    assert.deepEqual(await theirs.json(), await missing.json(), `${size}: another desk's and a missing track answer the same`);
+  }
+});
