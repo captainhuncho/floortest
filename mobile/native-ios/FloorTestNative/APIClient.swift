@@ -328,9 +328,9 @@ actor APIClient {
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
 
-    /// A queue track's artwork as a small image link: only a path on our own server over https, never another host.
-    /// The path must start with a single "/" (no scheme, host, "//" or backslash); `size=thumb` is added. Nil otherwise.
-    nonisolated func artURL(_ path: String?) -> URL? {
+    /// An artwork image link: only a path on our own server over https, never another host. The path must start with
+    /// a single "/" (no scheme, host, "//" or backslash); `size` is added (see `ArtSize.served`). Nil otherwise.
+    nonisolated func artURL(_ path: String?, size: ArtSize = .thumb) -> URL? {
         // API routes only, so the bearer never goes anywhere else on the host (Safety, 29 Nov).
         guard let path, path.hasPrefix("/api/v1/"), !path.contains(".."), !path.lowercased().contains("%2e"),
               !path.contains("\\"), !path.lowercased().contains("%5c"),
@@ -343,7 +343,8 @@ actor APIClient {
         c.host = host
         c.port = baseURL.port
         c.percentEncodedPath = given.percentEncodedPath
-        c.queryItems = (given.queryItems ?? []).filter { $0.name != "size" } + [URLQueryItem(name: "size", value: "thumb")]
+        let served = ArtSize.served(size, for: given.percentEncodedPath)
+        c.queryItems = (given.queryItems ?? []).filter { $0.name != "size" } + [URLQueryItem(name: "size", value: served.rawValue)]
         guard let url = c.url, url.scheme == "https", url.host == host, url.path.hasPrefix("/api/v1/") else { return nil }
         return url
     }
@@ -1857,4 +1858,23 @@ enum SearchQuery {
     }
 
     static func noResults(_ query: String) -> String { "No tracks or contacts match \u{201C}\(query)\u{201D}." }
+}
+
+/// The artwork sizes the app asks for. `thumb` is a 192px WebP on every art route. `large` is the stored artwork (at
+/// most 1000px) as WebP, answered directly (no redirect), but only on the project and callout cover routes so far
+/// (board #411, piece 1); anywhere else an unknown size means the full route's redirect, which the app refuses.
+enum ArtSize: String {
+    case thumb, large
+
+    /// The size to send for `path`: `large` only where it is served, otherwise `thumb`.
+    static func served(_ wanted: ArtSize, for path: String) -> ArtSize {
+        guard wanted == .large else { return .thumb }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        // "", "api", "v1", "projects" | "collections", <id>, "art"
+        guard parts.count == 6, parts[0].isEmpty, parts[1] == "api", parts[2] == "v1",
+              parts[3] == "projects" || parts[3] == "collections",
+              !parts[4].isEmpty, parts[4].allSatisfy(\.isNumber), parts[5] == "art"
+        else { return .thumb }
+        return .large
+    }
 }
