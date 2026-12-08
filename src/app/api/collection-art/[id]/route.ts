@@ -8,6 +8,11 @@ import { IMAGE_TYPES as TYPES } from "@/lib/images";
 import { storage } from "@/lib/storage";
 import { quarantined } from "@/lib/file-digests";
 import { thumbResponse, wantsThumb } from "@/lib/art-thumb";
+import { allow, ipFrom } from "@/lib/ratelimit";
+
+/** Public reads per connection per minute, like the link cover (/api/cover): each can re-encode a large stored file. */
+const PUBLIC_READS_PER_MINUTE = 30;
+const tooMany = () => new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
 
 export const runtime = "nodejs";
 
@@ -48,12 +53,17 @@ export async function DELETE(_req: Request, ctx: RouteContext<"/api/collection-a
  * on the public link page). The URL carries ?v=<key>, so responses can be cached hard.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/collection-art/[id]">) {
+  const viewer = await currentUser();
+  // Signed out: limited per connection before any other work (board #425: a thumb now re-encodes a file of up to
+  // 4000px). Signed-in desks are limited below unless the callout is their own.
+  const limited = () => allow("collection-art", ipFrom(req.headers), PUBLIC_READS_PER_MINUTE, 60_000);
+  if (!viewer && !(await limited())) return tooMany();
   const c = await collectionOf((await ctx.params).id);
   if (!c?.art_key) return new Response("Not found", { status: 404 });
   const owner = await q.get<{ active_collection_id: number | null }>("SELECT active_collection_id FROM users WHERE id = ? AND suspended_at IS NULL", c.user_id);
-  const viewer = await currentUser();
   const isPublic = !!owner && (await activeCollection(owner))?.id === c.id;
   if (!isPublic && viewer?.id !== c.user_id) return new Response("Not found", { status: 404 });
+  if (viewer && viewer.id !== c.user_id && !(await limited())) return tooMany();
   // Artwork that failed its fingerprint check is held back, like every other stored file.
   if (await quarantined(c.art_key)) return new Response("Not found", { status: 404 });
   // ?size=thumb: a small copy for list rows and tiles, after the same checks, kept as long as the redirect would be.
