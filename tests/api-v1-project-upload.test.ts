@@ -363,3 +363,41 @@ test("analysis out of bounds is dropped: more than 400 peaks, a negative bpm", a
   assert.equal(t.peaks, null);
   assert.equal(t.bpm, null);
 });
+
+test("refusals cost no slot: unticked Terms, a member, bad type, bad size, empty title, someone else's upload", async () => {
+  const { q } = await import("../src/lib/db");
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const { appUploadStart } = await import("../src/lib/app-project-upload");
+  const slots = async (who: number) => q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket LIKE 'app_project_upload%' AND key = ?", String(who));
+  const a = await desk();
+  const b = await desk();
+  const tok = await signedIn(a);
+  const tb = await signedIn(b);
+
+  const fresh = await desk();
+  const unticked = (await issueAppSession(fresh, "test")).accessToken;
+  assert.equal((await start(unticked, "none", { fileName: "a.wav", size: 1000 })).status, 403);
+  assert.equal(await slots(fresh), 0, "unticked Terms");
+
+  const row = (await q.get<Record<string, unknown>>("SELECT * FROM users WHERE id = ?", a))!;
+  const member = { ...row, id: a, actor_id: b, role: "member" } as never;
+  assert.equal((await run(() => appUploadStart(member, req("x", "/api/v1/projects/none/uploads", { fileName: "a.wav", size: 1000 }), "none"))).status, 403);
+  assert.equal(await slots(b), 0, "member");
+
+  for (const bad of [
+    { fileName: "a.flac", size: 1000 },
+    { fileName: "a.wav", size: 1000, type: "audio/mpeg" },
+    { fileName: "a.wav", size: 0 },
+    { fileName: "a.wav", size: 251 * 1024 * 1024 },
+    { fileName: ".wav", size: 1000 },
+  ]) assert.ok([400, 413].includes((await start(tok, "none", bad)).status), JSON.stringify(bad));
+  assert.equal(await slots(a), 0, "no slot spent on any refusal");
+  assert.equal((await start(tok, "none", { fileName: "a.wav", size: 1000, title: "/" })).status, 200);
+  assert.equal(await slots(a), 1);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE receiver_id = ? AND meta LIKE '%\"title\":\"a\"%'", a), 1, "a title of only / falls back to the file name");
+
+  const sa = await (await start(tok, "none", { fileName: "mine.wav", size: 1000 })).json();
+  const before = await slots(b);
+  assert.equal((await complete(tb, "none", { uploadId: sa.uploadId })).status, 410);
+  assert.equal(await slots(b), before, "someone else's upload costs no completion slot");
+});

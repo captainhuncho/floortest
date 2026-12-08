@@ -4,6 +4,7 @@ import { body, fail, json } from "./api-v1";
 import { completeLibraryUpload, getFolder, isLibraryMeta, libraryForUpload, startLibraryUpload } from "./library";
 import { IntakeError, UploadHeld } from "./intake";
 import { allow } from "./ratelimit";
+import { MAX_UPLOAD_BYTES } from "./plans";
 import { readAnalysis } from "./submission";
 import { now, q, type User } from "./db";
 
@@ -65,12 +66,14 @@ export function typeMatches(fileName: string, type: unknown) {
  * zero-width and bidi overrides such as U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF) removed, so nothing
  * reaches the database that Postgres refuses (NUL) or that shows reversed. Titles also lose / and \.
  */
-export const cleanText = (raw: unknown, max: number) => (typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f]|\p{Cf}/gu, "").trim().slice(0, max);
+export const cleanText = (raw: unknown, max: number) =>
+  // Cut by characters, not UTF-16 units, so an emoji is never split in half.
+  Array.from((typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}/gu, "").trim()).slice(0, max).join("");
 export const cleanTitle = (raw: string) => cleanText(raw.replace(/[/\\]/g, ""), 200);
 
 /** The title: the one sent, or the file name without its extension, cleaned either way. */
 export const titleFor = (sent: unknown, fileName: string) =>
-  cleanTitle(typeof sent === "string" && cleanText(sent, 200) ? sent : fileName.replace(/\.(wav|mp3)$/i, ""));
+  (typeof sent === "string" && cleanTitle(sent)) || cleanTitle(fileName.replace(/\.(wav|mp3)$/i, ""));
 
 /**
  * The project a Projects upload of this desk was started for; undefined when there's no such upload for this desk, or
@@ -110,12 +113,19 @@ export async function appUploadStart(u: User, req: Request, rawId: string) {
   const b = await body(req);
   const fileName = cleanText(b.fileName, 255);
   if (!typeMatches(fileName, b.type)) return fail("Only WAV and MP3 files are accepted.", 400);
+  // The website's own refusals, checked before any slot is spent, so junk requests can't lock the owner out.
+  const size = Number(b.size);
+  const title = titleFor(b.title, fileName);
+  if (!/\.(wav|mp3)$/i.test(fileName)) return fail("Only WAV and MP3 files are accepted.", 400);
+  if (!Number.isSafeInteger(size) || size <= 0) return fail("Choose a WAV or MP3 file.", 400);
+  if (size > MAX_UPLOAD_BYTES) return fail("That file is over 250 MB. Upload an MP3 or a smaller WAV.", 413);
+  if (!title) return fail("Add a track title.", 400);
   if (!(await allow("app_project_upload", String(u.actor_id), APP_UPLOAD_STARTS_PER_HOUR, HOUR))) return tooMany("app_project_upload", String(u.actor_id), HOUR);
   try {
     const r = await startLibraryUpload(u, {
       fileName,
-      size: Number(b.size),
-      title: titleFor(b.title, fileName),
+      size,
+      title,
       artist: cleanText(b.artist, 200),
       genre: cleanText(b.genre, 60),
       folderId: project,
@@ -142,11 +152,12 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
   if (made) return json({ track: await trackView(u.id, Number(made.id)) });
   const project = await projectFrom(u, rawId);
   if (project === undefined) return notFound();
-  if (!(await allow("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR))) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
-  // Not yet made: it must be this desk's Projects upload, started for this project. Anything else gets one answer.
+  // Not yet made: it must be this desk's Projects upload, started for this project. Anything else gets one answer,
+  // and costs no slot.
   const started = uploadId ? await uploadProject(u.id, uploadId) : undefined;
   if (started === undefined) return fail(GONE, 410);
   if (started !== project) return notFound();
+  if (!(await allow("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR))) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
   try {
     const row = await completeLibraryUpload(u, uploadId, readAnalysis(b));
     return json({ track: await trackView(u.id, Number(row.id)) });
