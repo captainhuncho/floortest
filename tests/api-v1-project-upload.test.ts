@@ -1,0 +1,276 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { testDataDir } from "./test-db";
+import { inRequest } from "./request-scope";
+
+// Adding music to a project from the app (board #442): bearer only, the owner's own desk only, a project that isn't
+// theirs is "Not found", the website's upload rules and limits shared, one answer for someone else's upload, and the
+// virus-check hold that never says why.
+process.env.DATA_DIR = testDataDir("ft-api-v1-project-upload-");
+process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
+delete process.env.DATABASE_URL;
+delete process.env.S3_BUCKET;
+delete process.env.SCAN_URL;
+delete process.env.SCAN_SECRET;
+delete process.env.RESEND_API_KEY;
+delete process.env.VERCEL_ENV;
+delete process.env.ADMIN_EMAILS;
+
+/** A small valid 16-bit mono WAV. */
+function wav(seconds = 1) {
+  const rate = 8000;
+  const n = rate * seconds;
+  const b = Buffer.alloc(44 + n * 2);
+  b.write("RIFF", 0);
+  b.writeUInt32LE(36 + n * 2, 4);
+  b.write("WAVE", 8);
+  b.write("fmt ", 12);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write("data", 36);
+  b.writeUInt32LE(n * 2, 40);
+  return b;
+}
+
+let serial = 0;
+async function desk() {
+  const { q, now } = await import("../src/lib/db");
+  const t = now();
+  const n = ++serial;
+  await q.run("UPDATE plans SET library_limit = 500 WHERE id = 'pro'");
+  return Number((await q.get<{ id: number }>(
+    "INSERT INTO users (email, password_hash, name, handle, plan, kind, tz, created_at, email_verified_at) VALUES (?, 'h', ?, ?, 'pro', 'dj', 'UTC', ?, ?) RETURNING id",
+    `projup${n}@example.test`, `Proj ${n}`, `projupdesk${n}`, t, t,
+  ))!.id);
+}
+
+const run = async (fn: () => Promise<Response>) => (await inRequest(new Map(), "203.0.113.70", fn)).answer as Response;
+
+async function signedIn(id: number) {
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const terms = await import("../src/app/api/v1/terms/route");
+  const { accessToken } = await issueAppSession(id, "test");
+  const termsReq = (body?: unknown) => new Request("http://localhost/api/v1/terms", {
+    method: body === undefined ? "GET" : "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const state = await (await run(async () => terms.GET(termsReq()))).json();
+  await run(async () => terms.POST(termsReq({ tick: true, hash: state.hash })));
+  return accessToken;
+}
+
+async function project(owner: number, name = "EP") {
+  const { createFolder } = await import("../src/lib/library");
+  return createFolder({ id: owner, actor_id: owner }, name);
+}
+
+const req = (token: string | null, path: string, body: unknown) =>
+  new Request(`http://localhost${path}`, {
+    method: "POST",
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+const params = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
+
+async function start(token: string | null, id: string, body: Record<string, unknown>) {
+  const { POST } = await import("../src/app/api/v1/projects/[id]/uploads/route");
+  return run(() => POST(req(token, `/api/v1/projects/${id}/uploads`, body), params(id)));
+}
+async function complete(token: string | null, id: string, body: Record<string, unknown>) {
+  const { POST } = await import("../src/app/api/v1/projects/[id]/uploads/complete/route");
+  return run(() => POST(req(token, `/api/v1/projects/${id}/uploads/complete`, body), params(id)));
+}
+async function put(uploadId: string, bytes: Buffer) {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const key = (await q.get<{ file_key: string }>("SELECT file_key FROM uploads WHERE id = ?", uploadId))!.file_key;
+  await (await storage()).put(key, bytes, "audio/wav");
+  return key;
+}
+const uploads = async (desk: number) => {
+  const { q } = await import("../src/lib/db");
+  return q.count("SELECT COUNT(*) AS n FROM uploads WHERE receiver_id = ?", desk);
+};
+
+test("start then complete adds the track to the owner's project, and a retry answers the same track", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const ep = await project(a);
+  const file = wav();
+
+  const s = await start(tok, String(ep), { fileName: "first idea.wav", size: file.length, type: "audio/wav" });
+  assert.equal(s.status, 200);
+  const sj = await s.json();
+  assert.deepEqual(Object.keys(sj).sort(), ["target", "uploadId"]);
+  assert.deepEqual(Object.keys(sj.target).sort(), ["headers", "method", "url"]);
+  assert.equal(sj.target.method, "PUT");
+  assert.ok(!JSON.stringify(sj).includes("library/"), "no storage key in the answer");
+
+  const key = await put(sj.uploadId, file);
+  assert.match(key, new RegExp(`^library/${a}/`));
+  const c = await complete(tok, String(ep), { uploadId: sj.uploadId, duration: 1 });
+  assert.equal(c.status, 200);
+  const cj = await c.json();
+  assert.deepEqual(Object.keys(cj), ["track"]);
+  assert.deepEqual(Object.keys(cj.track).sort(), ["durationSec", "id", "status", "title"]);
+  assert.equal(cj.track.title, "first idea", "no title means the file name");
+  assert.equal(cj.track.durationSec, 1);
+  assert.equal(cj.track.status, "ready");
+  assert.equal(Number((await q.get<{ folder_id: number }>("SELECT folder_id FROM library_tracks WHERE id = ?", cj.track.id))!.folder_id), ep);
+
+  const again = await (await complete(tok, String(ep), { uploadId: sj.uploadId })).json();
+  assert.equal(again.track.id, cj.track.id, "a retry is the same track");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", a), 1);
+
+  // Titles are plain text: control characters and path separators go, whether sent or taken from the file name.
+  const { titleFor } = await import("../src/lib/app-project-upload");
+  assert.equal(titleFor(undefined, "../a/b\\c\u0007d.wav"), "..abcd");
+  assert.equal(titleFor("Mix\n/one\\", "x.wav"), "Mixone");
+  assert.equal(titleFor("   ", "x.mp3"), "x");
+
+  // "none" adds it in no project.
+  const n = await (await start(tok, "none", { fileName: "loose.wav", size: file.length, title: "Loose" })).json();
+  await put(n.uploadId, file);
+  const nj = await (await complete(tok, "none", { uploadId: n.uploadId })).json();
+  assert.equal((await q.get<{ folder_id: number | null }>("SELECT folder_id FROM library_tracks WHERE id = ?", nj.track.id))!.folder_id, null);
+});
+
+test("refused: no token, Terms not ticked, a member-shaped user, and bad files, with nothing written", async () => {
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const ep = String(await project(a));
+  const ok = { fileName: "a.wav", size: 1000 };
+
+  assert.equal((await start(null, ep, ok)).status, 401);
+  const fresh = await desk();
+  const unticked = (await issueAppSession(fresh, "test")).accessToken;
+  assert.equal((await start(unticked, String(await project(fresh)), ok)).status, 403);
+
+  assert.equal((await start(tok, ep, { fileName: "a.flac", size: 1000 })).status, 400);
+  assert.equal((await start(tok, ep, { fileName: "a.wav", size: 1000, type: "audio/mpeg" })).status, 400, "type must match the name");
+  assert.equal((await start(tok, ep, { fileName: "a.wav", size: 0 })).status, 400);
+  assert.equal((await start(tok, ep, { fileName: "a.wav", size: 251 * 1024 * 1024 })).status, 413);
+  assert.equal((await start(tok, ep, { fileName: ".wav", size: 1000 })).status, 400, "an empty title is refused");
+  assert.equal(await uploads(a), 0);
+
+  // Fails closed on the role: a member-shaped user, or an owner role acting for another desk, is refused.
+  const { ownsDesk } = await import("../src/lib/app-project-upload");
+  assert.equal(ownsDesk({ id: a, actor_id: fresh, role: "member" }), false);
+  assert.equal(ownsDesk({ id: a, actor_id: fresh, role: "owner" }), false);
+  assert.equal(ownsDesk({ id: a, actor_id: a, role: "admin" }), false);
+  assert.equal(ownsDesk({ id: a, actor_id: a, role: "owner" }), true);
+});
+
+test("two accounts: B can't start into A's project, finish A's upload, or move an upload into another project", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const b = await desk();
+  const ta = await signedIn(a);
+  const tb = await signedIn(b);
+  const epA = await project(a);
+  const otherA = await project(a, "Other");
+  const file = wav();
+
+  const intoA = await start(tb, String(epA), { fileName: "x.wav", size: file.length });
+  assert.equal(intoA.status, 404);
+  assert.equal((await intoA.json()).error, "Not found");
+  const missing = await start(tb, "999999", { fileName: "x.wav", size: file.length });
+  assert.equal((await missing.json()).error, "Not found", "the same answer for a project that doesn't exist");
+  assert.equal(await uploads(b), 0);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'app_project_upload' AND key = ?", String(b)), 0, "a wrong project costs no slot");
+
+  const sa = await (await start(ta, String(epA), { fileName: "mine.wav", size: file.length })).json();
+  await put(sa.uploadId, file);
+  const steal = await complete(tb, "none", { uploadId: sa.uploadId });
+  const unknown = await complete(tb, "none", { uploadId: "x".repeat(32) });
+  assert.equal(steal.status, unknown.status, "someone else's upload answers like an unknown one");
+  assert.deepEqual(await steal.json(), await unknown.json());
+  assert.equal(await uploads(a), 1, "A's upload is untouched");
+
+  // The path must be the project chosen at the start: no redirecting it elsewhere, nothing claimed.
+  assert.equal((await complete(ta, String(otherA), { uploadId: sa.uploadId })).status, 404);
+  assert.equal((await complete(ta, "none", { uploadId: sa.uploadId })).status, 404);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ? AND claimed_at IS NOT NULL", sa.uploadId), 0);
+
+  const done = await (await complete(ta, String(epA), { uploadId: sa.uploadId })).json();
+  assert.equal(Number((await q.get<{ user_id: number }>("SELECT user_id FROM library_tracks WHERE id = ?", done.track.id))!.user_id), a);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", b), 0);
+});
+
+test("the desk's upload limit is shared with the website, and a 429 says when to try again", async () => {
+  const lib = await import("../src/lib/library");
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const row = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))!;
+  const web = { ...row, actor_id: a, actor_name: "N", role: "owner" } as never as Parameters<typeof lib.startLibraryUpload>[0];
+  for (let i = 0; i < lib.LIBRARY_UPLOADS_PER_HOUR - 1; i++) await lib.startLibraryUpload(web, { fileName: `w${i}.wav`, size: 1000, title: `W${i}`, artist: "", genre: "" });
+  assert.equal((await start(tok, "none", { fileName: "app.wav", size: 1000 })).status, 200, "the last slot of the hour");
+  const over = await start(tok, "none", { fileName: "app2.wav", size: 1000 });
+  assert.equal(over.status, 429);
+  const wait = Number(over.headers.get("Retry-After"));
+  assert.ok(wait >= 1 && wait <= 3600, `Retry-After ${wait}`);
+
+  // The app's own per-person limit.
+  const b = await desk();
+  const tb = await signedIn(b);
+  await q.run(
+    `INSERT INTO rate_events (bucket, key, created_at) SELECT 'app_project_upload', ?, ? FROM generate_series(1, 30)`,
+    String(b),
+    Date.now(),
+  );
+  const capped = await start(tb, "none", { fileName: "b.wav", size: 1000 });
+  assert.equal(capped.status, 429);
+  assert.ok(Number(capped.headers.get("Retry-After")) >= 1);
+});
+
+test("a start left unfinished is swept with its file, like the website's", async () => {
+  const { q } = await import("../src/lib/db");
+  const { purgeExpired } = await import("../src/lib/retention");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const s = await (await start(tok, "none", { fileName: "gone.wav", size: 1000 })).json();
+  const key = (await q.get<{ file_key: string }>("SELECT file_key FROM uploads WHERE id = ?", s.uploadId))!.file_key;
+  await q.run("UPDATE uploads SET created_at = ? WHERE id = ?", Date.now() - 3 * 3_600_000, s.uploadId);
+  await purgeExpired({ force: true });
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", s.uploadId), 0);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM storage_deletions WHERE file_key = ?", key), 1, "its file is queued for deletion");
+});
+
+test("while the virus check sleeps the upload is held, and the answer never says why", async () => {
+  const { q } = await import("../src/lib/db");
+  const server = http.createServer((r, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(r.url === "/status" ? { worker: true, container: "stopped" } : { clean: true }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const a = await desk();
+    const tok = await signedIn(a);
+    const file = wav();
+    const s = await (await start(tok, "none", { fileName: "held.wav", size: file.length })).json();
+    await put(s.uploadId, file);
+    const c = await complete(tok, "none", { uploadId: s.uploadId });
+    assert.equal(c.status, 202);
+    const cj = await c.json();
+    assert.deepEqual(cj, { track: null, status: "scanning", message: cj.message });
+    assert.ok(!/asleep|budget|stopped|scanner/i.test(cj.message), cj.message);
+    assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ? AND held_at IS NOT NULL", s.uploadId), 1);
+  } finally {
+    delete process.env.SCAN_URL;
+    delete process.env.SCAN_SECRET;
+    server.close();
+    server.closeAllConnections();
+  }
+});
