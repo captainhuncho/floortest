@@ -407,6 +407,36 @@ test("hold expiry: the 30-day backstop refuses a scanner hold whose upload start
   assert.match((await q.get<{ subject: string }>("SELECT subject FROM outbox WHERE to_email = 'k31@sender.io' ORDER BY id DESC LIMIT 1"))?.subject ?? "", /wasn't sent: k31/);
 });
 
+test("holdUpload: a hold from before held_reason counts as a scanner hold, so leaving it for a budget or file hold starts a fresh day", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { holdUpload } = await import("../src/lib/intake");
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const store = await storage();
+  await q.run("DELETE FROM uploads");
+  const t = Date.now();
+  const uid = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES ('l@x.io','h','Lee','lee','pro','UTC',?,?) RETURNING id", t, t))!.id;
+  const threeDays = t - 3 * 24 * 3_600_000;
+  for (const id of ["legacy-budget", "legacy-file"]) {
+    const key = `audio/${uid}/${id}.wav`;
+    await store.put(key, wav(), "audio/wav");
+    const meta = { name: "S", email: `${id}@sender.io`, title: id, artist: "A", message: "", releaseStatus: "unsigned", aiUse: "none", mixStatus: "mastered", genre: "House", originalName: "t.wav", emailConfirmed: true };
+    // Held three days ago by code without held_reason: the column is null.
+    await q.run(
+      "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      id, uid, key, ".wav", 4, JSON.stringify(meta), "x", threeDays, threeDays,
+    );
+  }
+  await holdUpload("legacy-budget", "budget");
+  await holdUpload("legacy-file", "file");
+  const rows = await q.all<{ id: string; held_at: number; held_reason: string }>("SELECT id, held_at, held_reason FROM uploads ORDER BY id");
+  for (const r of rows) assert.ok(Number(r.held_at) >= t, `${r.id}: a fresh 24 hours, not three days old`);
+  assert.deepEqual(rows.map((r) => r.held_reason), ["budget", "file"]);
+  // `until` already passed: only the expiry pass runs. Neither is expired.
+  assert.equal((await scanHeldUploads(Date.now(), { until: Date.now() })).gaveUp, 0);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads"), 2);
+});
+
 test("hold expiry: bouncing between scanner and budget holds can't push past 30 days from the upload's start", async () => {
   const { q } = await import("../src/lib/db");
   const { storage } = await import("../src/lib/storage");

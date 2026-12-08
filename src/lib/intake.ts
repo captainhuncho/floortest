@@ -81,7 +81,7 @@ export const heldCutoffs = (t: number) => [t - HELD_TTL, t - HELD_SCANNER_MAX] a
  * counts only when the running scanner failed on this file. `analysis` null keeps what's stored. The claim is let go.
  */
 export async function holdUpload(uploadId: string, reason: HoldReason, analysis: Analysis | null = null) {
-  const heldAt = reason === "scanner" ? "COALESCE(held_at, ?)" : "CASE WHEN held_at IS NULL OR held_reason = 'scanner' THEN ? ELSE held_at END";
+  const heldAt = reason === "scanner" ? "COALESCE(held_at, ?)" : "CASE WHEN held_at IS NULL OR COALESCE(held_reason, 'scanner') = 'scanner' THEN ? ELSE held_at END";
   await q.run(
     `UPDATE uploads SET held_at = ${heldAt}, held_reason = ?, held_analysis = COALESCE(?, held_analysis), held_tries = held_tries + ?, claimed_at = NULL WHERE id = ?`,
     now(),
