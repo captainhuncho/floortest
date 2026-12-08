@@ -45,7 +45,7 @@ export default async function SenderHistory({ params }: { params: Promise<{ toke
   }>(
     `SELECT t.id, t.token_sealed, t.title, t.artist, t.created_at, t.played_at, t.downloaded_at, t.replied_at, t.played_out_at, u.name AS receiver
      FROM tracks t JOIN senders s ON s.id = t.sender_id JOIN users u ON u.id = t.user_id
-     WHERE lower(s.email) = ? AND u.suspended_at IS NULL ORDER BY t.created_at DESC LIMIT 300`,
+     WHERE lower(s.email) = ? AND u.suspended_at IS NULL AND t.project_track_id IS NULL ORDER BY t.created_at DESC LIMIT 300`,
     email,
   );
   // What the list in the browser gets: the words each row prints and the three values its grouping and chips read.

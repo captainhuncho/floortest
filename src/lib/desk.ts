@@ -8,8 +8,9 @@ import { planLimit } from "./plan-store";
 import { atLeast } from "./account-members";
 import { cache } from "react";
 
+/** Live tracks taking desk room. A track added from Projects doesn't: it counts against Projects room only (board #406). */
 export async function activeCount(userId: number, db: Queryable = q) {
-  return (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ? AND deleted_at IS NULL", userId))!.n;
+  return (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ? AND deleted_at IS NULL AND project_track_id IS NULL", userId))!.n;
 }
 
 /** Plan limit plus track slots earned through referrals. */
