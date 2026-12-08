@@ -22,6 +22,17 @@ struct CollectionSummary: Decodable, Identifiable, Hashable, Sendable {
 
     var status: CollectionStatus { closed ? .closed : (active ? .receiving : .notReceiving) }
 
+    /// "Receiving", "Not receiving" or "Closed": the line under a callout page's name.
+    var stateWords: String {
+        let spoken = status.spoken
+        return spoken.prefix(1).uppercased() + spoken.dropFirst()
+    }
+
+    /// "12 tracks · 3 waiting · 4 kept": the callout page's counts, its state said on the line above.
+    var countsLine: String {
+        "\(tracks) \(tracks == 1 ? "track" : "tracks") · \(waiting) waiting · \(kept) kept"
+    }
+
     /// Up to two letters for a sleeve with no picture and nothing waiting: the first letters of the first two words
     /// ("Summer Edits" is "SE"), or the first two letters of a one-word name.
     var initials: String {
@@ -181,6 +192,26 @@ struct ProjectTrack: Decodable, Identifiable, Equatable, Sendable {
         guard let duration, duration > 0 else { return artist }
         let s = Int(duration.rounded())
         return "\(artist) · \(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
+
+/// A track's length as "4:12", or nil when it isn't known.
+enum TrackLength {
+    static func text(_ duration: Double?) -> String? {
+        guard let duration, duration > 0 else { return nil }
+        let s = Int(duration.rounded())
+        return "\(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
+
+/// The search on a project or callout page: the words typed, found in a track's title or artist, case and accents
+/// ignored. Nothing typed shows every track.
+enum FolderSearch {
+    static func matches(_ query: String, title: String, artist: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return true }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return title.range(of: q, options: options) != nil || artist.range(of: q, options: options) != nil
     }
 }
 
@@ -508,6 +539,25 @@ enum CoverUpload {
         body.append(jpeg)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         return body
+    }
+}
+
+/// The colour covers (owner, 7 Dec: nobody should be forced to add a photo). Each pair runs top-left to bottom-right.
+/// A callout or project with no cover of its own shows the one its id picks, so it looks the same every time.
+enum CoverGradient {
+    static let palette: [(UInt32, UInt32)] = [
+        (0xFDB8DA, 0xE24FE0), (0xFFD3A5, 0xFD6585), (0xA1C4FD, 0x4A6CF7), (0xB8F5D0, 0x1FA97A),
+        (0xFFF1A8, 0xF7A23B), (0xD4C1FF, 0x7A4CF0), (0x9EEBF5, 0x2A8FD6), (0xFFB6A3, 0xE0433A),
+        (0xC9F2A0, 0x4FA83D), (0xF5C6FF, 0x9B3FD1), (0xFFE0B5, 0xE07A2E), (0xB5E8FF, 0x5B6BE8),
+        (0xFFC4D6, 0xC2306B), (0xD8F7C2, 0x2E9C8E), (0xE6D3FF, 0x4B3BB5), (0xFFF3C4, 0xD1A21F),
+        (0xBFE9E1, 0x23807A), (0xFFCFB8, 0xB4452C), (0xCDE0FF, 0x2F4FA8), (0xF2D4C9, 0x8C4A5C),
+        (0x2B2B2B, 0x7A7A7A), (0x1E2A44, 0x6E8BD9), (0x3A1F3D, 0xD9659B), (0x1F3A2E, 0x6FD99A),
+    ]
+
+    /// The default cover for an id: the same id always gives the same pair.
+    static func index(for seed: Int) -> Int {
+        let count = palette.count
+        return ((seed % count) + count) % count
     }
 }
 
