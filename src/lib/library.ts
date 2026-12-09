@@ -216,7 +216,7 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
     // A start that didn't happen (Projects full, a failure saving it, or no upload address) gives back the one slot it
     // took, and no other. A row saved before the address failed is removed, so it doesn't hold a Projects place. The
     // clean-up never hides the reason the start failed.
-    if (saved) await q.run("DELETE FROM uploads WHERE id = ?", id).catch((err) => console.error("[library] couldn't remove an unstarted upload", err));
+    if (saved) await q.run("DELETE FROM uploads WHERE id = ? AND receiver_id = ?", id, desk.id).catch((err) => console.error("[library] couldn't remove an unstarted upload", err));
     await handBack(slot).catch((err) => console.error("[library] couldn't hand back an upload slot", err));
     throw e;
   }

@@ -748,3 +748,61 @@ test("a start project still there: :id naming a project that doesn't exist or an
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", s.uploadId), 1, "the upload still waits for its own project");
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE folder_id = ?", theirs), 0);
 });
+
+test("no upload address and the clean-up fails too: the address's own error is still the answer", async () => {
+  const lib = await import("../src/lib/library");
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const a = await desk();
+  const row = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))!;
+  const web = { ...row, actor_id: a, actor_name: "N", role: "owner" } as never as Parameters<typeof lib.startLibraryUpload>[0];
+  const store = await storage();
+  const realTarget = store.uploadTarget;
+  const realRun = q.run;
+  const boom = new Error("storage unreachable");
+  store.uploadTarget = async () => {
+    throw boom;
+  };
+  // The row's removal fails as well (the database drops at that moment).
+  q.run = (async (sql: string, ...args: unknown[]) => {
+    if (sql.startsWith("DELETE FROM uploads")) throw new Error("database gone");
+    return realRun(sql, ...(args as []));
+  }) as typeof q.run;
+  try {
+    await assert.rejects(lib.startLibraryUpload(web, { fileName: "x.wav", size: 1000, title: "X", artist: "", genre: "" }), (e: unknown) => e === boom);
+  } finally {
+    store.uploadTarget = realTarget;
+    q.run = realRun;
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a)), 0, "the slot still goes back");
+});
+
+test("a project deleted after the check but before the save: saved in no project, 200 with projectGone", async () => {
+  const { deleteFolder } = await import("../src/lib/library");
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const a = await desk();
+  const ta = await signedIn(a);
+  const ep = await project(a, "Going");
+  const file = wav();
+  const s = await (await start(ta, String(ep), { fileName: "race.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  // The completion checks the project first, then reads the file: delete the project at that moment.
+  const store = await storage();
+  const realHead = store.head;
+  store.head = async (key: string) => {
+    store.head = realHead;
+    await deleteFolder({ id: a, actor_id: a }, ep);
+    return realHead.call(store, key);
+  };
+  let r: Response;
+  try {
+    r = await complete(ta, String(ep), { uploadId: s.uploadId });
+  } finally {
+    store.head = realHead;
+  }
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.projectGone, true);
+  assert.equal((await q.get<{ folder_id: number | null }>("SELECT folder_id FROM library_tracks WHERE id = ?", j.track.id))!.folder_id, null);
+});
