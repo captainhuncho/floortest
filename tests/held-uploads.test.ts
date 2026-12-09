@@ -47,11 +47,16 @@ async function fakeScanner() {
     onScan: null as null | (() => Promise<void>),
     seen: [] as string[],
     scanned: [] as string[],
+    // Requests the fake is still handling. One the app gave up on (its time ran out) is still read here afterwards, with
+    // whatever answer is set by then, so a test that changes the answer waits for this to reach 0 first (settled()).
+    open: 0,
   };
   const server = http.createServer((req, res) => {
+    state.open++;
     let body = "";
     req.on("data", (c) => (body += c));
-    req.on("end", async () => {
+    req.on("end", () => void handle().finally(() => state.open--));
+    const handle = async () => {
       state.seen.push(`${req.method} ${req.url}`);
       const send = (status: number, body: unknown) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
       if (req.url === "/status") return send(200, { worker: true, container: state.awake ? "healthy" : "stopped" });
@@ -72,13 +77,17 @@ async function fakeScanner() {
       }
       state.awake = true;
       send(200, state.answer === "infected" ? { clean: false, signature: "Eicar-Test-Signature" } : { clean: true });
-    });
+    };
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   process.env.SCAN_SECRET = "s".repeat(40);
   return {
     state,
+    settled: async () => {
+      for (let i = 0; state.open > 0 && i < 200; i++) await new Promise((r) => setTimeout(r, 10));
+      assert.equal(state.open, 0, "the fake scanner still has requests open");
+    },
     close: () => {
       server.close();
       server.closeAllConnections();
@@ -663,7 +672,9 @@ test("hold and scan: a down scanner costs one wait per run, and the longest-untr
     assert.equal(lastTry.find((r) => r.id === "d1")!.held_last_try != null, true);
     assert.ok(Number(lastTry.find((r) => r.id === "d2")!.held_last_try) > 0, "d2 was tried first, and its try recorded");
     assert.ok(Number(lastTry.find((r) => r.id === "d1")!.held_last_try) < Number(lastTry.find((r) => r.id === "d2")!.held_last_try), "d1 wasn't tried this run");
-    // Back up: the order follows the last try (d1, tried longest ago, first).
+    // Back up: the order follows the last try (d1, tried longest ago, first). A scan the down run gave up on is let
+    // finish first, while the fake still answers "down", so it isn't counted as a scan of this run.
+    await fake.settled();
     fake.state.answer = "clean";
     fake.state.scanned = [];
     await q.run("UPDATE uploads SET claimed_at = NULL");
