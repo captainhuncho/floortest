@@ -11,7 +11,7 @@ import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed,
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
-import { allow } from "./ratelimit";
+import { claim, handBack } from "./ratelimit";
 import { scannerAwake, scanStored, SCAN_FAILED, SCAN_REFUSED, type ScanResult } from "./scan";
 import { chargeScanner, senderScope } from "./scan-budget";
 import { sealUpload, storage } from "./storage";
@@ -187,7 +187,8 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   const folderId = d.folderId == null ? null : Number(d.folderId);
   if (folderId !== null && !(await getFolder(desk, folderId))) throw new IntakeError("That project isn't there any more. Choose another.", 404);
   const limit = await libraryLimit(desk.plan);
-  if (!(await allow("owner_upload", String(desk.id), LIBRARY_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
+  const slot = await claim("owner_upload", String(desk.id), LIBRARY_UPLOADS_PER_HOUR, HOUR);
+  if (slot === null) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
   const meta: LibraryMeta = {
     kind: LIBRARY_KIND,
     title,
@@ -200,14 +201,20 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   };
   const id = crypto.randomBytes(24).toString("base64url");
   const key = `library/${desk.id}/${crypto.randomUUID()}${ext}`;
-  // Counted and reserved in one step, with the account's row locked, so starts sent at once can't pass the allowance together.
-  await q.tx(async (db) => {
-    await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", desk.id);
-    if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
-    await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
-  });
-  const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
-  return { uploadId: id, target };
+  try {
+    // Counted and reserved in one step, with the account's row locked, so starts sent at once can't pass the allowance together.
+    await q.tx(async (db) => {
+      await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", desk.id);
+      if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
+      await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
+    });
+    const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
+    return { uploadId: id, target };
+  } catch (e) {
+    // A start that didn't happen (Projects full, or a failure saving it) gives back the one slot it took, and no other.
+    await handBack(slot);
+    throw e;
+  }
 }
 
 /** The fingerprint of an upload id kept on the row it made, never the id itself (as tracks.upload_ref). */
