@@ -4,6 +4,7 @@ import { now, q, type Queryable } from "./db";
 import { APP_URL, deliverLater, queueMail, sendMail } from "./mail";
 import { recordIncident } from "./incidents";
 import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "./plans";
+import { choicesFor, type Choices } from "./notification-prefs";
 
 /** How a receiver hears about new tracks. Emails go to the receiver's own address. */
 export type NotifyPrefs = {
@@ -81,6 +82,8 @@ export async function queueNewTracksNotice(db: Queryable, receiverId: number, tr
   if (!trackIds.length) return null;
   const p = await prefsFor(receiverId, db);
   if (p.notify_submissions !== "instant" || inQuietHours(p)) return null;
+  // New tracks set to the bell only, or off, are never emailed (board #434 part B).
+  if ((await choicesFor(receiverId, db)).submissions !== "email") return null;
   const marks = trackIds.map(() => "?").join(",");
   const claimed = await db.all<{ id: number }>(
     `UPDATE tracks SET receiver_notified_at = ? WHERE id IN (${marks}) AND user_id = ? AND receiver_notified_at IS NULL RETURNING id`,
@@ -154,7 +157,7 @@ export async function warnExpiring(at = now()) {
   const day = 86_400_000;
   const rows = await q.all<{ id: number; user_id: number; title: string; artist: string; decision: string | null; email: string }>(
     `SELECT t.id, t.user_id, t.title, t.artist, t.decision, u.email FROM tracks t JOIN users u ON u.id = t.user_id
-     WHERE t.deleted_at IS NULL AND t.expiry_warned_at IS NULL AND u.notify_alerts = 1 AND u.suspended_at IS NULL AND (
+     WHERE t.deleted_at IS NULL AND t.expiry_warned_at IS NULL AND t.project_track_id IS NULL AND u.notify_alerts = 1 AND u.suspended_at IS NULL AND (
        (t.decision IS NULL AND t.created_at < ?) OR (t.decision = 'passed' AND t.decided_at < ?))
      ORDER BY t.user_id, t.created_at LIMIT 2000`,
     at - (RETAIN_UNREVIEWED_DAYS - WARN_DAYS) * day,
@@ -199,45 +202,98 @@ export async function warnExpiring(at = now()) {
 
 type Pending = { id: number; title: string; artist: string; sender: string };
 
+const DAY_MS = 86_400_000;
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * Plays and downloads since the last digest, as counts, for a person who chose email for them (board #434, owner "Yes,
+ * digest only"): never their own email of their own. Counts only; no listener names (those wait on the owner).
+ */
+async function activityLines(userId: number, since: number, c: Choices) {
+  const lines: string[] = [];
+  if (c.plays === "email") {
+    const shared = await q.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
+       WHERE c.user_id = ? AND e.kind = 'listened' AND e.created_at > ?`,
+      userId,
+      since,
+    );
+    const open = await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM music_link_plays p JOIN music_links l ON l.id = p.link_id WHERE l.user_id = ? AND p.at > ?", userId, since);
+    const n = Number(shared?.n ?? 0) + Number(open?.n ?? 0);
+    if (n) lines.push(`• ${plural(n, "play")} through your links`);
+  }
+  if (c.downloads === "email") {
+    const d = await q.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
+       WHERE c.user_id = ? AND e.kind = 'downloaded' AND e.created_at > ?`,
+      userId,
+      since,
+    );
+    const n = Number(d?.n ?? 0);
+    if (n) lines.push(`• ${plural(n, "download")} through your links`);
+  }
+  return lines;
+}
+
 /**
  * Queues one receiver's digest of tracks they haven't been emailed about; the mail job sends it. Returns how many tracks it
  * covered. The tracks are marked and the email queued in one transaction: one never exists without the other.
  */
 export async function sendDigest(userId: number) {
   const p = await prefsFor(userId);
-  const items = await q.all<Pending>(
-    `SELECT t.id, t.title, t.artist, s.name AS sender FROM tracks t JOIN senders s ON s.id = t.sender_id
-     WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.receiver_notified_at IS NULL AND t.decision IS NULL
-     ORDER BY t.created_at`,
-    userId,
-  );
-  if (!items.length) {
+  const c = await choicesFor(userId);
+  // New tracks are emailed only when the person chose email for them and hasn't turned track emails off.
+  const tracksByEmail = c.submissions === "email" && p.notify_submissions !== "off";
+  const items = tracksByEmail
+    ? await q.all<Pending>(
+        `SELECT t.id, t.title, t.artist, s.name AS sender FROM tracks t JOIN senders s ON s.id = t.sender_id
+         WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.receiver_notified_at IS NULL AND t.decision IS NULL
+           AND t.project_track_id IS NULL
+         ORDER BY t.created_at`,
+        userId,
+      )
+    : [];
+  const activity = await activityLines(userId, p.last_digest_at ?? now() - DAY_MS, c);
+  if (!items.length && !activity.length) {
     await q.run("UPDATE users SET last_digest_at = ? WHERE id = ?", now(), userId);
     return 0;
   }
   const marks = items.map(() => "?").join(",");
   const lines = items.slice(0, 25).map((t) => `• ${t.artist} – ${t.title} (from ${t.sender})`);
   if (items.length > 25) lines.push(`• …and ${items.length - 25} more`);
+  if (activity.length) lines.push(...(lines.length ? [""] : []), ...activity);
   return q.tx(async (db) => {
-    // Claimed in the same transaction, so a second run at the same moment can't email them twice.
-    const claimed = await db.all<{ id: number }>(
-      `UPDATE tracks SET receiver_notified_at = ? WHERE id IN (${marks}) AND receiver_notified_at IS NULL RETURNING id`,
+    // This digest is claimed first: a second run at the same moment finds last_digest_at already moved and sends nothing
+    // (an activity-only digest has no tracks to claim).
+    const mine = await db.get<{ id: number }>(
+      "UPDATE users SET last_digest_at = ? WHERE id = ? AND COALESCE(last_digest_at, -1) = ? RETURNING id",
       now(),
-      ...items.map((t) => t.id),
+      userId,
+      p.last_digest_at ?? -1,
     );
-    if (!claimed.length) return 0;
+    if (!mine) return 0;
+    // The tracks are claimed in the same transaction too, so no other path emails them twice.
+    const claimed = items.length
+      ? await db.all<{ id: number }>(
+          `UPDATE tracks SET receiver_notified_at = ? WHERE id IN (${marks}) AND receiver_notified_at IS NULL RETURNING id`,
+          now(),
+          ...items.map((t) => t.id),
+        )
+      : [];
+    if (items.length && !claimed.length) return 0;
     await queueMail(
       {
-        unsubscribe: "submissions",
+        // The link stops what the digest carries: track emails, play and download emails, or both (owner, 8 Dec).
+        unsubscribe: items.length && activity.length ? "digest" : items.length ? "submissions" : "activity",
         userId,
         audience: "receiver",
         to: p.email,
-        subject: `${items.length} new track${items.length === 1 ? "" : "s"} waiting on FloorTest`,
+        subject: items.length ? `${plural(items.length, "new track")} waiting on FloorTest` : "New activity on your FloorTest links",
         body: [`Hi ${p.name.split(/\s+/)[0]},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
       },
       db,
     );
-    await db.run("UPDATE users SET last_digest_at = ? WHERE id = ?", now(), userId);
+    // The count stays tracks only: sendDigestNow and the run report count tracks.
     return items.length;
   });
 }
@@ -249,13 +305,20 @@ export async function sendDigest(userId: number) {
  * (Vercel Hobby) still sends once a day.
  */
 export async function runDigests(at = now()) {
-  const users = await q.all<Pick<NotifyPrefs, "id" | "notify_submissions" | "digest_hour" | "quiet_start" | "quiet_end" | "tz" | "last_digest_at">>(
-    "SELECT id, notify_submissions, digest_hour, quiet_start, quiet_end, tz, last_digest_at FROM users WHERE notify_submissions IN ('digest', 'instant') AND suspended_at IS NULL",
+  // Also anyone who chose email for plays or downloads, whatever their track emails: those come only in the digest.
+  const users = await q.all<Pick<NotifyPrefs, "id" | "notify_submissions" | "digest_hour" | "quiet_start" | "quiet_end" | "tz" | "last_digest_at"> & { activity: boolean }>(
+    `SELECT u.id, u.notify_submissions, u.digest_hour, u.quiet_start, u.quiet_end, u.tz, u.last_digest_at,
+       EXISTS (SELECT 1 FROM notification_prefs n WHERE n.user_id = u.id AND n.kind IN ('plays', 'downloads') AND n.channel = 'email') AS activity
+     FROM users u WHERE u.suspended_at IS NULL AND (u.notify_submissions IN ('digest', 'instant')
+       OR EXISTS (SELECT 1 FROM notification_prefs n WHERE n.user_id = u.id AND n.kind IN ('plays', 'downloads') AND n.channel = 'email'))`,
   );
   let sent = 0;
   let failed = 0;
   for (const p of users) {
-    const target = p.notify_submissions === "digest" ? p.digest_hour : p.quiet_end;
+    // As before: digest users at their hour, instant users when quiet hours end. Someone with neither who chose email
+    // for plays or downloads gets those at the digest hour.
+    let target = p.notify_submissions === "digest" ? p.digest_hour : p.notify_submissions === "instant" ? p.quiet_end : null;
+    if (target == null && p.activity) target = p.digest_hour;
     if (target == null) continue;
     if (p.notify_submissions === "instant" && inQuietHours(p, at)) continue;
     const hoursSince = (localHour(p.tz, at) - target + 24) % 24;

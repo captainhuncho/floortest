@@ -1,7 +1,7 @@
 import { LegalPage } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 
-export const metadata = { title: "Your Privacy Choices — FloorTest" };
+export const metadata = { title: "Your Privacy Choices — FloorTest", description: "Learn about your FloorTest privacy choices, including data access and deletion requests and how FloorTest handles advertising data.", alternates: { canonical: "/privacy-choices" } };
 
 export default function PrivacyChoices() {
   return (

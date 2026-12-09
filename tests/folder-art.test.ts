@@ -187,10 +187,10 @@ test("staff viewing the desk can't change or remove a cover", async () => {
   assert.equal(await artOf("desk_folders", d.folder), null);
 });
 
-test("a body over 8 MB is refused before anything is stored", async () => {
+test("a body over 4 MB is refused before anything is stored", async () => {
   const { q } = await import("../src/lib/db");
   const d = await desk();
-  const big = new Uint8Array(9 * 1024 * 1024);
+  const big = new Uint8Array(4_100_000);
   big.set(await png());
   assert.equal(await call(await signIn(d.owner), "POST", "project", d.project, big), 413);
   assert.equal(await artOf("library_folders", d.project), null);

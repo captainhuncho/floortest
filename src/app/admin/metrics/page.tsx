@@ -1,9 +1,11 @@
 import { requireAdmin } from "@/lib/admin";
+import Link from "next/link";
 import { q } from "@/lib/db";
 import { parsePeriod } from "@/lib/period";
 import { fmtDuration } from "@/lib/stats";
 import { DECIDE_WITHIN, northStar } from "@/lib/north-star";
 import { PeriodPicker } from "../PeriodPicker";
+import { conversionCounts, sourceClass, type Group } from "@/lib/seo-conversions";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -91,6 +93,24 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
     since,
     until,
   );
+  // Each stage is counted separately. A person who joined from the waitlist has no waitlist role stored, so that
+  // historical invite request stays unclassified instead of borrowing their later account type.
+  const [waiting, joinedFromWaitlist, claimed] = await Promise.all([
+    q.all<Group>("SELECT source, role, COUNT(*)::int AS n FROM waitlist WHERE created_at >= ? AND created_at < ? GROUP BY source, role", since, until),
+    q.all<Group>("SELECT waitlist_source AS source, NULL::text AS role, COUNT(*)::int AS n FROM users WHERE waitlist_joined_at >= ? AND waitlist_joined_at < ? GROUP BY waitlist_source", since, until),
+    q.all<Group>("SELECT signup_source AS source, kind AS role, COUNT(*)::int AS n FROM users WHERE created_at >= ? AND created_at < ? GROUP BY signup_source, kind", since, until),
+  ]);
+  const inviteConversions = conversionCounts([...waiting, ...joinedFromWaitlist], "invite");
+  const accountConversions = conversionCounts(claimed, "account");
+  // Visit counts are daily buckets, not people or Search Console clicks. Only new ref:-prefixed rows establish
+  // provenance; legacy unprefixed sources and UTM tags cannot be safely called organic search.
+  const visitStartDay = new Date(since + (since % DAY ? DAY : 0)).toISOString().slice(0, 10);
+  const landingSources = await q.all<{ source: string; n: number }>(
+    "SELECT source, SUM(n)::int AS n FROM visit_counts WHERE kind = 'visit' AND day >= ? AND day <= ? GROUP BY source",
+    visitStartDay,
+    period.toDate,
+  );
+  const searchLandings = landingSources.reduce((n, row) => n + (sourceClass(row.source) === "organic" ? Number(row.n) : 0), 0);
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
   // The north star over the last 8 weeks whose tracks have all had their 7 days (whatever period is picked above).
   const nsEnd = t - DECIDE_WITHIN;
@@ -118,6 +138,33 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
         <h1 className="text-3xl font-bold tracking-tight">Beta metrics</h1>
         <PeriodPicker path="/admin/metrics" period={period} />
       </div>
+      <nav aria-label="Metrics sections" className="flex flex-wrap gap-3 text-sm">
+        <a href="#acquisition-h" className="text-lime underline-offset-4 hover:underline">Acquisition</a>
+        <a href="#ns-h" className="text-lime underline-offset-4 hover:underline">Product health</a>
+        <a href="#funnel-h" className="text-lime underline-offset-4 hover:underline">Funnel</a>
+      </nav>
+      <section aria-labelledby="acquisition-h" data-area="growth" className="card area-card space-y-4 p-5">
+        <div>
+          <h2 id="acquisition-h" className="text-lg font-semibold">Search acquisition</h2>
+          <p className="mt-1 text-sm text-mute">Traffic arriving from a recognized search-engine referrer, followed by two separate receiver actions. These are not one person-level funnel.</p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-md border border-line p-4">
+            <p className="label">Search landing sessions</p>
+            <p className="mt-2 text-3xl font-bold tnum">{searchLandings.toLocaleString("en")}</p>
+            <p className="mt-1 text-sm text-mute">One first landing per consented browser tab session; reloads do not add another. Not unique people or Google Search clicks.</p>
+          </div>
+          {([ ["Qualified invite requests", inviteConversions], ["Claimed links", accountConversions] ] as const).map(([label, counts]) => (
+            <div key={label} className="rounded-md border border-line p-4">
+              <p className="label">{label}</p>
+              <p className="mt-2 text-3xl font-bold tnum">{counts.likelyOrganic.toLocaleString("en")}</p>
+              <p className="mt-1 text-sm text-mute">Likely organic of {counts.qualified} qualified</p>
+              <p className="mt-2 text-xs text-mute">{counts.unattributed} source unknown · {counts.unknownRole} role unknown</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-mute">Search landing counts start with the new tagged source format; older visits cannot be reliably separated from campaign tags. The visit counter requires cookie consent and groups by day. <Link href="/admin/visits" className="text-lime underline underline-offset-2">Explore visits</Link>. Search Console holds search result clicks and impressions separately.</p>
+      </section>
       <section aria-labelledby="ns-h" data-area="growth" className="card area-card space-y-4 p-5">
         <div>
           <h2 id="ns-h" className="label flex items-center gap-2">
@@ -165,7 +212,7 @@ export default async function Metrics({ searchParams }: { searchParams: Promise<
         </ul>
         <p className="text-sm text-mute">
           Uploads, last 48 hours: {started} started · {delivered} delivered ({pct(delivered, started)}) · {refused} refused (see Incidents → Upload refused).
-          {sources.length ? ` Top sources: ${sources.map((s) => `${s.source} (${s.n})`).join(", ")}.` : ""} Website visits are in Vercel → Analytics.
+          {sources.length ? ` Top form sources: ${sources.map((s) => `${s.source} (${s.n})`).join(", ")}.` : ""} Consented website visits are in Ops → Product → Visits; Vercel Analytics is a separate source.
         </p>
       </section>
       <section>

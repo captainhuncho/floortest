@@ -36,4 +36,12 @@ test("uploads that are started but not finished hold a desk slot, so they can't 
   // An upload abandoned long ago (the clean-up removes it) no longer holds a slot.
   await q.run("UPDATE uploads SET created_at = ? WHERE receiver_id = ? AND meta::jsonb->>'email' = 'one@x.io'", t - 3 * 3_600_000, uid);
   await startUpload(receiver, meta("three@x.io"), 1000, "1.1.1.3");
+
+  // A held upload keeps its slot however long the scanner is down (owner, 8 Dec, 4a): it arrives once a scan passes.
+  // two@ is held three days for the scanner; three@ is abandoned. One track plus the held one: one slot left.
+  const old = t - 3 * 24 * 3_600_000;
+  await q.run("UPDATE uploads SET created_at = ? WHERE receiver_id = ? AND meta::jsonb->>'email' IN ('two@x.io', 'three@x.io')", old, uid);
+  await q.run("UPDATE uploads SET held_at = ?, held_reason = 'scanner' WHERE receiver_id = ? AND meta::jsonb->>'email' = 'two@x.io'", old, uid);
+  await startUpload(receiver, meta("four@x.io"), 1000, "1.1.1.4");
+  await assert.rejects(startUpload(receiver, meta("five@x.io"), 1000, "1.1.1.5"), /isn't accepting new tracks/, "the held upload still counts toward the desk's limit");
 });

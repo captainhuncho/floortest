@@ -1,4 +1,5 @@
 import { LegalPage } from "@/components/LegalPage";
+import { TRUST_DESCRIPTION } from "@/lib/seo";
 import {
   LISTEN_MIN_SECONDS,
   MAX_UPLOAD_BYTES,
@@ -9,7 +10,7 @@ import {
   SIGNALS,
 } from "@/lib/plans";
 
-export const metadata = { title: "Trust & Security — FloorTest" };
+export const metadata = { title: "Trust & Security — FloorTest", description: TRUST_DESCRIPTION, alternates: { canonical: "/trust" } };
 
 /** Generated from the same constants the app enforces, so it can't drift from reality. */
 export default function Trust() {
