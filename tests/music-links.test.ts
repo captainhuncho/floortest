@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { testDataDir } from "./test-db";
@@ -86,13 +86,24 @@ async function make(tok: string, body: Record<string, unknown>) {
   return { res, j, secret: j.link ? String(j.link.url).split("#")[1] : "" };
 }
 const open = async (secret: unknown, ip?: string) => (await routes()).open.POST(post("/api/listen/open", { secret }, ip));
-const play = async (secret: string, n: number, ip?: string) => (await routes()).play.POST(post("/api/listen/play", { secret, n }, ip));
+const play = async (secret: string, n: number, ip?: string, playId?: string) =>
+  (await routes()).play.POST(post("/api/listen/play", playId === undefined ? { secret, n } : { secret, n, play: playId }, ip));
 // Heard runs in a request: it checks who is signed in (website cookie or app token), so the maker is never counted.
-const heard = async (secret: string, n: number, ip?: string, as: { jar?: Map<string, string>; bearer?: string } = {}) => {
+// Without a play id given, it starts the track first (/play) and reports that start, as the page does.
+// The report is sent as the page sends it, 10 s of listening after the start (the clock moves on 11 s for it), unless
+// early is set.
+const heard = async (secret: string, n: number, ip?: string, as: { jar?: Map<string, string>; bearer?: string; play?: string | null; early?: boolean } = {}) => {
   const r = await routes();
-  const req = post("/api/listen/heard", { secret, n }, ip);
+  const started = as.play === undefined ? await play(secret, n, ip) : null;
+  const playId = as.play === undefined ? (started!.ok ? (await started!.json()).play : undefined) : as.play;
+  const req = post("/api/listen/heard", playId == null ? { secret, n } : { secret, n, play: playId }, ip);
   if (as.bearer) req.headers.set("authorization", `Bearer ${as.bearer}`);
-  return (await inRequest(as.jar ?? new Map(), ip ?? "203.0.113.9", () => r.heard.POST(req), { dropAfter: true })).answer as Response;
+  if (!as.early) mock.timers.enable({ apis: ["Date"], now: Date.now() + 11_000 });
+  try {
+    return (await inRequest(as.jar ?? new Map(), ip ?? "203.0.113.9", () => r.heard.POST(req), { dropAfter: true })).answer as Response;
+  } finally {
+    if (!as.early) mock.timers.reset();
+  }
 };
 const media = async (path: string, range?: string, ip?: string) => {
   const r = await routes();
@@ -187,7 +198,7 @@ test("the recipient sees only the page's fields; unknown and cancelled look the 
   const res = await open(secret);
   assert.equal(res.status, 200);
   const j = await res.json();
-  assert.deepEqual(Object.keys(j).sort(), ["allowDownload", "cover", "expiresAt", "from", "message", "pausedToday", "title", "tracks"]);
+  assert.deepEqual(Object.keys(j).sort(), ["allowDownload", "cover", "expiresAt", "from", "kind", "message", "pausedToday", "title", "tracks"]);
   assert.deepEqual(Object.keys(j.tracks[0]).sort(), ["artist", "duration", "n", "title"]);
   assert.ok(!JSON.stringify(j).includes("private-name"), "no file names");
   assert.equal(res.headers.get("set-cookie"), null, "no cookies");
@@ -607,9 +618,11 @@ test("a play counts only once 10 s are heard, each start its own, and the link's
   assert.equal((await row(other, other)).items.filter((n) => n.id.startsWith("p")).length, 0, "another desk sees none");
   assert.equal((await row(a, other)).items.filter((n) => n.id.startsWith("p")).length, 0, "a teammate on the desk sees none");
 
-  // At the day's cap a heard play isn't counted; with the feature off nothing answers and the bell shows none.
+  // At the day's cap a heard play isn't counted (a start made before the cap still answers paused); with the feature
+  // off nothing answers and the bell shows none.
+  const before = (await (await play(secret, 1)).json()).play;
   await q.run("UPDATE music_links SET plays_day = ?, plays_today = 500 WHERE id = ?", Math.floor(Date.now() / DAY), j.link.id);
-  assert.equal((await heard(secret, 1)).status, 410);
+  assert.equal((await heard(secret, 1, undefined, { play: before })).status, 410);
   await switches(false);
   assert.equal((await heard(secret, 1)).status, 404);
   assert.equal((await row(a, a)).items.filter((n) => n.id.startsWith("p")).length, 0);
@@ -645,4 +658,62 @@ test("the link's maker listening never counts: not signed in on the website, not
   assert.deepEqual(await (await heard(secret, 1, undefined, { jar: strangerJar })).json(), { ok: true });
   assert.deepEqual(await (await heard(secret, 1)).json(), { ok: true });
   assert.deepEqual(await counts(), [2, 2], "a signed-in stranger and an anonymous listener both count");
+});
+
+test("a heard report counts only for the start /play gave it, once; a resume keeps its id; /open says what kind was sent", async () => {
+  await switches(true);
+  const { q } = await import("../src/lib/db");
+  const a = await user();
+  const tok = await token(a);
+  const ep = await project(a, "Two");
+  await track(a, ep, "One");
+  await track(a, ep, "Two");
+  const { secret, j } = await make(tok, { kind: "project", itemId: ep });
+  const plays = async () => Number((await q.get<{ plays: number }>("SELECT plays FROM music_links WHERE id = ?", j.link.id))!.plays);
+  assert.equal((await (await open(secret)).json()).kind, "project");
+
+  const first = (await (await play(secret, 1)).json()).play;
+  assert.match(first, /^[A-Za-z0-9_-]{40,120}$/, "an opaque id");
+  assert.ok(!first.includes(String(j.link.id)) && !first.includes(secret), "it holds no readable id or secret");
+  // A resume after the audio address ran out sends the id back and gets the same one; a fresh start gets a new one.
+  assert.equal((await (await play(secret, 1, undefined, first)).json()).play, first);
+  assert.notEqual((await (await play(secret, 1)).json()).play, first);
+  // Track 1's id given for track 2 isn't honoured: track 2 gets its own.
+  assert.notEqual((await (await play(secret, 2, undefined, first)).json()).play, first);
+
+  // No id, a made-up one, or another track's: the same answer, nothing counted.
+  for (const bad of [null, "z".repeat(60), first] as const) {
+    const n = bad === first ? 2 : 1;
+    assert.deepEqual(await (await heard(secret, n, undefined, { play: bad })).json(), { ok: true });
+  }
+  assert.equal(await plays(), 0, "nothing counted without the start's own id");
+  // The right id counts once, however often it's sent.
+  for (let i = 0; i < 3; i++) assert.deepEqual(await (await heard(secret, 1, undefined, { play: first })).json(), { ok: true });
+  assert.equal(await plays(), 1);
+  // A resumed start reuses its id, so it doesn't count again.
+  const resumed = (await (await play(secret, 1, undefined, first)).json()).play;
+  await heard(secret, 1, undefined, { play: resumed });
+  assert.equal(await plays(), 1);
+  // An id that has run out counts nothing.
+  const { mediaAddress } = await import("../src/lib/music-links");
+  const t2 = (await q.get<{ id: number }>("SELECT id FROM library_tracks WHERE user_id = ? AND title = 'One'", a))!.id;
+  const old = mediaAddress("p" as never, j.link.id, t2, Date.now() - 1);
+  await heard(secret, 1, undefined, { play: old });
+  assert.equal(await plays(), 1);
+});
+
+test("a heard sent straight after /play counts nothing; the same id 10 s later counts", async () => {
+  await switches(true);
+  const { q } = await import("../src/lib/db");
+  const a = await user();
+  const tok = await token(a);
+  const t = await track(a, null, "Wait for it");
+  const { secret, j } = await make(tok, { kind: "track", itemId: t.id });
+  const plays = async () => Number((await q.get<{ plays: number }>("SELECT plays FROM music_links WHERE id = ?", j.link.id))!.plays);
+  const id = (await (await play(secret, 1)).json()).play;
+  assert.deepEqual(await (await heard(secret, 1, undefined, { play: id, early: true })).json(), { ok: true });
+  assert.equal(await plays(), 0, "too soon: two quick calls make no play");
+  // The early report didn't use up the id: sent again after 10 s, it counts.
+  assert.deepEqual(await (await heard(secret, 1, undefined, { play: id })).json(), { ok: true });
+  assert.equal(await plays(), 1);
 });
