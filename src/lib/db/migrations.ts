@@ -2662,4 +2662,23 @@ create unique index if not exists tracks_project_track on tracks(user_id, projec
     sql: `alter table uploads add column if not exists held_last_try bigint;
 alter table uploads add column if not exists held_misses integer;`,
   },
+  {
+    // A choice per kind of notification (board #434 part B; owner "Yes, approve", 8 Dec): in the app, by email, or off.
+    // Per person; user_id is set by the database from the session. No row means the kind's default (notification-prefs.ts).
+    // Security notices are always emailed (owner, 8 Dec: "Yes, security emails always on"), so they are not a kind here.
+    id: "0169_notification_prefs",
+    sql: `create table if not exists notification_prefs (
+  user_id bigint not null default ft_person_id() references users(id) on delete cascade,
+  kind text not null check (kind in ('submissions','deletions','plays','downloads','opens','requests','shared','announcements','collection_alerts')),
+  channel text not null check (channel in ('in_app','email','off')),
+  updated_at bigint not null,
+  primary key (user_id, kind)
+);
+alter table notification_prefs enable row level security;
+grant select (user_id, kind, channel, updated_at) on notification_prefs to ft_person;
+grant insert (kind, channel, updated_at) on notification_prefs to ft_person;
+grant update (channel, updated_at) on notification_prefs to ft_person;
+grant delete on notification_prefs to ft_person;
+create policy person_notification_prefs on notification_prefs for all to ft_person using (user_id = ft_person_id()) with check (user_id = ft_person_id());`,
+  },
 ];
