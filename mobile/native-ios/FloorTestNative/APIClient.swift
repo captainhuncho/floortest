@@ -594,15 +594,6 @@ actor APIClient {
                               body: Names(firstName: firstName, lastName: lastName, name: name), token: token, timeout: 15)
     }
 
-    func settingsAlerts(token: String) async throws -> SettingsAlerts {
-        try await send("/api/v1/settings/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
-    }
-
-    /// Sends only the changed key, plus the iPhone's time zone.
-    func saveAlerts(_ change: AlertsChange, timeZone: String = TimeZone.current.identifier, token: String) async throws -> SettingsAlerts {
-        try await send("/api/v1/settings/notifications", method: "POST", body: change.body(timeZone: timeZone), token: token, timeout: 15)
-    }
-
     func settingsReceiving(token: String) async throws -> SettingsReceiving {
         try await send("/api/v1/settings/receiving", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
     }
@@ -2050,68 +2041,6 @@ struct SettingsProfile: Decodable, Equatable, Sendable {
         let words = displayName.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" }).prefix(2)
         let letters = words.compactMap(\.first).map { String($0).uppercased() }.joined()
         return letters.isEmpty ? "?" : letters
-    }
-}
-
-struct SettingsAlerts: Decodable, Equatable, Sendable {
-    var mode: String          // "instant", "digest" or "off"
-    var digestHour: Int
-    var quietStart: Int?
-    var quietEnd: Int?
-    var tz: String?
-    var alerts: Bool
-    var product: Bool
-    var marketing: Bool
-
-    var quiet: Bool { quietStart != nil && quietEnd != nil }
-
-    /// What the screen shows straight after a change, before the server answers (optimistic).
-    func applying(_ change: AlertsChange) -> SettingsAlerts {
-        var a = self
-        switch change {
-        case .mode(let m): a.mode = m
-        case .digestHour(let h): a.digestHour = h
-        case .quiet(let on):
-            a.quietStart = on ? (quietStart ?? 23) : nil
-            a.quietEnd = on ? (quietEnd ?? 9) : nil
-        case .quietHours(let start, let end): a.quietStart = start; a.quietEnd = end
-        case .alerts(let on): a.alerts = on
-        case .product(let on): a.product = on
-        case .marketing(let on): a.marketing = on
-        }
-        return a
-    }
-}
-
-/// One change on the Notifications screen. Only that key goes to the server.
-enum AlertsChange: Equatable, Sendable {
-    case mode(String), digestHour(Int), quiet(Bool), quietHours(start: Int, end: Int)
-    case alerts(Bool), product(Bool), marketing(Bool)
-
-    struct Body: Encodable, Equatable {
-        var mode: String?
-        var digestHour: Int?
-        var quiet: Bool?
-        var quietStart: Int?
-        var quietEnd: Int?
-        var alerts: Bool?
-        var product: Bool?
-        var marketing: Bool?
-        var tz: String
-    }
-
-    func body(timeZone: String) -> Body {
-        var b = Body(tz: timeZone)
-        switch self {
-        case .mode(let m): b.mode = m
-        case .digestHour(let h): b.digestHour = h
-        case .quiet(let on): b.quiet = on
-        case .quietHours(let start, let end): b.quiet = true; b.quietStart = start; b.quietEnd = end
-        case .alerts(let on): b.alerts = on
-        case .product(let on): b.product = on
-        case .marketing(let on): b.marketing = on
-        }
-        return b
     }
 }
 

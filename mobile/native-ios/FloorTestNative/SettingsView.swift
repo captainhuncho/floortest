@@ -35,7 +35,7 @@ struct SettingsView: View {
         }
         var sub: String {
             switch self {
-            case .notifications: "How and when we email you"
+            case .notifications: "In the app and by email"
             case .emails: "Recent emails to you"
             case .receiving: "Blocked senders and desk rules"
             }
@@ -106,7 +106,7 @@ struct SettingsView: View {
 
     @ViewBuilder private func destination(_ row: Row) -> some View {
         switch row {
-        case .notifications: NotificationsView()
+        case .notifications: NotifyMeView()
         default: PlaceholderView(title: row.title, icon: row.icon)
         }
     }
