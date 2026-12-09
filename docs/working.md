@@ -108,6 +108,15 @@ Same format as the other panels: one or two lines per voice, one recommendation,
     - On an overlap, the work goes to the session already in those files, or waits until the first branch merges.
 17. The codebase map stays current (owner, 26 Nov, typed in BUILD: "always keep /graphify upto date"): Build refreshes `graphify-out/` after each release, as a map-only PR off `main`, never inside a feature PR. No other branch edits `graphify-out/`. Map PRs ship like any other PR: after Safety clears it (including the secret scan), on the owner's word in the desk.
 18. The matt skills (owner, 26 Nov, typed in BUILD: "Use /ask-matt /matt-code-review /matt-pr for all the skills it has for all the work"): every session uses `ask-matt`, `matt-code-review` and `matt-pr` across all its work, for example `matt-code-review` before sending "ready" and `matt-pr` for PR bodies. `matt-code-review` does not replace the Safety clear, the e2e gate or the owner's word. The owner approved the skills (26 Nov, typed in the hub: "Approve them"); their source and commit are recorded in `~/.claude/skills/SOURCES.md`.
+19. Codex works through pull requests (owner, 4 Dec, typed in the Desk: "1, Codex works through PRs"):
+    - Codex works only on its own branches off `main` and opens a pull request with a lane label for each change.
+    - No pushes to `mobile-next`, no merging `main` into `mobile-next`, and no merging pull requests into `main`. Only the
+      Desk does those, on the owner's word in the Desk.
+    - Each pull request goes through CI, the Safety clear, renders and the owner's try where they apply, then "ship it"
+      in the Desk.
+    - Codex sends ready lines to the hub like the other sessions.
+    - Work Codex already pushed to `mobile-next` without a pull request (the "After you send a track" page, `6477e027`)
+      reaches `main` only through its own pull request from a branch off `main`.
 
 ## Round one, 14 Oct: how should the work run up to the beta?
 
@@ -199,6 +208,9 @@ State on 15 Oct: production has almost everything. Live: sending, review (phone 
 
 ## Decision log
 
+- 4 Dec: Codex works through pull requests and no longer pushes to `mobile-next` or merges into `main` (rule 19). Safety
+  found three Codex pushes to `mobile-next` that day outside the Desk, the last one a new public page with no pull
+  request (owner, in the Desk: "1, Codex works through PRs").
 - 14 Nov: release words are given in the desk session only and relayed words are not acted on; the ship step is one command that waits for CI; `docs/01-product.md` is split so features stop editing the same lines (Build); a fifth session, Research, reads only and answers product and team questions. From the desk's review of a day with 5 relayed words, about 9 merge conflicts (6 in `docs/01-product.md`) and 5 re-clears (owner: "do fixes 1, 3 and 4; I'll give my words in the Desk only"; "Let's have a reacher session", confirmed as product and team research, set up by the desk).
 - 2 Nov: at most two full e2e runs at once on this Mac, and finished dev and e2e servers stopped at once (owner: "yes, add the two-e2e limit and stop finished servers"). Backend found the load at 469–500 with 17 Next servers and about 30 headless Chromium processes running, which made timing tests fail everywhere.
 - 1 Nov: the test link is a Vercel project domain that follows `mobile-next` (added by Build on the owner's yes); a hand alias assign had pinned it, so it missed the day's `mobile-next` pushes. Never assign it by hand; every try-it report confirms its sha.

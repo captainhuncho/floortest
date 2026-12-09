@@ -122,9 +122,11 @@ test("type comes from the bytes; too big is refused while reading", async () => 
   const text = new TextEncoder().encode("<svg onload=alert(1)></svg>".padEnd(2000, " "));
   const wrong = await app(a.token, "POST", text);
   assert.equal(wrong.status, 415);
-  const big = new Uint8Array(9 * 1024 * 1024);
+  const big = new Uint8Array(4_100_000);
   big.set([0xff, 0xd8, 0xff]);
-  assert.equal((await app(a.token, "POST", big)).status, 413);
+  const refused = await app(a.token, "POST", big);
+  assert.equal(refused.status, 413);
+  assert.equal((await refused.json()).error, "Images must be under 4 MB.", "the cap is 4 MB (board #425)");
   assert.equal(await coverOf(a.id), null, "nothing stored");
 });
 
@@ -175,4 +177,32 @@ test("two uploads at once leave one photo and no orphaned file", async () => {
   const store = await storage();
   assert.ok(await store.head(kept), "the saved photo is there");
   for (const k of [first, ...fresh.filter((k) => k !== kept)]) assert.equal(await store.head(k), null, `${k} was replaced and is gone`);
+});
+
+test("the profile picture keeps up to 4000px, and ?size=original streams the stored bytes (board #425)", async () => {
+  const sharp = (await import("sharp")).default;
+  const { storage } = await import("../src/lib/storage");
+  const a = await person();
+  const wide = new Uint8Array(await sharp({ create: { width: 3200, height: 40, channels: 3, background: "#3366ff" } }).jpeg().toBuffer());
+  assert.equal((await app(a.token, "POST", wide)).status, 200);
+  const key = (await coverOf(a.id))!;
+  const store = await storage();
+  const kept = await store.read(key, 0, (await store.head(key))!.size - 1);
+  assert.equal((await sharp(kept).metadata()).width, 3200, "not shrunk to 1600px any more");
+  const cover = await import("../src/app/api/cover/[handle]/route");
+  const res = await (await inRequest(new Map(), "203.0.113.201", () =>
+    cover.GET(new Request(`http://localhost/api/cover/${a.handle}?size=original`), { params: Promise.resolve({ handle: a.handle }) } as never))).answer as Response;
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("location"), null, "no redirect");
+  assert.equal(res.headers.get("content-type"), "image/webp");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=3600", "an hour, so a hold or takedown reaches cached viewers");
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), new Uint8Array(kept));
+  const stale = await (await inRequest(new Map(), "203.0.113.202", () =>
+    cover.GET(new Request(`http://localhost/api/cover/${a.handle}?size=original&v=old`), { params: Promise.resolve({ handle: a.handle }) } as never))).answer as Response;
+  assert.equal(stale.headers.get("cache-control"), "public, max-age=3600", "a stale or missing v gets no longer cache");
+  // Without a signed-link store (as here) the plain path streams too: the same hour.
+  const plain = await (await inRequest(new Map(), "203.0.113.203", () =>
+    cover.GET(new Request(`http://localhost/api/cover/${a.handle}`), { params: Promise.resolve({ handle: a.handle }) } as never))).answer as Response;
+  if (plain.status === 200) assert.equal(plain.headers.get("cache-control"), "public, max-age=3600", "the stream fallback has the same takedown window");
+  else assert.match(plain.headers.get("cache-control") ?? "", /max-age=3600/, "the redirect keeps its hour");
 });

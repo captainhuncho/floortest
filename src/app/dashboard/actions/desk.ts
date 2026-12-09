@@ -3,7 +3,7 @@
 /** Around the desk: feedback, onboarding, the Send page lookup, notifications, search and pausing the link. */
 import { markBell } from "@/lib/notifications";
 import { revalidatePath } from "next/cache";
-import { receiverLookup } from "@/lib/receiver-lookup";
+import { receiverLookup, type ReceiverLookup } from "@/lib/receiver-lookup";
 import { requirePerson, requireUser, requireRole } from "@/lib/auth";
 import { now, q } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -59,21 +59,21 @@ export async function markTourSeen() {
 
 export type { ReceiverLookup } from "@/lib/receiver-lookup";
 
-/** Who is floortest.../<handle>? Used by the Send page as you type. */
-export async function lookupReceiver(raw: string) {
-  return receiverLookup(await requireUser(), raw);
-}
+/** Send-page lookups per person per hour, the same as the app route. */
+const LOOKUPS_PER_HOUR = 300;
+const HOUR_MS = 3_600_000;
 
-/** "Clear all": the bell starts empty again. Live alerts (desk full, paused) stay while they're true. */
-export async function clearNotifications() {
+/** Who is floortest.../<handle>? Used by the Send page as you type. */
+export async function lookupReceiver(raw: string): Promise<ReceiverLookup> {
   const u = await requireUser();
-  await markBell(u, true);
-  done();
+  // The same budget as the app's /api/v1/receivers/[handle]: plenty for typing, not for walking every handle.
+  if (!(await allow("send_lookup", String(u.actor_id), LOOKUPS_PER_HOUR, HOUR_MS))) return { found: false, reason: "Too many lookups. Try again shortly." };
+  return receiverLookup(u, raw);
 }
 
 export async function markNotificationsRead() {
   const u = await requireUser();
-  await markBell(u, false);
+  await markBell(u);
   done();
 }
 

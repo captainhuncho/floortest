@@ -15,8 +15,8 @@ export function footerGroups(): { title: string; links: FooterLink[] }[] {
   const ext = (label: string, href: string | null) => (href ? [{ label, href, external: true }] : []);
   const page = (label: string, href: string) => ({ label, href, external: false });
   return [
-    { title: "For senders", links: [page("Track what you've sent", "/sent"), page("Content rules", "/content-rules")] },
-    { title: "Help", links: [page("Pricing", "/pricing"), page("Contact us", "/contact"), page("Trust & Security", "/trust"), page("Report a security issue", "/security")] },
+    { title: "For senders", links: [page("Track what you've sent", "/sent"), page("After you send a track", "/after-you-send-a-track"), page("Content rules", "/content-rules")] },
+    { title: "Help", links: [page("Pricing", "/pricing"), page("Receive new music", "/receive-new-music"), page("Contact us", "/contact"), page("Trust & Security", "/trust"), page("Report a security issue", "/security")] },
     {
       title: "Legal",
       links: [
@@ -28,7 +28,6 @@ export function footerGroups(): { title: string; links: FooterLink[] }[] {
         page("Your Privacy Choices", "/privacy-choices"),
         page("Notice and Takedown", "/takedown"),
         page("Law Enforcement", "/law-enforcement"),
-        page("Third-party licenses", "/licenses"),
       ],
     },
     { title: "Follow", links: [...ext("Shop", env("SHOP_URL")), ...ext("Instagram", INSTAGRAM_URL)] },

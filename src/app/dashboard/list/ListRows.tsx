@@ -40,6 +40,8 @@ export type ListRow = {
   played: boolean;
   downloaded: boolean;
   replied: boolean;
+  /** False for a copy added from Projects (board #406): no sender, so no Reply. Missing means true. */
+  canReply?: boolean;
   createdAt: number;
   /** The cover the players show for it (lib/covers.ts playerCover). */
   cover?: string | null;
@@ -212,6 +214,8 @@ export function ListRows({
       else if (k === "r" || e.key === "Enter") {
         // Enter on a focused button or link presses it (a row's play, Keep, a menu), like Space above.
         if (e.key === "Enter" && e.target instanceof HTMLElement && e.target.closest("button, a, [role=slider]")) return;
+        // R is Reply: a copy added from Projects has no one to reply to (board #406). Enter still opens its details.
+        if (k === "r" && r.canReply === false) return;
         setExpanded((x) => (x === r.id && e.key === "Enter" ? null : r.id));
       }
       else if (k in JUMPS) {
@@ -468,9 +472,14 @@ export function ListRows({
                   </span>
                   <DecisionButton kind="kept" title={r.title} pressed={decision === "kept"} onClick={() => decide(r, "kept", false)} />
                   <DecisionButton kind="passed" title={r.title} pressed={decision === "passed"} onClick={() => decide(r, "passed", false)} />
-                  <ActionButton label={`Reply to ${r.sender}`} tip="Reply" hint="R" pressed={open} onClick={() => (setSelected(r.id), setExpanded(open ? null : r.id))}>
-                    <Bubble dot={r.replied} />
-                  </ActionButton>
+                  {r.canReply === false ? (
+                    // Keeps the row's buttons lined up with the rows that have Reply.
+                    <span aria-hidden className="size-9 pointer-coarse:size-11" />
+                  ) : (
+                    <ActionButton label={`Reply to ${r.sender}`} tip="Reply" hint="R" pressed={open} onClick={() => (setSelected(r.id), setExpanded(open ? null : r.id))}>
+                      <Bubble dot={r.replied} />
+                    </ActionButton>
+                  )}
                   <a
                     href={`/api/tracks/${r.id}/download`}
                     title="Download original"
@@ -555,15 +564,19 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
         ) : (
           <p className="text-mute">No message with this track.</p>
         )}
-        <p className="text-mute">
-          <Link href={`/dashboard/contacts/${r.senderId}`} className="text-bone underline-offset-4 hover:underline">
-            {r.sender}
-          </Link>{" "}
-          · {r.senderEmail}{" "}
-          <span className={`chip ${r.senderVerified ? "border-lime/50 text-lime" : "border-line text-mute"}`}>
-            {r.senderVerified ? "Verified" : "Unverified"}
-          </span>
-        </p>
+        {r.canReply === false ? (
+          <p className="text-mute">{r.sender}</p>
+        ) : (
+          <p className="text-mute">
+            <Link href={`/dashboard/contacts/${r.senderId}`} className="text-bone underline-offset-4 hover:underline">
+              {r.sender}
+            </Link>{" "}
+            · {r.senderEmail}{" "}
+            <span className={`chip ${r.senderVerified ? "border-lime/50 text-lime" : "border-line text-mute"}`}>
+              {r.senderVerified ? "Verified" : "Unverified"}
+            </span>
+          </p>
+        )}
         <p className="text-mute">
           {fmtTime(r.duration)}
           {r.mixLabel && ` · ${r.mixLabel}`} · {decisionLabel(decision)} ·{" "}
@@ -580,6 +593,14 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
           Open full review →
         </Link>
       </div>
+      {r.canReply === false ? (
+        // A copy added from Projects (board #406): nothing to reply to, so only Close.
+        <div className="flex items-start justify-end">
+          <button type="button" className="btn btn-sm text-mute" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      ) : (
       <form method="post"
         ref={form}
         // A plain submit, not a form action: React clears a form after its action, and a refused reply keeps its text.
@@ -635,6 +656,7 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
           </button>
         </div>
       </form>
+      )}
     </div>
   );
 }

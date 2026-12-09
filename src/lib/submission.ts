@@ -9,6 +9,65 @@ import { receiverAsksPlayChoice } from "./account-types";
 
 type Problem = { error: string; status: number };
 
+/** Letters from other scripts, digits and symbols that look like the Latin letters in the label below. */
+const LOOK_ALIKES: Record<string, string> = {
+  "а": "a", "с": "c", "е": "e", "һ": "h", "і": "i", "ј": "j", "о": "o", "р": "p", "ѕ": "s", "т": "t", "у": "y", "х": "x",
+  "ο": "o", "ρ": "p", "υ": "u", "ε": "e", "τ": "t", "ʏ": "y", "ꜱ": "s", "ᴘ": "p", "ᴏ": "o", "ʀ": "r",
+  "ꜰ": "f", "ᴍ": "m", "ᴜ": "u", "ᴊ": "j", "ᴇ": "e", "ᴄ": "c", "ᴛ": "t", "ƒ": "f", "ø": "o", "м": "m", "г": "r", "ս": "u",
+  "0": "o", "1": "i", "3": "e", "5": "s", "7": "t",
+  "$": "s", "+": "t", "(": "c", "<": "c", "|": "l", "!": "i", "@": "a",
+};
+
+const RESERVED = "fromyourprojects";
+/** Bidi controls (embeddings, overrides, isolates, marks): a name can't reorder how its own letters are drawn. */
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/gu;
+/** Of the label's 16 letters, at least this many must be plain a–z for a match; the rest may be any other letter. */
+const RESERVED_EXACT = 10;
+
+/**
+ * The desk's own copies of Projects tracks show "From your projects" as the sender (board #406), so no sender may use
+ * a name that reads as it, anywhere in the name. Compared as letters only: compatibility forms folded, accents and
+ * invisible characters dropped, known look-alikes, digits and symbols mapped, other symbols tried both as separators
+ * and as a letter's place, "rn" read as "m", case and spacing ignored. Any
+ * other letter outside a–z (another alphabet, small capitals, ø) counts as a possible look-alike instead of being
+ * dropped, so an unknown character can't break the match; a name needs most of the label in plain letters to match,
+ * so names written wholly in another alphabet still pass.
+ */
+export function isReservedSenderName(name: string): boolean {
+  const folded = name
+    .normalize("NFKC")
+    .toLowerCase()
+    .normalize("NFD")
+    // Accents, invisible formatting and characters that draw nothing (Hangul fillers, the Braille blank) go first.
+    .replace(/[\p{M}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800\u3164\u115f\u1160\uffa0]/gu, "")
+    .replace(/./gu, (c) => LOOK_ALIKES[c] ?? c);
+  // A symbol may separate words ("From-your-projects") or stand in for a letter ("proje#ts"): try it both ways.
+  const asSeparators = folded.replace(/[^\p{L}]/gu, "");
+  const asLetters = folded.replace(/[\p{Z}\s]/gu, "").replace(/[^\p{L}]/gu, "?");
+  return [asSeparators, asLetters].some((s) => readsAsReserved(s.replace(/rn/g, "m").replace(/[^a-z?]/gu, "?")));
+}
+
+/**
+ * Whether any 16-letter stretch matches the label: letter for letter with at least RESERVED_EXACT plain matches, or
+ * with all but one letter matching and that one a different plain letter ("proiects", "yovr").
+ */
+function readsAsReserved(letters: string): boolean {
+  for (let i = 0; i + RESERVED.length <= letters.length; i++) {
+    let exact = 0;
+    let wrong = 0;
+    let slots = 0;
+    for (let j = 0; j < RESERVED.length; j++) {
+      const c = letters[i + j];
+      if (c === RESERVED[j]) exact++;
+      else if (c === "?") slots++;
+      else wrong++;
+    }
+    if (wrong === 0 && exact >= RESERVED_EXACT) return true;
+    if (wrong === 1 && slots === 0) return true;
+  }
+  return false;
+}
+
 /**
  * Reads and checks a send (step 1 of a submission) the same way for the website and the app.
  * `account` is the signed-in sender, or null for someone sending from the public link (name and email from the form).
@@ -41,7 +100,8 @@ export async function readSubmission(
   if (account && account.id === receiver.id) return bad("That's your own link. Share it with others to receive music.");
   // Sending as an account files the track under that email's sender history, so the account must have proved the email.
   if (account && !account.email_verified_at) return bad("Confirm your email before sending from your account. Check your inbox for the link.", 403);
-  const name = account ? account.name : str("name", 100);
+  // Bidi controls never reach the stored name: "\u202eStcejorp ruoy morF" would draw as a label it isn't.
+  const name = (account ? account.name : str("name", 100)).replace(BIDI_CONTROLS, "").trim();
   const email = account ? account.email.toLowerCase() : normalEmail(str("email", 200));
   const title = str("title", 200);
   const genre = cleanGenre(String(body.genre ?? ""));
@@ -54,6 +114,7 @@ export async function readSubmission(
   if (!pick("mix_status", MIX_STATUS)) return bad("Choose a mix status.");
   if (!pick("release_status", RELEASE_STATUS)) return bad("Choose a release status.");
   if (!name) return bad("Add your name.");
+  if (isReservedSenderName(name)) return bad("Please use your own name.");
   // Senders without an account give their Instagram and/or a streaming profile; account senders have none here.
   const profiles = account ? { links: [] } : senderProfiles(str("sender_instagram", LINK_FIELD_CHARS), str("sender_streaming", LINK_FIELD_CHARS));
   if ("error" in profiles) return bad(profiles.error);
