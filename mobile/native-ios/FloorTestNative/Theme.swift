@@ -316,3 +316,13 @@ struct SkeletonBar: View {
             .accessibilityHidden(true)
     }
 }
+
+/// FloorTest's verified mark ("Cue Point"), the same artwork as the website's /icons/cue-point.svg (CuePoint.tsx).
+/// Used instead of a checkmark, at 16, 20 or 24 pt; scales with Dynamic Type.
+struct CuePointMark: View {
+    @ScaledMetric private var side: CGFloat
+    init(size: CGFloat = 16) { _side = ScaledMetric(wrappedValue: size) }
+    var body: some View {
+        Image("CuePoint").resizable().scaledToFit().frame(width: side, height: side)
+    }
+}
