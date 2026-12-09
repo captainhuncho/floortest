@@ -85,13 +85,13 @@ final class TabBarTests: XCTestCase {
     func testSettingsHoldsTheRestAndKeepsSignOut() {
         XCTAssertEqual(
             SettingsItem.allCases.map(\.title),
-            ["Contacts", "Activity", "How it works", "Sign out"]
+            ["Notifications", "Contacts", "Activity", "How it works", "Sign out"]
         )
         XCTAssertFalse(SettingsItem.allCases.map(\.title).contains("Send music"))
     }
 
-    func testOnlySignOutHasANativeScreenInSettings() {
-        XCTAssertEqual(SettingsItem.allCases.filter(\.hasNativeScreen), [.signOut])
+    func testNotificationsAndSignOutHaveNativeScreensInSettings() {
+        XCTAssertEqual(SettingsItem.allCases.filter(\.hasNativeScreen), [.notifications, .signOut])
     }
 
     func testOnlySignOutAsksAreYouSureFirst() {
