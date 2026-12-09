@@ -40,5 +40,11 @@ test("GET /api/v1/me gives the signed-in person's own joined time in ms, not any
 
   const res = await run(async () => me.GET(await call(accessToken)));
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).joinedAt, aJoined);
+  const body = await res.json();
+  assert.equal(body.joinedAt, aJoined);
+  // The Floor's plan line (board #309): the plan's display name with the desk's own count and limit.
+  assert.equal(body.plan, "free");
+  assert.equal(body.planName, "Free");
+  assert.equal(body.used, 0);
+  assert.ok(body.limit > 0);
 });

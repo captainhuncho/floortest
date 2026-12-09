@@ -65,7 +65,7 @@ export default async function Account() {
   const plan = await planOf(user.plan);
   const count = async (sql: string) => (await q.get<{ n: number }>(sql, user.id))?.n ?? 0;
   const [reviewed, collections, contacts] = await Promise.all([
-    count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ? AND decision IS NOT NULL"),
+    count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ? AND decision IS NOT NULL AND project_track_id IS NULL"),
     count("SELECT COUNT(*) AS n FROM collections WHERE user_id = ?"),
     count("SELECT COUNT(*) AS n FROM senders WHERE user_id = ?"),
   ]);
@@ -231,7 +231,6 @@ export default async function Account() {
               </SendFeedbackRow>
               <Row href="/trust" icon="shield" title="Trust & security" sub="How we keep music private" external />
               <Row href="/terms" icon="prep" title="Terms & conditions" external />
-              <Row href="/licenses" icon="prep" title="Legal" external />
               <Row href="/privacy" icon="lock" title="Privacy policy" external />
             </Group>
             <form action={logout}>

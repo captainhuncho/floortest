@@ -33,6 +33,15 @@ type StatusKey = TrackStatus;
 
 type Search = { c?: string; s?: string; t?: string; q?: string; welcome?: string; view?: string; /** "1": the full review of one track, kept in the Queue on desktop too (the List row's "Open full review"). */ full?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string };
 
+/** What the review panel reads of the open track: every column but the receipt token (plain or sealed). */
+const PANEL_TRACK_COLUMNS = ["id", "user_id", "collection_id", "sender_id", "title", "artist", "message", "file_key", "original_name", "mime",
+  "size", "duration", "bpm", "peaks", "played_at", "played_out_at", "played_out_note", "duplicate_of", "nudged_at", "downloaded_at", "decision",
+  "decided_at", "decided_by", "decided_role", "release_status", "ai_use", "mix_status", "genre", "replied_at", "receiver_notified_at", "deleted_at",
+  "set_cleared_at", "created_at", "stems_requested_at", "stems_sent", "share_ok", "energy", "cues", "share_terms", "release_id", "track_no",
+  "musical_key", "isrc", "sets_ok", "art_key"].map((c) => `t.${c}`).join(", ");
+/** The sender's named fields, as one object. */
+const PANEL_SENDER = "json_build_object('id', s.id, 'user_id', s.user_id, 'email', CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END, 'name', CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END, 'created_at', s.created_at, 'verified_at', s.verified_at, 'blocked_at', s.blocked_at, 'account_id', s.account_id, 'links', s.links)";
+
 export default async function Submissions({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
   const sp = await searchParams;
@@ -58,7 +67,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     base.push("(t.title ILIKE ? OR t.artist ILIKE ? OR s.name ILIKE ? OR s.email ILIKE ? OR t.genre ILIKE ?)");
     args.push(...Array(5).fill(likeContains(search)));
   }
-  const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";
+  const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";
   const cond = STATUSES.find(([k]) => k === status)![2];
   // Needs review plays oldest-first like a queue; decided views show the latest decisions first.
   const order = status === "review" ? "t.created_at ASC" : status === "all" ? "t.created_at DESC" : "t.decided_at DESC";
@@ -69,7 +78,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     Number.isSafeInteger(id)
       ? asMe(() =>
           q.get<Track & { s: Sender }>(
-            "SELECT t.*, to_jsonb(s) AS s FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL",
+            `SELECT ${PANEL_TRACK_COLUMNS}, ${PANEL_SENDER} AS s FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`,
             id,
             user.id,
           ),
@@ -85,7 +94,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     ).then((r) => r!),
     asMe(() =>
       q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; collection_name: string | null; release_title: string | null }>(
-        `SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, s.name AS sender_name, c.name AS collection_name, r.title AS release_title ${from}
+        `SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, c.name AS collection_name, r.title AS release_title ${from}
          WHERE ${base.join(" AND ")} AND ${cond} ORDER BY ${order} LIMIT 500`,
         ...args,
       ),

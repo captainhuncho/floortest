@@ -9,7 +9,7 @@ import { PlayIcon, usePlayer } from "@/components/Player";
 import { musicToPlayer as toPlayer } from "@/lib/player-track";
 import { useToast } from "@/components/Toast";
 import { fmtTime } from "@/lib/format";
-import { deleteMusic, moveMusic, renameMusic } from "../actions/music";
+import { addMusicTo, deleteMusic, moveMusic, renameMusic } from "../actions/music";
 import { GHOST, LIME } from "../kitButtons";
 import { ROUND } from "../collections/FolderRow";
 import { MoreIcon, Sheet } from "./ProjectsUI";
@@ -17,8 +17,8 @@ import { MoreIcon, Sheet } from "./ProjectsUI";
 export type MusicItem = { id: number; title: string; artist: string; duration: number | null; peaks: number[] | null; added: string };
 
 /**
- * The desk's own tracks in one place (a project, or those in none): play any of them; the owner and admins rename,
- * move to another project and delete. `here` is the project on screen (null: in no project); `numbered` shows each
+ * The desk's own tracks in one place (a project, or those in none): play any of them; anyone on the desk adds one to
+ * the review queue or Prepare (a copy; the track stays here); the owner and admins also rename, move and delete. `here` is the project on screen (null: in no project); `numbered` shows each
  * track's place (a project's page).
  */
 export function MusicList({ tracks, canEdit, folders, here, empty, numbered = false }: { tracks: MusicItem[]; canEdit: boolean; folders: { id: number; name: string }[]; here: number | null; empty: string; numbered?: boolean }) {
@@ -54,6 +54,15 @@ export function MusicList({ tracks, canEdit, folders, here, empty, numbered = fa
     setMoving(null);
     const name = folder === null ? "no project" : folders.find((f) => f.id === folder)?.name;
     void leave(t, () => moveMusic(t.id, folder), `Moved ${t.title} to ${name}`);
+  }
+
+  // The track stays in this list: a copy goes to the queue or Prepare, and a refusal says why.
+  async function addTo(t: MusicItem, to: "review" | "prepare") {
+    setMenu(null);
+    const where = to === "review" ? "your review queue" : "Prepare";
+    const r = await addMusicTo(t.id, to).catch(() => ({ ok: false as const, error: "Couldn't do that. Try again." }));
+    if (!r.ok) return toast.show({ message: r.error, tone: "error" });
+    toast.show({ message: r.already && to === "review" ? `${t.title} is already in your review queue` : `Added ${t.title} to ${where}` });
   }
 
   if (!shown.length) return <p className="text-[13px] text-mute">{empty}</p>;
@@ -99,11 +108,9 @@ export function MusicList({ tracks, canEdit, folders, here, empty, numbered = fa
                     </span>
                   </button>
                   <span className="shrink-0 text-[12.5px] text-mute tnum">{fmtTime(t.duration)}</span>
-                  {canEdit && (
-                    <button type="button" onClick={() => setMenu(t)} aria-haspopup="menu" aria-label={`More for ${t.title}`} className={ROUND}>
-                      <MoreIcon />
-                    </button>
-                  )}
+                  <button type="button" onClick={() => setMenu(t)} aria-haspopup="menu" aria-label={`More for ${t.title}`} className={ROUND}>
+                    <MoreIcon />
+                  </button>
                 </div>
               )}
             </li>
@@ -112,17 +119,27 @@ export function MusicList({ tracks, canEdit, folders, here, empty, numbered = fa
       </ul>
       {menu && (
         <Sheet title={menu.title} onClose={() => setMenu(null)}>
-          <button role="menuitem" onClick={() => (setEditing(menu.id), setMenu(null))}>
-            Rename
+          <button role="menuitem" onClick={() => void addTo(menu, "review")}>
+            Add to review queue
           </button>
-          {targets.length > 0 && (
-            <button role="menuitem" onClick={() => (setMoving(menu), setMenu(null))}>
-              Move to another project
-            </button>
+          <button role="menuitem" onClick={() => void addTo(menu, "prepare")}>
+            Add to Prepare
+          </button>
+          {canEdit && (
+            <>
+              <button role="menuitem" onClick={() => (setEditing(menu.id), setMenu(null))}>
+                Rename
+              </button>
+              {targets.length > 0 && (
+                <button role="menuitem" onClick={() => (setMoving(menu), setMenu(null))}>
+                  Move to another project
+                </button>
+              )}
+              <button role="menuitem" className="text-danger" onClick={() => (setMenu(null), void remove(menu))}>
+                Delete
+              </button>
+            </>
           )}
-          <button role="menuitem" className="text-danger" onClick={() => (setMenu(null), void remove(menu))}>
-            Delete
-          </button>
           <button role="menuitem" className="text-center! text-mute" onClick={() => setMenu(null)}>
             Cancel
           </button>

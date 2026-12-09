@@ -93,6 +93,34 @@ test("rows and tiles get a small WebP of the artwork, not the full image", async
   assert.equal((await thumbResponse("collection-art/missing.webp", 600)).status, 404, "no file: not found");
 });
 
+test("full-screen covers get the stored artwork as WebP from the route itself, never enlarged (?size=large)", async () => {
+  const sharp = (await import("sharp")).default;
+  const fs = await import("node:fs");
+  const { storage } = await import("../src/lib/storage");
+  const { thumbResponse, LARGE_SIDE, wantsLarge, wantsThumb } = await import("../src/lib/art-thumb");
+  const store = await storage();
+  const stored = await sharp({ create: { width: 1000, height: 800, channels: 3, background: "#4bf" } }).png().toBuffer();
+  await store.put("collection-art/large-test.png", new Uint8Array(stored), "image/png");
+  const r = await thumbResponse("collection-art/large-test.png", 600, LARGE_SIDE);
+  assert.equal(r.status, 200, "served directly, no redirect to storage");
+  assert.equal(r.headers.get("content-type"), "image/webp");
+  assert.equal(r.headers.get("cache-control"), "private, max-age=600");
+  const meta = await sharp(Buffer.from(await r.arrayBuffer())).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ["webp", 1000, 800], "the stored size, not enlarged to 1080");
+  assert.equal((await thumbResponse("collection-art/missing.png", 600, LARGE_SIDE)).status, 404);
+
+  const at = (s: string) => new Request(`http://localhost/api/collection-art/1?size=${s}`);
+  assert.equal(wantsLarge(at("large")), true);
+  assert.equal(wantsLarge(at("LARGE")) || wantsLarge(at("huge")) || wantsThumb(at("huge")), false, "unknown sizes keep today's answer");
+  // Both routes run their own access checks before resizing, as for the thumb.
+  for (const f of ["src/app/api/v1/projects/[id]/art/route.ts", "src/app/api/v1/collections/[id]/art/route.ts"]) {
+    const src = fs.readFileSync(f, "utf8");
+    assert.ok(src.indexOf("wantsLarge(req)") > src.indexOf("quarantined("), `${f}: after the access and hold checks`);
+  }
+  // The website's public callout art keeps the thumb only; large is for the app's signed-in routes.
+  assert.ok(!fs.readFileSync("src/app/api/collection-art/[id]/route.ts", "utf8").includes("wantsLarge"), "the public route has no large size");
+});
+
 test("a track's cover in the players: its own artwork, then its release's, then its callout's, else none", async () => {
   const { playerCover } = await import("../src/lib/covers");
   const bare = { id: 7, art_key: null, collection_id: null, callout_art_key: null };
