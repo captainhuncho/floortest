@@ -236,8 +236,11 @@ struct QueueView: View {
         }
     }
 
-    /// A tapped Up next row only plays: the card on top, the order and every decision stay as they are (owner, 8 Dec).
+    /// A tapped Up next row becomes the card and plays; the card it replaces goes second, nothing is decided (owner, 8 Dec).
     private func playFromList(_ track: FloorTrack) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.85)) {
+            deck.playFirst(track.id)
+        }
         Task { await play(track) }
     }
 
@@ -271,9 +274,9 @@ struct QueueView: View {
     }
 
     /// Later: the top track goes to the end with a mark. Nothing is decided and nothing is sent.
+    /// Later decides nothing, so a playing track keeps playing (owner, 8 Dec).
     private func putOff() {
-        guard let track = deck.current else { return }
-        if player.trackID == track.id { player.stop() }
+        guard deck.current != nil else { return }
         exitEdge = .top
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         move { deck.putOff() }
