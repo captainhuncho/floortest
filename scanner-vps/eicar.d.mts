@@ -1,0 +1,1 @@
+export const EICAR: string;

@@ -1,74 +1,125 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
-/// One collection's tracks, newest first. Tap a track to play or pause it on the shared player.
+/// One callout's tracks, newest first (board #327/#405 try): the big cover on top (tap it to change it), its state and
+/// counts, Shuffle, Play all and Share, then numbered rows. Tap a track to play or pause it on the shared player.
 struct CollectionDetailView: View {
     let summary: CollectionSummary
+    /// From GET /api/v1/collections `canCreate`: the people who may edit callouts may change their covers.
+    var canEditCover = false
+    /// A cover changed on this page (nil inside: removed); until then the list's own covers[0].
+    @State private var changedCover: String??
+    @State private var askingCover = false
+    @State private var coverBusy = false
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
     @State private var tracks: [CollectionDetail.Track]?
     @State private var failed = false
     @State private var playError: String?
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var searching = false
+    @State private var query = ""
+    @State private var shareLink: URL?
+    @State private var sharing = false
+
+    private var cover: String? { changedCover ?? summary.covers?.first }
 
     var body: some View {
+        ScrollViewReader { scroller in
         List {
+            // At the top, so the keyboard never covers it.
+            if searching {
+                FolderSearchField(placeholder: "Search this callout", text: $query)
+                    .listRowBackground(Color.boothCard)
+                    .id(FolderSearchField.rowID)
+            }
+            // While searching the header steps aside, so the matches sit right under the search line.
+            if !searching {
             Section {
-                Text(summary.summary).font(.footnote).foregroundStyle(Color.faint)
-                    .listRowBackground(Color.boothBlack)
-                if let playError {
-                    Text(playError).font(.footnote).foregroundStyle(Color.danger)
+                FolderHeader(
+                    art: cover, initials: summary.initials, seed: summary.id, kind: "Callout", name: summary.name,
+                    line: summary.stateWords, meta: summary.countsLine,
+                    canChangeCover: canEditCover, coverBusy: coverBusy, canPlay: !(tracks ?? []).isEmpty,
+                    playing: playingHere, onCover: { askingCover = true },
+                    onShuffle: { Task { await shuffle() } }, onPlay: { Task { await togglePlayAll() } }
+                ) {
+                    // Your link opens only the active callout, so only that one gets a card (board #347).
+                    if shareable {
+                        Button { Task { await openShare() } } label: { FolderRoundLabel(systemImage: "square.and.arrow.up") }
+                            .accessibilityLabel("Share this callout")
+                    } else {
+                        FolderRoundSpacer()
+                    }
+                }
+                .listRowBackground(Color.boothBlack)
+                .listRowSeparator(.hidden)
+                ForEach([playError].compactMap { $0 }, id: \.self) { problem in
+                    Text(problem).font(.footnote).foregroundStyle(Color.danger)
                         .listRowBackground(Color.boothBlack)
                 }
             }
+            }
             if let tracks {
+                let shown = tracks.filter { FolderSearch.matches(query, title: $0.title, artist: $0.artist) }
                 if tracks.isEmpty {
-                    Text("Nothing in this collection yet.").foregroundStyle(Color.mute)
+                    Text("Nothing in this callout yet.").foregroundStyle(Color.mute)
+                        .listRowBackground(Color.boothBlack)
+                } else if shown.isEmpty {
+                    Text("No tracks match that search.").foregroundStyle(Color.mute)
                         .listRowBackground(Color.boothBlack)
                 } else {
-                    ForEach(tracks) { t in
-                        Button { Task { await play(t) } } label: { row(t) }
-                            .listRowBackground(Color.boothCard)
+                    ForEach(shown) { t in
+                        Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.boothBlack)
+                            .listRowSeparatorTint(Color.boothLine)
                     }
                 }
             } else if failed {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("This collection couldn't load. Check your connection and try again.")
+                    Text("This callout couldn't load. Check your connection and try again.")
                         .foregroundStyle(Color.mute)
                     Button("Try again") { Task { await load() } }
                         .buttonStyle(FloorButtonStyle(prominent: false))
                 }
                 .listRowBackground(Color.boothBlack)
             } else {
-                ForEach(0..<4, id: \.self) { _ in CollectionSkeletonRow().listRowBackground(Color.boothCard) }
+                ForEach(0..<4, id: \.self) { _ in CollectionSkeletonRow().listRowBackground(Color.boothBlack) }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
+        .onChange(of: searching) { on in if on { scroller.scrollTo(FolderSearchField.rowID, anchor: .top) } }
+        }
         .navigationTitle(summary.name)
         .navigationBarTitleDisplayMode(.inline)
+        .hidingBarTitle()
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        .toolbar { FolderSearchButton(searching: $searching, query: $query) }
+        // The list's covers[0] may be a track's art, not the callout's own, so Remove shows once one is set here.
+        .modifier(CoverChanging(kind: .callout, id: summary.id, art: cover, canRemove: (changedCover ?? nil) != nil,
+                                asking: $askingCover, busy: $coverBusy, onChange: { changedCover = .some($0) }))
+        .sheet(isPresented: $sharing) {
+            if let shareLink { ShareCardSheet(link: shareLink, collections: [summary], onShared: {}).environmentObject(session) }
+        }
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
 
-    private func row(_ t: CollectionDetail.Track) -> some View {
-        let isPlaying = player.trackID == t.id && player.playing
-        // One line each, except at the largest text sizes, where a cut line would leave only a word or two.
-        let lines = typeSize.isAccessibilitySize ? nil : 1
-        return HStack(spacing: 12) {
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .foregroundStyle(Color.bone)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(t.title).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
-                Text(t.artist).font(.subheadline).foregroundStyle(Color.mute).lineLimit(lines)
-                Text("\(t.decisionLabel) · from \(t.sender)").font(.footnote).foregroundStyle(Color.faint).lineLimit(lines)
-            }
-        }
-        .padding(.vertical, 4)
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(isPlaying ? "Pauses this track" : "Starts this track")
+    private var shareable: Bool {
+        ShareCard.targets([summary], now: Date.now.timeIntervalSince1970 * 1000).contains(.callout(id: summary.id, name: summary.name))
+    }
+
+    private var playingHere: Bool {
+        guard let id = player.trackID, player.playing else { return false }
+        return (tracks ?? []).contains { $0.id == id }
+    }
+
+    private func row(_ t: CollectionDetail.Track, number: Int) -> some View {
+        // The sender shows when it isn't the artist, as the old row did ("from …").
+        let who = t.sender.isEmpty || t.sender == t.artist ? t.artist : "\(t.artist) · from \(t.sender)"
+        return FolderRow(number: number, on: player.trackID == t.id, playing: player.playing, title: t.title,
+                         detail: who, tag: t.decisionLabel, length: TrackLength.text(t.duration))
     }
 
     private func load() async {
@@ -81,13 +132,568 @@ struct CollectionDetailView: View {
         }
     }
 
-    private func play(_ t: CollectionDetail.Track) async {
+    private func togglePlayAll() async {
+        let list = tracks ?? []
+        if playingHere { player.pause(); return }
+        if let id = player.trackID, list.contains(where: { $0.id == id }) { player.resume(); return }
+        await start(list, at: 0)
+    }
+
+    private func shuffle() async {
+        let order = (tracks ?? []).shuffled()
+        guard let first = order.first else { return }
+        if player.trackID == first.id { player.stop() }
+        await start(order, at: 0)
+    }
+
+    /// Plays `list` from `index`, the rest before and after it for Previous / Next.
+    private func start(_ list: [CollectionDetail.Track], at index: Int) async {
+        guard !list.isEmpty else { return }
+        let items = list.map { track in
+            PlayerItem(track: track.floorTrack.showingCover(cover)) {
+                try await session.access { try await APIClient.shared.audioURL(trackID: track.id, token: $0) }
+            }
+        }
+        let ok = await player.play(items, at: index, origin: .collection)
+        playError = ok ? nil : "That track couldn't play. Try again."
+    }
+
+    /// The share card needs your link, read fresh from the server.
+    private func openShare() async {
+        let me = try? await session.access { try await APIClient.shared.me(token: $0) }
+        guard let link = me?.handle.flatMap({ PublicLink.url(host: APIClient.shared.host, handle: $0) }) else {
+            playError = "Your link couldn't load. Check your connection and try again."
+            return
+        }
+        playError = nil
+        shareLink = link
+        sharing = true
+    }
+}
+
+/// One project's tracks, newest first: the desk's own files (board #327/#405 try). The big cover on top (tap it to
+/// change it), Shuffle, Play all and a ··· menu, then numbered rows. Library tracks play from their own route and use
+/// the player's library slot, so they never count as listens.
+struct ProjectDetailView: View {
+    let project: ProjectSummary
+    /// The desk's project folders, for Move to folder.
+    var folders: [ProjectFolder] = []
+    /// Rename and Move to folder: the owner and A&R / Admin, once the server sends folders (#382).
+    var canOrganise = false
+    /// Called after a rename or move is saved, so the projects list reloads even if it was shown before the save landed.
+    var onSaved: () -> Void = {}
+    /// The name and folder after a change on this page; until then the list's.
+    @State private var saved: ProjectSummary?
+    @State private var renaming = false
+    @State private var draftName = ""
+    @State private var savingName = false
+    @State private var renameProblem: String?
+    @State private var organiseProblem: String?
+    private var current: ProjectSummary { saved ?? project }
+    /// From GET /api/v1/projects `canCreate`: the owner or an A&R / Admin may change project covers.
+    var canEditCover = false
+    /// A cover changed on this page (nil inside: removed); until then the list's own art.
+    @State private var changedArt: String??
+    @State private var askingCover = false
+    @State private var coverBusy = false
+    private var art: String? { changedArt ?? project.art }
+    @EnvironmentObject var session: SessionStore
+    @EnvironmentObject var player: PlayerStore
+    @State private var tracks: [ProjectTrack]?
+    @State private var failed = false
+    @State private var playError: String?
+    @State private var searching = false
+    @State private var query = ""
+
+    var body: some View {
+        ScrollViewReader { scroller in
+        List {
+            // At the top, so the keyboard never covers it.
+            if searching {
+                FolderSearchField(placeholder: "Search this project", text: $query)
+                    .listRowBackground(Color.boothCard)
+                    .id(FolderSearchField.rowID)
+            }
+            // While searching the header steps aside, so the matches sit right under the search line.
+            if !searching {
+            Section {
+                FolderHeader(
+                    art: art, initials: project.initials, seed: project.id, kind: "Project", name: current.name,
+                    line: "Your project", meta: current.note,
+                    canChangeCover: canEditCover, coverBusy: coverBusy, canPlay: !(tracks ?? []).isEmpty,
+                    playing: playingHere, onCover: { askingCover = true },
+                    onName: canOrganise ? { startRename() } : nil,
+                    onShuffle: { Task { await shuffle() } }, onPlay: { Task { await togglePlayAll() } }
+                ) {
+                    if canOrganise || canEditCover {
+                        Menu { options } label: { FolderRoundLabel(systemImage: "ellipsis") }
+                            .accessibilityLabel("Project options")
+                    } else {
+                        FolderRoundSpacer()
+                    }
+                }
+                .listRowBackground(Color.boothBlack)
+                .listRowSeparator(.hidden)
+                ForEach([organiseProblem, playError].compactMap { $0 }, id: \.self) { problem in
+                    Text(problem).font(.footnote).foregroundStyle(Color.danger)
+                        .listRowBackground(Color.boothBlack)
+                }
+            }
+            }
+            if let tracks {
+                let shown = tracks.filter { FolderSearch.matches(query, title: $0.title, artist: $0.artist) }
+                if tracks.isEmpty {
+                    Text("Nothing in this project yet.").foregroundStyle(Color.mute)
+                        .listRowBackground(Color.boothBlack)
+                } else if shown.isEmpty {
+                    Text("No tracks match that search.").foregroundStyle(Color.mute)
+                        .listRowBackground(Color.boothBlack)
+                } else {
+                    ForEach(shown) { t in
+                        Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.boothBlack)
+                            .listRowSeparatorTint(Color.boothLine)
+                    }
+                }
+            } else if failed {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("This project couldn't load. Check your connection and try again.")
+                        .foregroundStyle(Color.mute)
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(FloorButtonStyle(prominent: false))
+                }
+                .listRowBackground(Color.boothBlack)
+            } else {
+                ForEach(0..<4, id: \.self) { _ in CollectionSkeletonRow().listRowBackground(Color.boothBlack) }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.boothBlack)
+        .onChange(of: searching) { on in if on { scroller.scrollTo(FolderSearchField.rowID, anchor: .top) } }
+        }
+        .navigationTitle(current.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .hidingBarTitle()
+        .toolbarBackground(Color.boothBlack, for: .navigationBar)
+        .toolbar { FolderSearchButton(searching: $searching, query: $query) }
+        .ftDialog(isPresented: $renaming) {
+            FTDialogCard(title: "Rename project", primaryTitle: "Save",
+                         primaryEnabled: NewCollectionName.valid(draftName) != nil, busy: savingName,
+                         problem: renameProblem, onPrimary: { Task { await rename() } },
+                         onCancel: { withoutSlide { renaming = false } }) {
+                FTDialogField(placeholder: "Project name", text: $draftName,
+                              maxLength: NewCollectionName.maxLength) { Task { await rename() } }
+            }
+        }
+        // A project's art is only ever its own cover (the server builds none from tracks), so Remove shows with it.
+        .modifier(CoverChanging(kind: .project, id: project.id, art: art, canRemove: art != nil,
+                                asking: $askingCover, busy: $coverBusy, onChange: { changedArt = .some($0) }))
+        .refreshable { await load() }
+        .task { if tracks == nil { await load() } }
+    }
+
+    @ViewBuilder private var options: some View {
+        if canEditCover {
+            Button { askingCover = true } label: { Label(art == nil ? "Add a cover" : "Change cover", systemImage: "photo") }
+        }
+        if canOrganise {
+            Button { startRename() } label: { Label("Rename", systemImage: "character.cursor.ibeam") }
+            Menu {
+                Picker("Folder", selection: Binding(get: { current.folderId }, set: { id in Task { await move(to: id) } })) {
+                    Text("No folder").tag(Int?.none)
+                    ForEach(folders) { Text($0.name).tag(Int?.some($0.id)) }
+                }
+            } label: { Label("Move to folder", systemImage: "folder") }
+        }
+    }
+
+    private var playingHere: Bool {
+        guard let id = player.libraryTrackID, player.playing else { return false }
+        return (tracks ?? []).contains { $0.id == id }
+    }
+
+    private func row(_ t: ProjectTrack, number: Int) -> some View {
+        FolderRow(number: number, on: player.libraryTrackID == t.id, playing: player.playing, title: t.title,
+                  detail: t.artist, tag: nil, length: TrackLength.text(t.duration))
+    }
+
+    private func startRename() {
+        draftName = current.name
+        renameProblem = nil
+        withoutSlide { renaming = true }
+    }
+
+    /// Stays open while saving; closes on success, shows the server's words in the pop-up if it says no.
+    private func rename() async {
+        guard !savingName, let clean = NewCollectionName.valid(draftName) else { return }
+        guard clean != current.name else { withoutSlide { renaming = false }; return }
+        savingName = true
+        defer { savingName = false }
+        await save(ProjectChange(name: clean))
+        if let organiseProblem { renameProblem = organiseProblem } else { withoutSlide { renaming = false } }
+    }
+
+    private func move(to folder: Int?) async {
+        guard folder != current.folderId else { return }
+        await save(ProjectChange(folder: .some(folder)))
+    }
+
+    private func save(_ change: ProjectChange) async {
         do {
-            let url = try await session.access { try await APIClient.shared.audioURL(trackID: t.id, token: $0) }
-            player.toggle(t.floorTrack, url: url)
-            playError = nil
+            saved = try await session.access { try await APIClient.shared.updateProject(id: project.id, change: change, token: $0) }
+            organiseProblem = nil
+            onSaved()
         } catch {
-            playError = "That track couldn't play. Try again."
+            organiseProblem = error.localizedDescription
+        }
+    }
+
+    private func load() async {
+        do {
+            tracks = try await session.access { try await APIClient.shared.projectTracks(id: project.id, token: $0) }
+            failed = false
+        } catch {
+            if tracks == nil { failed = true }
+        }
+    }
+
+    private func togglePlayAll() async {
+        let list = tracks ?? []
+        if playingHere { player.pause(); return }
+        if let id = player.libraryTrackID, list.contains(where: { $0.id == id }) { player.resume(); return }
+        await start(list, at: 0)
+    }
+
+    private func shuffle() async {
+        let order = (tracks ?? []).shuffled()
+        guard let first = order.first else { return }
+        if player.libraryTrackID == first.id { player.stop() }
+        await start(order, at: 0)
+    }
+
+    /// Plays `list` from `index`, the rest before and after it for Previous / Next.
+    private func start(_ list: [ProjectTrack], at index: Int) async {
+        guard !list.isEmpty else { return }
+        let items = list.map { track in
+            PlayerItem(track: track.floorTrack.showingCover(art), library: true) {
+                try await session.access { try await APIClient.shared.projectAudioURL(trackID: track.id, token: $0) }
+            }
+        }
+        let ok = await player.play(items, at: index, origin: .project)
+        playError = ok ? nil : "That track couldn't play. Try again."
+    }
+}
+
+// MARK: Covers (board #386)
+
+/// Turns a picked photo (often HEIC) into a JPEG the cover route takes, no larger than `CoverUpload.maxSide`, at the
+/// highest of `CoverUpload.qualities` that fits `CoverUpload.maxBytes`.
+enum CoverPhoto {
+    static func jpeg(from data: Data) -> Data? {
+        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+        let fit = CoverUpload.fitted(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let size = CGSize(width: fit.width, height: fit.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        return CoverUpload.qualities.lazy.compactMap { drawn.jpegData(compressionQuality: $0) }
+            .first { $0.count <= CoverUpload.maxBytes }
+    }
+
+    /// Reads a PhotosPicker choice. PhotosPicker runs outside the app, so no photo-library permission is asked.
+    static func load(_ item: PhotosPickerItem) async -> Data? {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+        return jpeg(from: data)
+    }
+
+    static let unreadable = "That photo couldn't be used. Try another one."
+}
+
+/// The create sheets' optional cover: pick a photo, see it small, change or remove it. Uploads after the item exists.
+struct CoverPickRow: View {
+    @Binding var jpeg: Data?
+    @State private var item: PhotosPickerItem?
+    @State private var problem: String?
+
+    var body: some View {
+        PhotosPicker(selection: $item, matching: .images) {
+            HStack(spacing: 12) {
+                preview
+                Text(jpeg == nil ? "Add a cover" : "Change cover").foregroundStyle(Color.bone)
+                Spacer()
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .onChange(of: item) { new in
+            guard let new else { return }
+            Task {
+                if let picked = await CoverPhoto.load(new) { jpeg = picked; problem = nil } else { problem = CoverPhoto.unreadable }
+            }
+        }
+        if jpeg != nil {
+            Button("Remove cover", role: .destructive) { jpeg = nil; item = nil }
+                .frame(minHeight: 44)
+        }
+        if let problem {
+            Text(problem).font(.footnote).foregroundStyle(Color.danger)
+        }
+    }
+
+    @ViewBuilder private var preview: some View {
+        if let jpeg, let image = UIImage(data: jpeg) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+        } else {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.boothRaised)
+                .frame(width: 44, height: 44)
+                .overlay(Image(systemName: "photo").foregroundStyle(Color.mute))
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The square cover at the top of a callout or project page; with no cover of its own, its colour cover (or initials
+/// where no seed is given).
+struct CoverHeader: View {
+    let art: String?
+    let initials: String
+    var seed: Int?
+    var side: CGFloat = 232
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color.boothRaised
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if art == nil, let seed {
+                CoverGradientView(index: CoverGradient.index(for: seed))
+            } else if art == nil {
+                Text(initials).font(.system(size: 44, weight: .semibold)).foregroundStyle(Color.faint)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.boothLine, lineWidth: 1))
+        .accessibilityHidden(true)
+        .task(id: art) { await load() }
+    }
+
+    private func load() async {
+        guard let url = APIClient.shared.artURL(art, size: .large) else { image = nil; return }
+        guard let data = try? await session.access({ try await QueueArtLoader.data(from: url, token: $0) }),
+              !Task.isCancelled
+        else { return }
+        image = QueueArtLoader.image(data, side: side, scale: displayScale)
+    }
+}
+
+/// Changing a callout's or project's cover: tapping the cover (or Change cover in the menu) opens the Cover sheet.
+struct CoverChanging: ViewModifier {
+    let kind: CoverUpload.Kind
+    let id: Int
+    let art: String?
+    let canRemove: Bool
+    @Binding var asking: Bool
+    @Binding var busy: Bool
+    let onChange: (String?) -> Void
+    @EnvironmentObject var session: SessionStore
+    @State private var open = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: asking) { ask in
+                guard ask else { return }
+                asking = false
+                open = true
+            }
+            .sheet(isPresented: $open) {
+                CoverSheet(kind: kind, id: id, art: art, canRemove: canRemove, busy: $busy, onChange: onChange)
+                    .environmentObject(session)
+            }
+    }
+}
+
+// MARK: Page parts (board #327/#405)
+
+/// The top of a project or callout page: the big centred cover, the name, two lines, then Shuffle, Play all and one
+/// more round button. Tapping the cover changes it for people who may; there is no pen badge on it (owner, 7 Dec).
+struct FolderHeader<Extra: View>: View {
+    let art: String?
+    let initials: String
+    /// Picks the colour cover shown while there is no cover of its own.
+    let seed: Int
+    let kind: String
+    let name: String
+    let line: String
+    let meta: String
+    let canChangeCover: Bool
+    let coverBusy: Bool
+    let canPlay: Bool
+    let playing: Bool
+    let onCover: () -> Void
+    var onName: (() -> Void)? = nil
+    let onShuffle: () -> Void
+    let onPlay: () -> Void
+    @ViewBuilder let extra: () -> Extra
+
+    var body: some View {
+        VStack(spacing: 16) {
+            cover
+            VStack(spacing: 4) {
+                Text(kind).font(.caption.weight(.semibold)).foregroundStyle(Color.mute)
+                title
+                Text(line).font(.subheadline).foregroundStyle(Color.mute)
+                Text(meta).font(.footnote).foregroundStyle(Color.faint).monospacedDigit()
+            }
+            .multilineTextAlignment(.center)
+            HStack(spacing: 32) {
+                Button(action: onShuffle) { FolderRoundLabel(systemImage: "shuffle") }
+                    .disabled(!canPlay)
+                    .accessibilityLabel("Shuffle")
+                Button(action: onPlay) {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(Color.onPrimary)
+                        .frame(width: 60, height: 60)
+                        .background(Circle().fill(Color.primary))
+                }
+                .disabled(!canPlay)
+                .opacity(canPlay ? 1 : 0.5)
+                .accessibilityLabel(playing ? "Pause" : "Play all")
+                extra()
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var cover: some View {
+        let picture = CoverHeader(art: art, initials: initials, seed: seed)
+            .overlay { if coverBusy { ProgressView().tint(Color.bone) } }
+        if canChangeCover {
+            Button(action: onCover) { picture }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cover")
+                .accessibilityHint("Changes the cover")
+        } else {
+            picture
+        }
+    }
+
+    @ViewBuilder private var title: some View {
+        let text = Text(name).font(.title2.weight(.bold)).foregroundStyle(Color.bone)
+        if let onName {
+            Button(action: onName) { text }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHint("Renames it")
+        } else {
+            text.accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+/// A 44-point round button face for the header's side buttons.
+struct FolderRoundLabel: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.bone)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(Color.boothRaised))
+            .contentShape(Circle())
+    }
+}
+
+/// Holds the third button's place so Play stays centred when there is nothing to put there.
+struct FolderRoundSpacer: View {
+    var body: some View { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
+}
+
+/// One numbered row: the number (or the play / pause mark while it's the player's track), title, a detail line, an
+/// optional word such as Kept, and the length.
+struct FolderRow: View {
+    let number: Int
+    let on: Bool
+    let playing: Bool
+    let title: String
+    let detail: String
+    let tag: String?
+    let length: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let lines = typeSize.isAccessibilitySize ? nil : 1
+        HStack(spacing: 12) {
+            Group {
+                if on { Image(systemName: playing ? "pause.fill" : "play.fill").font(.caption) }
+                else { Text("\(number)").font(.footnote).monospacedDigit() }
+            }
+            .foregroundStyle(on ? Color.bone : Color.mute)
+            .frame(width: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
+                Text(detail).font(.caption).foregroundStyle(Color.mute).lineLimit(lines)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 3) {
+                if let length { Text(length).font(.footnote).foregroundStyle(Color.mute).monospacedDigit() }
+                if let tag { Text(tag).font(.caption).foregroundStyle(Color.faint) }
+            }
+        }
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(on && playing ? "Pauses this track" : "Plays this track")
+    }
+}
+
+/// The search line a page shows under its header while the top bar's search is on.
+struct FolderSearchField: View {
+    static let rowID = "folder-search"
+    let placeholder: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.mute).accessibilityHidden(true)
+            TextField(placeholder, text: $text)
+                .font(.body)
+                .foregroundStyle(Color.bone)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+        }
+        .frame(minHeight: 44)
+        .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+}
+
+/// The top bar's search button: shows the search line, or closes it and clears what was typed.
+struct FolderSearchButton: ToolbarContent {
+    @Binding var searching: Bool
+    @Binding var query: String
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                if searching { query = "" }
+                searching.toggle()
+            } label: {
+                Image(systemName: searching ? "xmark" : "magnifyingglass").frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel(searching ? "Close search" : "Search")
         }
     }
 }

@@ -553,17 +553,22 @@ async function recipientsWithActivity(linkIds: number[]) {
   });
 }
 
-/** Owner's bell: who opened what for the first time, downloads, and security warnings about their links. */
-export async function linkNoticesFor(ownerId: number, since: number) {
+/**
+ * Owner's bell: who opened what for the first time, first plays (once per person and track, as counted today),
+ * downloads, and security warnings about their links, after the bell's cursor (`older`: SQL from bell-cursor.ts with
+ * fixed column names and bound values), newest first.
+ */
+export async function linkNoticesFor(ownerId: number, [older, olderArgs]: [string, number[]], limit: number) {
   return q.all<{ id: number; kind: string; email: string | null; detail: string; created_at: number; collection_id: number; collection: string; title: string | null }>(
     `SELECT e.id, e.kind, COALESCE(e.email, u.email) AS email, e.detail, e.created_at, c.id AS collection_id, c.name AS collection, t.title
      FROM link_events e JOIN collection_links l ON l.id = e.link_id JOIN collections c ON c.id = l.collection_id
      LEFT JOIN users u ON u.id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id
-     WHERE c.user_id = ? AND e.created_at > ? AND (e.kind IN ('downloaded', 'requests_paused', 'probed')
+     WHERE c.user_id = ? AND ${older} AND (e.kind IN ('listened', 'downloaded', 'requests_paused', 'probed')
        OR (e.kind = 'verified' AND NOT EXISTS (SELECT 1 FROM link_events p WHERE p.link_id = e.link_id AND p.kind = 'verified' AND p.email = e.email AND p.id < e.id)))
-     ORDER BY e.created_at DESC LIMIT 15`,
+     ORDER BY e.created_at DESC, e.id DESC LIMIT ?`,
     ownerId,
-    since,
+    ...olderArgs,
+    limit,
   );
 }
 

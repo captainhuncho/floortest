@@ -27,11 +27,17 @@ export async function digestStored(store: Storage, key: string): Promise<{ sha25
   const h = sha256();
   let size = 0;
   const reader = body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    h.update(value);
-    size += value.byteLength;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      h.update(value);
+      size += value.byteLength;
+    }
+  } catch (e) {
+    // A read that fails partway lets go of the stream rather than leaving it open.
+    await reader.cancel().catch(() => {});
+    throw e;
   }
   return { sha256: h.digest("hex"), size };
 }

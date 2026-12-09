@@ -64,6 +64,7 @@ Last updated 13 Oct 2026.
 ## Planned, not yet connected
 
 - **Virus scanner** (`scanner/`, our own ClamAV): live on production since 14 Oct (`SCAN_URL` / `SCAN_SECRET`, Production only; preview uploads aren't scanned). Host: Cloudflare Containers, `floortest-scanner.maxwelladjavon.workers.dev`, London (owner, 14 Oct; no new subprocessor), about $25–30 a month with Workers Paid; deploy steps in `scanner/README.md`. Files never go to a third-party scanner.
+- **Virus scanner on our own server (planned, not live):** a 24/7 ClamAV replacement for the Cloudflare scanner on our own Ubuntu server, same contract, `scanner-vps/RUNBOOK.md`.
 - **Recovery copy** (`src/lib/vault.ts`): code ready 12 Oct; bucket `floortest-vault` (WEUR, private); `BACKUP_BUCKET`, `BACKUP_ACCESS_KEY_ID` and `BACKUP_SECRET_ACCESS_KEY` all set in Production by 14 Oct (checked 18 Oct). The first nightly file copy is still to be confirmed in Admin → Storage & costs (plan item 5); a half-set copy now fails the readiness check.
 - **Paddle** for payments, monthly and yearly (plan item 2).
 - **Apple Developer** and **Google Play** accounts for the phone apps (owner).

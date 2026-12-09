@@ -1,10 +1,12 @@
 import { requireAdmin } from "@/lib/admin";
 import { now as clock, q } from "@/lib/db";
-import { JOBS, LATE_AFTER_MS, type JobName } from "@/lib/cron";
+import { JOBS, lastRuns, type JobName } from "@/lib/cron";
 import { rerunRefusal } from "@/lib/cron-jobs";
+import { heldUploads } from "@/lib/held-uploads";
 import { runJobNow } from "../actions";
 import { ConfirmSubmit } from "../AdminUi";
 import { OpsForm } from "../OpsForm";
+import { cardState, heldLine, hours } from "./state";
 
 // Run now runs a job inside this page's request: as long as the cron routes allow.
 export const maxDuration = 300;
@@ -43,7 +45,11 @@ const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeri
 export default async function Jobs() {
   const admin = await requireAdmin("jobs");
   const now = clock();
-  const runs = await q.all<Run>("SELECT id, job, started_at, ms, ok, result FROM job_runs ORDER BY started_at DESC LIMIT 200");
+  const [runs, latest, held] = await Promise.all([
+    q.all<Run>("SELECT id, job, started_at, ms, ok, result FROM job_runs ORDER BY started_at DESC LIMIT 200"),
+    lastRuns(),
+    heldUploads(),
+  ]);
   // Run now: why it isn't offered for a job right now (a daily job that already ran fine, or the backup for anyone but
   // the super admin), shown in words instead of a button that can't work.
   const names = Object.keys(JOBS) as JobName[];
@@ -76,7 +82,7 @@ export default async function Jobs() {
         <span className="rounded-full px-3 py-1 text-[10.5px] font-semibold uppercase tracking-[0.2em] text-bone ring-1 ring-line-2">Platform</span>
         <h1 className="mt-3 text-[34px] font-semibold leading-tight tracking-[-0.03em]">Jobs</h1>
         <p className="mt-1 max-w-2xl text-[15px] text-mute">
-          The jobs that run on a schedule. A failure, or a job not running for {LATE_AFTER_MS / 3_600_000} hours, shows on the Overview; failures also record an incident. Run now does a job’s scheduled run straight away, never
+          The jobs that run on a schedule. A failure, or a job not running within its window (shown on each card), shows on the Overview; failures also record an incident. Run now does a job’s scheduled run straight away, never
           alongside one already going.
         </p>
       </header>
@@ -84,11 +90,10 @@ export default async function Jobs() {
       <ul className="grid items-start gap-6 lg:grid-cols-2">
         {(Object.keys(JOBS) as JobName[]).map((j, i) => {
           const mine = runs.filter((r) => r.job === j);
-          const last = mine[0];
-          const late = last && now - last.started_at > LATE_AFTER_MS;
-          const state = !last ? "Not run yet" : !last.ok ? "Failed" : late ? "Late" : "OK";
+          // State and "Last run" come from the latest run, which empty runs also update; the dots stay the history.
+          const last = latest[j];
+          const { state, late, used, window } = cardState(j, last, now);
           const pill = !last ? "bg-ink-4 text-mute" : !last.ok || late ? "bg-danger/15 text-danger" : "bg-lime text-ink";
-          const used = last ? Math.min(1, (now - last.started_at) / LATE_AFTER_MS) : 0;
           return (
             <li key={j} className="admin-panel admin-rise p-5" style={{ "--i": i } as React.CSSProperties}>
               <div className="flex items-start gap-3">
@@ -118,7 +123,7 @@ export default async function Jobs() {
               <div className="mt-2 grid grid-cols-3 text-[12px]">
                 <span>
                   <span className="block font-semibold">Last run</span>
-                  <span className="text-faint">{last ? when(last.started_at) : "None yet"}</span>
+                  <span className="text-faint">{last ? when(last.at) : "None yet"}</span>
                 </span>
                 <span className="text-center">
                   <span className="block font-semibold">Took</span>
@@ -126,9 +131,10 @@ export default async function Jobs() {
                 </span>
                 <span className="text-right">
                   <span className="block font-semibold">Late after</span>
-                  <span className="text-faint">{LATE_AFTER_MS / 3_600_000} h</span>
+                  <span className="text-faint">{hours(window)}</span>
                 </span>
               </div>
+              {j === "scan" && <p className="mt-4 text-[12.5px] text-mute">{heldLine(held, now)}</p>}
               <p className="mt-4 flex items-center gap-1.5" aria-label={`Last ${Math.min(STRIP, mine.length)} runs: ${mine.slice(0, STRIP).filter((r) => r.ok).length} worked`}>
                 {mine.length ? (
                   mine

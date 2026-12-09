@@ -30,7 +30,7 @@ async function contactsLine(deskId: number, tz: string) {
   const now = Date.now();
   const [people, recent] = await Promise.all([
     q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM senders WHERE user_id = ?", deskId),
-    q.all<{ sender_id: number; created_at: number }>("SELECT sender_id, created_at FROM tracks WHERE user_id = ? AND deleted_at IS NULL AND created_at >= ?", deskId, now - 26 * HOUR),
+    q.all<{ sender_id: number; created_at: number }>("SELECT sender_id, created_at FROM tracks WHERE user_id = ? AND deleted_at IS NULL AND project_track_id IS NULL AND created_at >= ?", deskId, now - 26 * HOUR),
   ]);
   const today = dayIn(now, tz);
   const bySender = new Map<number, number>();

@@ -28,13 +28,30 @@ extension Color {
     static let faint = token(night: 0x939393, day: 0x646464)
     /// Main buttons: white at night, black by day (owner, 29 Nov: shades of white and grey, no green fills).
     static let primary = token(night: 0xEFEFEF, day: 0x0D0D0D)
+    /// The new-track banner's fill: primary by day, a dimmer white by night so it doesn't glare (owner, 4 Dec).
+    static let bannerFill = token(night: 0xC8C8C5, day: 0x0D0D0D)
     /// Text on a primary fill.
     static let onPrimary = token(night: 0x101010, day: 0xFFFFFF)
     /// The only green: text links and the selected tab, olive by day so it stays readable. Never a fill.
     static let cueLimeText = token(night: 0xD5FF48, day: 0x4A6400)
     /// Destructive actions and errors only.
     static let danger = token(night: 0xFF6B5A, day: 0xC4321F)
+    /// On/off switches (owner, 8 Dec: on and off must look clearly different, day and night; still no green fill).
+    /// On: the banner's fill with a contrasting knob. Off: a grey track with an edge and a dimmed knob.
+    static let switchOnKnob = token(night: 0x101010, day: 0xFFFFFF)
+    static let switchOffTrack = token(night: 0x3A3A3A, day: 0xE3E3E3)
+    static let switchOffEdge = token(night: 0x4A4A4A, day: 0xCFCFCF)
+    static let switchOffKnob = token(night: 0x8A8A8A, day: 0xFFFFFF)
 }
+
+// Floor and Queue tokens (floor-queue-spec.md, decisions 3 and 4, 29 Nov).
+extension Color {
+    /// Warnings that aren't errors, such as a track past the 7-day mark.
+    static let warn = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0x8A5300) : UIColor(hex: 0xD98A2B) })
+    /// Secondary button fill by day (night keeps the card fill with its 1px line).
+    static let buttonGrey = Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0xE7E7E3) : UIColor(hex: 0x2A2A28) })
+}
+
 
 private extension UIColor {
     convenience init(hex: UInt32) {
@@ -78,18 +95,25 @@ struct Eyebrow: View {
 /// Buttons: the main action is a lime fill; everything else is a bordered card. 48 pt tall, 8 pt corners.
 struct FloorButtonStyle: ButtonStyle {
     let prominent: Bool
+    /// A secondary button sitting on a card: at night it takes the raised fill and the Field edge (3:1 against the
+    /// card), so it doesn't vanish into the card's own fill. By day it is the same grey as anywhere else.
+    var onCard = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        // Secondary: the card fill with a 1px line at night, the neutral grey with no line by day (decision 3, 29 Nov).
+        let dayGrey = !prominent && scheme == .light
+        return configuration.label
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
             .foregroundStyle(prominent ? Color.onPrimary : Color.bone)
-            .background(prominent ? Color.primary : Color.boothCard)
+            .background(prominent ? Color.primary : dayGrey ? Color.buttonGrey : onCard ? Color.boothRaised : Color.boothCard)
             .overlay {
-                if !prominent {
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothLine, lineWidth: 1)
+                if !prominent && !dayGrey {
+                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .stroke(onCard ? Color.boothField : Color.boothLine, lineWidth: 1)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
@@ -118,20 +142,13 @@ struct FieldBox<Field: View>: View {
     }
 }
 
-/// The crest, the name and the Beta tag, as on the website's log-in page (Logo.tsx): 28 pt crest from
-/// public/brand/crest.svg, bold name, grey-edged mono "BETA".
+/// The crest and the name, as on the website's log-in page (Logo.tsx): 28 pt crest from public/brand/crest.svg and
+/// the bold name. No Beta tag since 5 Dec (owner).
 struct Logo: View {
     var body: some View {
         HStack(spacing: 8) {
             Image("Crest").resizable().frame(width: 28, height: 28).accessibilityHidden(true)
             Text("FloorTest").font(.headline.weight(.bold)).foregroundStyle(Color.bone)
-            Text("BETA")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .tracking(1.2)
-                .foregroundStyle(Color.mute)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.boothLine, lineWidth: 1))
         }
         // Never squeezed or wrapped ("Floor-Test" at 375 pt): narrow headers fall back around it instead.
         .lineLimit(1)
@@ -139,7 +156,45 @@ struct Logo: View {
         // The mark stops growing at xxLarge so it never pushes Log in or Back off a 375 pt screen.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("FloorTest, beta")
+        .accessibilityLabel("FloorTest")
+    }
+}
+
+/// The app's on/off switch: on and off read apart at a glance in both themes (owner, 8 Dec; board #319). The stock
+/// switch puts a white knob on a near-white track by night, so "on" and "off" looked alike. The whole row is one target.
+struct FTSwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 12) {
+                configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                track(on: configuration.isOn)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.5)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9), value: configuration.isOn)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+
+    private func track(on: Bool) -> some View {
+        Capsule()
+            .fill(on ? Color.bannerFill : Color.switchOffTrack)
+            .overlay(Capsule().stroke(on ? Color.clear : Color.switchOffEdge, lineWidth: 1))
+            .frame(width: 51, height: 31)
+            .overlay(alignment: on ? .trailing : .leading) {
+                Circle()
+                    .fill(on ? Color.switchOnKnob : Color.switchOffKnob)
+                    .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
+                    .frame(width: 27, height: 27)
+                    .padding(2)
+            }
     }
 }
 
