@@ -45,6 +45,8 @@ export const LIMITS = {
   audioIp: [600, 3_600_000],
   audioLinkFirst: [1_000, DAY],
   postIp: [120, 60_000],
+  // Heard reports per address: one per play id anyway, so this only stops a flood of made-up ones.
+  heard: [60, 60_000],
 } as const;
 /** Longest track, artist or project name shown to a recipient. */
 const NAME_MAX = 200;
@@ -339,7 +341,7 @@ async function coverKey(l: LinkRow) {
 }
 
 // Opaque media addresses: encrypted and authenticated, holding no link secret, no storage key and no readable id.
-type Purpose = "a" | "d" | "i";
+type Purpose = "a" | "d" | "i" | "p";
 export function mediaAddress(purpose: Purpose, linkId: number, trackId: number, exp: number) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv("aes-256-gcm", (streamKey ??= key("music-link-stream-v1")), iv);
@@ -361,6 +363,8 @@ export function readAddress(purpose: Purpose, token: string, t = now()) {
   }
 }
 const mediaExp = (duration: number | null, t = now()) => t + Math.max(10 * 60_000, ((duration ?? 0) + 5 * 60) * 1000);
+/** How long a play id lasts: a start paused and resumed later the same day keeps it, so it still counts once. */
+export const PLAY_ID_MS = 6 * 3_600_000;
 
 /** POST {secret}: what the recipient page shows, and nothing else. */
 export async function openLink(req: Request, ip: string) {
@@ -391,6 +395,8 @@ export async function openLink(req: Request, ip: string) {
   const tracks = await liveTracks(link);
   const cover = await coverKey(link);
   return answer({
+    // What was sent: one track, a project or a folder, so the page can name it. Nothing else about the link.
+    kind: link.kind,
     title: await linkTitle(link),
     cover: cover ? `/api/listen/i/${mediaAddress("i", link.id, 0, mediaExp(null, t))}` : null,
     from: link.from_name,
@@ -404,7 +410,7 @@ export async function openLink(req: Request, ip: string) {
 
 /** POST {secret, n}: counts a play (up to the daily pause) and hands out addresses for track n. */
 /** The link and track a recipient's POST {secret, n} names, after the same checks for every listen step; else the answer. */
-async function listenTarget(req: Request, ip: string): Promise<{ link: LinkRow; track: LiveTrack; ipk: string } | Response> {
+async function listenTarget(req: Request, ip: string): Promise<{ link: LinkRow; track: LiveTrack; ipk: string; play: unknown } | Response> {
   if (await closed()) return notAvailable();
   const ipk = ipTag(ip);
   if (!(await allow("listen_post_ip", ipk, ...LIMITS.postIp)) || !(await allow("listen_issue", ipk, ...LIMITS.issue))) return tooMany();
@@ -422,15 +428,24 @@ async function listenTarget(req: Request, ip: string): Promise<{ link: LinkRow; 
   if (state === "expired") return expiredAnswer();
   const track = (await liveTracks(l!)).find((tr) => Number(tr.n) === b?.n);
   if (!track) return notAvailable();
-  return { link: l!, track, ipk };
+  return { link: l!, track, ipk, play: b?.play };
 }
 
 /** Seconds of a start a recipient must hear before it counts as a play (owner, 8 Dec: "projects after 10 seconds"). */
 export const HEARD_SECONDS = 10;
 
+/** The play id, if it was issued for this link and track and hasn't run out; else null. */
+function playFor(link: LinkRow, track: LiveTrack, play: unknown, t = now()) {
+  if (typeof play !== "string") return null;
+  const p = readAddress("p", play, t);
+  return p && p.linkId === link.id && p.trackId === track.id ? play : null;
+}
+
 /**
- * POST {secret, n}: the track's audio (and download) address. Starting a track no longer counts: the page reports a
- * play once HEARD_SECONDS of that start have been heard (heardLink). A link paused for the day plays nothing.
+ * POST {secret, n, play?}: the track's audio (and download) address, and a play id for this start. Starting a track
+ * doesn't count: the page reports a play with that id once HEARD_SECONDS of the start have been heard (heardLink).
+ * A resume after the address ran out sends the id it holds and gets the same one back, so the start still counts once.
+ * A link paused for the day plays nothing.
  */
 export async function playLink(req: Request, ip: string) {
   const target = await listenTarget(req, ip);
@@ -442,11 +457,12 @@ export async function playLink(req: Request, ip: string) {
   return answer({
     audio: `/api/listen/a/${mediaAddress("a", link.id, track.id, exp)}`,
     download: link.allow_download ? `/api/listen/d/${mediaAddress("d", link.id, track.id, exp)}` : null,
+    play: playFor(link, track, target.play, t) ?? mediaAddress("p", link.id, track.id, t + PLAY_ID_MS),
   });
 }
 
 /**
- * POST {secret, n}: the recipient has heard HEARD_SECONDS of a start of this track, so it's one play (owner, 8 Dec:
+ * POST {secret, n, play}: the recipient has heard HEARD_SECONDS of the start /play gave that id, so it's one play (owner, 8 Dec:
  * every start that reaches it is its own play). Counted on the link, within its daily cap, and logged for the owner's
  * bell with only a keyed hash of the address, kept PLAY_LOG_DAYS.
  */
@@ -454,6 +470,11 @@ export async function heardLink(req: Request, ip: string, viewer: number[] = [])
   const target = await listenTarget(req, ip);
   if (target instanceof Response) return target;
   const { link, track, ipk } = target;
+  if (!(await allow("listen_heard", ipk, ...LIMITS.heard))) return tooMany();
+  // Bound to the start /play just issued: a missing, forged, run-out or other track's id counts nothing, and each id
+  // counts once (its one slot lasts as long as the id). Same answer either way.
+  const play = playFor(link, track, target.play);
+  if (!play || !(await allow("listen_heard_play", hashToken(play), 1, PLAY_ID_MS))) return answer({ ok: true });
   // The maker's own listening never counts (owner, 8 Dec): no play, no log row, no bell. Same answer, nothing stored.
   if (viewer.includes(Number(link.user_id))) return answer({ ok: true });
   const t = now();
