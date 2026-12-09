@@ -806,3 +806,68 @@ test("a project deleted after the check but before the save: saved in no project
   assert.equal(j.projectGone, true);
   assert.equal((await q.get<{ folder_id: number | null }>("SELECT folder_id FROM library_tracks WHERE id = ?", j.track.id))!.folder_id, null);
 });
+
+test("held, then the project is deleted before the batch finishes it: the batch saves it in no project, and the 202 never says projectGone", async () => {
+  const { deleteFolder } = await import("../src/lib/library");
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { q } = await import("../src/lib/db");
+  let awake = false;
+  const server = http.createServer((r, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(r.url === "/status" ? { worker: true, container: awake ? "healthy" : "stopped" } : { clean: true }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const a = await desk();
+    const tok = await signedIn(a);
+    const ep = await project(a, "Held EP");
+    const file = wav();
+    const s = await (await start(tok, String(ep), { fileName: "held later.wav", size: file.length })).json();
+    await put(s.uploadId, file);
+    const c = await complete(tok, String(ep), { uploadId: s.uploadId });
+    assert.equal(c.status, 202);
+    const cj = await c.json();
+    assert.deepEqual(Object.keys(cj).sort(), ["message", "status", "track"], "a held answer has no projectGone, even later");
+
+    await deleteFolder({ id: a, actor_id: a }, ep);
+    awake = true;
+    // Earlier tests in this file leave held uploads too; the batch may deliver those as well.
+    assert.ok((await scanHeldUploads()).delivered >= 1);
+    const row = await q.get<{ folder_id: number | null; title: string }>("SELECT folder_id, title FROM library_tracks WHERE user_id = ?", a);
+    assert.equal(row?.title, "held later");
+    assert.equal(row?.folder_id, null, "saved in no project, never into the deleted one");
+    assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", s.uploadId), 0, "the upload row is finished");
+
+    // The app's retry after the batch answers the same track, still without the flag (only a first 200 carries it).
+    const again = await complete(tok, String(ep), { uploadId: s.uploadId });
+    assert.equal(again.status, 200);
+    assert.deepEqual(Object.keys(await again.json()), ["track"]);
+  } finally {
+    delete process.env.SCAN_URL;
+    delete process.env.SCAN_SECRET;
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("two completes of the same upload at once: one saves it, the other is told it's being saved, and a retry names the same track", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const ep = await project(a, "Twice");
+  const file = wav();
+  const s = await (await start(tok, String(ep), { fileName: "twice.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  const [r1, r2] = await Promise.all([complete(tok, String(ep), { uploadId: s.uploadId }), complete(tok, String(ep), { uploadId: s.uploadId })]);
+  const [j1, j2] = await Promise.all([r1.json(), r2.json()]);
+  const { BEING_SAVED } = await import("../src/lib/intake");
+  const answers = [[r1.status, j1], [r2.status, j2]] as const;
+  const saved = answers.find(([st]) => st === 200);
+  const busy = answers.find(([st]) => st === 409);
+  assert.ok(saved && busy, `one 200 and one 409, got ${r1.status} and ${r2.status}`);
+  assert.deepEqual(busy[1], { error: BEING_SAVED });
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", a), 1, "never two tracks");
+  const retry = await (await complete(tok, String(ep), { uploadId: s.uploadId })).json();
+  assert.equal(retry.track.id, saved[1].track.id, "the busy one's retry gets the same track");
+});
