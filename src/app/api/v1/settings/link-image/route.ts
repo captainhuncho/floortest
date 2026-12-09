@@ -20,7 +20,7 @@ async function owner(req: Request, bucket: string): Promise<Pick<User, "id" | "h
 
 /**
  * POST a multipart `file`: the photo on the person's link (owner, 29 Nov: the profile image is the cover). The
- * website's rules (src/lib/link-image.ts): 8 MB read with a hard cap, JPG/PNG/WebP by its bytes, re-encoded to WebP
+ * website's rules (src/lib/link-image.ts): 4 MB read with a hard cap, JPG/PNG/WebP by its bytes, re-encoded to WebP
  * without metadata. Own account only: the app user is always the owner of their own desk.
  */
 export async function POST(req: Request) {

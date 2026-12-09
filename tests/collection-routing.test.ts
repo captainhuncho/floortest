@@ -49,8 +49,11 @@ test("a member's new collection never becomes the receiving one; an owner's or a
 
 test("createCollection routes the new collection only through the role-checked helper", () => {
   // Server actions need a signed-in request, so this checks the code path: no direct write of active_collection_id.
-  const src = fs.readFileSync(new URL("../src/app/dashboard/actions/collections.ts", import.meta.url), "utf8");
-  const body = src.slice(src.indexOf("export async function createCollection")).split("\nexport ")[0];
+  // The website's form and the app's API both make callouts through createCallout.
+  const action = fs.readFileSync(new URL("../src/app/dashboard/actions/collections.ts", import.meta.url), "utf8");
+  assert.match(action.slice(action.indexOf("export async function createCollection")).split("\nexport ")[0], /createCallout\(u, /);
+  const src = fs.readFileSync(new URL("../src/lib/callout-save.ts", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("export async function createCallout")).split("\nexport ")[0];
   assert.doesNotMatch(body, /active_collection_id/, "no unchecked routing change");
   assert.match(body, /routeToCollection\(u, /, "routing goes through the role check");
 });

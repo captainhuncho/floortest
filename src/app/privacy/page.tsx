@@ -3,7 +3,7 @@ import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "@/lib/plans";
 import { LEGAL } from "@/lib/legal";
 import { SHARING_LEGAL, sharingWording } from "@/lib/legal-sharing";
 
-export const metadata = { title: "Privacy Policy — FloorTest" };
+export const metadata = { title: "Privacy Policy — FloorTest", description: "Read how FloorTest handles personal data for receivers and senders, including account details, tracks, security records and privacy rights.", alternates: { canonical: "/privacy" } };
 
 export default async function Privacy() {
   // Private sharing and team review: the new wording replaces the 1 Oct colleague wording when sharing is switched on.
@@ -49,6 +49,7 @@ export default async function Privacy() {
             sharing ? S.sender : "Your name, email and track are shared with the receiver you sent it to. The receiver decides what to do with your track and is responsible for how they use your contact details.",
             "We use your details to deliver your track and to send you the receipt and updates you're promised (lawful basis: our legitimate interest in running the service you chose to use, and yours in knowing what happened to your music).",
             "If you ask for your sender history, we email a private link that works for 24 hours. It shows your tracks and the signals you were promised (delivered, listened, downloaded, replied, played out), never a receiver's private decisions.",
+            "If you share a track, project or folder by link, the name you put in the 'From' field is shown to anyone who opens the link. You can change or clear it at any time. When someone plays a shared link we keep a scrambled record of their IP address for 3 days to stop abuse. Links, with their track lists and play history, are deleted 90 days after they expire or are cancelled.",
           ],
         ],
         ...((sharing
@@ -60,7 +61,7 @@ export default async function Privacy() {
         [
           "Preventing abuse",
           [
-            "We record IP addresses (and, for some limits, email addresses) when you upload, sign in, sign up, reset a password or use the contact form, so we can limit spam and attacks. We delete these records within 3 days (lawful basis: legitimate interest in keeping the service secure).",
+            "We record IP addresses (and, for some limits, email addresses) when you upload, sign in, sign up, reset a password, use the contact form or open a shared link, so we can limit spam and attacks. We delete these records within 3 days (lawful basis: legitimate interest in keeping the service secure).",
           ],
         ],
         [

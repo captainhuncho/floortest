@@ -87,3 +87,18 @@ test("signed out, only the callout the public link is receiving into shows its c
   await q.run("UPDATE users SET suspended_at = ? WHERE id = ?", Date.now(), owner);
   assert.equal(await cover(new Map(), live), 404, "not once the desk is suspended");
 });
+
+test("the public cover is limited per connection: the 31st read in a minute gets 429; the desk's own reads are not (board #425)", async () => {
+  const { q } = await import("../src/lib/db");
+  const owner = await person();
+  const live = await calloutWithArt(owner);
+  await q.run("UPDATE users SET active_collection_id = ? WHERE id = ?", live, owner);
+  const { GET } = await import("../src/app/api/collection-art/[id]/route");
+  const read = async (jar: Jar, ip: string) =>
+    ((await inRequest(jar, ip, () => GET(new Request(`http://localhost/api/collection-art/${live}?v=x`, { headers: { "x-forwarded-for": ip } }), { params: Promise.resolve({ id: String(live) }) } as never), { dropAfter: true })).answer as Response).status;
+  for (let i = 0; i < 30; i++) assert.equal(await read(new Map(), "198.51.100.77"), 200, `read ${i + 1}`);
+  assert.equal(await read(new Map(), "198.51.100.77"), 429, "the 31st from one connection");
+  assert.equal(await read(new Map(), "198.51.100.78"), 200, "another connection is unaffected");
+  const mine = await signIn(owner);
+  for (let i = 0; i < 31; i++) assert.equal(await read(mine, "198.51.100.77"), 200, "the desk's own tiles");
+});
