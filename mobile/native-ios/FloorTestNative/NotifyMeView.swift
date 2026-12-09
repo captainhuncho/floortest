@@ -1,19 +1,23 @@
 import SwiftUI
 
-/// Notify me (owner, 8 and 9 Dec): opened by ··· on Notifications, and later by the Notifications row in Settings.
-/// One choice per kind of notification (only what the server allows for that kind; security is always email), then
-/// email timing, quiet hours and the three email types. Each change shows at once and saves on its own; if the server
-/// says no, the choice steps back and the page says why.
+/// Notify me (owner, 8 and 9 Dec; DESIGN spec, hub #458): opened by ··· on Notifications, and later by the
+/// Notifications row in Settings. Part 1 is one choice per kind of notification, offering only what the server allows
+/// for that kind (security is fixed: always by email). Part 2 is the website's email choices: new track emails, the
+/// digest hour, quiet hours with the time zone, and the alert and news emails. No Save button: each change shows at
+/// once, saves only its own field and redraws from the server's answer; if the server says no, it steps back and says why.
 struct NotifyMeView: View {
     @EnvironmentObject var session: SessionStore
     @State private var settings: NotifySettings?
     @State private var problem: String?
     @State private var saveProblem: String?
+    /// After a 429 the controls stay off until Retry-After has passed.
+    @State private var lockedUntil: Date?
     /// Saves run one after another, so a quick second change can't land before the first.
     @State private var saving: Task<Void, Never>?
 
-    /// Quiet hours when they're first turned on: no emails overnight.
-    private static let quietDefault = (start: 22, end: 7)
+    /// Quiet hours when they're first turned on: the website's defaults.
+    private static let quietDefault = (start: 23, end: 9)
+    private static let refusedWords = "That choice can't be saved. Pull down to refresh, then try again."
 
     var body: some View {
         Form { content }
@@ -26,8 +30,13 @@ struct NotifyMeView: View {
             .task { if settings == nil { await load() } }
     }
 
+    private var locked: Bool { (lockedUntil ?? .distantPast) > .now }
+
     @ViewBuilder private var content: some View {
         if let settings {
+            kindSections(settings)
+            emailSections(settings)
+                .disabled(locked)
             if let saveProblem {
                 Section {
                     Text(saveProblem).foregroundStyle(Color.danger)
@@ -35,31 +44,38 @@ struct NotifyMeView: View {
                 }
                 .listRowBackground(Color.boothCard)
             }
-            kindSections(settings)
-            emailSections(settings)
-        } else if let problem {
+        } else if problem != nil {
             Section {
-                Text(problem).foregroundStyle(Color.mute)
+                Text("Can't load your notification choices.").foregroundStyle(Color.mute)
                 Button("Try again") { Task { await load() } }
             }
             .listRowBackground(Color.boothCard)
         } else {
-            Section {
-                ForEach(0..<6, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 4).fill(Color.boothRaised).frame(width: 200, height: 14)
-                        .padding(.vertical, 10)
+            ForEach(0..<6, id: \.self) { _ in
+                Section {
+                    ForEach(0..<2, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 4).fill(Color.boothRaised).frame(width: 200, height: 14)
+                            .padding(.vertical, 12)
+                    }
                 }
+                .listRowBackground(Color.boothCard)
             }
-            .listRowBackground(Color.boothCard)
             .accessibilityHidden(true)
         }
     }
+
+    // MARK: Part 1, a choice per kind
 
     @ViewBuilder private func kindSections(_ s: NotifySettings) -> some View {
         ForEach(NotifyCatalog.groups(for: s.kindChoices)) { group in
             Section {
                 ForEach(group.kinds, id: \.key) { kind in kindRow(kind, s) }
-            } header: { Text(group.title) }
+            } header: { Text(group.title) } footer: {
+                if group.title == "Tracks" { Text(NotifyCatalog.tracksFooter) }
+                if group.kinds.contains(where: { $0.key == "security" }) {
+                    Text(s.email.map { "Security emails are always on. They go to \($0)." } ?? "Security emails are always on.")
+                }
+            }
             .listRowBackground(Color.boothCard)
         }
     }
@@ -69,100 +85,131 @@ struct NotifyMeView: View {
         let current = s.kinds[kind.key] ?? options.first ?? ""
         if options.count > 1 {
             Picker(selection: Binding(get: { current }, set: { save(NotifyChange(kinds: [kind.key: $0])) })) {
-                ForEach(options, id: \.self) { Text(NotifyCatalog.label($0, kind: kind.key)).tag($0) }
-            } label: { kindLabel(kind) }
+                ForEach(options, id: \.self) { Text(NotifyCatalog.label($0)).tag($0) }
+            } label: { twoLines(kind.title, kind.detail) }
             .pickerStyle(.menu)
             .tint(Color.mute)
+            .disabled(locked)
         } else {
-            LabeledContent { Text(NotifyCatalog.label(current, kind: kind.key)).foregroundStyle(Color.mute) } label: { kindLabel(kind) }
+            LabeledContent {
+                Label("Always by email", systemImage: "lock.fill")
+                    .labelStyle(.titleAndIcon)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.faint)
+            } label: { twoLines(kind.title, kind.detail) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(kind.title). Always by email. Can't be changed.")
         }
     }
 
-    private func kindLabel(_ kind: NotifyCatalog.Kind) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(kind.title).foregroundStyle(Color.bone)
-            if !kind.detail.isEmpty { Text(kind.detail).font(.footnote).foregroundStyle(Color.mute) }
-        }
-    }
+    // MARK: Part 2, email
 
     @ViewBuilder private func emailSections(_ s: NotifySettings) -> some View {
         Section {
-            Picker("Email timing", selection: Binding(get: { s.mode }, set: { save(NotifyChange(mode: $0, tz: localZone(s))) })) {
-                ForEach(["instant", "digest", "off"], id: \.self) { Text(NotifyCatalog.modeLabel($0)).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-            if s.mode == "digest" {
-                Picker("Send it at", selection: Binding(get: { s.digestHour }, set: { save(NotifyChange(digestHour: $0, tz: localZone(s))) })) {
-                    ForEach(0..<24, id: \.self) { Text(NotifyCatalog.hourLabel($0)).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .tint(Color.mute)
-            }
-            Toggle(isOn: Binding(get: { s.quietOn }, set: { on in
-                save(on ? NotifyChange(quiet: true, quietStart: Self.quietDefault.start, quietEnd: Self.quietDefault.end, tz: localZone(s))
-                        : NotifyChange(quiet: false))
-            })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Quiet hours").foregroundStyle(Color.bone)
-                    if let a = s.quietStart, let b = s.quietEnd {
-                        Text("No emails \(NotifyCatalog.hourLabel(a)) to \(NotifyCatalog.hourLabel(b))").font(.footnote).foregroundStyle(Color.mute)
+            ForEach(NotifyCatalog.modes, id: \.value) { mode in
+                Button { if s.mode != mode.value { save(NotifyChange(mode: mode.value)) } } label: {
+                    HStack {
+                        twoLines(mode.title, mode.detail)
+                        Spacer()
+                        if s.mode == mode.value { Image(systemName: "checkmark").foregroundStyle(Color.bone) }
                     }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(s.mode == mode.value ? .isSelected : [])
             }
-            .toggleStyle(FTSwitchStyle())
-        } header: { Text("Email timing") } footer: {
-            Text(s.mode == "off" ? "No emails about new tracks. Sign-in and security emails still come." : "Times are in \(s.tz).")
+            if NotifyCatalog.showsSendAt(s) {
+                hourPicker("Send at", hour: s.digestHour) { NotifyChange(digestHour: $0) }
+            }
+        } header: { Text("New track emails") } footer: {
+            Text("Plays and downloads by email also arrive in this daily email, at this hour, even with No track emails.")
         }
         .listRowBackground(Color.boothCard)
 
         Section {
-            emailToggle("Storage warning", detail: "When your plan is nearly full", on: s.alerts) { NotifyChange(alerts: $0) }
-            emailToggle("Newsletter", detail: nil, on: s.product) { NotifyChange(product: $0) }
-            emailToggle("Offers", detail: nil, on: s.marketing) { NotifyChange(marketing: $0) }
-        } header: { Text("Other emails") } footer: { Text("Changes save as you make them.") }
+            Toggle("Quiet hours", isOn: Binding(get: { s.quietOn }, set: { on in
+                save(on ? NotifyChange(quiet: true, quietStart: Self.quietDefault.start, quietEnd: Self.quietDefault.end)
+                        : NotifyChange(quiet: false))
+            }))
+            .toggleStyle(FTSwitchStyle())
+            if let start = s.quietStart, let end = s.quietEnd {
+                hourPicker("From", hour: start) { NotifyChange(quiet: true, quietStart: $0, quietEnd: end) }
+                hourPicker("Until", hour: end) { NotifyChange(quiet: true, quietStart: start, quietEnd: $0) }
+            }
+            LabeledContent("Time zone") { Text(s.tz).foregroundStyle(Color.mute) }
+            let here = TimeZone.current.identifier
+            if here != s.tz {
+                Button("Use this iPhone's time zone (\(here))") { save(NotifyChange(tz: here)) }
+            }
+        } header: { Text("Quiet hours") } footer: {
+            Text("Anything that arrives is sent as one email when quiet hours end.")
+        }
+        .listRowBackground(Color.boothCard)
+
+        Section {
+            emailToggle("Storage warning", detail: "At 80% full, when your link pauses, and a week before tracks are auto-deleted", on: s.alerts) { NotifyChange(alerts: $0) }
+            emailToggle("Newsletter", detail: "Product news and tips. No more than once a month", on: s.product) { NotifyChange(product: $0) }
+            emailToggle("Offers and promotions", detail: "Discounts, plan offers and partner events from FloorTest", on: s.marketing) { NotifyChange(marketing: $0) }
+        } header: { Text("Alerts and news") } footer: {
+            if let email = s.email { Text("Emails go to \(email).") }
+        }
         .listRowBackground(Color.boothCard)
     }
 
-    private func emailToggle(_ title: String, detail: String?, on: Bool, change: @escaping (Bool) -> NotifyChange) -> some View {
-        Toggle(isOn: Binding(get: { on }, set: { save(change($0)) })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(Color.bone)
-                if let detail { Text(detail).font(.footnote).foregroundStyle(Color.mute) }
-            }
+    private func twoLines(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).foregroundStyle(Color.bone)
+            if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.mute) }
         }
-        .toggleStyle(FTSwitchStyle())
     }
 
-    /// The phone's time zone, sent with timing changes only when it differs from the one saved.
-    private func localZone(_ s: NotifySettings) -> String? {
-        let here = TimeZone.current.identifier
-        return here == s.tz ? nil : here
+    /// A menu of whole hours: one pick is one save.
+    private func hourPicker(_ title: String, hour: Int, change: @escaping (Int) -> NotifyChange) -> some View {
+        Picker(title, selection: Binding(get: { hour }, set: { save(change($0)) })) {
+            ForEach(0..<24, id: \.self) { Text(NotifyCatalog.hourLabel($0)).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .tint(Color.mute)
     }
+
+    private func emailToggle(_ title: String, detail: String, on: Bool, change: @escaping (Bool) -> NotifyChange) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: { save(change($0)) })) { twoLines(title, detail) }
+            .toggleStyle(FTSwitchStyle())
+    }
+
+    // MARK: Loading and saving
 
     private func load() async {
         do {
             settings = try await session.access { try await APIClient.shared.notifySettings(token: $0) }
             problem = nil
         } catch {
+            // Choices already showing stay; only an empty screen shows the load failure. No guessed values.
             guard settings == nil else { return }
-            if case FloorTestError.message(let words) = error { problem = words } else {
-                problem = "Your choices couldn't load. Check your connection and try again."
-            }
+            problem = error.localizedDescription
         }
     }
 
-    /// Shows the change at once, then saves it. On failure the page goes back to the last saved choices and says why.
+    /// Shows the change at once, then saves it and redraws from the answer. On failure the page goes back to the last
+    /// saved choices and says why; a refused value reloads from the server, a 429 holds the controls until it may retry.
     private func save(_ change: NotifyChange) {
-        guard let before = settings else { return }
+        guard let before = settings, !locked else { return }
         settings = change.applied(to: before)
         saveProblem = nil
         let previous = saving
         saving = Task {
             await previous?.value
             do {
-                let saved = try await session.access { try await APIClient.shared.saveNotifySettings(change, token: $0) }
-                settings = saved
+                settings = try await session.access { try await APIClient.shared.saveNotifySettings(change, token: $0) }
+            } catch FloorTestError.refused(let status, let words, let retryAfter) {
+                settings = before
+                if status == 429 {
+                    saveProblem = words
+                    lockedUntil = Date.now.addingTimeInterval(TimeInterval(retryAfter ?? 60))
+                } else {
+                    saveProblem = Self.refusedWords
+                    await load()
+                }
             } catch {
                 settings = before
                 if case FloorTestError.message(let words) = error { saveProblem = words } else {

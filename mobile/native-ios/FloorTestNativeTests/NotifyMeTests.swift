@@ -57,19 +57,29 @@ final class NotifyMeTests: XCTestCase {
         XCTAssertEqual(s.kindChoices["security"], ["email"])
     }
 
-    func testOnlyOfferedKindsShowAndNewOnesLandUnderOther() throws {
+    func testOnlyOfferedKnownKindsShowInTheFixedOrder() throws {
         let s = try JSONDecoder().decode(NotifySettings.self, from: Data(settingsJSON.utf8))
         let groups = NotifyCatalog.groups(for: s.kindChoices)
-        XCTAssertEqual(groups.map(\.title), ["Tracks", "Share links", "Account", "Other"])
-        XCTAssertEqual(groups.last?.kinds.map(\.title), ["Brand New"])
+        XCTAssertEqual(groups.map(\.title), ["Tracks", "FloorTest"])
+        XCTAssertEqual(groups.flatMap(\.kinds).map(\.key), ["submissions", "plays", "security"])
+        XCTAssertEqual(s.email, "m@example.com")
     }
 
-    func testChoiceLabelsSayWhereThingsGo() {
-        XCTAssertEqual(NotifyCatalog.label("email", kind: "submissions"), "App and email")
-        XCTAssertEqual(NotifyCatalog.label("email", kind: "plays"), "App and daily email")
-        XCTAssertEqual(NotifyCatalog.label("in_app", kind: "plays"), "In the app")
-        XCTAssertEqual(NotifyCatalog.label("off", kind: "opens"), "Off")
+    func testChoiceLabelsUseTheSpecWords() {
+        XCTAssertEqual(NotifyCatalog.label("in_app"), "In app")
+        XCTAssertEqual(NotifyCatalog.label("email"), "Email")
+        XCTAssertEqual(NotifyCatalog.label("off"), "Off")
         XCTAssertEqual(NotifyCatalog.hourLabel(7), "07:00")
+        XCTAssertEqual(NotifyCatalog.modes.map(\.value), ["instant", "digest", "off"])
+    }
+
+    func testSendAtShowsForTheDigestOrPlaysAndDownloadsByEmail() throws {
+        var s = try JSONDecoder().decode(NotifySettings.self, from: Data(settingsJSON.utf8))
+        XCTAssertTrue(NotifyCatalog.showsSendAt(s))
+        s.mode = "instant"
+        XCTAssertFalse(NotifyCatalog.showsSendAt(s))
+        s.kinds["plays"] = "email"
+        XCTAssertTrue(NotifyCatalog.showsSendAt(s))
     }
 
     func testAChangeSendsOnlyItsOwnFields() throws {

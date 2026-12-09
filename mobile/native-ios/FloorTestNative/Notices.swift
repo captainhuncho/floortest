@@ -50,6 +50,7 @@ struct NotifySettings: Decodable, Equatable, Sendable {
     var marketing: Bool
     var kinds: [String: String]
     var kindChoices: [String: [String]]
+    var email: String? = nil
 
     var quietOn: Bool { quietStart != nil && quietEnd != nil }
 }
@@ -84,8 +85,9 @@ struct NotifyChange: Encodable, Equatable, Sendable {
     }
 }
 
-/// What the Notify me page calls each kind, in the order and groups it shows them. A kind the server adds later still
-/// shows, under Other, so no choice is ever out of reach.
+/// What the Notify me page calls each kind, in the order and groups it shows them (DESIGN spec, hub #458; every word
+/// still needs the owner's approval at his try). A kind the app has no name for is not shown; a kind missing from the
+/// server's kindChoices is not shown either, so a choice the server doesn't allow can never be picked.
 enum NotifyCatalog {
     struct Kind: Equatable {
         let key: String
@@ -101,57 +103,60 @@ enum NotifyCatalog {
 
     static let known: [Group] = [
         Group(title: "Tracks", kinds: [
-            Kind(key: "submissions", title: "New tracks", detail: "Someone sends you a track"),
-            Kind(key: "deletions", title: "Tracks removed", detail: "The keep-time clean-up removed tracks"),
+            Kind(key: "submissions", title: "New tracks", detail: "When someone sends you a track"),
+            Kind(key: "plays", title: "Plays", detail: "When your tracks are played through a link"),
+            Kind(key: "downloads", title: "Downloads", detail: "When your tracks are downloaded"),
+            Kind(key: "deletions", title: "Tracks removed", detail: "When a track you received is removed by the keep-time clean-up"),
         ]),
-        Group(title: "Share links", kinds: [
-            Kind(key: "plays", title: "Plays", detail: "Every play through your share links"),
-            Kind(key: "downloads", title: "Downloads", detail: "Someone downloads a track"),
-            Kind(key: "opens", title: "Opens", detail: "Someone opens a collection you shared"),
-        ]),
-        Group(title: "Collections", kinds: [
-            Kind(key: "requests", title: "Requests to listen", detail: "Someone asks for access"),
-            Kind(key: "shared", title: "Shared with you", detail: "A collection is shared with you"),
-            Kind(key: "collection_alerts", title: "Collection alerts", detail: "Changes to your collections and link"),
+        Group(title: "Collections and sharing", kinds: [
+            Kind(key: "opens", title: "Collection opened", detail: "When someone you shared with confirms their email and opens it"),
+            Kind(key: "requests", title: "Requests to listen", detail: "When someone asks to hear a collection through its link and waits for your approval"),
+            Kind(key: "shared", title: "Shared with you", detail: "When someone shares a collection with you"),
+            Kind(key: "collection_alerts", title: "Link moved", detail: "When a link points elsewhere because its collection is closing or closed"),
         ]),
         Group(title: "FloorTest", kinds: [
-            Kind(key: "announcements", title: "News from FloorTest", detail: "New features and notices"),
-        ]),
-        Group(title: "Account", kinds: [
-            Kind(key: "security", title: "Sign-in and security", detail: "Always sent by email"),
+            Kind(key: "announcements", title: "News from FloorTest", detail: "Product news in the app"),
+            Kind(key: "security", title: "Security", detail: "Sign-ins and account changes"),
         ]),
     ]
 
-    /// The groups for the kinds the server offers: known kinds in their place, unknown ones under Other.
+    static let tracksFooter = "Email also shows it in the app. New tracks by email follow your email timing. Plays and downloads by email come as counts in the daily email, even if new-track emails are off. Off removes that kind from the bell."
+
+    /// The groups for the kinds the server offers, in the fixed order above.
     static func groups(for choices: [String: [String]]) -> [Group] {
-        var out = known.compactMap { group -> Group? in
+        known.compactMap { group -> Group? in
             let kinds = group.kinds.filter { choices[$0.key] != nil }
             return kinds.isEmpty ? nil : Group(title: group.title, kinds: kinds)
         }
-        let knownKeys = Set(known.flatMap(\.kinds).map(\.key))
-        let other = choices.keys.filter { !knownKeys.contains($0) }.sorted().map {
-            Kind(key: $0, title: $0.replacingOccurrences(of: "_", with: " ").capitalized, detail: "")
-        }
-        if !other.isEmpty { out.append(Group(title: "Other", kinds: other)) }
-        return out
     }
 
-    /// How a choice reads. Plays and downloads go by email only in the daily summary.
-    static func label(_ channel: String, kind: String) -> String {
+    /// How a choice reads. "Email" means in the app and by email too; the Tracks footer says so once.
+    static func label(_ channel: String) -> String {
         switch channel {
-        case "in_app": return "In the app"
-        case "email": return kind == "plays" || kind == "downloads" ? "App and daily email" : "App and email"
+        case "in_app": return "In app"
+        case "email": return "Email"
         case "off": return "Off"
         default: return channel
         }
     }
 
-    static func modeLabel(_ mode: String) -> String {
-        switch mode {
-        case "instant": return "As it happens"
-        case "digest": return "Daily summary"
-        default: return "Off"
-        }
+    struct Mode: Equatable {
+        let value: String
+        let title: String
+        let detail: String
+    }
+
+    /// New track emails, in the website's own words.
+    static let modes: [Mode] = [
+        Mode(value: "instant", title: "Every new track", detail: "An email as tracks arrive, one per send (held during quiet hours)"),
+        Mode(value: "digest", title: "Daily digest", detail: "One email a day listing new tracks"),
+        Mode(value: "off", title: "No track emails", detail: "No emails about new tracks. Check the bell instead"),
+    ]
+
+    /// The digest hour matters while the digest is on, and also while plays or downloads go by email (they come in
+    /// that daily email).
+    static func showsSendAt(_ s: NotifySettings) -> Bool {
+        s.mode == "digest" || s.kinds["plays"] == "email" || s.kinds["downloads"] == "email"
     }
 
     static func hourLabel(_ hour: Int) -> String { String(format: "%02d:00", hour) }

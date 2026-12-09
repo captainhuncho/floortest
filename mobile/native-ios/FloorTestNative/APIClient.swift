@@ -47,6 +47,9 @@ enum FloorTestError: LocalizedError, Equatable {
     case needsTicketCode(String, ticket: String)
     /// Log in answered { needsVerify: true }: the email isn't confirmed yet, and a code went to the inbox for this install.
     case needsVerify(String)
+    /// A 400 or 429, only for calls that ask for it (Notify me): the status, the server's words and, for a 429, how
+    /// many seconds Retry-After says to wait.
+    case refused(status: Int, message: String, retryAfter: Int?)
 
     var errorDescription: String? {
         switch self {
@@ -59,6 +62,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .needsHuman: APIClient.tooManyTriesMessage
         case .needsTicketCode(let message, _): message
         case .needsVerify(let message): message
+        case .refused(_, let message, _): message
         }
     }
 }
@@ -573,7 +577,8 @@ actor APIClient {
     /// Saves one change (POST /api/v1/settings/notifications, partial) and answers with every choice as saved. A bad
     /// value is a 400 with the server's words; about 30 saves an hour are allowed, so the page saves per change.
     func saveNotifySettings(_ change: NotifyChange, token: String) async throws -> NotifySettings {
-        try await send("/api/v1/settings/notifications", method: "POST", body: change, token: token, timeout: 15)
+        try await send("/api/v1/settings/notifications", method: "POST", body: change, token: token, timeout: 15,
+                       typedRefusals: true)
     }
 
     private func send<Response: Decodable, Body: Encodable>(
@@ -584,6 +589,7 @@ actor APIClient {
         signedOutOn401: Bool? = nil,
         timeout: TimeInterval = 30,
         percentEncodedQuery: String? = nil,
+        typedRefusals: Bool = false,
         upload: (data: Data, contentType: String)? = nil
     ) async throws -> Response {
         var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
@@ -612,6 +618,10 @@ actor APIClient {
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
             if problem?.needsHuman == true { throw FloorTestError.needsHuman }
             if problem?.needsVerify == true { throw FloorTestError.needsVerify(message) }
+            if typedRefusals, http.statusCode == 400 || http.statusCode == 429 {
+                let wait = (http.value(forHTTPHeaderField: "Retry-After")).flatMap { Int($0) }
+                throw FloorTestError.refused(status: http.statusCode, message: message, retryAfter: wait)
+            }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
