@@ -551,11 +551,12 @@ actor APIClient {
     /// at a time. `before` is the previous page's `next`; nil asks for the newest page. A 429 carries the server's own
     /// words, which the screen shows without trying again by itself.
     func notices(before: String? = nil, token: String) async throws -> NoticesPage {
-        var path = "/api/v1/notifications?limit=50"
+        var query = "limit=50"
         if let before, let cursor = before.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".-_"))) {
-            path += "&before=\(cursor)"
+            query += "&before=\(cursor)"
         }
-        return try await send(path, method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+        return try await send("/api/v1/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
+                              percentEncodedQuery: query)
     }
 
     /// Marks the list seen, so the badge goes to 0. Notifications never clear (owner, 8 Dec).
