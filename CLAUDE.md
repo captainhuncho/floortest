@@ -16,6 +16,7 @@ Open only what the task touches. The docs stay true; if a doc and the code disag
 | Colours, type, layout, components | `DESIGN.md`, `docs/04-design.md` |
 | Tables, who can see what, retention | `docs/05-data.md`, `docs/DATABASE.md` |
 | What's next, what's done, open team decisions | `docs/06-plan.md` |
+| Current cross-agent baton: live state, verified behaviour, blockers and next exact action | `docs/PROJECT_HANDOFF.md` |
 | Users, principles, launch decisions | `PRODUCT.md` |
 | Words and tone | `docs/brand-voice.md` (no exclamation marks, no square brackets, "track", Keep / Not for me) |
 | Rollout, copy, images, motion | `docs/rollout/` |
@@ -29,7 +30,8 @@ Open only what the task touches. The docs stay true; if a doc and the code disag
 
 ## Docs rule
 Any change to a feature, tool, route, screen rule, table/permission or the plan updates the matching doc in the same
-commit. Shipping an item from `06-plan.md` moves it to Done.
+commit. Shipping an item from `06-plan.md` moves it to Done. Any session that changes project state, verifies
+behaviour, records an owner decision or finds a blocker also updates `docs/PROJECT_HANDOFF.md` before handing off.
 
 ## Branches, preview and production
 - Work on `mobile-next`. Pushing it builds a Vercel **preview** (its own database, the `floortest-audio-preview` bucket,

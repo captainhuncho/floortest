@@ -144,8 +144,8 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
   const earlier =
     !fresh && wkIn === 0
       ? await q.all<{ id: number; type: string; created_at: number; track_id: number; title: string; sender: string }>(
-          `SELECT e.id, e.type, e.created_at, e.track_id, t.title, s.name AS sender FROM events e
-           JOIN tracks t ON t.id = e.track_id JOIN senders s ON s.id = e.sender_id
+          `SELECT e.id, e.type, e.created_at, e.track_id, t.title, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender FROM events e
+           JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id
            WHERE e.user_id = ? AND t.deleted_at IS NULL AND e.type IN ('submitted', 'kept', 'played_out', 'downloaded')
            ORDER BY e.created_at DESC, e.id DESC LIMIT 3`,
           user.id,

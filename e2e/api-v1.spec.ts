@@ -158,7 +158,7 @@ test("queue, collection and prepare answer with exactly these fields", async ({ 
   const queue = await (await request.get("/api/v1/queue", { headers: auth })).json();
   expect(keys(queue)).toEqual(["tracks"]);
   expect(queue.tracks.length).toBeGreaterThan(0);
-  for (const t of queue.tracks) expect(keys(t)).toEqual(["artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "sender", "setsOk", "title"]);
+  for (const t of queue.tracks) expect(keys(t)).toEqual(["art", "artist", "audio", "bpm", "collection", "created_at", "duration", "genre", "id", "message", "played", "sender", "setsOk", "title"]);
 
   const cols = await (await request.get("/api/v1/collections", { headers: auth })).json();
   const col = await (await request.get(`/api/v1/collections/${cols.collections[0].id}`, { headers: auth })).json();
@@ -168,7 +168,11 @@ test("queue, collection and prepare answer with exactly these fields", async ({ 
   for (const t of col.tracks) expect(keys(t)).toEqual(ROW);
 
   const prep = await (await request.get("/api/v1/prepare", { headers: auth })).json();
-  expect(keys(prep)).toEqual(["tracks"]);
+  expect(keys(prep)).toEqual(["arts", "canClear", "canMark", "tracks"]);
+  expect(Array.isArray(prep.arts) && prep.arts.every((a: unknown) => typeof a === "string")).toBe(true);
+  expect(typeof prep.canClear).toBe("boolean");
+  expect(typeof prep.canMark).toBe("boolean");
   expect(prep.tracks.length).toBeGreaterThan(0);
-  for (const t of prep.tracks) expect(keys(t)).toEqual(ROW);
+  const PREP_ROW = [...ROW, "canReply", "playedOut", "playedOutNote", "setsOk"].sort();
+  for (const t of prep.tracks) expect(keys(t)).toEqual(PREP_ROW);
 });

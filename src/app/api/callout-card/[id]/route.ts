@@ -1,18 +1,15 @@
 import { NextResponse } from "next/server";
 import { currentDeskForChange, currentUser, viewingAs } from "@/lib/auth";
 import { cardFields } from "@/lib/callout-card/fields";
-import { cleanText, fitPhoto, NOTE_MAX, renderCard, type CardFormat } from "@/lib/callout-card/render";
+import { photoFrom } from "@/lib/callout-card/photo";
+import { cleanText, NOTE_MAX, renderCard, type CardFormat } from "@/lib/callout-card/render";
 import { q, type User } from "@/lib/db";
 import { calloutBlock, capacity } from "@/lib/desk";
-import { quarantined } from "@/lib/file-digests";
 import { allow } from "@/lib/ratelimit";
-import { storage } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
 const FORMATS: readonly string[] = ["story", "square"];
-const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
-const STORAGE_MS = 5_000;
 const CARDS_PER_MINUTE = 20;
 const MINUTE = 60_000;
 /** Room for an 80-character note in any script, with accents stacked, and not much more. */
@@ -26,27 +23,6 @@ type CardCollection = {
   id: number; name: string; art_key: string | null; closes_at: number | null; full_at: number | null;
   bpm_min: number | null; bpm_max: number | null; brief_wanted: string | null; brief_note: string | null; genres: string;
 };
-
-/** A stored photo ready for the card, or null if it's held back, missing, slow or unusable. */
-async function photoFrom(key: string | null) {
-  if (!key) return null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    if (await quarantined(key)) return null;
-    const store = await storage();
-    const load = async () => {
-      const head = await store.head(key);
-      if (!head || head.size > MAX_PHOTO_BYTES) return null;
-      return store.read(key, 0, head.size - 1);
-    };
-    const bytes = await Promise.race([load(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), STORAGE_MS); })]);
-    return bytes ? await fitPhoto(bytes) : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** The share image for a callout that's open right now: for its owner only. */
 export async function GET(req: Request, ctx: RouteContext<"/api/callout-card/[id]">) {

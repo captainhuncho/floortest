@@ -48,11 +48,16 @@ test("a sent reply runs as the app only after the sender and track were found as
   // Server actions need a signed-in request, so this checks the code path: the email is queued in the app's own
   // mail queue, together with the track's "replied" mark, so that step runs through asSystem on purpose.
   const src = fs.readFileSync(new URL("../src/app/dashboard/actions/review.ts", import.meta.url), "utf8");
-  const send = src.slice(src.indexOf("export async function replyToSender"), src.indexOf("export async function askForStems"));
+  // The website's action and the app's reply route share one function (src/lib/prepare-actions.ts); the action only
+  // adds who is signed in.
+  const action = src.slice(src.indexOf("export async function replyToSender"), src.indexOf("export async function askForStems"));
+  assert.match(action, /sendReply\(await requireUser\(\), senderId, trackId,/);
+  const lib = fs.readFileSync(new URL("../src/lib/prepare-actions.ts", import.meta.url), "utf8");
+  const send = lib.slice(lib.indexOf("export async function sendReply"));
   assert.match(send, /const s = await ownedSender\(u, senderId\)/);
   assert.match(send, /await ownedTrack\(u, trackId\)/);
   assert.match(send, /asPerson\(u\.actor_id, \(\) => holdReply\(/);
   assert.match(send, /asSystem\(\(\) => reply\(u, s, t, body\)\)/);
-  const noteSrc = src.slice(src.indexOf("export async function addNote"), src.indexOf("const REPLY_REPEAT_MS"));
+  const noteSrc = src.slice(src.indexOf("export async function addNote"), src.indexOf("export type { ReplyResult }"));
   assert.match(noteSrc, /asPerson\(u\.actor_id, \(\) => logEvent\(/);
 });

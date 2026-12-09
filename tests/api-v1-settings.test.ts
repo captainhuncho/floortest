@@ -125,7 +125,7 @@ test("notifications: own alerts only, website rules, named fields", async () => 
   const r = await routes();
   const a = await person();
   const b = await person();
-  assert.deepEqual(await keys(await run(() => r.alerts.GET(req(a.token, "notifications")))), ["alerts", "digestHour", "email", "marketing", "mode", "product", "quietEnd", "quietStart", "tz"]);
+  assert.deepEqual(await keys(await run(() => r.alerts.GET(req(a.token, "notifications")))), ["alerts", "digestHour", "email", "kindChoices", "kinds", "marketing", "mode", "product", "quietEnd", "quietStart", "tz"]);
   const res = await run(() => r.alerts.POST(req(a.token, "notifications", { method: "POST", body: { mode: "instant", quietStart: 22, quietEnd: 7, tz: "Not/AZone", marketing: true } })));
   const body = await res.json();
   assert.equal(res.status, 200);

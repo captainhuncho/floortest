@@ -66,4 +66,52 @@ final class ReceiptsTests: XCTestCase {
         XCTAssertEqual(Receipt.counts([send(listened: 2)]), "1 track sent · 1 listened to")
         XCTAssertEqual(Receipt.counts([send(), send(listened: 2)]), "2 tracks sent · 1 listened to")
     }
+
+    // MARK: Send music's two lists (option 58 A)
+
+    private func sent(_ token: String, to handle: String, at: Double, listened: Double? = nil, notListened: Bool = false) -> SentTrack {
+        SentTrack(token: token, title: "T\(token)", artist: "A", receiver: handle.capitalized, handle: handle, sentAt: at,
+                  listenedAt: listened, downloadedAt: nil, repliedAt: nil, playedOutAt: nil, notListened: notListened)
+    }
+
+    func testSentToBeforeIsThreePeopleNewestFirstOnceEachFromTheirLastSend() {
+        let list = [sent("1", to: "maw", at: 100), sent("2", to: "chem", at: 400, listened: 450), sent("3", to: "maw", at: 500),
+                    sent("4", to: "max", at: 300), sent("5", to: "kofi", at: 200)]
+        let before = SendLists.before(list)
+        XCTAssertEqual(before.map(\.handle), ["maw", "chem", "max"])
+        XCTAssertEqual(before.first?.token, "3", "a person shows their last send, not their first")
+        XCTAssertEqual(Receipt.latest(before[1]).label, "Listened")
+    }
+
+    func testLatestSendsAreTheThreeNewest() {
+        let list = (1...5).map { sent("\($0)", to: "maw", at: Double($0)) }
+        XCTAssertEqual(SendLists.latest(list).map(\.token), ["5", "4", "3"])
+        XCTAssertTrue(SendLists.latest([]).isEmpty)
+        XCTAssertTrue(SendLists.before([]).isEmpty)
+    }
+
+    func testListStepsUseTheWebsiteWordsAndNeverTheDecision() {
+        XCTAssertEqual(Receipt.latest(sent("a", to: "maw", at: 1)).label, "Delivered")
+        let unheard = Receipt.latest(sent("b", to: "maw", at: 1, notListened: true))
+        XCTAssertEqual(unheard.label, "Not listened to in 90 days")
+        XCTAssertFalse(unheard.lit)
+    }
+
+    func testAgoReadsLikeTheWebsite() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let ms = now.timeIntervalSince1970 * 1000
+        XCTAssertEqual(SendLists.ago(ms - 10_000, now: now), "just now")
+        XCTAssertEqual(SendLists.ago(ms - 5 * 60_000, now: now), "5m ago")
+        XCTAssertEqual(SendLists.ago(ms - 3 * 3_600_000, now: now), "3h ago")
+        XCTAssertEqual(SendLists.ago(ms - 3 * 86_400_000, now: now), "3d ago")
+        XCTAssertFalse(SendLists.ago(ms - 40 * 86_400_000, now: now).hasSuffix("ago"))
+    }
+
+    func testInitialsMatchTheWebsite() {
+        XCTAssertEqual(SendLists.initials("Maw"), "MA")
+        XCTAssertEqual(SendLists.initials("weareallchemicals"), "WE")
+        XCTAssertEqual(SendLists.initials("Kofi Mensah"), "KM")
+        XCTAssertEqual(SendLists.initials("!!"), "?")
+    }
 }
+

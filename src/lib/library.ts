@@ -7,11 +7,11 @@ import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
 import { quarantined } from "./file-digests";
 import { alertIfFull } from "./notify";
-import { claimUpload, HELD_MAX_TRIES, IntakeError, pointAtSealed, releaseUpload, UploadHeld, UPLOAD_TTL, type Analysis } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, UploadHeld, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
-import { allow } from "./ratelimit";
+import { claim, handBack } from "./ratelimit";
 import { scannerAwake, scanStored, SCAN_FAILED, SCAN_REFUSED, type ScanResult } from "./scan";
 import { chargeScanner, senderScope } from "./scan-budget";
 import { sealUpload, storage } from "./storage";
@@ -116,19 +116,37 @@ export async function getFolder(desk: Pick<User, "id" | "actor_id">, id: number)
   return (await listFolders(desk)).find((f) => f.id === id) ?? null;
 }
 
-const folderName = (raw: string) => {
-  const name = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+// Control characters (NUL above all, which Postgres refuses) never reach a name.
+const cleanFolderName = (raw: string) => raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
+
+export const folderName = (raw: string) => {
+  const name = cleanFolderName(raw);
   if (!name) throw new IntakeError("Give the project a name.", 400);
   return name;
 };
 
-/** A new project; its id. */
-export async function createFolder(desk: Pick<User, "id" | "actor_id">, raw: string) {
-  const name = folderName(raw);
-  return asPerson(desk.actor_id, async () => {
-    if ((await q.count("SELECT COUNT(*) AS n FROM library_folders WHERE user_id = ?", desk.id)) >= MAX_FOLDERS) throw new IntakeError(`You can have up to ${MAX_FOLDERS} projects.`, 409);
-    return Number((await q.get<{ id: number }>("INSERT INTO library_folders (user_id, name, created_at) VALUES (?,?,?) RETURNING id", desk.id, name, now()))!.id);
-  });
+const DEFAULT_PREFIX = "FloorTest Project ";
+const DEFAULT_NAME = /^FloorTest Project (\d{1,6})$/;
+
+/** "FloorTest Project 01", one past the highest number this desk already has (owner, 6 Dec); 100 and up unpadded. */
+async function nextDefaultName(db: Queryable, deskId: number) {
+  const rows = await db.all<{ name: string }>("SELECT name FROM library_folders WHERE user_id = ? AND name LIKE ?", deskId, `${DEFAULT_PREFIX}%`);
+  const top = rows.reduce((m, r) => Math.max(m, Number(DEFAULT_NAME.exec(r.name)?.[1] ?? 0)), 0);
+  return `${DEFAULT_PREFIX}${String(top + 1).padStart(2, "0")}`;
+}
+
+/** A new project; its id. With nameIfBlank (the app), a blank name gets the next "FloorTest Project NN". */
+export async function createFolder(desk: Pick<User, "id" | "actor_id">, raw: string, opts: { nameIfBlank?: boolean } = {}) {
+  const name = opts.nameIfBlank && !cleanFolderName(raw) ? null : folderName(raw);
+  // One desk's new projects are made one at a time (a lock on that desk), so two at once can't both pass the cap
+  // or take the same default number.
+  return asPerson(desk.actor_id, () => q.tx(async (db) => {
+    await db.get("SELECT pg_advisory_xact_lock(hashtext(?))", `library_folders:${desk.id}`);
+    const n = Number((await db.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM library_folders WHERE user_id = ?", desk.id))?.n ?? 0);
+    if (n >= MAX_FOLDERS) throw new IntakeError(`You can have up to ${MAX_FOLDERS} projects.`, 409);
+    const chosen = name ?? (await nextDefaultName(db, desk.id));
+    return Number((await db.get<{ id: number }>("INSERT INTO library_folders (user_id, name, created_at) VALUES (?,?,?) RETURNING id", desk.id, chosen, now()))!.id);
+  }));
 }
 
 /** Renames a project. False when it isn't theirs. */
@@ -169,7 +187,8 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   const folderId = d.folderId == null ? null : Number(d.folderId);
   if (folderId !== null && !(await getFolder(desk, folderId))) throw new IntakeError("That project isn't there any more. Choose another.", 404);
   const limit = await libraryLimit(desk.plan);
-  if (!(await allow("owner_upload", String(desk.id), LIBRARY_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
+  const slot = await claim("owner_upload", String(desk.id), LIBRARY_UPLOADS_PER_HOUR, HOUR);
+  if (slot === null) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
   const meta: LibraryMeta = {
     kind: LIBRARY_KIND,
     title,
@@ -182,14 +201,25 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   };
   const id = crypto.randomBytes(24).toString("base64url");
   const key = `library/${desk.id}/${crypto.randomUUID()}${ext}`;
-  // Counted and reserved in one step, with the account's row locked, so starts sent at once can't pass the allowance together.
-  await q.tx(async (db) => {
-    await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", desk.id);
-    if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
-    await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
-  });
-  const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
-  return { uploadId: id, target };
+  let saved = false;
+  try {
+    // Counted and reserved in one step, with the account's row locked, so starts sent at once can't pass the allowance together.
+    await q.tx(async (db) => {
+      await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", desk.id);
+      if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
+      await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
+    });
+    saved = true;
+    const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
+    return { uploadId: id, target };
+  } catch (e) {
+    // A start that didn't happen (Projects full, a failure saving it, or no upload address) gives back the one slot it
+    // took, and no other. A row saved before the address failed is removed, so it doesn't hold a Projects place. The
+    // clean-up never hides the reason the start failed.
+    if (saved) await q.run("DELETE FROM uploads WHERE id = ? AND receiver_id = ?", id, desk.id).catch((err) => console.error("[library] couldn't remove an unstarted upload", err));
+    await handBack(slot).catch((err) => console.error("[library] couldn't hand back an upload slot", err));
+    throw e;
+  }
 }
 
 /** The fingerprint of an upload id kept on the row it made, never the id itself (as tracks.upload_ref). */
@@ -204,7 +234,6 @@ export async function libraryForUpload(deskId: number, uploadId: string) {
 export const isLibraryMeta = (meta: { kind?: string }) => meta.kind === LIBRARY_KIND;
 
 type ClaimedUpload = { id: string; file_key: string; size: number; meta: string; held_at: number | null; held_tries: number };
-type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number };
 
 /**
  * Step 2: the file is in storage. Checked like any send (sealed copy, right size, real audio, virus check), then added.
@@ -264,6 +293,7 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
     : charge && !charge.ok
       ? { verdict: "unavailable", error: "scanner budget spent" }
       : await scanStored(fileKey, from === "request" ? { deadlineMs: 45_000 } : opts.scanDeadlineMs ? { deadlineMs: opts.scanDeadlineMs } : {});
+  if (scannerAnswered(scan)) opts.onScanned?.();
   if (scan.verdict === "infected") {
     await discard();
     await recordIncident("upload_rejected", "Virus check flagged an upload", `${scan.signature} · account #${desk.id}`, "library upload");
@@ -275,21 +305,14 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
       await recordIncident("upload_failed", "The virus check kept failing on one Projects upload; it was refused", `${scan.error} · account #${desk.id}`, "library upload");
       throw new IntakeError(SCAN_FAILED, 400);
     }
-    await q.run(
-      "UPDATE uploads SET held_at = COALESCE(held_at, ?), held_analysis = ?, held_tries = held_tries + ?, claimed_at = NULL WHERE id = ?",
-      now(),
-      JSON.stringify(analysis),
-      scan.file ? 1 : 0,
-      up.id,
-    );
-    if (charge && !charge.ok) throw new UploadHeld(charge.scope === "all" ? "budget_all" : "budget");
-    if (!asleep) await recordIncident("upload_failed", "Virus check unavailable; a Projects upload is held for the next batch", scan.error, "library upload");
-    throw new UploadHeld(scan.file ? "file" : "scanner");
+    const held = await holdUnscanned(up.id, charge, scan, asleep, analysis);
+    if (held.reason !== "budget" && held.reason !== "budget_all" && !asleep) await recordIncident("upload_failed", "Virus check unavailable; a Projects upload is held for the next batch", scan.error, "library upload");
+    throw held;
   }
   // The row and the upload's removal in one step: the abandoned-upload clean-up never deletes a file a row points at.
   return q.tx(async (db) => {
     const row = await db.get<{ id: number }>(
-      // The project chosen at the start, if it's still there (deleted meanwhile: in no project).
+      // The project chosen at the start, if it's still there and this desk's (deleted meanwhile: in no project).
       `INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, duration, bpm, peaks, upload_ref, folder_id, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,(SELECT id FROM library_folders WHERE id = ? AND user_id = ?),?) RETURNING id`,
       desk.id,
@@ -352,7 +375,7 @@ export async function moveTrackToProjects(desk: User, trackId: number, folder: n
     q.get<T>(
       `SELECT t.id, t.sender_id, t.title, t.artist, t.genre, t.file_key, t.original_name, t.mime, t.size, t.duration, t.bpm, t.peaks
        FROM tracks t JOIN senders s ON s.id = t.sender_id
-       WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ?`,
+       WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ? AND t.project_track_id IS NULL`,
       trackId,
       desk.id,
       desk.id,
@@ -407,12 +430,12 @@ export async function moveTrackToProjects(desk: User, trackId: number, folder: n
   return { ok: true, id: moved };
 }
 
-/** The desk's own uploads still in its collections (tracks it added itself, never a sender's): what "Move all" would move. */
+/** The desk's own uploads still in its collections (tracks it added itself, never a sender's, never a copy from Projects): what "Move all" would move. */
 async function ownCollectionTrackIds(desk: User) {
   const rows = await asPerson(desk.actor_id, () =>
     q.all<{ id: number }>(
       `SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id
-       WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ?
+       WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.file_key IS NOT NULL AND s.account_id = ? AND t.project_track_id IS NULL
        ORDER BY t.created_at, t.id`,
       desk.id,
       desk.id,
