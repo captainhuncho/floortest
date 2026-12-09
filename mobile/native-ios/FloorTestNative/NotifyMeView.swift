@@ -210,7 +210,14 @@ struct NotifyMeView: View {
                 settings = before
                 if status == 429 {
                     saveProblem = words
-                    lockedUntil = Date.now.addingTimeInterval(TimeInterval(Self.holdSeconds(retryAfter)))
+                    let hold = Self.holdSeconds(retryAfter)
+                    lockedUntil = Date.now.addingTimeInterval(TimeInterval(hold))
+                    // Nothing else redraws the page when the hold ends, so clear it then and the controls come back.
+                    Task {
+                        try? await Task.sleep(for: .seconds(hold))
+                        lockedUntil = nil
+                        saveProblem = nil
+                    }
                 } else {
                     saveProblem = Self.refusedWords
                     await load()
