@@ -10,8 +10,8 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                ForEach(SettingsItem.allCases.filter { !$0.hasNativeScreen }) { item in
-                    NavigationLink { PlaceholderView(title: item.title, icon: item.icon) } label: {
+                ForEach(SettingsItem.allCases.filter { $0 != .signOut }) { item in
+                    NavigationLink { destination(item) } label: {
                         Label(item.title, systemImage: item.icon)
                             .foregroundStyle(Color.bone)
                             .frame(minHeight: 44)
@@ -48,6 +48,11 @@ struct SettingsView: View {
         .background(Color.boothBlack)
         .navigationTitle("Settings")
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
+    }
+
+    /// Notify me for Notifications; a plain "not in the app yet" page for the rest.
+    @ViewBuilder private func destination(_ item: SettingsItem) -> some View {
+        if item == .notifications { NotifyMeView() } else { PlaceholderView(title: item.title, icon: item.icon) }
     }
 
     private var confirm: Confirmation { SettingsItem.signOut.confirmation! }
