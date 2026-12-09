@@ -47,6 +47,9 @@ enum FloorTestError: LocalizedError, Equatable {
     case needsTicketCode(String, ticket: String)
     /// Log in answered { needsVerify: true }: the email isn't confirmed yet, and a code went to the inbox for this install.
     case needsVerify(String)
+    /// A 400 or 429, only for calls that ask for it (Notify me): the status, the server's words and, for a 429, how
+    /// many seconds Retry-After says to wait.
+    case refused(status: Int, message: String, retryAfter: Int?)
 
     var errorDescription: String? {
         switch self {
@@ -59,6 +62,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .needsHuman: APIClient.tooManyTriesMessage
         case .needsTicketCode(let message, _): message
         case .needsVerify(let message): message
+        case .refused(_, let message, _): message
         }
     }
 }
@@ -547,17 +551,34 @@ actor APIClient {
         return listed.message
     }
 
-    /// The Notifications list (GET /api/v1/notifications, board #324): the website bell's list for this person. A 429
-    /// carries the server's own words, which the screen shows without trying again by itself.
-    func notices(token: String) async throws -> NoticesPage {
-        try await send("/api/v1/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    /// The Notifications list (GET /api/v1/notifications, board #324): the website bell's list for this person, a page
+    /// at a time. `before` is the previous page's `next`; nil asks for the newest page. A 429 carries the server's own
+    /// words, which the screen shows without trying again by itself.
+    func notices(before: String? = nil, token: String) async throws -> NoticesPage {
+        var query = "limit=50"
+        if let before, let cursor = before.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".-_"))) {
+            query += "&before=\(cursor)"
+        }
+        return try await send("/api/v1/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
+                              percentEncodedQuery: query)
     }
 
-    /// Marks the list seen (the badge goes to 0), or with `clear` also empties it; live alerts stay while they're true.
-    func markNotices(clear: Bool, token: String) async throws {
-        struct Mark: Encodable { let clear: Bool }
+    /// Marks the list seen, so the badge goes to 0. Notifications never clear (owner, 8 Dec).
+    func markNotices(token: String) async throws {
         struct OK: Decodable { let ok: Bool }
-        let _: OK = try await send("/api/v1/notifications", method: "POST", body: Mark(clear: clear), token: token, timeout: 15)
+        let _: OK = try await send("/api/v1/notifications", method: "POST", body: [String: String](), token: token, timeout: 15)
+    }
+
+    /// The Notify me page's choices (GET /api/v1/settings/notifications).
+    func notifySettings(token: String) async throws -> NotifySettings {
+        try await send("/api/v1/settings/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Saves one change (POST /api/v1/settings/notifications, partial) and answers with every choice as saved. A bad
+    /// value is a 400 with the server's words; about 30 saves an hour are allowed, so the page saves per change.
+    func saveNotifySettings(_ change: NotifyChange, token: String) async throws -> NotifySettings {
+        try await send("/api/v1/settings/notifications", method: "POST", body: change, token: token, timeout: 15,
+                       typedRefusals: true)
     }
 
     private func send<Response: Decodable, Body: Encodable>(
@@ -568,6 +589,7 @@ actor APIClient {
         signedOutOn401: Bool? = nil,
         timeout: TimeInterval = 30,
         percentEncodedQuery: String? = nil,
+        typedRefusals: Bool = false,
         upload: (data: Data, contentType: String)? = nil
     ) async throws -> Response {
         var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
@@ -596,6 +618,10 @@ actor APIClient {
             if problem?.needsCode == true { throw FloorTestError.needsCode(message) }
             if problem?.needsHuman == true { throw FloorTestError.needsHuman }
             if problem?.needsVerify == true { throw FloorTestError.needsVerify(message) }
+            if typedRefusals, http.statusCode == 400 || http.statusCode == 429 {
+                let wait = (http.value(forHTTPHeaderField: "Retry-After")).flatMap { Int($0) }
+                throw FloorTestError.refused(status: http.statusCode, message: message, retryAfter: wait)
+            }
             throw FloorTestError.message(message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
@@ -1918,6 +1944,8 @@ struct AppNotice: Decodable, Identifiable, Hashable, Sendable {
 struct NoticesPage: Decodable, Sendable {
     let unread: Int
     let items: [AppNotice]
+    /// The cursor for the next, older page; nil on the last page.
+    var next: String? = nil
 }
 
 /// Where a notice opens in the app. The Queue opens at its top card (it can't yet jump to one track); a link the app
