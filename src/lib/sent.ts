@@ -15,7 +15,7 @@ export function sentBy(user: Pick<User, "id" | "email" | "email_verified_at">) {
   return q.all<SentRow>(
     `SELECT t.id, t.token_sealed, t.title, t.artist, t.created_at, t.played_at, t.downloaded_at, t.replied_at, t.played_out_at, u.name AS receiver, u.handle
      FROM tracks t JOIN senders s ON s.id = t.sender_id JOIN users u ON u.id = t.user_id
-     WHERE ? AND (s.account_id = ? OR lower(s.email) = ?)
+     WHERE ? AND (s.account_id = ? OR lower(s.email) = ?) AND t.project_track_id IS NULL
      ORDER BY t.created_at DESC LIMIT 200`,
     // Nothing shows until this account has proved it owns its email: until then neither the email match nor an account
     // link (which an unconfirmed account could have made) can be trusted.

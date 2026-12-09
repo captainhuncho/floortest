@@ -67,4 +67,12 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertEqual(SignedOutStep.intro.after(.haveAccount), .intro)
         XCTAssertEqual(SignedOutStep.password.after(.introDone), .password)
     }
+
+    func testOnlyASidewaysDragFromTheLeftEdgeGoesBack() {
+        XCTAssertTrue(EdgeSwipe.isBack(startX: 10, dx: 120, dy: 10))
+        XCTAssertFalse(EdgeSwipe.isBack(startX: 40, dx: 120, dy: 10), "starts away from the edge")
+        XCTAssertFalse(EdgeSwipe.isBack(startX: 10, dx: 50, dy: 0), "too short")
+        XCTAssertFalse(EdgeSwipe.isBack(startX: 10, dx: 120, dy: 90), "mostly a scroll")
+        XCTAssertFalse(EdgeSwipe.isBack(startX: 10, dx: -120, dy: 0), "the wrong way")
+    }
 }

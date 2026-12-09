@@ -1,4 +1,5 @@
 import { siteEditor } from "@/lib/site-editor";
+import { PRICING_DESCRIPTION } from "@/lib/seo";
 import { EditablePage, editable } from "@/components/Editable";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
@@ -12,8 +13,9 @@ import { PlanCards } from "@/app/dashboard/plans/PlanCards";
 import { PlanCompare } from "@/app/dashboard/plans/PlanCompare";
 import { PlansIntro } from "@/app/dashboard/plans/PlansIntro";
 import { bestSaving, hasYearly } from "@/app/dashboard/plans/plan-lines";
+import { RememberSource } from "@/components/SourceField";
 
-export const metadata = { title: "Pricing — FloorTest", alternates: { canonical: "/pricing" } };
+export const metadata = { title: "Pricing — FloorTest", description: PRICING_DESCRIPTION, alternates: { canonical: "/pricing" } };
 
 /** Plans and prices, off the home page so it stays short. Prices and wording come from Admin → Plans and Site content. */
 export default async function Pricing() {
@@ -30,6 +32,7 @@ export default async function Pricing() {
     <EditablePage editing={!!editor} page="pricing" label="Pricing" values={c}>
     {/* Day or night with the device, in the desk's card language. One lime button: the featured plan's (or the first). */}
     <div id="plans-root" data-period="month" className="theme-system flex min-h-dvh flex-col bg-ink text-bone">
+      <RememberSource />
       <header className="mx-auto flex w-full max-w-[1040px] items-center justify-between gap-3 px-4 pb-2 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-6">
         <Logo />
         <Link href={href} className="inline-flex min-h-11 items-center rounded-[11px] border border-line bg-well px-3.5 text-[12.5px] font-semibold text-bone hover:border-line-2">

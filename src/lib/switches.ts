@@ -67,6 +67,16 @@ export const SWITCHES = {
     description: "Turn on once the five-person pre-beta run (plan B0, docs/prebeta-run.md) is recorded. Off: Ops → Growth says the beta hasn't started and shows no beta week or targets. Nothing changes for receivers or senders.",
     initial: false,
   },
+  music_links: {
+    label: "Send links from Projects",
+    description: "Account holders make a listen link for a track, project or project folder and send it to anyone. Off: making links and opening them both answer that it isn't available. Keep off until the web pages are cleared.",
+    initial: false,
+  },
+  music_links_paused: {
+    label: "Pause all Projects links",
+    description: "Incident switch: every Projects listen link answers that it isn't available, whatever the switch above says. Links aren't cancelled; turning this off brings them back.",
+    initial: false,
+  },
   uploads_paused: {
     label: "Pause all uploads",
     description: "Maintenance switch: every receiver's link stops taking new tracks, with a short notice to senders. Nothing is lost.",
