@@ -163,18 +163,26 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
   // since, and the app may retry with "none"). Only this desk's own uploads are found, so this reveals nothing.
   const made = uploadId ? await libraryForUpload(u.id, uploadId) : undefined;
   if (made) return json({ track: await trackView(u.id, Number(made.id)) });
-  const project = await projectFrom(u, rawId);
-  if (project === undefined) return notFound();
   // Not yet made: it must be this desk's Projects upload, started for this project. Anything else gets one answer,
   // and costs no slot.
   const started = uploadId ? await uploadProject(u.id, uploadId) : undefined;
-  if (started === undefined) return fail(GONE, 410);
-  if (started !== project) return notFound();
+  // Its project was deleted (or isn't this desk's) since the start: the file is saved anyway, in no project, and the
+  // answer says so (projectGone) whatever project is in the path, so a retry never reads as a failed upload.
+  const projectGone = typeof started === "number" && !(await getFolder(u, started));
+  if (!projectGone) {
+    const project = await projectFrom(u, rawId);
+    if (project === undefined) return notFound();
+    if (started === undefined) return fail(GONE, 410);
+    if (started !== project) return notFound();
+  }
   const slot = await claim("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR);
   if (slot === null) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
   try {
     const row = await completeLibraryUpload(u, uploadId, readAnalysis(b));
-    return json({ track: await trackView(u.id, Number(row.id)) });
+    const track = await trackView(u.id, Number(row.id));
+    // Deleted in a race after the check above: the library saved it in no project all the same.
+    const inProject = started !== null && (await q.get("SELECT 1 FROM library_tracks WHERE id = ? AND user_id = ? AND folder_id IS NOT NULL", row.id, u.id));
+    return json(started !== null && !inProject ? { track, projectGone: true } : { track });
   } catch (e) {
     if (e instanceof UploadHeld) return json({ track: null, status: "scanning", message: HELD }, 202);
     // A refusal (file didn't arrive, expired or being saved, not audio, flagged) hands the slot back.

@@ -621,3 +621,188 @@ test("uploads at once at the shared desk limit: the refused one takes nothing, t
   const after = (await q.all<{ id: number }>("SELECT id FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a))).map((r) => r.id);
   assert.deepEqual(after.sort(), full.sort(), "the refused start left every other slot as it was");
 });
+
+test("no upload address: the start saves nothing and gives back its desk slot, and the address's own error is the answer", async () => {
+  const lib = await import("../src/lib/library");
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const a = await desk();
+  const row = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))!;
+  const web = { ...row, actor_id: a, actor_name: "N", role: "owner" } as never as Parameters<typeof lib.startLibraryUpload>[0];
+  // One earlier start keeps its row and its slot.
+  const kept = await lib.startLibraryUpload(web, { fileName: "k.wav", size: 1000, title: "Kept", artist: "", genre: "" });
+  const store = await storage();
+  const real = store.uploadTarget;
+  const boom = new Error("storage unreachable");
+  store.uploadTarget = async () => {
+    throw boom;
+  };
+  try {
+    await assert.rejects(lib.startLibraryUpload(web, { fileName: "x.wav", size: 1000, title: "X", artist: "", genre: "" }), (e: unknown) => e === boom);
+  } finally {
+    store.uploadTarget = real;
+  }
+  assert.deepEqual(await q.all("SELECT id FROM uploads WHERE receiver_id = ?", a), [{ id: kept.uploadId }], "only the earlier start's row is left");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a)), 1, "only the earlier start's slot is left");
+});
+
+test("completion slots: a finished and a held completion each spend one; no token and Terms not ticked spend none", async () => {
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const a = await desk();
+  const tok = await signedIn(a);
+
+  // Refused before anything else: nothing is spent.
+  const file = wav();
+  const s1 = await (await start(tok, "none", { fileName: "one.wav", size: file.length })).json();
+  await put(s1.uploadId, file);
+  assert.equal((await complete(null, "none", { uploadId: s1.uploadId })).status, 401);
+  const unticked = (await issueAppSession(await desk(), "test")).accessToken;
+  assert.equal((await complete(unticked, "none", { uploadId: s1.uploadId })).status, 403);
+  assert.equal((await bucketCounts(a, a)).done, 0);
+
+  // Finished: one slot.
+  assert.equal((await complete(tok, "none", { uploadId: s1.uploadId })).status, 200);
+  assert.equal((await bucketCounts(a, a)).done, 1);
+
+  // Held for the virus check: one slot.
+  const server = http.createServer((r, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(r.url === "/status" ? { worker: true, container: "stopped" } : { clean: true }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const s2 = await (await start(tok, "none", { fileName: "two.wav", size: file.length })).json();
+    await put(s2.uploadId, file);
+    assert.equal((await complete(tok, "none", { uploadId: s2.uploadId })).status, 202);
+    assert.equal((await bucketCounts(a, a)).done, 2);
+  } finally {
+    delete process.env.SCAN_URL;
+    delete process.env.SCAN_SECRET;
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("a project deleted mid-upload, or one that isn't this desk's: the track is saved in no project, 200 with projectGone", async () => {
+  const { deleteFolder } = await import("../src/lib/library");
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const b = await desk();
+  const ta = await signedIn(a);
+  const folderOf = async (id: number) => (await q.get<{ folder_id: number | null }>("SELECT folder_id FROM library_tracks WHERE id = ?", id))!.folder_id;
+
+  // Deleted between start and complete: the app retries with the old project, or with "none"; both save it.
+  for (const path of ["old", "none"] as const) {
+    const ep = await project(a);
+    const file = wav();
+    const s = await (await start(ta, String(ep), { fileName: `${path}.wav`, size: file.length })).json();
+    await put(s.uploadId, file);
+    await deleteFolder({ id: a, actor_id: a }, ep);
+    const r = await complete(ta, path === "old" ? String(ep) : "none", { uploadId: s.uploadId });
+    assert.equal(r.status, 200, path);
+    const j = await r.json();
+    assert.equal(j.projectGone, true, path);
+    assert.equal(await folderOf(j.track.id), null, `${path}: in no project`);
+  }
+
+  // An upload that names another desk's project (never possible through start; written straight in): same path, same
+  // answer, never attached, and the other project is untouched.
+  const theirs = await project(b, "Theirs");
+  const file = wav();
+  const s = await (await start(ta, "none", { fileName: "x.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  await q.run("UPDATE uploads SET meta = jsonb_set(meta::jsonb, '{folderId}', to_jsonb(?::int))::text WHERE id = ?", theirs, s.uploadId);
+  const r = await complete(ta, String(theirs), { uploadId: s.uploadId });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.deepEqual(Object.keys(j).sort(), ["projectGone", "track"]);
+  assert.equal(await folderOf(j.track.id), null);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE folder_id = ?", theirs), 0, "nothing lands in their project");
+
+  // A project still there answers as before, with no flag.
+  const live = await project(a, "Live");
+  const s2 = await (await start(ta, String(live), { fileName: "live.wav", size: file.length })).json();
+  await put(s2.uploadId, file);
+  const ok = await (await complete(ta, String(live), { uploadId: s2.uploadId })).json();
+  assert.equal(ok.projectGone, undefined);
+  assert.equal(Number(await folderOf(ok.track.id)), live);
+});
+
+test("a start project still there: :id naming a project that doesn't exist or another desk's live one is 404, same body, nothing saved", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await desk();
+  const b = await desk();
+  const ta = await signedIn(a);
+  const mine = await project(a, "Mine");
+  const theirs = await project(b, "Theirs");
+  const file = wav();
+  const s = await (await start(ta, String(mine), { fileName: "live.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  const missing = await complete(ta, "999999999", { uploadId: s.uploadId });
+  const other = await complete(ta, String(theirs), { uploadId: s.uploadId });
+  assert.equal(missing.status, 404);
+  assert.equal(other.status, 404);
+  assert.deepEqual(await other.json(), await missing.json(), "another desk's project reads as one that doesn't exist");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", a), 0, "nothing saved");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", s.uploadId), 1, "the upload still waits for its own project");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE folder_id = ?", theirs), 0);
+});
+
+test("no upload address and the clean-up fails too: the address's own error is still the answer", async () => {
+  const lib = await import("../src/lib/library");
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const a = await desk();
+  const row = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))!;
+  const web = { ...row, actor_id: a, actor_name: "N", role: "owner" } as never as Parameters<typeof lib.startLibraryUpload>[0];
+  const store = await storage();
+  const realTarget = store.uploadTarget;
+  const realRun = q.run;
+  const boom = new Error("storage unreachable");
+  store.uploadTarget = async () => {
+    throw boom;
+  };
+  // The row's removal fails as well (the database drops at that moment).
+  q.run = (async (sql: string, ...args: unknown[]) => {
+    if (sql.startsWith("DELETE FROM uploads")) throw new Error("database gone");
+    return realRun(sql, ...(args as []));
+  }) as typeof q.run;
+  try {
+    await assert.rejects(lib.startLibraryUpload(web, { fileName: "x.wav", size: 1000, title: "X", artist: "", genre: "" }), (e: unknown) => e === boom);
+  } finally {
+    store.uploadTarget = realTarget;
+    q.run = realRun;
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'owner_upload' AND key = ?", String(a)), 0, "the slot still goes back");
+});
+
+test("a project deleted after the check but before the save: saved in no project, 200 with projectGone", async () => {
+  const { deleteFolder } = await import("../src/lib/library");
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const a = await desk();
+  const ta = await signedIn(a);
+  const ep = await project(a, "Going");
+  const file = wav();
+  const s = await (await start(ta, String(ep), { fileName: "race.wav", size: file.length })).json();
+  await put(s.uploadId, file);
+  // The completion checks the project first, then reads the file: delete the project at that moment.
+  const store = await storage();
+  const realHead = store.head;
+  store.head = async (key: string) => {
+    store.head = realHead;
+    await deleteFolder({ id: a, actor_id: a }, ep);
+    return realHead.call(store, key);
+  };
+  let r: Response;
+  try {
+    r = await complete(ta, String(ep), { uploadId: s.uploadId });
+  } finally {
+    store.head = realHead;
+  }
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.projectGone, true);
+  assert.equal((await q.get<{ folder_id: number | null }>("SELECT folder_id FROM library_tracks WHERE id = ?", j.track.id))!.folder_id, null);
+});
