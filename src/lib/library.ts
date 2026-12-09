@@ -201,6 +201,7 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   };
   const id = crypto.randomBytes(24).toString("base64url");
   const key = `library/${desk.id}/${crypto.randomUUID()}${ext}`;
+  let saved = false;
   try {
     // Counted and reserved in one step, with the account's row locked, so starts sent at once can't pass the allowance together.
     await q.tx(async (db) => {
@@ -208,11 +209,15 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
       if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
       await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
     });
+    saved = true;
     const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
     return { uploadId: id, target };
   } catch (e) {
-    // A start that didn't happen (Projects full, or a failure saving it) gives back the one slot it took, and no other.
-    await handBack(slot);
+    // A start that didn't happen (Projects full, a failure saving it, or no upload address) gives back the one slot it
+    // took, and no other. A row saved before the address failed is removed, so it doesn't hold a Projects place. The
+    // clean-up never hides the reason the start failed.
+    if (saved) await q.run("DELETE FROM uploads WHERE id = ? AND receiver_id = ?", id, desk.id).catch((err) => console.error("[library] couldn't remove an unstarted upload", err));
+    await handBack(slot).catch((err) => console.error("[library] couldn't hand back an upload slot", err));
     throw e;
   }
 }
@@ -307,7 +312,7 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
   // The row and the upload's removal in one step: the abandoned-upload clean-up never deletes a file a row points at.
   return q.tx(async (db) => {
     const row = await db.get<{ id: number }>(
-      // The project chosen at the start, if it's still there (deleted meanwhile: in no project).
+      // The project chosen at the start, if it's still there and this desk's (deleted meanwhile: in no project).
       `INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, duration, bpm, peaks, upload_ref, folder_id, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,(SELECT id FROM library_folders WHERE id = ? AND user_id = ?),?) RETURNING id`,
       desk.id,
