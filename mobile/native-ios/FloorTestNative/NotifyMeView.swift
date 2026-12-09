@@ -17,6 +17,11 @@ struct NotifyMeView: View {
 
     /// Quiet hours when they're first turned on: the website's defaults.
     private static let quietDefault = (start: 23, end: 9)
+    /// How long a 429 holds the controls: Retry-After when it's a sane number, else a minute; never over 15 minutes.
+    static func holdSeconds(_ retryAfter: Int?) -> Int {
+        guard let retryAfter, retryAfter > 0 else { return 60 }
+        return min(retryAfter, 900)
+    }
     private static let refusedWords = "That choice can't be saved. Pull down to refresh, then try again."
 
     var body: some View {
@@ -39,7 +44,7 @@ struct NotifyMeView: View {
                 .disabled(locked)
             if let saveProblem {
                 Section {
-                    Text(saveProblem).foregroundStyle(Color.danger)
+                    Text(verbatim: saveProblem).foregroundStyle(Color.danger)
                         .accessibilityLabel("Not saved. \(saveProblem)")
                 }
                 .listRowBackground(Color.boothCard)
@@ -73,7 +78,7 @@ struct NotifyMeView: View {
             } header: { Text(group.title) } footer: {
                 if group.title == "Tracks" { Text(NotifyCatalog.tracksFooter) }
                 if group.kinds.contains(where: { $0.key == "security" }) {
-                    Text(s.email.map { "Security emails are always on. They go to \($0)." } ?? "Security emails are always on.")
+                    Text(verbatim: s.email.map { "Security emails are always on. They go to \($0)." } ?? "Security emails are always on.")
                 }
             }
             .listRowBackground(Color.boothCard)
@@ -136,7 +141,7 @@ struct NotifyMeView: View {
                 hourPicker("From", hour: start) { NotifyChange(quiet: true, quietStart: $0, quietEnd: end) }
                 hourPicker("Until", hour: end) { NotifyChange(quiet: true, quietStart: start, quietEnd: $0) }
             }
-            LabeledContent("Time zone") { Text(s.tz).foregroundStyle(Color.mute) }
+            LabeledContent("Time zone") { Text(verbatim: s.tz).foregroundStyle(Color.mute) }
             let here = TimeZone.current.identifier
             if here != s.tz {
                 Button("Use this iPhone's time zone (\(here))") { save(NotifyChange(tz: here)) }
@@ -151,7 +156,7 @@ struct NotifyMeView: View {
             emailToggle("Newsletter", detail: "Product news and tips. No more than once a month", on: s.product) { NotifyChange(product: $0) }
             emailToggle("Offers and promotions", detail: "Discounts, plan offers and partner events from FloorTest", on: s.marketing) { NotifyChange(marketing: $0) }
         } header: { Text("Alerts and news") } footer: {
-            if let email = s.email { Text("Emails go to \(email).") }
+            if let email = s.email { Text(verbatim: "Emails go to \(email).") }
         }
         .listRowBackground(Color.boothCard)
     }
@@ -205,7 +210,7 @@ struct NotifyMeView: View {
                 settings = before
                 if status == 429 {
                     saveProblem = words
-                    lockedUntil = Date.now.addingTimeInterval(TimeInterval(retryAfter ?? 60))
+                    lockedUntil = Date.now.addingTimeInterval(TimeInterval(Self.holdSeconds(retryAfter)))
                 } else {
                     saveProblem = Self.refusedWords
                     await load()
