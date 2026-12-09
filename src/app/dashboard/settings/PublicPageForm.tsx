@@ -139,7 +139,7 @@ export function CoverUpload({ handle, cover }: { handle: string; cover: string |
         )}
       </div>
       <div className="min-w-0 flex-1 basis-52">
-        <p className="text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 8 MB.</p>
+        <p className="text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 4 MB.</p>
         <input ref={input} type="file"
       aria-label="Choose a profile photo"
       tabIndex={-1} accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => upload(e.target.files?.[0])} />
@@ -154,7 +154,7 @@ export function CoverUpload({ handle, cover }: { handle: string; cover: string |
           )}
         </div>
         {error && (
-          <Notice tone="error" className="mt-3" next="Try a square JPG, PNG or WebP under 8 MB.">
+          <Notice tone="error" className="mt-3" next="Try a square JPG, PNG or WebP under 4 MB.">
             {error}
           </Notice>
         )}

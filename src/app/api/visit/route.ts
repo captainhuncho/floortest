@@ -10,7 +10,8 @@ export const runtime = "nodejs";
 /**
  * In-house visit counter (owner, 5 Nov), fed only after the visitor chooses Accept on the cookie banner
  * (src/components/Visits.tsx). Each call adds 1 to a daily count for its page, country, source and device; nothing about
- * the visitor is kept (no IP, cookie, account or id), and private keys never reach the table (pageOf). The connection is
+ * the visitor is kept (no IP, cookie, account or id), and private keys never reach the table (pageOf). A tab-scoped
+ * non-identifying flag prevents reloads from generating duplicate landing visits. The connection is
  * used only for the usual rate limits, which forget it within 48 hours.
  *
  * Anyone can call it, so every value is bounded (Safety review of #435, 5 Nov):
@@ -33,15 +34,16 @@ const DEVICES = new Set(["phone", "tablet", "desktop"]);
 const done = () => new NextResponse(null, { status: 204 });
 
 /**
- * Where the visit came from: a utm_source if the link had one, else the other site's name, else "" (typed, bookmarked
- * or our own site). The browser sends only a site name (src/lib/visit-beacon.ts); anything else is refused here too.
+ * Where the visit came from: an explicit utm_source if present, else the other site's name, else "" (typed, bookmarked
+ * or our own site). Prefixes preserve provenance so a UTM tag that says "google.com" cannot masquerade as a search
+ * referrer. Older unprefixed aggregates remain in the table but are not classified as search landings.
  */
 export function sourceOf(ref: unknown, utm: unknown, ownHost: string) {
   const tag = String(utm ?? "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 30);
-  if (tag) return tag;
+  if (tag) return `utm: ${tag}`;
   const host = String(ref ?? "").toLowerCase().replace(/^www\./, "");
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || host.length > 60) return "";
-  return host === ownHost.replace(/^www\./, "") ? "" : host;
+  return host === ownHost.replace(/^www\./, "") ? "" : `ref: ${host}`;
 }
 
 /** The rate-limit key for a connection: an IPv6 address by its /64 (one home or phone), an IPv4 address as it is. */

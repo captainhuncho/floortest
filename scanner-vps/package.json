@@ -1,0 +1,11 @@
+{
+  "name": "floortest-scanner-vps",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1141.0"
+  }
+}

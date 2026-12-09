@@ -4,7 +4,7 @@ import { APP_URL } from "@/lib/mail";
 
 const HOST = APP_URL.replace(/^https?:\/\//, "");
 
-export const metadata = { title: "Information for Law Enforcement — FloorTest" };
+export const metadata = { title: "Information for Law Enforcement — FloorTest", description: "Information for law enforcement about requesting FloorTest user data, emergencies, preservation and user notice.", alternates: { canonical: "/law-enforcement" } };
 
 export default function LawEnforcement() {
   return (

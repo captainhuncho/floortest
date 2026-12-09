@@ -20,14 +20,15 @@ test("a report needs a track on this desk, a known reason and a rate limit befor
   assert.match(body, /\.slice\(0, 2000\)/);
 });
 
-test("blocking in the same step is for admins and owners only", () => {
-  assert.match(src, /form\.get\("block"\) === "on" && !!sender && !sender\.blocked_at && atLeast\(u\.role, "admin"\)/);
+test("blocking in the same step is for admins and owners only, and never for a copy from your projects", () => {
+  assert.match(src, /form\.get\("block"\) === "on" && !!sender && !sender\.blocked_at && atLeast\(u\.role, "admin"\) && !\(await isProjectCopy\(u\.id, t\.id\)\)/);
   assert.match(src, /await ownedSender\(u, t\.sender_id\)/);
 });
 
 test("every role on the desk sees Report; the block box only shows to admins and owners", () => {
   assert.match(panel, /<ReportTrack action=\{reportTrack\.bind\(null, t\.id\)\}/);
-  assert.match(panel, /canBlock=\{!!desk && atLeast\(desk\.role, "admin"\) && !sender\.blocked_at\}/);
+  // A copy from your projects has no outside sender to block (board #406).
+  assert.match(panel, /canBlock=\{!fromProjects && !!desk && atLeast\(desk\.role, "admin"\) && !sender\.blocked_at\}/);
   // Report sits outside the members-can't-delete guard.
   const report = panel.indexOf("<ReportTrack");
   const guard = panel.indexOf('{desk?.role !== "member" && (', report);

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "./Logo";
 import { CARD, Icon } from "./Kit";
+import { RememberSource } from "./SourceField";
 
 /** A heading's anchor: lower-case words joined by dashes, so the contents list can link to each section. */
 const slug = (s: string) =>
@@ -10,13 +11,14 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, "");
 
 /**
- * The frame every public reading page shares (legal pages, Trust, licenses, contact): light or dark with the
+ * The frame every public reading page shares (legal pages, Trust, contact): light or dark with the
  * visitor's device, the mark at the top, one readable column, and a quiet foot with the way home. Layout only:
  * what each page says is its own.
  */
 export function PublicShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="theme-system flex min-h-dvh flex-col bg-ink text-bone">
+      <RememberSource />
       <header className={`mx-auto flex w-full items-center justify-between gap-3 px-4 pb-2 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-6 ${wide ? "max-w-[1040px]" : "max-w-[760px]"}`}>
         <Logo />
         <Link href="/contact" className="tap-text rounded-[11px] px-2 text-[12.5px] font-semibold text-mute hover:text-bone">
