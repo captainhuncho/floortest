@@ -50,7 +50,10 @@ test("collections: the app's own connection only where the person role can't do 
   // Server actions need a signed-in request, so this checks the code path.
   const src = fs.readFileSync(new URL("../src/app/dashboard/actions/collections.ts", import.meta.url), "utf8");
   const part = (from: string, to?: string) => src.slice(src.indexOf(from), to ? src.indexOf(to) : undefined);
-  const update = part("export async function updateCollection", "export async function deleteCollection");
+  // The edit's rules live in saveCalloutSettings, shared with the app's API.
+  assert.match(part("export async function updateCollection", "export async function deleteCollection"), /saveCalloutSettings\(u, id, /);
+  const shared = fs.readFileSync(new URL("../src/lib/callout-save.ts", import.meta.url), "utf8");
+  const update = shared.slice(shared.indexOf("export async function saveCalloutSettings"));
   // Every query in the edit runs as the person; the sharing switch (the app's own table) is read outside.
   assert.equal((update.match(/await q\./g) ?? []).length, 0, "no query outside asMe");
   assert.equal((update.match(/asMe\(\(\) => q\./g) ?? []).length, 4);

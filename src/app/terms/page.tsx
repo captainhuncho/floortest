@@ -2,7 +2,7 @@ import { LegalPage } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 import { SHARED_RESPONSIBILITY, SHARING_LEGAL, sharingWording } from "@/lib/legal-sharing";
 
-export const metadata = { title: "Terms of Use — FloorTest" };
+export const metadata = { title: "Terms of Use — FloorTest", description: "Read FloorTest’s Terms of Use for sending and receiving unreleased music, account rules, rights, acceptable use and copyright complaints.", alternates: { canonical: "/terms" } };
 
 export default async function Terms() {
   // Private sharing and team review: the new wording replaces the 1 Oct colleague wording when sharing is switched on.

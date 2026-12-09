@@ -141,8 +141,9 @@ export async function perDay(d: Desk, range: Range): Promise<{ bars: Bar[]; tota
   const since = range.prev ? range.prev.from : range.from;
   const rows = await asPerson(desk.actor_id, () =>
     q.all<{ sender_id: number; created_at: number; decision: string | null; decided_at: number | null; downloaded_at: number | null; played_out_at: number | null }>(
+      // Copies added from Projects (board #406) aren't sends, so the counts leave them out.
       `SELECT sender_id, created_at, decision, decided_at, downloaded_at, played_out_at FROM tracks
-       WHERE user_id = ? AND (created_at >= ? OR decided_at >= ? OR downloaded_at >= ? OR played_out_at >= ?)
+       WHERE user_id = ? AND project_track_id IS NULL AND (created_at >= ? OR decided_at >= ? OR downloaded_at >= ? OR played_out_at >= ?)
        ORDER BY created_at DESC LIMIT ?`,
       desk.id, since, since, since, since, MAX_TRACK_ROWS,
     ),
@@ -218,11 +219,11 @@ export async function whoSent(d: Desk, range: Range, limit = 10) {
         `SELECT s.id, s.name, COUNT(*)::int AS tracks, COUNT(*) FILTER (WHERE t.decision = 'kept')::int AS kept,
            MAX(t.created_at) AS last, COUNT(DISTINCT COALESCE(t.collection_id, 0))::int AS places, MIN(c.name) AS place
          FROM tracks t JOIN senders s ON s.id = t.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-         WHERE t.user_id = ? AND t.created_at >= ? AND t.created_at < ?
+         WHERE t.user_id = ? AND t.project_track_id IS NULL AND t.created_at >= ? AND t.created_at < ?
          GROUP BY s.id, s.name ORDER BY tracks DESC, kept DESC, s.name LIMIT ?`,
         desk.id, range.from, range.to, cap,
       ),
-      q.count("SELECT COUNT(DISTINCT sender_id) AS n FROM tracks WHERE user_id = ? AND created_at >= ? AND created_at < ?", desk.id, range.from, range.to),
+      q.count("SELECT COUNT(DISTINCT sender_id) AS n FROM tracks WHERE user_id = ? AND project_track_id IS NULL AND created_at >= ? AND created_at < ?", desk.id, range.from, range.to),
     ]);
     return {
       rows: rows.map((r) => ({ id: Number(r.id), name: r.name, tracks: Number(r.tracks), kept: Number(r.kept), last: Number(r.last), place: Number(r.places) > 1 ? null : (r.place ?? "") })),
@@ -247,7 +248,7 @@ export async function whatHappened(d: Desk, range: Range, limit = 5): Promise<Ha
       `SELECT e.id, e.type, e.created_at, e.track_id, t.title, s.name AS sender, c.name AS place FROM events e
        JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id JOIN senders s ON s.id = e.sender_id
        LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-       WHERE e.user_id = ? AND t.deleted_at IS NULL AND e.type IN (${HAPPENED.map(() => "?").join(",")}) AND e.created_at >= ? AND e.created_at < ?
+       WHERE e.user_id = ? AND t.deleted_at IS NULL AND t.project_track_id IS NULL AND e.type IN (${HAPPENED.map(() => "?").join(",")}) AND e.created_at >= ? AND e.created_at < ?
        ORDER BY e.created_at DESC, e.id DESC LIMIT ?`,
       desk.id, ...HAPPENED, range.from, range.to, cap,
     ),
@@ -262,7 +263,7 @@ export async function calloutLinks(d: Desk, range: Range) {
     q.all<{ id: number; name: string; tracks: number; senders: number }>(
       `SELECT c.id, c.name, COUNT(t.id)::int AS tracks, COUNT(DISTINCT t.sender_id)::int AS senders
        FROM collections c JOIN tracks t ON t.collection_id = c.id AND t.user_id = c.user_id
-       WHERE c.user_id = ? AND t.created_at >= ? AND t.created_at < ?
+       WHERE c.user_id = ? AND t.project_track_id IS NULL AND t.created_at >= ? AND t.created_at < ?
        GROUP BY c.id, c.name ORDER BY tracks DESC, c.name LIMIT ?`,
       desk.id, range.from, range.to, MAX_ROWS + 1,
     ),

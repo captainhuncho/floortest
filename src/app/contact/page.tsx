@@ -7,7 +7,7 @@ import { APP_URL } from "@/lib/mail";
 
 const HOST = APP_URL.replace(/^https?:\/\//, "");
 
-export const metadata = { title: "Contact us — FloorTest" };
+export const metadata = { title: "Contact us — FloorTest", description: "Contact FloorTest about a question, track problem, copyright claim, account appeal or safety report. A person reads every message.", alternates: { canonical: "/contact" } };
 
 export default async function Contact({ searchParams }: { searchParams: Promise<{ report?: string; appeal?: string; takedown?: string; locked?: string }> }) {
   const user = await currentPerson();

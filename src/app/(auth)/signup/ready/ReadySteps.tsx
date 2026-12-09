@@ -8,7 +8,7 @@ import { AuthFrame, AuthIcon, LinkCard } from "../../AuthFrame";
 
 type Screen = 6 | 7 | 8;
 /** The same cap as POST /api/cover; checked here first so a big photo doesn't upload only to be refused. */
-const MAX_PHOTO = 8 * 1024 * 1024;
+const MAX_PHOTO = 4_000_000;
 const COPIED_MS = 2000;
 
 /**
@@ -76,7 +76,7 @@ export function ReadySteps({
     if (!file) return;
     setProblem(null);
     if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return setProblem("Use a JPG, PNG or WebP image.");
-    if (file.size > MAX_PHOTO) return setProblem("Images must be under 8 MB.");
+    if (file.size > MAX_PHOTO) return setProblem("Images must be under 4 MB.");
     setPicked({ file, url: URL.createObjectURL(file) });
   }
 

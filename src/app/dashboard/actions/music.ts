@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth";
+import { requireRole, requireUser } from "@/lib/auth";
 import { folderId, recordId } from "@/lib/ids";
 import { IntakeError } from "@/lib/intake";
 import { createFolder, deleteFolder, deleteLibraryTrack, moveAllOwnToProjects, moveLibraryTrack, moveManyToProjects as moveManyFromCollections, moveTrackToProjects, renameFolder, renameLibraryTrack, type MoveManyResult, type MoveTarget } from "@/lib/library";
 import { allow } from "@/lib/ratelimit";
+import { addProjectTrack, ADDS_PER_HOUR, type AddTarget } from "@/lib/project-track-actions";
 
 export type MusicResult = { ok: true } | { ok: false; error: string };
 
@@ -48,6 +49,21 @@ export async function moveMusic(id: number, folder: number | null): Promise<Musi
   if (rid === null) return { ok: false, error: GONE };
   if (Number.isNaN(f)) return { ok: false, error: "Choose a project." };
   return attempt(() => moveLibraryTrack(u, rid, f), "That track or project isn't there any more.");
+}
+
+/**
+ * Add to review queue / Add to Prepare from a track's ··· menu (board #406): a copy goes to the desk's queue or
+ * straight into Prepare; the track stays in its project. Anyone on the desk, Members too.
+ */
+export async function addMusicTo(id: number, to: AddTarget): Promise<MusicResult & { already?: boolean }> {
+  const u = await requireUser();
+  const rid = recordId(id);
+  if (rid === null || (to !== "review" && to !== "prepare")) return { ok: false, error: GONE };
+  if (!(await allow("app_project_add", String(u.actor_id), ADDS_PER_HOUR, 3_600_000))) return { ok: false, error: "Too many adds. Try again shortly." };
+  const r = await addProjectTrack(u, rid, to);
+  if (!r.ok) return { ok: false, error: r.error };
+  revalidatePath("/dashboard", "layout");
+  return { ok: true, already: r.already };
 }
 
 /** A new project (a folder in Projects). Owner and admins. */

@@ -5,8 +5,17 @@ import { env } from "./env";
 import { normalEmail } from "./email-normal";
 
 /** Kinds of optional email a person can switch off from the email itself, without signing in. */
+const TRACK_EMAILS_OFF = "UPDATE users SET notify_submissions = 'off' WHERE id = ?";
+// Plays and downloads by email (board #434 part B) go back to the bell only.
+const ACTIVITY_EMAILS_OFF = `INSERT INTO notification_prefs (user_id, kind, channel, updated_at)
+  SELECT u.id, k.kind, 'in_app', (extract(epoch from now()) * 1000)::bigint FROM users u CROSS JOIN (VALUES ('plays'), ('downloads')) AS k(kind) WHERE u.id = ?
+  ON CONFLICT (user_id, kind) DO UPDATE SET channel = 'in_app', updated_at = excluded.updated_at`;
+
 export const UNSUB_KINDS = {
-  submissions: { label: "new-track emails and digests", sql: "UPDATE users SET notify_submissions = 'off' WHERE id = ?" },
+  submissions: { label: "new-track emails and digests", sql: TRACK_EMAILS_OFF },
+  activity: { label: "play and download emails", sql: ACTIVITY_EMAILS_OFF },
+  // A digest with new tracks and plays or downloads stops both (owner, 8 Dec: "1 for both"). Security mail is never optional.
+  digest: { label: "new-track, play and download emails and digests", sql: [TRACK_EMAILS_OFF, ACTIVITY_EMAILS_OFF] },
   alerts: { label: "reminders and desk alerts", sql: "UPDATE users SET notify_alerts = 0 WHERE id = ?" },
   product: { label: "the newsletter", sql: "UPDATE users SET notify_product = 0, product_consent_at = NULL WHERE id = ?" },
   marketing: { label: "offers and promotions", sql: "UPDATE users SET notify_marketing = 0, marketing_consent_at = NULL WHERE id = ?" },
@@ -51,6 +60,9 @@ export async function checkUnsubToken(token: string) {
 export async function applyUnsubscribe(token: string) {
   const t = await checkUnsubToken(token);
   if (!t) return null;
-  await q.run(UNSUB_KINDS[t.kind].sql, t.userId);
+  const sql: string | readonly string[] = UNSUB_KINDS[t.kind].sql;
+  await q.tx(async (db) => {
+    for (const s of typeof sql === "string" ? [sql] : sql) await db.run(s, t.userId);
+  });
   return t;
 }

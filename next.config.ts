@@ -27,6 +27,7 @@ const nextConfig: NextConfig = {
   // The share card reads these from disk when it draws; nothing imports them, so tracing wouldn't find them.
   outputFileTracingIncludes: {
     "/api/callout-card/[id]": ["./src/lib/callout-card/art/**", "./src/lib/callout-card/fonts/**", "./src/app/fonts/Inter-Bold.ttf", "./public/brand/crest.svg", "./node_modules/harfbuzzjs/dist/harfbuzz.wasm"],
+    "/api/v1/share-card": ["./src/lib/callout-card/art/**", "./src/lib/callout-card/fonts/**", "./src/app/fonts/Inter-Bold.ttf", "./public/brand/crest.svg", "./node_modules/harfbuzzjs/dist/harfbuzz.wasm"],
   },
   poweredByHeader: false,
   // The Turnstile site key is public by design; this lets it be stored as TURNSTILE_SITE_KEY in Vercel.

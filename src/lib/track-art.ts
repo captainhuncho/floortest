@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { discardFiles } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import { now, q, type Track } from "@/lib/db";
-import { optimizeImage } from "@/lib/image-optimize";
+import { optimizeImage, STORED_QUALITY, STORED_SIDE } from "@/lib/image-optimize";
 import { imageKind, IMAGE_TYPES as TYPES, type ImageKind } from "@/lib/images";
 import { trackArtEnabled } from "@/lib/plan-store";
 import { allow } from "@/lib/ratelimit";
@@ -16,8 +16,6 @@ import { receiptLife } from "./receipt-life";
  * stripped), so only a real picture is kept, never bytes riding along behind an image header.
  */
 const MAX = 25 * 1024 * 1024;
-/** Longest side of stored artwork; plenty for the review screen and the phone app. */
-const ART_SIDE = 2000;
 /** Artwork can be attached only just after sending, with the track's receipt token. */
 const WINDOW_MS = 60 * 60_000;
 type Reply = { status: number; body: Record<string, unknown> };
@@ -81,7 +79,7 @@ export async function attachTrackArt(ref: string, body: { type?: string; size?: 
       return err(error, status);
     };
     if (!head || !first || imageKind(first) !== up.ext || head.size !== Number(up.size) || head.size > MAX) return refuse("Use a JPG, PNG or WebP image under 25 MB.", 415);
-    const art = await optimizeImage(new Uint8Array(await new Response((await store.stream(sealed)).body).arrayBuffer()), ART_SIDE).catch(() => null);
+    const art = await optimizeImage(new Uint8Array(await new Response((await store.stream(sealed)).body).arrayBuffer()), STORED_SIDE, { quality: STORED_QUALITY }).catch(() => null);
     if (!art) return refuse("We couldn't read that image. Try another JPG, PNG or WebP.", 415);
     // The upload record moves to the new key first, so a crash at any later point still leaves every file accounted for.
     kept = `${sealed.slice(0, sealed.lastIndexOf("/") + 1)}${crypto.randomUUID()}.webp`;

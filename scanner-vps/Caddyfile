@@ -1,0 +1,46 @@
+# FloorTest virus scanner: HTTPS on 443 only, proxied to the scan service on 127.0.0.1:8080.
+# Replace scan.example.com with the scanner's real hostname ON THE SERVER only (never commit it).
+{
+	# Port 80 stays closed (ufw): no HTTP redirect server, and certificates use the TLS-ALPN challenge on 443.
+	auto_https disable_redirects
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 2m
+		}
+	}
+}
+
+scan.example.com {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	# The request body is only { "key": "..." }; the service itself refuses more than 2000 bytes (413).
+	request_body {
+		max_size 2KB
+	}
+
+	# Hide the stack: no Server header, plus the standard security headers on every answer.
+	header {
+		-Server
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		# A 250 MB track: read from R2 and scanned by clamd (clamd's own limit is 120 s), YARA-X up to 60 s more when on.
+		# The app gives up at 150 s; this stays just above it so the app, not Caddy, decides.
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 200s
+		}
+	}
+}

@@ -1,0 +1,11 @@
+# The scan service's /health every 5 minutes (pings HEALTH_PING_URL when set).
+[Unit]
+Description=FloorTest virus scanner health check, every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+Unit=floortest-scanner-check@health.service
+
+[Install]
+WantedBy=timers.target
