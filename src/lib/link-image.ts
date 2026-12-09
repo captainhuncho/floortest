@@ -6,7 +6,7 @@ import { q } from "./db";
 import { discardFiles } from "./deletion";
 import { recordDigest } from "./file-digests";
 import { reserveFile, settleFile } from "./file-reservations";
-import { optimizeImage } from "./image-optimize";
+import { optimizeImage, STORED_QUALITY, STORED_SIDE } from "./image-optimize";
 import { imageKind, IMAGE_TYPES } from "./images";
 import { storage } from "./storage";
 
@@ -16,10 +16,10 @@ import { storage } from "./storage";
  * comes from the file's bytes, the image is re-encoded (upright, metadata and GPS stripped, WebP) with a time limit, the
  * file is written down before it's stored, and the old one goes through the deletion queue.
  */
-export const LINK_IMAGE_MAX = 8 * 1024 * 1024;
-const MAX_SIDE = 1600;
+/** 4 MB (8 MB until 8 Dec): the host refuses request bodies over about 4.5 MB. Stored at up to 4000px, high quality (board #425). */
+export const LINK_IMAGE_MAX = 4_000_000;
 const TIMEOUT_SECONDS = 10;
-const TOO_BIG = "Images must be under 8 MB.";
+const TOO_BIG = "Images must be under 4 MB.";
 
 export type LinkImageResult = { ok: true; key: string } | { error: string; status: 400 | 413 | 415 };
 
@@ -31,7 +31,7 @@ export async function saveLinkImage(userId: number, req: Request): Promise<LinkI
   if (file.size > LINK_IMAGE_MAX) return { error: TOO_BIG, status: 413 };
   const buf = new Uint8Array(await file.arrayBuffer());
   if (!imageKind(buf)) return { error: "Use a JPG, PNG or WebP image.", status: 415 };
-  const opt = await optimizeImage(buf, MAX_SIDE, { timeoutSeconds: TIMEOUT_SECONDS }).catch(() => null);
+  const opt = await optimizeImage(buf, STORED_SIDE, { timeoutSeconds: TIMEOUT_SECONDS, quality: STORED_QUALITY }).catch(() => null);
   if (!opt) return { error: "We couldn't read that image. Try another JPG, PNG or WebP.", status: 415 };
   const key = newCoverKey();
   // Written down first, so a crash before the database points to it can't leave a file nobody knows about.

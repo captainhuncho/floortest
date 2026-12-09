@@ -46,7 +46,17 @@ test("a visit is counted by page, country, source and device, and repeats add up
   const v = { kind: "visit", path: "/pricing", ref: "www.instagram.com", device: "phone" };
   await send(v, { "x-vercel-ip-country": "gh" });
   await send(v, { "x-vercel-ip-country": "GH" });
-  assert.deepEqual(await rows(), [{ kind: "visit", page: "/pricing", link_owner: null, country: "GH", source: "instagram.com", device: "phone", n: 2 }]);
+  assert.deepEqual(await rows(), [{ kind: "visit", page: "/pricing", link_owner: null, country: "GH", source: "ref: instagram.com", device: "phone", n: 2 }]);
+});
+
+test("search referrers and campaign tags stay distinguishable for acquisition counts", async () => {
+  await reset();
+  await send({ kind: "visit", path: "/receive-new-music", ref: "google.com" });
+  await send({ kind: "visit", path: "/receive-new-music", ref: "google.com", utm: "google.com" });
+  const { sourceClass } = await import("../src/lib/seo-conversions");
+  const sources = (await rows()).map((r) => r.source);
+  assert.deepEqual(sources, ["ref: google.com", "utm: google.com"]);
+  assert.deepEqual(sources.map(sourceClass), ["organic", "unknown"]);
 });
 
 test("utm_source wins, our own site counts as direct, and views carry no source", async () => {
@@ -60,7 +70,7 @@ test("utm_source wins, our own site counts as direct, and views carry no source"
     [
       ["view", "/login", ""],
       ["visit", "/", ""],
-      ["visit", "/", "newsletter_nov"],
+      ["visit", "/", "utm: newsletter_nov"],
     ],
   );
 });
@@ -88,7 +98,7 @@ test("a receiving link is counted against its receiver; an unknown one against n
     r.map((x) => [x.page, x.link_owner, x.source]),
     [
       ["/:link", null, ""],
-      ["/:link", uid, "t.co"],
+      ["/:link", uid, "ref: t.co"],
     ],
   );
 });
@@ -244,6 +254,19 @@ test("the browser sends nothing before Accept, and never a key, a query or our o
   assert.equal(referrerHost("javascript:alert(1)", "floortest.test"), "");
   const later = JSON.parse(visitBeacon({ ...base, consent: "accepted", landing: false, referrer: "https://other.example/" })!);
   assert.deepEqual(Object.keys(later).sort(), ["device", "kind", "path"], "a view carries no referrer");
+});
+
+test("a reload in the same tab cannot add another landing visit", async () => {
+  const { claimTabLanding } = await import("../src/lib/visit-beacon");
+  const values = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  assert.equal(claimTabLanding(store), true);
+  assert.equal(claimTabLanding(store), false);
+  assert.equal(values.size, 1);
+  assert.deepEqual([...values.values()], ["1"], "only a non-identifying marker is stored");
 });
 
 test("a full URL or a path in the referrer field is refused on the server too", async () => {

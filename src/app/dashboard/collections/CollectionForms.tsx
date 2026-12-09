@@ -459,7 +459,7 @@ function ArtUpload({ id, name, art }: { id: number; name: string; art: string | 
     if (file) body!.set("file", file);
     const res = await fetch(`/api/collection-art/${id}`, { method, body });
     setBusy(false);
-    if (!res.ok) setError(((await res.json().catch(() => ({}))) as { error?: string }).error || "The artwork didn't save. Try again with a JPG, PNG or WebP under 8 MB.");
+    if (!res.ok) setError(((await res.json().catch(() => ({}))) as { error?: string }).error || "The artwork didn't save. Try again with a JPG, PNG or WebP under 4 MB.");
     else router.refresh();
   }
   return (
@@ -474,7 +474,7 @@ function ArtUpload({ id, name, art }: { id: number; name: string; art: string | 
       </div>
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-bone">Artwork (optional)</p>
-        <p className="mt-1 text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 8 MB. Shown on your link while this collection is receiving.</p>
+        <p className="mt-1 text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 4 MB. Shown on your link while this collection is receiving.</p>
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Choose artwork for ${name}`} tabIndex={-1} className="sr-only" onChange={(e) => e.target.files?.[0] && send("POST", e.target.files[0])} />
         <div className="mt-2 flex gap-2">
           <button type="button" disabled={busy} onClick={() => input.current?.click()} className={GHOST_TALL}>
