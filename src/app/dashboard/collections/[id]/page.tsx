@@ -54,9 +54,11 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
   const sharedTracks = links ? Number((await asMe(() => q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM tracks WHERE collection_id = ? AND deleted_at IS NULL AND share_ok = 1 AND share_terms IS NOT NULL", c.id)))?.n ?? 0) : 0;
 
   const tracks = await asMe(() =>
-    q.all<ListTrack & { art_key: string | null; sender_name: string; sender_email: string; sender_verified: number | null }>(
-      `SELECT ${LIST_COLUMNS}, t.art_key, s.name AS sender_name, s.email AS sender_email, s.verified_at AS sender_verified
-         FROM tracks t JOIN senders s ON s.id = t.sender_id
+    q.all<ListTrack & { art_key: string | null; sender_name: string; sender_email: string; sender_verified: number | null; project_track_id: number | null }>(
+      // A copy added from Projects (board #406) and moved here reads From your projects, with no email and no Reply.
+      `SELECT ${LIST_COLUMNS}, t.art_key, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name,
+              CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, t.project_track_id
+         FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
          WHERE t.user_id = ? AND t.collection_id = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC LIMIT 500`,
       user.id,
       c.id,
@@ -70,6 +72,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     senderId: t.sender_id,
     senderEmail: t.sender_email,
     senderVerified: !!t.sender_verified,
+    canReply: t.project_track_id == null,
     meta: [t.genre || null, t.bpm ? `${Math.round(t.bpm)} BPM` : null].filter(Boolean) as string[],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,

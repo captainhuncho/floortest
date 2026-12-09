@@ -96,9 +96,9 @@ test("a transaction is tried again only if it couldn't start, never once its bod
   assert.equal(runs, 1);
 });
 
-test("the Postgres client has a 10 s connect timeout and every query and transaction goes through the retry", () => {
+test("the Postgres client has a 5 s connect timeout and every query and transaction goes through the retry", () => {
   const src = fs.readFileSync(path.join(__dirname, "../src/lib/db/client.ts"), "utf8");
-  assert.match(src, /connect_timeout: 10,/);
+  assert.match(src, /connect_timeout: 5,/);
   assert.match(src, /query: \(text, params\) => withConnectRetry\(\(\) => slot\(/, "the pause sits outside the connection slot");
   assert.match(src, /started = true;\s*\n\s*return fn\(/, "the transaction marks its body as started");
   assert.match(src, /\(\) => !started,/);

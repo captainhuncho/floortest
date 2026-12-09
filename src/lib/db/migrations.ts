@@ -2566,4 +2566,119 @@ alter table users add column if not exists waitlist_source text not null default
 update users u set waitlist_joined_at = w.created_at, waitlist_invited_at = w.invited_at, waitlist_source = left(w.source, 200)
   from waitlist w where lower(w.email) = lower(u.email) and u.waitlist_joined_at is null;`,
   },
+  {
+    // Owner, 6 Dec ("1, switch it on"): the same-desk keys from 0105 were added NOT VALID, so they checked new rows
+    // only. Validating them makes the database vouch for every existing row too (a track's sender and callout, an
+    // event's sender, a held reply's sender, all on the same desk). Checks only: no data changes, no drops.
+    id: "0164_validate_same_desk",
+    sql: `alter table tracks validate constraint tracks_sender_same_desk;
+alter table tracks validate constraint tracks_collection_same_desk;
+alter table events validate constraint events_sender_same_desk;
+alter table held_replies validate constraint held_replies_sender_same_desk;`,
+  },  {
+    // Sending music from Projects (board #398; Safety design clear, 7 Dec): a link the account holder makes for one track,
+    // project or project folder. Only a hash of the link is kept. The tracks it covered at the start are listed, so it can
+    // only shrink. Owner-only rules (not teammates). Plays are logged without addresses and deleted after a few days.
+    id: "0165_music_links",
+    sql: `create table if not exists music_links (
+  id bigint generated always as identity primary key,
+  id_hash text not null unique,
+  user_id bigint not null default ft_person_id() references users(id) on delete cascade,
+  kind text not null check (kind in ('track', 'project', 'folder')),
+  item_id bigint not null,
+  from_name text not null default '' check (char_length(from_name) <= 60),
+  message text not null default '' check (char_length(message) <= 280),
+  allow_download boolean not null default false,
+  created_at bigint not null,
+  expires_at bigint not null,
+  revoked_at bigint,
+  opens integer not null default 0,
+  plays integer not null default 0,
+  downloads integer not null default 0,
+  plays_day integer,
+  plays_today integer not null default 0
+);
+create index if not exists music_links_user on music_links(user_id, created_at desc);
+alter table music_links enable row level security;
+grant select (id, user_id, kind, item_id, from_name, message, allow_download, created_at, expires_at, revoked_at, opens, plays, downloads, plays_day, plays_today) on music_links to ft_person;
+grant insert (id_hash, kind, item_id, from_name, message, allow_download, created_at, expires_at) on music_links to ft_person;
+-- revoked_at is set only by cancel (under the owner rule); nothing in the app clears it, so a cancelled link never comes back.
+grant update (expires_at, revoked_at, from_name) on music_links to ft_person;
+create policy person_music_links on music_links for all to ft_person using (user_id = ft_person_id()) with check (user_id = ft_person_id());
+create table if not exists music_link_tracks (
+  link_id bigint not null references music_links(id) on delete cascade,
+  track_id bigint not null references library_tracks(id) on delete cascade,
+  position integer not null,
+  primary key (link_id, track_id)
+);
+create index if not exists music_link_tracks_track on music_link_tracks(track_id);
+alter table music_link_tracks enable row level security;
+grant select, insert on music_link_tracks to ft_person;
+create policy person_music_link_tracks on music_link_tracks for all to ft_person using (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id())) with check (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id()));
+create table if not exists music_link_events (
+  id bigint generated always as identity primary key,
+  link_id bigint not null references music_links(id) on delete cascade,
+  kind text not null check (kind in ('created', 'extended', 'edited', 'cancelled')),
+  at bigint not null
+);
+create index if not exists music_link_events_link on music_link_events(link_id, at);
+alter table music_link_events enable row level security;
+grant select, insert on music_link_events to ft_person;
+create policy person_music_link_events on music_link_events for all to ft_person using (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id())) with check (exists (select 1 from music_links l where l.id = link_id and l.user_id = ft_person_id()));
+create table if not exists music_link_plays (
+  id bigint generated always as identity primary key,
+  link_id bigint not null references music_links(id) on delete cascade,
+  track_id bigint,
+  ip_hash text not null,
+  at bigint not null
+);
+create index if not exists music_link_plays_at on music_link_plays(at);
+create index if not exists music_link_plays_link on music_link_plays(link_id);
+alter table music_link_plays enable row level security;`,
+  },
+  {
+    // Board #406 (owner, 7 Dec: "yes, add both menu actions"): a queue track added from a Projects track remembers which
+    // one, so it reads "From your projects", isn't added twice, and doesn't take desk room (it counts against Projects
+    // room only). A plain id, not a key: deleting the Projects track mustn't change the queue track. Additive.
+    id: "0166_tracks_project_track",
+    sql: `alter table tracks add column if not exists project_track_id bigint;
+create unique index if not exists tracks_project_track on tracks(user_id, project_track_id)
+  where project_track_id is not null and deleted_at is null and file_key is not null;`,
+  },
+  {
+    // Scanner holds don't run out after a day (owner, 8 Dec: "Uploads are never refused because the scanner is
+    // unavailable"; 30-day backstop). Why an upload is held, so only the other reasons (a spent budget, a file the
+    // scanner couldn't check) expire after a day: "scanner", "file", "budget" or "budget_all"; null for rows held before this (treated as "scanner"). Additive:
+    // code without it holds and expires as before.
+    id: "0167_held_reason",
+    sql: `alter table uploads add column if not exists held_reason text;`,
+  },
+  {
+    // The held-uploads batch takes the longest-untried upload first and backs off one the scanner keeps answering
+    // without a verdict (src/lib/held-uploads.ts), so no single file sits at the head of the queue. held_last_try: when
+    // the batch last tried it (null: never). held_misses: how many times the scanner answered for it without a verdict
+    // (null counts as none). Additive and nullable: code without them orders by held_at as before.
+    id: "0168_held_last_try",
+    sql: `alter table uploads add column if not exists held_last_try bigint;
+alter table uploads add column if not exists held_misses integer;`,
+  },
+  {
+    // A choice per kind of notification (board #434 part B; owner "Yes, approve", 8 Dec): in the app, by email, or off.
+    // Per person; user_id is set by the database from the session. No row means the kind's default (notification-prefs.ts).
+    // Security notices are always emailed (owner, 8 Dec: "Yes, security emails always on"), so they are not a kind here.
+    id: "0169_notification_prefs",
+    sql: `create table if not exists notification_prefs (
+  user_id bigint not null default ft_person_id() references users(id) on delete cascade,
+  kind text not null check (kind in ('submissions','deletions','plays','downloads','opens','requests','shared','announcements','collection_alerts')),
+  channel text not null check (channel in ('in_app','email','off')),
+  updated_at bigint not null,
+  primary key (user_id, kind)
+);
+alter table notification_prefs enable row level security;
+grant select (user_id, kind, channel, updated_at) on notification_prefs to ft_person;
+grant insert (kind, channel, updated_at) on notification_prefs to ft_person;
+grant update (channel, updated_at) on notification_prefs to ft_person;
+grant delete on notification_prefs to ft_person;
+create policy person_notification_prefs on notification_prefs for all to ft_person using (user_id = ft_person_id()) with check (user_id = ft_person_id());`,
+  },
 ];
