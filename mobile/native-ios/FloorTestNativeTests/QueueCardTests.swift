@@ -112,6 +112,23 @@ final class QueueCardTests: XCTestCase {
         XCTAssertNil(deck.pending) // nothing decided, nothing to send
     }
 
+    func testEndedCardGoesToTheBottomUndecidedAndTheNextBecomesTheCard() {
+        var deck = QueueDeck([track(1), track(2), track(3)])
+        XCTAssertTrue(deck.moveEndedToBottom(1))
+        XCTAssertEqual(deck.tracks.map(\.id), [2, 3, 1])
+        XCTAssertNil(deck.pending) // no Keep, no Not for me, nothing to send or undo
+        XCTAssertFalse(deck.laterIDs.contains(1)) // not marked Later either
+    }
+
+    func testEndedTrackStaysWhenItIsTheOnlyOneOrNotTheCard() {
+        var single = QueueDeck([track(1)])
+        XCTAssertFalse(single.moveEndedToBottom(1))
+        XCTAssertEqual(single.tracks.map(\.id), [1])
+        var deck = QueueDeck([track(1), track(2)])
+        XCTAssertFalse(deck.moveEndedToBottom(2)) // an old track ending never moves the card
+        XCTAssertEqual(deck.tracks.map(\.id), [1, 2])
+    }
+
     func testTappedLaterTrackLosesItsMark() {
         var deck = QueueDeck([track(1), track(2), track(3)])
         _ = deck.putOff()

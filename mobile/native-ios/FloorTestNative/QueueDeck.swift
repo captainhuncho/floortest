@@ -173,6 +173,15 @@ struct QueueDeck: Equatable {
         laterIDs.remove(id)
     }
 
+    /// The card's track played to the end with no decision (owner, 9 Dec: "continue and skip the other song if no
+    /// decision was made", pick "End of the queue"): it goes to the bottom of Up next, still undecided and unmarked,
+    /// and the next track becomes the card. Nothing is held for Undo and nothing is sent. False when there is no next.
+    mutating func moveEndedToBottom(_ id: Int) -> Bool {
+        guard tracks.count > 1, tracks.first?.id == id else { return false }
+        tracks.append(tracks.removeFirst())
+        return true
+    }
+
     /// A fresh list from the server, without the track whose decision is still held. Later tracks stay at the end.
     mutating func replace(with fresh: [FloorTrack]) {
         let held = pending.flatMap { $0.needsSending ? $0.track.id : nil }

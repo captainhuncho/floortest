@@ -29,6 +29,9 @@ final class PlayerStore: ObservableObject {
     var listenReporter: ((Int, String) async -> Void)?
     /// Loads a track's artwork (an API path) with the signed-in token, for the lock screen.
     var artLoader: ((String, ArtSize) async -> Data?)?
+    /// A Queue card's track played to the end: the Queue moves it down and plays the next card (owner, 9 Dec).
+    /// Runs from here, not from a view, so it also carries on with the screen locked or on another tab.
+    var queueTrackEnded: ((Int) async -> Void)?
     /// The loaded track's art, loaded once for the lock screen and shared with the mini and full players.
     @Published private(set) var artImage: UIImage?
 
@@ -322,7 +325,8 @@ final class PlayerStore: ObservableObject {
         listenTask = nil
         setStatus(.ended)
         guard let source else { return }
-        if case .next(let index) = PlayerRules.afterEnd(source) { await load(index: index, at: 0) }
+        if case .next(let index) = PlayerRules.afterEnd(source) { await load(index: index, at: 0); return }
+        if source.origin == .queue, let trackID { await queueTrackEnded?(trackID) }
     }
 
     // MARK: Listens (received tracks only)
