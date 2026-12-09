@@ -547,17 +547,32 @@ actor APIClient {
         return listed.message
     }
 
-    /// The Notifications list (GET /api/v1/notifications, board #324): the website bell's list for this person. A 429
-    /// carries the server's own words, which the screen shows without trying again by itself.
-    func notices(token: String) async throws -> NoticesPage {
-        try await send("/api/v1/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    /// The Notifications list (GET /api/v1/notifications, board #324): the website bell's list for this person, a page
+    /// at a time. `before` is the previous page's `next`; nil asks for the newest page. A 429 carries the server's own
+    /// words, which the screen shows without trying again by itself.
+    func notices(before: String? = nil, token: String) async throws -> NoticesPage {
+        var path = "/api/v1/notifications?limit=50"
+        if let before, let cursor = before.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".-_"))) {
+            path += "&before=\(cursor)"
+        }
+        return try await send(path, method: "GET", body: Optional<String>.none, token: token, timeout: 15)
     }
 
-    /// Marks the list seen (the badge goes to 0), or with `clear` also empties it; live alerts stay while they're true.
-    func markNotices(clear: Bool, token: String) async throws {
-        struct Mark: Encodable { let clear: Bool }
+    /// Marks the list seen, so the badge goes to 0. Notifications never clear (owner, 8 Dec).
+    func markNotices(token: String) async throws {
         struct OK: Decodable { let ok: Bool }
-        let _: OK = try await send("/api/v1/notifications", method: "POST", body: Mark(clear: clear), token: token, timeout: 15)
+        let _: OK = try await send("/api/v1/notifications", method: "POST", body: [String: String](), token: token, timeout: 15)
+    }
+
+    /// The Notify me page's choices (GET /api/v1/settings/notifications).
+    func notifySettings(token: String) async throws -> NotifySettings {
+        try await send("/api/v1/settings/notifications", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Saves one change (POST /api/v1/settings/notifications, partial) and answers with every choice as saved. A bad
+    /// value is a 400 with the server's words; about 30 saves an hour are allowed, so the page saves per change.
+    func saveNotifySettings(_ change: NotifyChange, token: String) async throws -> NotifySettings {
+        try await send("/api/v1/settings/notifications", method: "POST", body: change, token: token, timeout: 15)
     }
 
     private func send<Response: Decodable, Body: Encodable>(
@@ -1918,6 +1933,8 @@ struct AppNotice: Decodable, Identifiable, Hashable, Sendable {
 struct NoticesPage: Decodable, Sendable {
     let unread: Int
     let items: [AppNotice]
+    /// The cursor for the next, older page; nil on the last page.
+    var next: String? = nil
 }
 
 /// Where a notice opens in the app. The Queue opens at its top card (it can't yet jump to one track); a link the app
