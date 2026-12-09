@@ -3,8 +3,9 @@ import { activeCollection, capacity, isClosed, isPaused } from "./desk";
 import { now, q, type User } from "./db";
 import { linkNoticesFor, sharedLinksFor, sharingOn } from "./share-links";
 import { canApprove, teamsOn } from "./account-members";
-import { cursorText, isOlder, olderSql, type BellCursor } from "./bell-cursor";
+import { cursorText, isOlder, olderSql, parseCursor, type BellCursor } from "./bell-cursor";
 import { musicLinkPlaysFor } from "./music-links";
+import { choicesFor, type NoticeKind } from "./notification-prefs";
 
 export type Notice = { id: string; title: string; detail: string; href: string; at: number; unread: boolean; tone: "info" | "alert" };
 
@@ -58,9 +59,13 @@ const shortDate = (ts: number, tz: string) => new Date(ts).toLocaleDateString("e
 /** Rows per page of the bell's history, and the most a caller may ask for. */
 export const BELL_PAGE = 50;
 export const BELL_PAGE_MAX = 100;
+/** How many further pages the bell reads when the kinds a person turned off empty a whole page. */
+const BELL_FILL_PAGES = 5;
 
 /** One row of history before it's shown: its place in the bell's order (bell-cursor.ts), and the row or the event. */
-type Entry = { at: number; ns: string; id: number; notice?: Notice; event?: BellEvent };
+type Entry = { at: number; ns: string; id: number; kind: NoticeKind; notice?: Notice; event?: BellEvent };
+/** Which choice in notification_prefs a share-link event falls under. */
+const LINK_KIND: Record<string, NoticeKind> = { verified: "opens", listened: "plays", downloaded: "downloads", requests_paused: "security", probed: "security" };
 const byBellOrder = (a: Entry, b: Entry) => b.at - a.at || (a.ns < b.ns ? 1 : a.ns > b.ns ? -1 : 0) || b.id - a.id;
 
 /**
@@ -70,7 +75,7 @@ const byBellOrder = (a: Entry, b: Entry) => b.at - a.at || (a.ns < b.ns ? 1 : a.
  * newest `limit` of all of them make the page, and an extra row means there is a next one. History lasts as long as
  * its records are kept (share links: LINK_KEEP_DAYS).
  */
-export async function notificationsFor(user: User, page: { before?: BellCursor | null; limit?: number } = {}) {
+export async function notificationsFor(user: User, page: { before?: BellCursor | null; limit?: number; fill?: boolean } = {}) {
   const row = await bellState(user);
   const seen = row?.s ?? 0;
   const cursor = page.before ?? null;
@@ -108,6 +113,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
   const entries: Entry[] = news.map((n) => ({
     at: Number(n.created_at),
     ns: "a",
+    kind: "announcements",
     id: Number(n.id),
     notice: { id: `a${n.id}`, title: n.title, detail: n.body, href: n.href || "/dashboard/review", at: n.created_at, unread: n.created_at > seen, tone: "info" as const },
   }));
@@ -115,6 +121,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
     entries.push({
       at: Number(m.created_at),
       ns: "m",
+      kind: "collection_alerts",
       id: Number(m.id),
       notice: {
         id: `m${m.id}`,
@@ -139,6 +146,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
     entries.push({
       at: Number(r.created_at),
       ns: "r",
+      kind: "requests",
       id: Number(r.id),
       notice: {
         id: `r${r.id}`,
@@ -164,6 +172,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
     entries.push({
       at: Number(e.created_at),
       ns: "l",
+      kind: LINK_KIND[e.kind] ?? "security",
       id: Number(e.id),
       notice: {
         id: `l${e.id}`,
@@ -183,6 +192,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
       entries.push({
         at: Number(p.at),
         ns: "p",
+        kind: "plays",
         id: Number(p.id),
         notice: {
           id: `p${p.id}`,
@@ -200,18 +210,29 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
       entries.push({
         at: Number(l.added_at),
         ns: "s",
+        kind: "shared",
         id: Number(l.id),
         notice: { id: `s${l.id}`, title: `${l.owner_name} shared ${l.collection_name} with you`, detail: "Private: listen while signed in", href: l.href, at: l.added_at, unread: l.added_at > seen, tone: "info" },
       });
-  for (const e of events) entries.push({ at: Number(e.created_at), ns: "e", id: Number(e.id), event: e });
+  for (const e of events) entries.push({ at: Number(e.created_at), ns: "e", id: Number(e.id), kind: e.type === "expired" ? "deletions" : "submissions", event: e });
 
   entries.sort(byBellOrder);
   const kept = entries.slice(0, limit);
   const last = kept.at(-1);
-  const next = entries.length > limit && last ? cursorText(last) : null;
+  let next = entries.length > limit && last ? cursorText(last) : null;
+  // Kinds this person turned off are left out after the page is cut, so paging stays exact (a page may be shorter).
+  const choices = await choicesFor(user.actor_id ?? user.id);
+  const shown = kept.filter((x) => choices[x.kind] !== "off");
   // Tracks that came in one send still make one row, within the page.
-  const history = [...kept.flatMap((x) => (x.notice ? [x.notice] : [])), ...bellRows(kept.flatMap((x) => (x.event ? [x.event] : [])), seen)];
+  let history = [...shown.flatMap((x) => (x.notice ? [x.notice] : [])), ...bellRows(shown.flatMap((x) => (x.event ? [x.event] : [])), seen)];
   history.sort((a, b) => b.at - a.at);
+  // A page that "off" emptied would look like the end of the history: read on, a few pages at most, so a bell that
+  // shows only the first page (the website's) still finds older rows. Each page keeps its own exact cursor.
+  for (let hop = 0; page.fill !== false && !history.length && next && hop < BELL_FILL_PAGES; hop++) {
+    const more = await notificationsFor(user, { before: parseCursor(next), limit, fill: false });
+    history = more.items;
+    next = more.next;
+  }
   if (!first) return { items: history, unread: history.filter((n) => n.unread).length, next };
 
   // Live alerts: shown while true.
@@ -230,7 +251,9 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
     });
   if ((await capacity(user)).full)
     alerts.push({ id: "full", title: "Your desk is full", detail: "Your link has stopped taking uploads.", href: "/dashboard/plans", at: t, unread: true, tone: "alert" });
-  if (c && isClosed(c))
+  if (choices.collection_alerts === "off") {
+    // Turned off: no closing or closed alerts for the active collection.
+  } else if (c && isClosed(c))
     alerts.push({ id: "closed", title: `“${c.name}” is closed`, detail: "Your link isn't taking uploads. Pick an open collection.", href: "/dashboard/collections", at: c.closes_at!, unread: c.closes_at! > seen, tone: "alert" });
   else if (c?.closes_at && c.closes_at - t < 3 * DAY)
     alerts.push({ id: "closing", title: `“${c.name}” closes soon`, detail: `Closes ${shortDate(c.closes_at, user.tz)}`, href: "/dashboard/collections", at: t, unread: t - DAY > seen, tone: "alert" });

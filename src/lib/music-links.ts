@@ -408,7 +408,6 @@ export async function openLink(req: Request, ip: string) {
   });
 }
 
-/** POST {secret, n}: counts a play (up to the daily pause) and hands out addresses for track n. */
 /** The link and track a recipient's POST {secret, n} names, after the same checks for every listen step; else the answer. */
 async function listenTarget(req: Request, ip: string): Promise<{ link: LinkRow; track: LiveTrack; ipk: string; play: unknown } | Response> {
   if (await closed()) return notAvailable();
@@ -482,14 +481,18 @@ export async function heardLink(req: Request, ip: string, viewer: number[] = [])
   if (viewer.includes(Number(link.user_id))) return answer({ ok: true });
   const t = now();
   const day = utcDay(t);
-  const counted = await q.get(
-    `UPDATE music_links SET plays = plays + 1,
-       plays_today = CASE WHEN plays_day = ? THEN plays_today + 1 ELSE 1 END, plays_day = ?
-     WHERE id = ? AND (plays_day IS DISTINCT FROM ? OR plays_today < ?) RETURNING id`,
-    day, day, link.id, day, DAILY_PLAYS,
-  );
+  // The count and its log row in one transaction: never a count without its bell row, or the other way round.
+  const counted = await q.tx(async (db) => {
+    const row = await db.get(
+      `UPDATE music_links SET plays = plays + 1,
+         plays_today = CASE WHEN plays_day = ? THEN plays_today + 1 ELSE 1 END, plays_day = ?
+       WHERE id = ? AND (plays_day IS DISTINCT FROM ? OR plays_today < ?) RETURNING id`,
+      day, day, link.id, day, DAILY_PLAYS,
+    );
+    if (row) await db.run("INSERT INTO music_link_plays (link_id, track_id, ip_hash, at) VALUES (?,?,?,?)", link.id, track.id, ipk, t);
+    return !!row;
+  });
   if (!counted) return pausedAnswer();
-  await q.run("INSERT INTO music_link_plays (link_id, track_id, ip_hash, at) VALUES (?,?,?,?)", link.id, track.id, ipk, t);
   return answer({ ok: true });
 }
 

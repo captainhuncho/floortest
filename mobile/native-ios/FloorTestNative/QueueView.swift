@@ -83,7 +83,11 @@ struct QueueView: View {
         .task(id: deck.upNext.prefix(Self.rowArtLimit).map(\.id) + [callouts.count]) { await loadRowArt() }
         .onDisappear { flush() }
         .onChange(of: scenePhase) { phase in if phase != .active { flush() } }
-        .onAppear { onTopCard(deck.current?.id); takeDecisionRequest() }
+        .onAppear {
+            onTopCard(deck.current?.id)
+            takeDecisionRequest()
+            player.queueTrackEnded = { id in await playNextAfterEnd(id) }
+        }
         .onChange(of: deck.current?.id) { onTopCard($0) }
         .onChange(of: decisionRequest.wrappedValue) { _ in takeDecisionRequest() }
         .onChange(of: loaded) { _ in takeDecisionRequest() }
@@ -242,6 +246,16 @@ struct QueueView: View {
             deck.playFirst(track.id)
         }
         Task { await play(track) }
+    }
+
+    /// The card's track ended undecided: it goes to the bottom of Up next and the next card plays at once (owner, 9 Dec).
+    private func playNextAfterEnd(_ id: Int) async {
+        var moved = false
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.85)) {
+            moved = deck.moveEndedToBottom(id)
+        }
+        guard moved, let next = deck.current else { return }
+        await play(next)
     }
 
     // MARK: Floating buttons

@@ -42,7 +42,7 @@ struct NewCalloutSheet: View {
                             if new.count > NewCollectionName.maxLength { draft.name = String(new.prefix(NewCollectionName.maxLength)) }
                         }
                         .accessibilityLabel("Callout name")
-                    Toggle("Send new tracks here now", isOn: $draft.receiving)
+                    Toggle("Send new tracks here now", isOn: $draft.receiving).toggleStyle(FTSwitchStyle())
                 }
 
                 Section {
@@ -84,7 +84,7 @@ struct NewCalloutSheet: View {
 
                 if abilities.canShare {
                     Section {
-                        Toggle("Let me share tracks privately", isOn: $draft.sharePrivately)
+                        Toggle("Let me share tracks privately", isOn: $draft.sharePrivately).toggleStyle(FTSwitchStyle())
                     }
                 }
 
