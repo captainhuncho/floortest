@@ -559,7 +559,7 @@ struct DownloadCrateSheet: View {
                     Text("The original files in a new folder, saved where you choose in Files. Senders are told their original was downloaded.")
                 }
                 Section {
-                    Toggle("Add an M3U8 playlist", isOn: $playlist).tint(Color.cueLimeText)
+                    Toggle("Add an M3U8 playlist", isOn: $playlist).toggleStyle(FTSwitchStyle())
                 } footer: { Text("Most DJ apps open it, with the tracks in the crate's order.") }
             }
             .scrollContentBackground(.hidden)
