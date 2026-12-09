@@ -8,6 +8,8 @@ struct SettingsView: View {
     @EnvironmentObject var player: PlayerStore
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Picture width (56, scaled) plus its 14 pt gap, so "Edit profile" starts under the name.
+    @ScaledMetric private var editIndent: CGFloat = 70
     @State private var askingToSignOut = false
     @State private var profile: SettingsProfile?
     @State private var loadFailed = false
@@ -50,8 +52,16 @@ struct SettingsView: View {
             Section {
                 profileCard
                 if profile != nil {
+                    // Lines up under the name and reads like the other rows (owner, 9 Dec: it looked misplaced).
                     Button { editingProfile = true } label: {
-                        Text("Edit profile").font(.body.weight(.semibold)).foregroundStyle(Color.bone).frame(minHeight: 44)
+                        HStack {
+                            Text("Edit profile").font(.body).foregroundStyle(Color.bone)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.mute).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .padding(.leading, typeSize.isAccessibilitySize ? 0 : editIndent)
                     }
                     .listRowBackground(Color.boothCard)
                 }
@@ -227,7 +237,7 @@ struct SettingsView: View {
                         if profile.verified {
                             // A plain row, not Label: inside a List, Label spaces its icon like a row icon.
                             HStack(spacing: 4) {
-                                Image(systemName: "checkmark.seal").accessibilityHidden(true)
+                                CuePointMark(size: 16).accessibilityHidden(true)
                                 Text("Verified")
                             }
                             .font(.footnote).foregroundStyle(Color.mute)
@@ -257,8 +267,8 @@ struct SettingsView: View {
                 .accessibilityLabel("Loading your profile")
             }
         }
-        .padding(.vertical, 10)
-        .frame(minHeight: 76)
+        .padding(.top, 10)
+        .frame(minHeight: 66)
         // The card and Edit profile read as one block: no divider between them.
         .listRowSeparator(.hidden, edges: .bottom)
         .listRowBackground(Color.boothCard)
