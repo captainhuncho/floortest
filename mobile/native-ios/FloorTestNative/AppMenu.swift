@@ -35,12 +35,13 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
 
 /// What Settings lists, in order. Sign out comes last, in its own Account section.
 enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
-    case contacts, activity, howItWorks, signOut
+    case notifications, contacts, activity, howItWorks, signOut
 
     var id: Self { self }
 
     var title: String {
         switch self {
+        case .notifications: "Notifications"
         case .contacts: "Contacts"
         case .activity: "Activity"
         case .howItWorks: "How it works"
@@ -50,6 +51,7 @@ enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
 
     var icon: String {
         switch self {
+        case .notifications: "bell"
         case .contacts: "person.2"
         case .activity: "waveform.path.ecg"
         case .howItWorks: "questionmark.circle"
@@ -57,8 +59,9 @@ enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Screens the app doesn't have yet open a plain "not in the app yet" page, never a dead button.
-    var hasNativeScreen: Bool { self == .signOut }
+    /// Screens the app doesn't have yet open a plain "not in the app yet" page, never a dead button. Notifications
+    /// opens Notify me, the same page as ··· on the bell (owner, 9 Dec: one page, two ways in).
+    var hasNativeScreen: Bool { self == .signOut || self == .notifications }
 
     /// Sign out asks first (owner, 29 Nov: "Are you sure?"), in the website's words, so a stray tap never ends the
     /// session. Nothing else in Settings needs a question.
