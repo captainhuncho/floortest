@@ -106,13 +106,13 @@ enum NotifyCatalog {
             Kind(key: "submissions", title: "New tracks", detail: "When someone sends you a track"),
             Kind(key: "plays", title: "Plays", detail: "When your tracks are played through a link"),
             Kind(key: "downloads", title: "Downloads", detail: "When your tracks are downloaded"),
-            Kind(key: "deletions", title: "Tracks removed", detail: "When a track you received is removed by the keep-time clean-up"),
+            Kind(key: "deletions", title: "Tracks removed", detail: "When a track's keep time runs out"),
         ]),
         Group(title: "Collections and sharing", kinds: [
-            Kind(key: "opens", title: "Collection opened", detail: "When someone you shared with confirms their email and opens it"),
-            Kind(key: "requests", title: "Requests to listen", detail: "When someone asks to hear a collection through its link and waits for your approval"),
+            Kind(key: "opens", title: "Collection opened", detail: "When someone opens a collection you shared"),
+            Kind(key: "requests", title: "Requests to listen", detail: "When someone asks to hear a collection"),
             Kind(key: "shared", title: "Shared with you", detail: "When someone shares a collection with you"),
-            Kind(key: "collection_alerts", title: "Link moved", detail: "When a link points elsewhere because its collection is closing or closed"),
+            Kind(key: "collection_alerts", title: "Link moved", detail: "When a closing collection's link moves"),
         ]),
         Group(title: "FloorTest", kinds: [
             Kind(key: "announcements", title: "News from FloorTest", detail: "Product news in the app"),
