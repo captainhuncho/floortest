@@ -853,21 +853,48 @@ test("held, then the project is deleted before the batch finishes it: the batch 
 
 test("two completes of the same upload at once: one saves it, the other is told it's being saved, and a retry names the same track", async () => {
   const { q } = await import("../src/lib/db");
-  const a = await desk();
-  const tok = await signedIn(a);
-  const ep = await project(a, "Twice");
-  const file = wav();
-  const s = await (await start(tok, String(ep), { fileName: "twice.wav", size: file.length })).json();
-  await put(s.uploadId, file);
-  const [r1, r2] = await Promise.all([complete(tok, String(ep), { uploadId: s.uploadId }), complete(tok, String(ep), { uploadId: s.uploadId })]);
-  const [j1, j2] = await Promise.all([r1.json(), r2.json()]);
   const { BEING_SAVED } = await import("../src/lib/intake");
-  const answers = [[r1.status, j1], [r2.status, j2]] as const;
-  const saved = answers.find(([st]) => st === 200);
-  const busy = answers.find(([st]) => st === 409);
-  assert.ok(saved && busy, `one 200 and one 409, got ${r1.status} and ${r2.status}`);
-  assert.deepEqual(busy[1], { error: BEING_SAVED });
-  assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", a), 1, "never two tracks");
-  const retry = await (await complete(tok, String(ep), { uploadId: s.uploadId })).json();
-  assert.equal(retry.track.id, saved[1].track.id, "the busy one's retry gets the same track");
+  // The overlap is forced, not hoped for: the scanner holds the first complete's scan until the second has answered.
+  let scanAsked!: () => void;
+  const scanning = new Promise<void>((r) => (scanAsked = r));
+  let release!: () => void;
+  const released = new Promise<void>((r) => (release = r));
+  const server = http.createServer((r, res) => {
+    const send = () => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(r.url === "/status" ? { worker: true, container: "healthy" } : { clean: true }));
+    if (r.url === "/status") return send();
+    scanAsked();
+    void released.then(send);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  process.env.SCAN_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.SCAN_SECRET = "s".repeat(40);
+  try {
+    const a = await desk();
+    const tok = await signedIn(a);
+    const ep = await project(a, "Twice");
+    const file = wav();
+    const s = await (await start(tok, String(ep), { fileName: "twice.wav", size: file.length })).json();
+    await put(s.uploadId, file);
+
+    const first = complete(tok, String(ep), { uploadId: s.uploadId });
+    await scanning; // the first has claimed the upload and is inside its scan
+    const second = await complete(tok, String(ep), { uploadId: s.uploadId });
+    assert.equal(second.status, 409);
+    assert.deepEqual(await second.json(), { error: BEING_SAVED });
+
+    release();
+    const r1 = await first;
+    assert.equal(r1.status, 200);
+    const saved = await r1.json();
+    assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", a), 1, "never two tracks");
+    const retry = await complete(tok, String(ep), { uploadId: s.uploadId });
+    assert.equal(retry.status, 200);
+    assert.equal((await retry.json()).track.id, saved.track.id, "the busy one's retry gets the same track");
+  } finally {
+    release();
+    delete process.env.SCAN_URL;
+    delete process.env.SCAN_SECRET;
+    server.close();
+    server.closeAllConnections();
+  }
 });
