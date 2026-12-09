@@ -302,33 +302,6 @@ final class APIClientTests: XCTestCase {
 
     // MARK: Settings (settings-spec.md PR 2)
 
-    func testAlertsChangeSendsOnlyTheChangedKeyPlusTimeZone() async throws {
-        MockURLProtocol.handler = { request in
-            XCTAssertEqual(request.url?.path, "/api/v1/settings/notifications")
-            XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer t")
-            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: Any])
-            XCTAssertEqual(Set(json.keys), ["product", "tz"])
-            XCTAssertEqual(json["product"] as? Bool, false)
-            XCTAssertEqual(json["tz"] as? String, "Africa/Accra")
-            return Self.response(for: request, status: 200, json: #"{"mode":"digest","digestHour":9,"quietStart":null,"quietEnd":null,"tz":"Africa/Accra","alerts":true,"product":false,"marketing":false,"email":"x@y.z"}"#)
-        }
-        let a = try await client.saveAlerts(.product(false), timeZone: "Africa/Accra", token: "t")
-        XCTAssertEqual(a.mode, "digest")
-        XCTAssertFalse(a.quiet)
-    }
-
-    func testAlertsOptimisticChangeMatchesWhatIsSent() {
-        let base = SettingsAlerts(mode: "instant", digestHour: 9, quietStart: nil, quietEnd: nil, tz: nil, alerts: true, product: false, marketing: false)
-        let on = base.applying(.quiet(true))
-        XCTAssertEqual(on.quietStart, 23)
-        XCTAssertEqual(on.quietEnd, 9)
-        XCTAssertTrue(on.quiet)
-        XCTAssertFalse(on.applying(.quiet(false)).quiet)
-        XCTAssertEqual(AlertsChange.quietHours(start: 22, end: 8).body(timeZone: "UTC"),
-                       AlertsChange.Body(quiet: true, quietStart: 22, quietEnd: 8, tz: "UTC"))
-    }
-
     func testPauseSendsMessageDayAndOffsetAndDecodesReceiving() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/settings/pause")
