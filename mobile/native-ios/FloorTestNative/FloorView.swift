@@ -484,7 +484,7 @@ struct YourLink: View {
         Toggle(isOn: Binding(get: { !link.paused }, set: { onSwitch($0) })) {
             Text(LinkSwitch.label(open: !link.paused)).font(.body.weight(.semibold)).foregroundStyle(Color.bone)
         }
-        .tint(Color.bannerFill) // dimmer white by night, so the white knob shows; black by day (owner, 4 Dec)
+        .toggleStyle(FTSwitchStyle()) // on and off clearly apart, day and night (owner, 8 Dec; #319)
         .frame(minHeight: 44)
         .disabled(note?.pending == true)
         // One status line, always there, so Share link and Copy link never jump (owner, 5 Dec).

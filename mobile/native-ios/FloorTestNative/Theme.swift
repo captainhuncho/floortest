@@ -36,6 +36,12 @@ extension Color {
     static let cueLimeText = token(night: 0xD5FF48, day: 0x4A6400)
     /// Destructive actions and errors only.
     static let danger = token(night: 0xFF6B5A, day: 0xC4321F)
+    /// On/off switches (owner, 8 Dec: on and off must look clearly different, day and night; still no green fill).
+    /// On: the banner's fill with a contrasting knob. Off: a grey track with an edge and a dimmed knob.
+    static let switchOnKnob = token(night: 0x101010, day: 0xFFFFFF)
+    static let switchOffTrack = token(night: 0x3A3A3A, day: 0xE3E3E3)
+    static let switchOffEdge = token(night: 0x4A4A4A, day: 0xCFCFCF)
+    static let switchOffKnob = token(night: 0x8A8A8A, day: 0xFFFFFF)
 }
 
 // Floor and Queue tokens (floor-queue-spec.md, decisions 3 and 4, 29 Nov).
@@ -151,6 +157,44 @@ struct Logo: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("FloorTest")
+    }
+}
+
+/// The app's on/off switch: on and off read apart at a glance in both themes (owner, 8 Dec; board #319). The stock
+/// switch puts a white knob on a near-white track by night, so "on" and "off" looked alike. The whole row is one target.
+struct FTSwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 12) {
+                configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                track(on: configuration.isOn)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.5)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9), value: configuration.isOn)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+
+    private func track(on: Bool) -> some View {
+        Capsule()
+            .fill(on ? Color.bannerFill : Color.switchOffTrack)
+            .overlay(Capsule().stroke(on ? Color.clear : Color.switchOffEdge, lineWidth: 1))
+            .frame(width: 51, height: 31)
+            .overlay(alignment: on ? .trailing : .leading) {
+                Circle()
+                    .fill(on ? Color.switchOnKnob : Color.switchOffKnob)
+                    .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
+                    .frame(width: 27, height: 27)
+                    .padding(2)
+            }
     }
 }
 
