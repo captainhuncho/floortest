@@ -7,20 +7,22 @@ final class NoticeBadge: ObservableObject {
     @Published var unread = 0
 }
 
-/// Notifications (board #324, owner 8 Dec: "App list now"): the website bell's list for this person, newest first with
-/// live alerts on top. Opening it marks everything seen. Clear empties the list (it asks first; live alerts stay). A
-/// row opens where it points: the Queue, a callout, Collections or the Floor.
+/// Notifications (board #324, owner 8 Dec): the website bell's list for this person, kept for good and grouped by
+/// time (Today, This week, This month, then months and years), live alerts on top. Older pages load as you scroll.
+/// Opening it marks everything seen. There is no Clear: the ··· button opens Notify me, where you choose how each
+/// kind reaches you. A row opens where it points: the Queue, a callout, Collections or the Floor.
 struct NotificationsView: View {
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var badge: NoticeBadge
     @Environment(\.switchTab) private var switchTab
     @Environment(\.openCollection) private var openCollection
     @Environment(\.dismiss) private var dismiss
-    @State private var page: NoticesPage?
+    @State private var items: [AppNotice]?
+    @State private var next: String?
+    @State private var unread = 0
     @State private var problem: String?
-    @State private var actionProblem: String?
-    @State private var askClear = false
-    @State private var clearing = false
+    @State private var loadingMore = false
+    @State private var moreProblem: String?
 
     var body: some View {
         List { content }
@@ -31,17 +33,13 @@ struct NotificationsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.boothBlack, for: .navigationBar)
             .toolbar {
-                if page?.items.isEmpty == false {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Clear") { actionProblem = nil; askClear = true }.disabled(clearing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { NotifyMeView() } label: {
+                        Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
                     }
+                    .accessibilityLabel("Notify me")
+                    .accessibilityHint("Choose how each kind of notification reaches you")
                 }
-            }
-            .ftDialog(isPresented: $askClear) {
-                FTDialogCard(title: "Clear notifications?", message: "Live alerts stay until they're sorted.",
-                             primaryTitle: "Clear", destructive: true, busy: clearing, problem: actionProblem,
-                             onPrimary: { Task { await clear() } },
-                             onCancel: { withoutSlide { askClear = false } }) { EmptyView() }
             }
             .refreshable { await load() }
             .task {
@@ -51,27 +49,25 @@ struct NotificationsView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let page {
-            if page.items.isEmpty {
+        if let items {
+            if items.isEmpty {
                 Text("Nothing here yet. New tracks and changes to your callouts show up here.")
                     .foregroundStyle(Color.mute)
                     .padding(.vertical, 24)
                     .plainRow()
             } else {
-                ForEach(page.items) { notice in
-                    let link = NoticeLink.destination(notice.href)
-                    Group {
-                        if link == .none {
-                            NoticeRow(notice: notice)
-                        } else {
-                            Button { open(link) } label: { NoticeRow(notice: notice) }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("Opens it")
-                        }
+                ForEach(NoticeSections.group(items, now: .now, calendar: .current)) { section in
+                    Section {
+                        ForEach(section.items) { notice in row(notice) }
+                    } header: {
+                        Text(section.title)
+                            .font(.footnote.weight(.semibold))
+                            .textCase(.uppercase)
+                            .foregroundStyle(Color.mute)
+                            .accessibilityAddTraits(.isHeader)
                     }
-                    .listRowBackground(Color.boothBlack)
-                    .listRowSeparatorTint(Color.boothLine)
                 }
+                if next != nil { moreRow }
             }
         } else if let problem {
             VStack(alignment: .leading, spacing: 12) {
@@ -86,17 +82,69 @@ struct NotificationsView: View {
         }
     }
 
+    private func row(_ notice: AppNotice) -> some View {
+        let link = NoticeLink.destination(notice.href)
+        return Group {
+            if link == .none {
+                NoticeRow(notice: notice)
+            } else {
+                Button { open(link) } label: { NoticeRow(notice: notice) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens it")
+            }
+        }
+        .listRowBackground(Color.boothBlack)
+        .listRowSeparatorTint(Color.boothLine)
+    }
+
+    /// The end of the loaded list: older notices load when it comes into view, or on Try again after a failure.
+    @ViewBuilder private var moreRow: some View {
+        Group {
+            if let moreProblem {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(moreProblem).foregroundStyle(Color.mute)
+                    Button("Try again") { Task { await loadMore() } }
+                        .buttonStyle(FloorButtonStyle(prominent: false))
+                }
+                .padding(.vertical, 12)
+            } else {
+                NoticeSkeleton().onAppear { Task { await loadMore() } }
+            }
+        }
+        .plainRow()
+    }
+
     private func load() async {
         do {
             let fresh = try await session.access { try await APIClient.shared.notices(token: $0) }
-            page = fresh
+            items = fresh.items
+            next = fresh.next
+            unread = fresh.unread
             problem = nil
+            moreProblem = nil
             badge.unread = fresh.unread
         } catch {
             // A list already showing stays; only an empty screen says what went wrong. A 429 says so in its own words.
-            guard page == nil else { return }
+            guard items == nil else { return }
             if case FloorTestError.message(let words) = error { problem = words } else {
                 problem = "Notifications couldn't load. Check your connection and try again."
+            }
+        }
+    }
+
+    private func loadMore() async {
+        guard let cursor = next, !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            let page = try await session.access { try await APIClient.shared.notices(before: cursor, token: $0) }
+            let seen = Set(items?.map(\.id) ?? [])
+            items = (items ?? []) + page.items.filter { !seen.contains($0.id) }
+            next = page.next
+            moreProblem = nil
+        } catch {
+            if case FloorTestError.message(let words) = error { moreProblem = words } else {
+                moreProblem = "Older notifications couldn't load."
             }
         }
     }
@@ -104,24 +152,9 @@ struct NotificationsView: View {
     /// Opening the screen marks the list seen, so the bell's count goes to 0. The rows keep their marks until the
     /// next read.
     private func markSeen() async {
-        guard (page?.unread ?? 0) > 0 else { return }
-        if (try? await session.access { try await APIClient.shared.markNotices(clear: false, token: $0) }) != nil {
+        guard unread > 0 else { return }
+        if (try? await session.access { try await APIClient.shared.markNotices(token: $0) }) != nil {
             badge.unread = 0
-        }
-    }
-
-    private func clear() async {
-        clearing = true
-        defer { clearing = false }
-        do {
-            try await session.access { try await APIClient.shared.markNotices(clear: true, token: $0) }
-            withoutSlide { askClear = false }
-            badge.unread = 0
-            await load()
-        } catch {
-            if case FloorTestError.message(let words) = error { actionProblem = words } else {
-                actionProblem = "That didn't clear. Check your connection and try again."
-            }
         }
     }
 
