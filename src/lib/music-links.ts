@@ -357,7 +357,7 @@ export function readAddress(purpose: Purpose, token: string, t = now()) {
     d.setAuthTag(raw.subarray(raw.length - 16));
     const [p, linkId, trackId, exp] = Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]).toString("utf8").split(".");
     if (p !== purpose || !(Number(exp) > t)) return null;
-    return { linkId: Number(linkId), trackId: Number(trackId) };
+    return { linkId: Number(linkId), trackId: Number(trackId), exp: Number(exp) };
   } catch {
     return null;
   }
@@ -471,9 +471,12 @@ export async function heardLink(req: Request, ip: string, viewer: number[] = [])
   if (target instanceof Response) return target;
   const { link, track, ipk } = target;
   if (!(await allow("listen_heard", ipk, ...LIMITS.heard))) return tooMany();
-  // Bound to the start /play just issued: a missing, forged, run-out or other track's id counts nothing, and each id
-  // counts once (its one slot lasts as long as the id). Same answer either way.
+  // Bound to the start /play just issued: a missing, forged, run-out or other track's id counts nothing, nor one sent
+  // sooner than HEARD_SECONDS after /play issued it (two quick calls can't make a play), and each id counts once (its
+  // one slot lasts as long as the id). Same answer every time.
   const play = playFor(link, track, target.play);
+  const issued = play ? readAddress("p", play)!.exp - PLAY_ID_MS : 0;
+  if (play && now() < issued + HEARD_SECONDS * 1000) return answer({ ok: true });
   if (!play || !(await allow("listen_heard_play", hashToken(play), 1, PLAY_ID_MS))) return answer({ ok: true });
   // The maker's own listening never counts (owner, 8 Dec): no play, no log row, no bell. Same answer, nothing stored.
   if (viewer.includes(Number(link.user_id))) return answer({ ok: true });

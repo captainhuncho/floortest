@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { testDataDir } from "./test-db";
@@ -90,13 +90,20 @@ const play = async (secret: string, n: number, ip?: string, playId?: string) =>
   (await routes()).play.POST(post("/api/listen/play", playId === undefined ? { secret, n } : { secret, n, play: playId }, ip));
 // Heard runs in a request: it checks who is signed in (website cookie or app token), so the maker is never counted.
 // Without a play id given, it starts the track first (/play) and reports that start, as the page does.
-const heard = async (secret: string, n: number, ip?: string, as: { jar?: Map<string, string>; bearer?: string; play?: string | null } = {}) => {
+// The report is sent as the page sends it, 10 s of listening after the start (the clock moves on 11 s for it), unless
+// early is set.
+const heard = async (secret: string, n: number, ip?: string, as: { jar?: Map<string, string>; bearer?: string; play?: string | null; early?: boolean } = {}) => {
   const r = await routes();
   const started = as.play === undefined ? await play(secret, n, ip) : null;
   const playId = as.play === undefined ? (started!.ok ? (await started!.json()).play : undefined) : as.play;
   const req = post("/api/listen/heard", playId == null ? { secret, n } : { secret, n, play: playId }, ip);
   if (as.bearer) req.headers.set("authorization", `Bearer ${as.bearer}`);
-  return (await inRequest(as.jar ?? new Map(), ip ?? "203.0.113.9", () => r.heard.POST(req), { dropAfter: true })).answer as Response;
+  if (!as.early) mock.timers.enable({ apis: ["Date"], now: Date.now() + 11_000 });
+  try {
+    return (await inRequest(as.jar ?? new Map(), ip ?? "203.0.113.9", () => r.heard.POST(req), { dropAfter: true })).answer as Response;
+  } finally {
+    if (!as.early) mock.timers.reset();
+  }
 };
 const media = async (path: string, range?: string, ip?: string) => {
   const r = await routes();
@@ -692,5 +699,21 @@ test("a heard report counts only for the start /play gave it, once; a resume kee
   const t2 = (await q.get<{ id: number }>("SELECT id FROM library_tracks WHERE user_id = ? AND title = 'One'", a))!.id;
   const old = mediaAddress("p" as never, j.link.id, t2, Date.now() - 1);
   await heard(secret, 1, undefined, { play: old });
+  assert.equal(await plays(), 1);
+});
+
+test("a heard sent straight after /play counts nothing; the same id 10 s later counts", async () => {
+  await switches(true);
+  const { q } = await import("../src/lib/db");
+  const a = await user();
+  const tok = await token(a);
+  const t = await track(a, null, "Wait for it");
+  const { secret, j } = await make(tok, { kind: "track", itemId: t.id });
+  const plays = async () => Number((await q.get<{ plays: number }>("SELECT plays FROM music_links WHERE id = ?", j.link.id))!.plays);
+  const id = (await (await play(secret, 1)).json()).play;
+  assert.deepEqual(await (await heard(secret, 1, undefined, { play: id, early: true })).json(), { ok: true });
+  assert.equal(await plays(), 0, "too soon: two quick calls make no play");
+  // The early report didn't use up the id: sent again after 10 s, it counts.
+  assert.deepEqual(await (await heard(secret, 1, undefined, { play: id })).json(), { ok: true });
   assert.equal(await plays(), 1);
 });
