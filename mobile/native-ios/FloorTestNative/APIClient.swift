@@ -2375,9 +2375,9 @@ enum SecurityScreen {
 
     /// The server's one answer to a wrong password or code (told apart by its words, not the 403).
     static let stepUpRefused = "That password or code isn't right."
-    /// Sign out other devices sent, but the answer never came back (words pending the owner's OK, board #470).
+    /// Sign out other devices sent, but the answer never came back (owner's words, 10 Dec, board #470).
     static let unconfirmed = "We couldn't confirm it went through. If this iPhone asks you to sign in again, your other devices were signed out."
-    /// Anything unexpected: fixed words, never a system error's text (pending the owner's OK, board #470).
+    /// Anything unexpected: fixed words, never a system error's text (owner's words, 10 Dec, board #470).
     static let somethingWrong = "Something went wrong. Try again."
 
     /// What the confirm sheet shows for a refusal: the approved "Nothing changed" words for a wrong password or code,

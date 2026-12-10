@@ -77,4 +77,9 @@ final class SecurityScreenTests: XCTestCase {
         XCTAssertFalse(o.signinAlerts)
         XCTAssertEqual(o.devices.first?.lastUsed, nil)
     }
+
+    func testOwnersWordsForUnconfirmedAndUnexpected() {
+        XCTAssertEqual(SecurityScreen.unconfirmed, "We couldn't confirm it went through. If this iPhone asks you to sign in again, your other devices were signed out.")
+        XCTAssertEqual(SecurityScreen.somethingWrong, "Something went wrong. Try again.")
+    }
 }
