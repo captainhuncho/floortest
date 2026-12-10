@@ -200,3 +200,48 @@ test("batch from the list closes this week's Monday question, as the website's p
     mock.timers.reset();
   }
 });
+
+test("batch: a copy added from Projects is marked done and emails no one", async () => {
+  const { q } = await import("../src/lib/db");
+  const a = await user(10);
+  const token = await signedIn(a);
+  const t = await track(a);
+  await q.run("UPDATE tracks SET project_track_id = 1 WHERE id = ?", t);
+  assert.deepEqual(await (await mark(token, { trackIds: [t] })).json(), { done: [t], failed: [] });
+  assert.ok((await q.get<{ p: number | null }>("SELECT played_out_at AS p FROM tracks WHERE id = ?", t))?.p);
+  assert.equal((await outboxFor(t)).length, 0);
+});
+
+test("batch: a kept track outside the 14-day list is not_found and stays unmarked", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const a = await user(11);
+  const token = await signedIn(a);
+  const old = await track(a);
+  await q.run("UPDATE tracks SET decided_at = ? WHERE id = ?", now() - 20 * 86_400_000, old);
+  assert.deepEqual(await (await mark(token, { trackIds: [old] })).json(), { done: [], failed: [{ id: old, reason: "not_found" }] });
+  assert.equal((await q.get<{ p: number | null }>("SELECT played_out_at AS p FROM tracks WHERE id = ?", old))?.p ?? null, null);
+  assert.equal((await outboxFor(old)).length, 0);
+});
+
+test("batch: when every id fails, this week's Monday question still closes, as on the website", async () => {
+  mock.timers.enable({ apis: ["Date"], now: MONDAY });
+  try {
+    const { q, now } = await import("../src/lib/db");
+    const a = await user(12);
+    const token = await signedIn(a);
+    const t = await track(a);
+    await q.run("UPDATE tracks SET decided_at = ? WHERE id = ?", now() - 2 * 86_400_000, t);
+    assert.equal((await (await list(token)).json()).promptOpen, true);
+    assert.deepEqual(await (await mark(token, { trackIds: [999_999_998] })).json(), { done: [], failed: [{ id: 999_999_998, reason: "not_found" }] });
+    assert.equal((await q.get<{ w: string }>("SELECT played_out_prompt_week AS w FROM users WHERE id = ?", a))?.w, "2026-12-07");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("batch: 30 calls an hour per person, then 429", async () => {
+  const a = await user(13);
+  const token = await signedIn(a);
+  for (let i = 0; i < 30; i++) assert.equal((await mark(token, {})).status, 400);
+  assert.equal((await mark(token, { trackIds: [1] })).status, 429);
+});
