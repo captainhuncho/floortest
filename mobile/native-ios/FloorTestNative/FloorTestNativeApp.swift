@@ -3,11 +3,22 @@ import SwiftUI
 @main
 struct FloorTestNativeApp: App {
     @StateObject private var session = SessionStore()
+    /// Settings → Theme, kept on this iPhone; System leaves the look to the phone.
+    @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
                 .task { await session.restore() }
+                .preferredColorScheme(scheme)
+        }
+    }
+
+    private var scheme: ColorScheme? {
+        switch AppTheme.from(theme) {
+        case .night: .dark
+        case .day: .light
+        case .system: nil
         }
     }
 }
@@ -161,6 +172,16 @@ final class SessionStore: ObservableObject {
             await sync()
             throw error
         }
+    }
+
+    /// The account was deleted: the server ended every session, so this only forgets the sign-in here (no logout call).
+    func accountDeleted() async {
+        isSignedIn = false
+        termsNeeded = false
+        welcomeBack = nil
+        greetAfterTerms = false
+        await core.endLocally()
+        error = nil
     }
 
     func signOut() async {
