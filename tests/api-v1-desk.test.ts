@@ -320,3 +320,9 @@ test("an audit line names the person only for the desk appDesk checked in that r
   const stamped = await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM account_log WHERE user_id = ? AND actor_id = ?", victim, caller);
   assert.equal(stamped?.n, 0);
 });
+
+test("rate-limit keys: the own desk keeps its old key, a team desk keys on desk and person", async () => {
+  const { rateKey } = await import("../src/lib/app-desk");
+  assert.equal(rateKey({ id: 7, actor_id: 7 }), "7");
+  assert.equal(rateKey({ id: 9, actor_id: 7 }), "9:7");
+});
