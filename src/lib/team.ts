@@ -51,6 +51,29 @@ export const shortlistOf = (trackId: number) =>
     trackId,
   );
 
+/**
+ * The team's marks on many tracks at once, for a track list: who shortlisted each (a display name, or FORMER) and how
+ * many team comments it has. One query each, keyed on ids the caller already took from the desk's own track query.
+ * Run it as the person (asPerson), like shortlistOf and commentsFor.
+ */
+export async function teamMarks(trackIds: number[]) {
+  const shortlistedBy = new Map<number, string>();
+  const comments = new Map<number, number>();
+  if (!trackIds.length) return { shortlistedBy, comments };
+  const ids = trackIds.map(() => "?").join(",");
+  const picks = await q.all<{ track_id: number; name: string }>(
+    `SELECT DISTINCT ON (s.track_id) s.track_id, COALESCE(u.name, '${FORMER}') AS name FROM track_shortlist s LEFT JOIN users u ON u.id = s.user_id WHERE s.track_id IN (${ids}) ORDER BY s.track_id, s.created_at`,
+    ...trackIds,
+  );
+  for (const r of picks) shortlistedBy.set(Number(r.track_id), r.name);
+  const counts = await q.all<{ track_id: number; n: number }>(
+    `SELECT track_id, COUNT(*)::int AS n FROM track_comments WHERE track_id IN (${ids}) GROUP BY track_id`,
+    ...trackIds,
+  );
+  for (const r of counts) comments.set(Number(r.track_id), Number(r.n));
+  return { shortlistedBy, comments };
+}
+
 /** One shared shortlist per desk: anyone on the team can add a track or take it off. */
 export async function toggleShortlist(personId: number, t: Pick<Track, "id">) {
   const off = await q.run("DELETE FROM track_shortlist WHERE track_id = ?", t.id);
