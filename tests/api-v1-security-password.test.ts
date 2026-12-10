@@ -257,7 +257,7 @@ test("set a password: wrong, expired and sign-in codes are refused with one answ
   const code = await knownCode(a.id, await phoneKey(a.id));
   const wrong = await setWithCode(a.phone.accessToken, { code: "000000", password: NEXT, confirm: NEXT });
   assert.equal(wrong.status, 403);
-  assert.equal(wrong.json.error, "That code didn't work or has expired. Check the latest email, or ask for a new code.");
+  assert.equal(wrong.json.error, "That code didn't work. Check it, or send a new one.");
   // Expired after 10 minutes.
   mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
   try {
