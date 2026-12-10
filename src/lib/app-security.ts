@@ -2,6 +2,7 @@ import "server-only";
 import { issueAppSession, readAccessToken } from "./app-auth";
 import { fail, json } from "./api-v1";
 import { audit } from "./audit";
+import { recordIncidentOnce } from "./incidents";
 import { now, q, type User } from "./db";
 import { breachedError } from "./breached";
 import { EMAIL_HARD } from "./email-request-limits";
@@ -36,10 +37,11 @@ export const notAccountOwner = (u: Pick<User, "role" | "id" | "actor_id">) =>
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
 /** What the screen shows. Dates are epoch ms; the device id is bound to this account and never a token hash. */
-export async function securityView(u: Pick<User, "id" | "email" | "totp_enabled_at" | "signin_alerts">, current: string | null) {
+export async function securityView(u: Pick<User, "id" | "email" | "email_verified_at" | "totp_enabled_at" | "signin_alerts">, current: string | null) {
   const pending = await q.get<{ e: string | null }>("SELECT pending_email AS e FROM users WHERE id = ? AND pending_email_at > ?", u.id, now() - PENDING_EMAIL_MS);
   return {
     email: u.email,
+    emailVerified: !!u.email_verified_at,
     pendingEmail: pending?.e ?? null,
     twoFactor: !!u.totp_enabled_at,
     signinAlerts: !!u.signin_alerts,
@@ -151,6 +153,8 @@ export async function changeAppPassword(u: Pick<User, "id" | "name" | "email" | 
     await mailPasswordChanged(u);
   } catch (e) {
     console.error("[app-security] password changed, notice failed:", e instanceof Error ? e.message : "unknown");
+    // Raised in Sentry too (fixed message, no person or body), so a missing notice can't pass unseen.
+    await recordIncidentOnce("app-password-notice", 3_600_000, "server_error", "A password change's notice or account log line failed", "", "/api/v1/settings/security/password", { area: "app-security" });
   }
   return json({ ok: true, ...phone.tokens });
 }

@@ -178,6 +178,8 @@ test("set a password by email: only to the account's own confirmed address, limi
   assert.deepEqual(await b.mail(), []);
   // Not confirmed yet: nothing sent.
   const u = await person({ verified: false });
+  assert.equal((await overview(u.phone.accessToken)).json.emailVerified, false, "so the app can say to confirm the email first");
+  assert.equal((await overview(a.phone.accessToken)).json.emailVerified, true);
   assert.deepEqual((await setByEmail(u.phone.accessToken)).json, { ok: true });
   assert.deepEqual(await u.mail(), []);
 });
