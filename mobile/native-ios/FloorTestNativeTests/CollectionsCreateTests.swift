@@ -142,4 +142,34 @@ final class CollectionsCreateTests: XCTestCase {
         XCTAssertFalse(TrackMenu.opensInQueue(decision: "kept"))
         XCTAssertFalse(TrackMenu.opensInQueue(decision: "passed"))
     }
+
+    // MARK: Temporary export folders (Safety, #996 follow-up)
+
+    func testTempExportFindsTheFolderUnderTemp() {
+        let temp = URL(fileURLWithPath: "/private/var/tmp", isDirectory: true)
+        let file = URL(fileURLWithPath: "/private/var/tmp/ABC-123/Night set/01 Dusk.wav")
+        XCTAssertEqual(TempExport.folder(of: file, in: temp)?.lastPathComponent, "ABC-123")
+        XCTAssertEqual(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/ABC-123/Dusk.wav"), in: temp)?.lastPathComponent, "ABC-123")
+    }
+
+    func testTempExportNeverTouchesAnythingOutsideTemp() {
+        let temp = URL(fileURLWithPath: "/private/var/tmp", isDirectory: true)
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/loose.wav"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/Users/me/Documents/a/b.wav"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmpx/a/b.wav"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/../../etc/a/b"), in: temp))
+    }
+
+    func testTempExportCleanUpDeletesTheWholeFolder() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = temp.appendingPathComponent("EXPORT", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("Dusk.wav")
+        try Data("x".utf8).write(to: file)
+        TempExport.cleanUp(file, temp: temp)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: temp.path))
+        try? FileManager.default.removeItem(at: temp)
+    }
 }
