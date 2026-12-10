@@ -433,6 +433,12 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(ProfilePicture.maxBytes, 8 * 1024 * 1024)
     }
 
+    func testDeleteAccountSaysAppStoreSubscriptionsCarryOn() {
+        XCTAssertEqual(DeleteAccount.subscriptionNote, "Deleting your account doesn't cancel a subscription bought through the App Store. Cancel it with Apple, or you'll keep being charged.")
+        XCTAssertEqual(DeleteAccount.manageSubscriptions, "Manage subscriptions")
+        XCTAssertEqual(DeleteAccount.manageSubscriptionsURL.absoluteString, "https://apps.apple.com/account/subscriptions")
+    }
+
     func testDeleteButtonWorksOnlyForTheExactPhrase() {
         XCTAssertFalse(DeleteAccount.matches(""))
         XCTAssertFalse(DeleteAccount.matches("delete floortest"), "capitals matter, as on the server")
