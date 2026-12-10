@@ -2574,6 +2574,8 @@ struct TeamComment: Decodable, Identifiable, Equatable, Sendable {
     let id: Int
     let body: String
     let author: String
+}
+
 // MARK: Played out list (board #473, spec v2, owner approved words and screens 10 Dec)
 
 struct PlayedOutList: Decodable, Equatable, Sendable {
