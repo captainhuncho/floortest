@@ -724,7 +724,7 @@ struct SignInSecurityView: View {
 
     /// The sheet's work: nil closes it, a message stays in it.
     private func signOutOthers(password: String, code: String?) async -> String? {
-        guard !working else { return nil }
+        guard !working else { return SecurityScreen.somethingWrong } // busy: keep the sheet open, nothing sent
         working = true
         defer { working = false }
         do {
@@ -742,7 +742,7 @@ struct SignInSecurityView: View {
     }
 
     private func alertsOff(password: String, code: String?) async -> String? {
-        guard !working else { return nil }
+        guard !working else { return SecurityScreen.somethingWrong } // busy: keep the sheet open, nothing sent
         working = true
         defer { working = false }
         do {
