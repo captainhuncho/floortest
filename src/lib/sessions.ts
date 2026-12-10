@@ -50,10 +50,12 @@ export const TOUCH_EVERY_MS = 3_600_000;
 export type SessionRow = { id: string; kind: "web" | "app"; device: string; createdAt: number; lastSeenAt: number | null; current: boolean };
 
 /**
- * The id the Security page uses for a session: keyed with the app secret, so the page never holds the session's
- * lookup key (the token hash, which app access tokens also carry).
+ * The id the Security page (and the app's) uses for a session: keyed with the app secret and bound to the account, so
+ * the page never holds the session's lookup key (the token hash, which app access tokens also carry), and an id means
+ * nothing for any other account.
  */
-export const deviceId = (tokenHash: string) => crypto.createHmac("sha256", env.secret).update(`device:${tokenHash}`).digest("hex").slice(0, 32);
+export const deviceId = (userId: number, tokenHash: string) =>
+  crypto.createHmac("sha256", env.secret).update(`device:${userId}:${tokenHash}`).digest("hex").slice(0, 32);
 
 /** Every live session of an account, most recently seen first: the devices list on the Security page. */
 export async function listSessions(userId: number, currentHash: string | null, at = now()): Promise<SessionRow[]> {
@@ -66,7 +68,7 @@ export async function listSessions(userId: number, currentHash: string | null, a
     at - WEB_IDLE_MS,
   );
   return rows.map((r) => ({
-    id: deviceId(r.token_hash),
+    id: deviceId(userId, r.token_hash),
     kind: r.kind,
     device: r.kind === "app" ? r.label || "FloorTest app" : r.device || "A browser",
     createdAt: Number(r.created_at),
@@ -78,7 +80,7 @@ export async function listSessions(userId: number, currentHash: string | null, a
 /** Ends one of the account's own sessions, by its id on the devices list (`deviceId`). True if it was live. */
 export async function endSession(userId: number, id: string) {
   const rows = await q.all<{ token_hash: string }>("SELECT token_hash FROM sessions WHERE user_id = ?", userId);
-  const hash = rows.find((r) => deviceId(r.token_hash) === id)?.token_hash;
+  const hash = rows.find((r) => deviceId(userId, r.token_hash) === id)?.token_hash;
   return !!hash && (await q.run("DELETE FROM sessions WHERE user_id = ? AND token_hash = ?", userId, hash)).changes > 0;
 }
 

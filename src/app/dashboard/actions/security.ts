@@ -174,7 +174,7 @@ export async function signOutDevice(id: string): Promise<{ ok: true } | { error:
   const d = String(id || "");
   if (!/^[a-f0-9]{32}$/.test(d)) return { error: "That device wasn't found." };
   const current = await currentSessionHash();
-  if (current && d === deviceId(current)) return { error: "To sign out this device, use Sign out." };
+  if (current && d === deviceId(u.id, current)) return { error: "To sign out this device, use Sign out." };
   if (!(await endSession(u.id, d))) return { error: "That device was already signed out." };
   await audit(u.id, "signed_out", "one device, from Security");
   done();
