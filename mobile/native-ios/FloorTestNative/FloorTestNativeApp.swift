@@ -151,6 +151,18 @@ final class SessionStore: ObservableObject {
         return screen
     }
 
+    /// Settings → Sign-in and security: signs out every other device; this iPhone keeps the new tokens it gets back.
+    func signOutOtherDevices(password: String, code: String?) async throws -> Int {
+        do {
+            let ended = try await core.signOutOtherDevices(password: password, code: code)
+            await sync()
+            return ended
+        } catch {
+            await sync()
+            throw error
+        }
+    }
+
     func signOut() async {
         isSignedIn = false
         QueueArtLoader.clear()

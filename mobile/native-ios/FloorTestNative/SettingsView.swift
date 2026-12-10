@@ -65,6 +65,10 @@ struct SettingsView: View {
                 webRow("Terms", icon: "doc.text", url: APIClient.shared.websiteURL(.terms))
             }
             Section {
+                NavigationLink { SignInSecurityView() } label: {
+                    rowLabel(SecurityScreen.title, icon: "lock", sub: SecurityScreen.rowSub)
+                }
+                .listRowBackground(Color.boothCard)
                 Button { askingToSignOut = true } label: {
                     rowLabel(SettingsItem.signOut.title, icon: SettingsItem.signOut.icon, sub: nil)
                 }

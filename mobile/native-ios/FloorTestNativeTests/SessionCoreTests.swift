@@ -157,6 +157,37 @@ final class SessionCoreTests: XCTestCase {
         MockURLProtocol.handler = handler
     }
 
+    /// Sign out other devices keeps the new tokens the server sends back, in memory and in the Keychain, at once.
+    func testSignOutOthersKeepsTheNewTokens() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url!.path, "/api/v1/settings/security/sign-out-others")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+            return Self.reply(request, 200, #"{"ended":2,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+        }
+        let ended = try await core.signOutOtherDevices(password: "pw", code: nil)
+        XCTAssertEqual(ended, 2)
+        XCTAssertEqual(store.current?.accessToken, "after")
+        XCTAssertEqual(store.current?.refreshToken, "r-after")
+        let tokens = await core.tokens
+        XCTAssertEqual(tokens?.accessToken, "after")
+    }
+
+    /// A wrong password changes nothing: the old sign-in stays.
+    func testSignOutOthersRefusedKeepsTheSignIn() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        MockURLProtocol.handler = { request in Self.reply(request, 403, #"{"error":"That password or code isn't right."}"#) }
+        do {
+            _ = try await core.signOutOtherDevices(password: "nope", code: nil)
+            XCTFail("expected a refusal")
+        } catch FloorTestError.message {}
+        XCTAssertEqual(store.current, old)
+    }
+
     private static func reply(_ request: URLRequest, _ status: Int, _ json: String) -> (HTTPURLResponse, Data) {
         (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
     }
