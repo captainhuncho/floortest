@@ -25,7 +25,8 @@ export default async function VerifySignIn() {
             name: "code",
             label: "Code",
             type: "text",
-            inputMode: "numeric",
+            // Text, not a number pad: recovery codes have letters.
+            inputMode: "text",
             autoComplete: "one-time-code",
             placeholder: "123 456",
             hint: "Lost your phone? Enter one of your recovery codes instead.",

@@ -49,7 +49,10 @@ export function ConfirmItsYou({
         {twoFactor && (
           <input
             className="input font-mono tracking-widest sm:max-w-44"
-            inputMode="numeric"
+            inputMode="text"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             autoComplete="one-time-code"
             placeholder="Two-step code"
             aria-label="Two-step code"
