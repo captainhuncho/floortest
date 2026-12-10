@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 
 /// The menu, as the website's phone menu (owner, 27 Nov): Floor, Collections, Queue, Prepare and Send at the
 /// bottom (Send only while the send switch is on); Search, Notifications and Settings at the top right of every tab. The Floor tab's content is passed in, so
@@ -243,10 +244,10 @@ private struct SearchButton: View {
     }
 }
 
-/// The system menu follows a sliding finger but only switches when it lifts. This watches the same slide on the
-/// menu (public UIKit only: a pan alongside the menu's own touches) and switches to the tab under the finger as it
-/// passes, so each tab shows at once and ticks (owner, 10 Dec). Taps are untouched. If the menu's buttons can't be
-/// found, nothing changes and the menu works as before.
+/// The system menu follows a sliding finger but only switches when it lifts. This watches the same slide (public
+/// UIKit only: a pan alongside the menu's own touches, fed only touches that start on the menu) and switches to the
+/// tab under the finger as it passes, so each tab shows at once and ticks (owner, 10 Dec). Taps and page scrolling
+/// are untouched. If the menu can't be found, nothing changes and the menu works as before.
 private struct MenuSlide: UIViewRepresentable {
     let select: (AppTab) -> Void
 
@@ -254,7 +255,7 @@ private struct MenuSlide: UIViewRepresentable {
     func makeUIView(context: Context) -> Probe { Probe(coordinator: context.coordinator) }
     func updateUIView(_ uiView: Probe, context: Context) { context.coordinator.select = select }
 
-    /// An empty view inside a tab's page; once on screen it finds the menu above it.
+    /// An empty view inside a tab's page; once on screen it finds the menu.
     final class Probe: UIView {
         let coordinator: Coordinator
 
@@ -268,9 +269,27 @@ private struct MenuSlide: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            guard window != nil else { return }
+            if !findMenu() { DispatchQueue.main.async { [weak self] in _ = self?.findMenu() } }
+        }
+
+        @discardableResult
+        private func findMenu() -> Bool {
             var next: UIResponder? = self
             while let responder = next, !(responder is UITabBarController) { next = responder.next }
-            if let bar = (next as? UITabBarController)?.tabBar { coordinator.attach(to: bar) }
+            let controller = (next as? UITabBarController) ?? window?.rootViewController.flatMap(Self.tabController(in:))
+            guard let bar = controller?.tabBar, let window = bar.window ?? window else {
+                MenuSlideLog.note("menu not found")
+                return false
+            }
+            coordinator.attach(to: bar, in: window)
+            return true
+        }
+
+        private static func tabController(in controller: UIViewController) -> UITabBarController? {
+            if let tabs = controller as? UITabBarController { return tabs }
+            for child in controller.children { if let tabs = tabController(in: child) { return tabs } }
+            return nil
         }
     }
 
@@ -283,9 +302,9 @@ private struct MenuSlide: UIViewRepresentable {
 
         init(select: @escaping (AppTab) -> Void) { self.select = select }
 
-        /// One slide watcher per menu, however many pages hold a probe.
-        func attach(to bar: UITabBar) {
-            guard bar.gestureRecognizers?.contains(where: { $0.name == Self.name }) != true else { return }
+        /// One slide watcher per window, on the window so it sees the touch wherever the menu draws itself.
+        func attach(to bar: UITabBar, in window: UIWindow) {
+            guard window.gestureRecognizers?.contains(where: { $0.name == Self.name }) != true else { return }
             self.bar = bar
             let pan = UIPanGestureRecognizer(target: self, action: #selector(slid(_:)))
             pan.name = Self.name
@@ -293,7 +312,14 @@ private struct MenuSlide: UIViewRepresentable {
             pan.delaysTouchesBegan = false
             pan.delaysTouchesEnded = false
             pan.delegate = self
-            bar.addGestureRecognizer(pan)
+            window.addGestureRecognizer(pan)
+            MenuSlideLog.note("attached, bar \(bar.frame)")
+        }
+
+        /// Only touches that land on the menu; everything in the page goes on as before.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let bar, bar.window != nil else { return false }
+            return Self.onMenu(touch.location(in: bar), bar: bar)
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -304,11 +330,11 @@ private struct MenuSlide: UIViewRepresentable {
             case .began:
                 buttons = Self.buttons(in: bar)
                 last = nil
+                MenuSlideLog.note("slide began, \(buttons.count) buttons")
             case .changed:
                 let point = pan.location(in: bar)
-                // Only along the menu itself: a finger that has moved up into the page leaves the tab as it is.
-                guard bar.bounds.insetBy(dx: 0, dy: -12).contains(point),
-                      let tab = AppTab.nearest(to: point.x, buttons: buttons), tab != last else { return }
+                // A finger that has moved up into the page leaves the tab as it is.
+                guard Self.onMenu(point, bar: bar), let tab = AppTab.nearest(to: point.x, buttons: buttons), tab != last else { return }
                 last = tab
                 select(tab)
             default:
@@ -317,19 +343,40 @@ private struct MenuSlide: UIViewRepresentable {
             }
         }
 
-        /// The menu's buttons, found by their spoken names (each tab's title).
+        private static func onMenu(_ point: CGPoint, bar: UITabBar) -> Bool {
+            bar.bounds.insetBy(dx: 0, dy: -12).contains(point)
+        }
+
+        /// The menu's buttons by their spoken names (each tab's title): views first, then accessibility elements.
+        /// If none can be read, the menu's width is shared evenly between its tabs.
         private static func buttons(in bar: UITabBar) -> [(title: String, midX: Double)] {
-            let titles = Set((bar.items ?? []).compactMap(\.title))
+            let titles = (bar.items ?? []).compactMap(\.title)
+            let names = Set(titles)
             var found: [(title: String, midX: Double)] = []
             func walk(_ view: UIView) {
-                if let label = view.accessibilityLabel, titles.contains(label) {
+                if let label = view.accessibilityLabel, names.contains(label) {
                     found.append((label, view.convert(view.bounds, to: bar).midX))
                     return
+                }
+                for element in view.accessibilityElements ?? [] {
+                    guard let object = element as? NSObject, let label = object.accessibilityLabel, names.contains(label) else { continue }
+                    found.append((label, UIAccessibility.convertFromScreenCoordinates(object.accessibilityFrame, in: bar).midX))
                 }
                 view.subviews.forEach(walk)
             }
             walk(bar)
-            return found
+            if !found.isEmpty { return found }
+            let slot = bar.bounds.width / CGFloat(max(titles.count, 1))
+            return titles.enumerated().map { ($0.element, Double(slot * (CGFloat($0.offset) + 0.5))) }
         }
+    }
+}
+
+/// Debug builds only: what the slide watcher saw, read with `log show --predicate 'subsystem == "floortest"'`.
+private enum MenuSlideLog {
+    static func note(_ message: String) {
+        #if DEBUG
+        os_log("menuSlide: %{public}@", log: OSLog(subsystem: "floortest", category: "menuSlide"), type: .info, message)
+        #endif
     }
 }
