@@ -2520,14 +2520,16 @@ final class DeskChoice: @unchecked Sendable {
     }
 
     /// The header value for a request, or nil: never on the person's own desk, and never on person routes (sign-in,
-    /// Terms, the desk list), which act on the person whatever desk is open.
+    /// Terms, the desk list, Settings and account deletion), which act on the person whatever desk is open. Until the
+    /// server's list of person routes is settled, Settings stays person-only, the safe default (hub, 10 Dec).
     func header(for path: String) -> String? {
         guard let id = current, !Self.personOnly(path) else { return nil }
         return String(id)
     }
 
     static func personOnly(_ path: String) -> Bool {
-        path.hasPrefix("/api/v1/auth/") || path == "/api/v1/desks" || path == "/api/v1/terms"
+        path.hasPrefix("/api/v1/auth/") || path.hasPrefix("/api/v1/settings/") || path == "/api/v1/desks"
+            || path == "/api/v1/terms" || path == "/api/v1/me/delete"
     }
 }
 
