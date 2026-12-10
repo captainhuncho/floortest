@@ -158,6 +158,7 @@ final class CollectionsCreateTests: XCTestCase {
         XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/loose.wav"), in: temp))
         XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/Users/me/Documents/a/b.wav"), in: temp))
         XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmpx/a/b.wav"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/../../etc/a/b"), in: temp))
     }
 
     func testTempExportCleanUpDeletesTheWholeFolder() throws {

@@ -1642,9 +1642,11 @@ enum TrackMenu {
 enum TempExport {
     /// The folder directly under `temp` that holds `url`, or nil when `url` isn't inside `temp`.
     static func folder(of url: URL, in temp: URL) -> URL? {
-        let base = temp.standardizedFileURL.pathComponents
-        let parts = url.standardizedFileURL.pathComponents
-        guard parts.count > base.count + 1, Array(parts.prefix(base.count)) == base else { return nil }
+        // Compared as built (both come from temporaryDirectory); standardizing can drop "/private" from one side only.
+        let base = temp.pathComponents
+        let parts = url.pathComponents
+        guard !parts.contains(".."), !parts.contains("."),
+              parts.count > base.count + 1, Array(parts.prefix(base.count)) == base else { return nil }
         return temp.appendingPathComponent(parts[base.count], isDirectory: true)
     }
 
