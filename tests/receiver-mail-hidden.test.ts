@@ -56,7 +56,7 @@ test("every receiver email that interpolates a code, token or secret passes it i
     for (const v of used) assert.ok(new RegExp(`\\b${v}\\b`).test(secrets), `${file}: \${${v}} is in the email but not in secrets`);
   }
   // Reset link, email confirmation link, team invite link, app confirmation code: the scan must keep seeing them.
-  for (const f of ["src/app/(auth)/actions.ts", "src/lib/security.ts", "src/app/dashboard/actions/account-team.ts", "src/lib/app-email-code.ts"])
+  for (const f of ["src/lib/password-reset.ts", "src/lib/security.ts", "src/app/dashboard/actions/account-team.ts", "src/lib/app-email-code.ts"])
     assert.ok(carrying.includes(f), `${f} carries a secret and was checked`);
 });
 
