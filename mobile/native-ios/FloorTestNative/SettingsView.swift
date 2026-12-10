@@ -69,7 +69,7 @@ struct SettingsView: View {
             Section {
                 webRow("Contact us", icon: "envelope", url: APIClient.shared.websiteURL(.contact))
                 webRow("Trust & security", icon: "shield", url: APIClient.shared.websiteURL(.trust))
-                linkRow("Instagram", icon: "camera", sub: Instagram.handle, url: Instagram.url,
+                linkRow("Instagram", icon: "camera", sub: nil, url: Instagram.url,
                         hint: "Opens FloorTest on Instagram")
             } header: { Eyebrow("Help") }
             Section {

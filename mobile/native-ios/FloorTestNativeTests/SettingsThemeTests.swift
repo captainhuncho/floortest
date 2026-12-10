@@ -15,9 +15,8 @@ final class SettingsThemeTests: XCTestCase {
         XCTAssertEqual(AppTheme.from("night"), .night)
     }
 
-    /// Help → Instagram opens the fixed @floortest.app profile over https.
+    /// Help → Instagram opens the fixed floortest.app profile over https.
     func testInstagramIsTheFixedProfile() {
         XCTAssertEqual(Instagram.url.absoluteString, "https://www.instagram.com/floortest.app/")
-        XCTAssertEqual(Instagram.handle, "@floortest.app")
     }
 }

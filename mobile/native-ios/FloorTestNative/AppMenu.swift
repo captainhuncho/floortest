@@ -101,6 +101,5 @@ enum AppTheme: String, CaseIterable, Identifiable, Sendable {
 
 /// Settings → Help → Instagram (owner, 10 Dec: "so they can follow us @floortest.app"). A fixed address.
 enum Instagram {
-    static let handle = "@floortest.app"
     static let url = URL(string: "https://www.instagram.com/floortest.app/")!
 }
