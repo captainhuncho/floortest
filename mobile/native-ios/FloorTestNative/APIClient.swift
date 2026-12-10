@@ -764,6 +764,10 @@ actor SessionCore {
     private var refreshing: Task<AppTokens, Error>?
     /// Bumped on every sign-in and sign-out, so a refresh that finishes afterwards can't bring an old sign-in back.
     private var generation = 0
+    /// True while Sign out other devices runs. Its answer replaces this phone's tokens, so other refreshes wait for it
+    /// instead of sending the old refresh token (which the server has just ended).
+    private var rotating = false
+    private var rotationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(api: APIClient, store: TokenStore) {
         self.api = api
@@ -843,7 +847,10 @@ actor SessionCore {
         }
     }
 
-    private func refreshOnce(from used: AppTokens) async throws -> AppTokens {
+    private func refreshOnce(from used: AppTokens, duringRotation: Bool = false) async throws -> AppTokens {
+        if rotating && !duringRotation {
+            await withCheckedContinuation { rotationWaiters.append($0) }
+        }
         guard let current = tokens else { throw FloorTestError.signedOut }
         if current.accessToken != used.accessToken { return current } // someone else already refreshed
         if let pending = refreshing { return try await pending.value }
@@ -868,10 +875,27 @@ actor SessionCore {
 
     /// Signs out every other device and keeps the new tokens the server sends back straight away: the old ones have
     /// already ended, so they must never be used (or refreshed) again. Answers how many devices were signed out.
+    /// Other calls that need a refresh meanwhile wait for it, then use the new tokens.
     func signOutOtherDevices(password: String, code: String?) async throws -> Int {
-        let answer = try await access { [api] in try await api.signOutOtherDevices(password: password, code: code, token: $0) }
+        guard let current = tokens else { throw FloorTestError.signedOut }
+        rotating = true
+        defer { endRotation() }
+        let answer: SignedOutOthers
+        do {
+            answer = try await api.signOutOtherDevices(password: password, code: code, token: current.accessToken)
+        } catch FloorTestError.signedOut {
+            let fresh = try await refreshOnce(from: current, duringRotation: true)
+            answer = try await api.signOutOtherDevices(password: password, code: code, token: fresh.accessToken)
+        }
         try adopt(AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn))
         return answer.ended
+    }
+
+    private func endRotation() {
+        rotating = false
+        let waiting = rotationWaiters
+        rotationWaiters = []
+        waiting.forEach { $0.resume() }
     }
 
     /// Forgets the sign-in on this iPhone without a logout call, for when the server has already ended it (the
