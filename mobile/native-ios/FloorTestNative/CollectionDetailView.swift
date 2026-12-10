@@ -115,6 +115,8 @@ struct CollectionDetailView: View {
                 ExportPicker(url: saved.file) { ok in
                     let track = saved.track
                     self.saved = nil
+                    // Files keeps its own copy; the temporary one goes, saved or cancelled.
+                    TempExport.cleanUp(saved.file)
                     if ok { Task { try? await session.access { try await APIClient.shared.markDownloaded(trackID: track.id, token: $0) } } }
                 }
             }

@@ -407,12 +407,7 @@ struct PrepareView: View {
 
     private func finishSave(saved: Bool, target: URL, ids: [Int]) async {
         // The temporary copy goes either way: the whole UUID folder it sits in.
-        defer {
-            let tmp = FileManager.default.temporaryDirectory.standardizedFileURL.path
-            var root = target.standardizedFileURL
-            while root.deletingLastPathComponent().path != tmp, root.path.count > tmp.count { root.deleteLastPathComponent() }
-            if root.path.hasPrefix(tmp), root.path != tmp { try? FileManager.default.removeItem(at: root) }
-        }
+        defer { TempExport.cleanUp(target) }
         guard saved else { return }
         for id in ids { try? await session.access { try await APIClient.shared.markDownloaded(trackID: id, token: $0) } }
         if var c = crate {
