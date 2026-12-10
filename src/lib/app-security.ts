@@ -234,7 +234,9 @@ export async function setAppPasswordWithCode(u: Pick<User, "id" | "name" | "emai
   const where = await setPasswordKey(u.id, current);
   if (!where) return fail("Sign in again.", 401);
   const code = text(b.code, 12).replace(/\D/g, "");
-  const spent = await spendSignInCodeTelling(u.id, where, code.length === 6 ? code : "");
+  // A typo of the wrong length is refused without using one of the code's tries.
+  if (code.length !== 6) return fail(SET_CODE_FAILED, 403);
+  const spent = await spendSignInCodeTelling(u.id, where, code);
   if (spent !== "ok") return fail(spent === "spent" ? SET_CODE_SPENT : SET_CODE_FAILED, 403);
   return setPasswordAndRotate(u, current, next, "password_reset", "with an email code, from the app");
 }

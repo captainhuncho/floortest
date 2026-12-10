@@ -288,6 +288,8 @@ test("set a password: wrong, expired and sign-in codes are refused with one answ
   await sendCode(d.phone.accessToken);
   const dCode = await knownCode(d.id, await phoneKey(d.id), "246810");
   const tryD = (code: string) => setWithCode(d.phone.accessToken, { code, password: NEXT, confirm: NEXT });
+  // A wrong-length typo is refused without using a try (else the 4th wrong code below would already be the 5th try).
+  assert.equal((await tryD("12345")).json.error, "That code didn't work. Check it, or send a new one.");
   for (let i = 0; i < 4; i++) {
     const r = await tryD(String(300000 + i));
     assert.equal(r.status, 403);
@@ -301,6 +303,7 @@ test("set a password: wrong, expired and sign-in codes are refused with one answ
   await sendCode(d.phone.accessToken);
   // The new code replaces the spent one after the answer: wait for it before swapping in a known code.
   for (let i = 0; i < 50 && Number((await q.get<{ attempts: number }>("SELECT attempts FROM sign_in_codes WHERE user_id = ?", d.id))?.attempts) !== 0; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(Number((await q.get<{ attempts: number }>("SELECT attempts FROM sign_in_codes WHERE user_id = ?", d.id))?.attempts), 0, "the new code replaced the spent one");
   const dNew = await knownCode(d.id, await phoneKey(d.id), "975310");
   assert.equal((await tryD(dNew)).status, 200);
   // Sign-in keeps its single answer: five wrong tries there are still a plain false.
