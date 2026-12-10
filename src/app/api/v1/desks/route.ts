@@ -24,6 +24,8 @@ export async function GET(req: Request) {
   const teams: Desk[] = [];
   for (const t of await teamsFor(person.id)) {
     const { user, stale } = await resolveDesk(person, t.id);
+    // "owner" can't happen here (resolveDesk answers that only for the person's own desk); kept so the list can't
+    // show a second owner entry if that ever changes.
     if (stale || user.role === "owner") continue;
     teams.push({ id: user.id, name: user.name, role: user.role });
   }

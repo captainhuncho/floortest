@@ -168,7 +168,8 @@ test("120 an hour per person, then 429; signed out 401", async () => {
   const { q, now } = await import("../src/lib/db");
   const me = await account();
   const tok = await signedIn(me);
-  for (let i = 0; i < 120; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_desks', ?, ?)", String(me), now());
+  for (let i = 0; i < 119; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('app_desks', ?, ?)", String(me), now());
+  assert.equal((await desks(tok)).status, 200, "the 120th call in the hour is allowed");
   assert.equal((await desks(tok)).status, 429);
   assert.equal((await run(async () => (await import("../src/app/api/v1/desks/route")).GET(req(null, "/api/v1/desks")))).status, 401);
 });
