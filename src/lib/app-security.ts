@@ -4,10 +4,10 @@ import { fail, json } from "./api-v1";
 import { audit } from "./audit";
 import { now, q, type User } from "./db";
 import { breachedError } from "./breached";
-import { emailRequestBlocked } from "./email-request-limits";
+import { EMAIL_HARD } from "./email-request-limits";
 import { changePasswordTo, mailPasswordChanged, mailResetLink } from "./password-reset";
 import { passwordStrength } from "./password-strength";
-import { allow, requestIp } from "./ratelimit";
+import { allow, recentCount, record } from "./ratelimit";
 import { listPasskeys, MAX_PASSKEYS } from "./passkeys";
 import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, endSession, listSessions, revokeAllSessions, deviceId } from "./sessions";
 import { stepUp } from "./step-up";
@@ -121,38 +121,52 @@ async function rotateThisPhone(userId: number, current: string) {
   return { tokens, fresh: readAccessToken(tokens.accessToken)!.session };
 }
 
+/** Longer than login reads (it reads the first 200 characters), so a longer new password could never sign in. */
+const PASSWORD_MAX = 200;
+
 /**
  * Change password (Phase B), the website's changePassword rules in the same order: the hourly limit, the step-up with
  * the current password, then the new password's checks. Every other device is signed out and this phone gets new tokens.
+ * Nothing changes until every check passes; once the password has changed, a failing notice or log line is logged, never
+ * turned into an error, so this phone always gets its new tokens.
  */
 export async function changeAppPassword(u: Pick<User, "id" | "name" | "email" | "handle">, current: string, b: Record<string, unknown>) {
   if (!(await allow("password_change", String(u.id), 10, 3_600_000))) return tooMany();
-  const old = text(b.current, 200);
-  const next = text(b.password, 200);
+  const old = text(b.current, PASSWORD_MAX);
+  const next = typeof b.password === "string" ? b.password : "";
   const denied = await appStepUp(u.id, { password: old, code: b.code });
   if (denied) return denied;
+  if (next.length > PASSWORD_MAX) return fail(`Use a password of ${PASSWORD_MAX} characters or fewer.`, 400);
   if (next === old) return fail("Pick a password you haven't used here.", 400);
   const strength = passwordStrength(next, [u.name, u.email, u.handle]);
   if (!strength.ok) return fail(strength.tip ?? "Choose a stronger password.", 400);
-  if (text(b.confirm, 200) !== next) return fail("The two new passwords don't match.", 400);
+  if (b.confirm !== next) return fail("The two new passwords don't match.", 400);
   const leaked = await breachedError(next);
   if (leaked) return fail(leaked, 400);
   const phone = await rotateThisPhone(u.id, current);
   if (!phone) return fail("Sign in again.", 401);
   await changePasswordTo(u.id, next, phone.fresh);
-  await audit(u.id, "password_changed", "from the app");
-  await mailPasswordChanged(u);
+  try {
+    await audit(u.id, "password_changed", "from the app");
+    await mailPasswordChanged(u);
+  } catch (e) {
+    console.error("[app-security] password changed, notice failed:", e instanceof Error ? e.message : "unknown");
+  }
   return json({ ok: true, ...phone.tokens });
 }
 
+/** Reset emails per account an hour from the app, and the same per-address ceiling the website's form stops at. */
+const APP_RESETS_PER_HOUR = 3;
+
 /**
- * "Set a password": the reset link, sent only to the account's own confirmed address, under the website's reset limits.
- * Answers the same whether or not anything was sent.
+ * "Set a password": the website's reset link, sent only to the account's own confirmed address. The account holder is
+ * signed in, so there's nothing to hide from them: past the limits they're told to wait, never shown a false "sent".
  */
 export async function mailAppResetLink(u: Pick<User, "id" | "name" | "email" | "email_verified_at">) {
-  const sent = json({ ok: true });
-  if (!(await allow("reset_account", String(u.id), 3, 3_600_000))) return sent;
-  if (await emailRequestBlocked("reset", u.email, await requestIp(), new FormData())) return sent;
-  if (u.email_verified_at) await mailResetLink(u, u.email);
-  return sent;
+  if (!u.email_verified_at) return json({ ok: true });
+  if ((await recentCount("reset_email", u.email, 3_600_000)) >= EMAIL_HARD) return tooMany("Too many emails to this address. Try again in an hour.");
+  if (!(await allow("reset_account", String(u.id), APP_RESETS_PER_HOUR, 3_600_000))) return tooMany("Too many emails to this address. Try again in an hour.");
+  await record("reset_email", u.email);
+  await mailResetLink(u, u.email);
+  return json({ ok: true });
 }

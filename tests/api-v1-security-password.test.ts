@@ -129,19 +129,32 @@ test("change password: every other device is signed out, this phone's old tokens
   assert.ok(await b.live(b.web));
 });
 
-test("change password: wrong tries count in the one step-up limit shared with the website", async () => {
+test("change password: wrong tries on the website count in the same step-up limit as the app's", async () => {
   const { stepUp } = await import("../src/lib/step-up");
   const a = await person();
-  for (let i = 0; i < 10; i++) assert.equal((await change(a.phone.accessToken, { ...good, current: `wrong-${i}-password` })).status, 403);
+  const before = await a.hash();
+  for (let i = 0; i < 10; i++) assert.ok(await stepUp(a.id, `wrong-${i}-password`, ""));
   const blocked = await change(a.phone.accessToken, good);
-  assert.equal(blocked.status, 429);
+  assert.equal(blocked.status, 429, "held by the shared step-up limit, not the app's own password-change limit");
   assert.equal(blocked.headers.get("retry-after"), "3600");
-  assert.match(String(await stepUp(a.id, PASSWORD, "")), /^Too many/, "the website's own check is held too");
+  assert.equal(await a.hash(), before, "unchanged");
+  assert.ok(await a.live(a.web));
 });
 
-test("set a password by email: only to the account's own confirmed address, same answer every time, limited", async () => {
-  const { q } = await import("../src/lib/db");
+test("change password: a new password longer than sign-in reads is refused, not cut short", async () => {
   const a = await person();
+  const before = await a.hash();
+  const long = "a-long-passphrase-".repeat(12);
+  const r = await change(a.phone.accessToken, { ...good, password: long, confirm: long });
+  assert.equal(r.status, 400);
+  assert.equal(await a.hash(), before);
+});
+
+test("set a password by email: only to the account's own confirmed address, limited, and never a false 'sent'", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const a = await person();
+  // A stranger asking the public form for this address three times doesn't stop the account holder's own request.
+  for (let i = 0; i < 3; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('reset_email', ?, ?)", a.email, now());
   const first = await setByEmail(a.phone.accessToken, { email: "someone-else@example.test" });
   assert.equal(first.status, 200);
   assert.deepEqual(first.json, { ok: true });
@@ -152,10 +165,18 @@ test("set a password by email: only to the account's own confirmed address, same
   assert.ok(!/\/reset\/[A-Za-z0-9_-]{20,}/.test(sent[0].body), "the outbox keeps no usable link");
   const rows = await q.all<{ expires_at: number }>("SELECT expires_at FROM password_resets WHERE user_id = ?", a.id);
   assert.equal(rows.length, 1);
-  assert.ok(Number(rows[0].expires_at) <= Date.now() + 3_600_000);
-  for (let i = 0; i < 4; i++) assert.deepEqual((await setByEmail(a.phone.accessToken)).json, { ok: true });
+  assert.ok(Number(rows[0].expires_at) > Date.now() + 55 * 60_000 && Number(rows[0].expires_at) <= Date.now() + 3_600_000);
+  for (let i = 0; i < 2; i++) assert.deepEqual((await setByEmail(a.phone.accessToken)).json, { ok: true });
+  const held = await setByEmail(a.phone.accessToken);
+  assert.equal(held.status, 429, "told to wait, not told it was sent");
+  assert.equal(held.headers.get("retry-after"), "3600");
   assert.equal((await a.mail()).length, 3, "three an hour per account");
-  // Not confirmed yet: the same answer, nothing sent.
+  // The address's own ceiling, shared with the website's form, holds too.
+  const b = await person();
+  for (let i = 0; i < 10; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('reset_email', ?, ?)", b.email, now());
+  assert.equal((await setByEmail(b.phone.accessToken)).status, 429);
+  assert.deepEqual(await b.mail(), []);
+  // Not confirmed yet: nothing sent.
   const u = await person({ verified: false });
   assert.deepEqual((await setByEmail(u.phone.accessToken)).json, { ok: true });
   assert.deepEqual(await u.mail(), []);
