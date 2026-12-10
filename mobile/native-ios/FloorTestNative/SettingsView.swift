@@ -1,29 +1,68 @@
 import SwiftUI
 
-/// Settings, top right on every tab: everything that isn't one of the four tabs, and Sign out for this iPhone.
-/// Delete account joins this screen with native sign-up (board #122), so nothing here deletes anything.
+/// Settings, top right on every tab (settings-spec.md, PR 3 of 10): the profile card, the settings rows in the owner's
+/// order, Privacy and Terms, and Sign out for this iPhone. Rows whose screens aren't built yet open the plain
+/// "not in the app yet" page, never a dead button. Delete account joins the Account section with its own flow (PR 9).
 struct SettingsView: View {
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var askingToSignOut = false
+    @State private var profile: SettingsProfile?
+    @State private var loadFailed = false
+
+    /// Rows that open their own screen in later PRs; for now each opens the placeholder page.
+    private enum Row: String, CaseIterable, Identifiable {
+        case notifications, emails, receiving
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .notifications: "Notifications"
+            case .emails: "Emails"
+            case .receiving: "Receiving"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .notifications: "bell"
+            case .emails: "envelope"
+            case .receiving: "tray.and.arrow.down"
+            }
+        }
+        var sub: String {
+            switch self {
+            case .notifications: "How and when we email you"
+            case .emails: "Recent emails to you"
+            case .receiving: "Blocked senders and desk rules"
+            }
+        }
+    }
 
     var body: some View {
         List {
+            Section { profileCard }
             Section {
-                ForEach(SettingsItem.allCases.filter { $0 != .signOut }) { item in
-                    NavigationLink { destination(item) } label: {
-                        Label(item.title, systemImage: item.icon)
-                            .foregroundStyle(Color.bone)
-                            .frame(minHeight: 44)
+                ForEach(Row.allCases) { row in
+                    NavigationLink { PlaceholderView(title: row.title, icon: row.icon) } label: {
+                        rowLabel(row.title, icon: row.icon, sub: row.sub)
                     }
                     .listRowBackground(Color.boothCard)
                 }
             }
             Section {
+                ForEach(SettingsItem.allCases.filter { !$0.hasNativeScreen }) { item in
+                    NavigationLink { PlaceholderView(title: item.title, icon: item.icon) } label: {
+                        rowLabel(item.title, icon: item.icon, sub: nil)
+                    }
+                    .listRowBackground(Color.boothCard)
+                }
+                webRow("Privacy Policy", icon: "hand.raised", url: APIClient.shared.websiteURL(.privacy))
+                webRow("Terms", icon: "doc.text", url: APIClient.shared.websiteURL(.terms))
+            }
+            Section {
                 Button { askingToSignOut = true } label: {
-                    Label(SettingsItem.signOut.title, systemImage: SettingsItem.signOut.icon)
-                        .foregroundStyle(Color.bone)
-                        .frame(minHeight: 44)
+                    rowLabel(SettingsItem.signOut.title, icon: SettingsItem.signOut.icon, sub: nil)
                 }
                 .accessibilityHint("Asks first, then ends this FloorTest session on this iPhone")
                 .listRowBackground(Color.boothCard)
@@ -48,12 +87,103 @@ struct SettingsView: View {
         .background(Color.boothBlack)
         .navigationTitle("Settings")
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
-    }
-
-    /// Notify me for Notifications; a plain "not in the app yet" page for the rest.
-    @ViewBuilder private func destination(_ item: SettingsItem) -> some View {
-        if item == .notifications { NotifyMeView() } else { PlaceholderView(title: item.title, icon: item.icon) }
+        .refreshable { await load() }
+        .task { if profile == nil { await load() } }
     }
 
     private var confirm: Confirmation { SettingsItem.signOut.confirmation! }
+
+    // MARK: Profile card
+
+    /// Read-only until the Edit profile sheet (PR 8): no chevron and no "Edit", so nothing on it looks tappable.
+    @ViewBuilder private var profileCard: some View {
+        Group {
+            if let profile {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                    : AnyLayout(HStackLayout(spacing: 14))
+                layout {
+                    Avatar(initials: profile.initials)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(profile.displayName).font(.headline).foregroundStyle(Color.bone)
+                        Text("floortest.app/\(profile.handle)").font(.footnote).foregroundStyle(Color.mute)
+                        if profile.verified {
+                            Label("Verified", systemImage: "checkmark.seal").font(.footnote).foregroundStyle(Color.mute)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel([profile.displayName, profile.handle, profile.verified ? "verified" : nil]
+                    .compactMap { $0 }.joined(separator: ", "))
+            } else if loadFailed {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Couldn't load your settings.").font(.subheadline).foregroundStyle(Color.bone)
+                    Button("Try again") { Task { await load() } }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.bone)
+                        .frame(minHeight: 44)
+                }
+            } else {
+                HStack(spacing: 14) {
+                    Circle().fill(Color.boothRaised).frame(width: 56, height: 56)
+                    VStack(alignment: .leading, spacing: 8) {
+                        SkeletonBar(width: 140, height: 14)
+                        SkeletonBar(width: 180, height: 10)
+                    }
+                }
+                .accessibilityLabel("Loading your profile")
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: 76)
+        .listRowBackground(Color.boothCard)
+    }
+
+    private struct Avatar: View {
+        let initials: String
+        @ScaledMetric private var size: CGFloat = 56
+        var body: some View {
+            Circle().fill(Color.boothRaised)
+                .overlay(Text(initials).font(.headline).foregroundStyle(Color.bone))
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
+    }
+
+    // MARK: Rows
+
+    private func rowLabel(_ title: String, icon: String, sub: String?) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(Color.bone).frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundStyle(Color.bone)
+                if let sub { Text(sub).font(.footnote).foregroundStyle(Color.mute) }
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Privacy and Terms open the website pages (decision 5a; the wording stays the owner's).
+    private func webRow(_ title: String, icon: String, url: URL) -> some View {
+        Button { openURL(url) } label: {
+            HStack {
+                rowLabel(title, icon: icon, sub: nil)
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Color.mute).accessibilityHidden(true)
+            }
+        }
+        .accessibilityHint("Opens on the FloorTest website")
+        .listRowBackground(Color.boothCard)
+    }
+
+    private func load() async {
+        do {
+            profile = try await session.access { try await APIClient.shared.settingsProfile(token: $0) }
+            loadFailed = false
+        } catch {
+            if profile == nil { loadFailed = true }
+        }
+    }
 }
