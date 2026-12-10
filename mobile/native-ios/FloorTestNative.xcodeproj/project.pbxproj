@@ -40,6 +40,7 @@
 		FA00000000000000000000F1 /* FloorHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000F1 /* FloorHome.swift */; };
 		A1000000000000000000000E /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* MainTabView.swift */; };
 		A10000000000000000000010 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* SettingsView.swift */; };
+		A100000000000000000000E1 /* SettingsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000E1 /* SettingsScreens.swift */; };
 		A10000000000000000000013 /* AppMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* AppMenu.swift */; };
 		A10000000000000000000014 /* PlaceholderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* PlaceholderView.swift */; };
 		A10000000000000000000015 /* PrepareSendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* PrepareSendView.swift */; };
@@ -95,6 +96,7 @@
 		A20000000000000000000003 /* FloorTest Native.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "FloorTest Native.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000E /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		A20000000000000000000010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A200000000000000000000E1 /* SettingsScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreens.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* AppMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMenu.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* PlaceholderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceholderView.swift; sourceTree = "<group>"; };
 		A20000000000000000000015 /* PrepareSendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrepareSendView.swift; sourceTree = "<group>"; };
@@ -164,6 +166,7 @@
 				FB00000000000000000000F1 /* FloorHome.swift */,
 				A2000000000000000000000E /* MainTabView.swift */,
 				A20000000000000000000010 /* SettingsView.swift */,
+				A200000000000000000000E1 /* SettingsScreens.swift */,
 				A20000000000000000000013 /* AppMenu.swift */,
 				A20000000000000000000014 /* PlaceholderView.swift */,
 				A20000000000000000000015 /* PrepareSendView.swift */,
@@ -275,6 +278,7 @@
 				FA00000000000000000000F1 /* FloorHome.swift in Sources */,
 				A1000000000000000000000E /* MainTabView.swift in Sources */,
 				A10000000000000000000010 /* SettingsView.swift in Sources */,
+				A100000000000000000000E1 /* SettingsScreens.swift in Sources */,
 				A10000000000000000000013 /* AppMenu.swift in Sources */,
 				A10000000000000000000014 /* PlaceholderView.swift in Sources */,
 				A10000000000000000000015 /* PrepareSendView.swift in Sources */,
