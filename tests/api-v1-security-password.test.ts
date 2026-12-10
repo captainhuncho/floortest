@@ -283,12 +283,33 @@ test("set a password: wrong, expired and sign-in codes are refused with one answ
   assert.equal(await spendSignInCode(b.id, signInKey, setCode), false, "a set-password code can't sign in");
   assert.equal(await spendSignInCode(b.id, signInKey, signIn), true, "the sign-in code still signs in");
   assert.equal((await setWithCode(b.phone.accessToken, { code: setCode, password: NEXT, confirm: NEXT })).status, 200, "the set-password code still sets it");
-  // Five wrong tries end a code: the right one is refused after them.
+  // Five wrong tries end a code: four get the one answer, the fifth and every try after (even the right code) say so.
   const d = await person();
   await sendCode(d.phone.accessToken);
   const dCode = await knownCode(d.id, await phoneKey(d.id), "246810");
-  for (let i = 0; i < 5; i++) assert.equal((await setWithCode(d.phone.accessToken, { code: String(300000 + i), password: NEXT, confirm: NEXT })).status, 403);
-  assert.equal((await setWithCode(d.phone.accessToken, { code: dCode, password: NEXT, confirm: NEXT })).status, 403);
+  const tryD = (code: string) => setWithCode(d.phone.accessToken, { code, password: NEXT, confirm: NEXT });
+  for (let i = 0; i < 4; i++) {
+    const r = await tryD(String(300000 + i));
+    assert.equal(r.status, 403);
+    assert.equal(r.json.error, "That code didn't work. Check it, or send a new one.");
+  }
+  const fifth = await tryD("300009");
+  assert.equal(fifth.status, 403, "the same status, only the words differ");
+  assert.equal(fifth.json.error, "Too many tries. Ask for a new code.");
+  assert.equal((await tryD(dCode)).json.error, "Too many tries. Ask for a new code.", "a right code after the limit doesn't tell");
+  // A new code after asking again works.
+  await sendCode(d.phone.accessToken);
+  // The new code replaces the spent one after the answer: wait for it before swapping in a known code.
+  for (let i = 0; i < 50 && Number((await q.get<{ attempts: number }>("SELECT attempts FROM sign_in_codes WHERE user_id = ?", d.id))?.attempts) !== 0; i++) await new Promise((r) => setTimeout(r, 20));
+  const dNew = await knownCode(d.id, await phoneKey(d.id), "975310");
+  assert.equal((await tryD(dNew)).status, 200);
+  // Sign-in keeps its single answer: five wrong tries there are still a plain false.
+  const s2 = await person();
+  const sKey = "app-login:" + "e".repeat(32);
+  const sCode = await storeSignInCode(s2.id, sKey);
+  assert.ok(sCode);
+  for (let i = 0; i < 5; i++) assert.equal(await spendSignInCode(s2.id, sKey, String(400000 + i)), false);
+  assert.equal(await spendSignInCode(s2.id, sKey, sCode), false);
   // Two taps at once with the right code: exactly one sets the password.
   const e = await person();
   await sendCode(e.phone.accessToken);

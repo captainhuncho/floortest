@@ -7,7 +7,7 @@ import { now, q, type User } from "./db";
 import { breachedError } from "./breached";
 import { EMAIL_HARD } from "./email-request-limits";
 import { changePasswordTo, mailPasswordChanged } from "./password-reset";
-import { liveSignInCode, spendSignInCode, storeSignInCode } from "./sign-in-code";
+import { liveSignInCode, spendSignInCodeTelling, storeSignInCode } from "./sign-in-code";
 import { accountEmailAllowed } from "./email-budget";
 import { afterResponse, sendMail } from "./mail";
 import { passwordStrength } from "./password-strength";
@@ -28,6 +28,8 @@ export const USE_SIGN_OUT = "To sign out this device, use Sign out.";
 export const DEVICE_NOT_FOUND = "That device wasn't found.";
 /** A wrong, expired or used set-password code: one answer for all three (owner-approved words, spec v3.5). */
 export const SET_CODE_FAILED = "That code didn't work. Check it, or send a new one.";
+/** A set-password code that has had all its tries, even if this one is right (owner-approved words, spec v3.6). */
+export const SET_CODE_SPENT = "Too many tries. Ask for a new code.";
 
 /** How long a pending email change shows, as on the website. */
 const PENDING_EMAIL_MS = 48 * 3_600_000;
@@ -232,6 +234,7 @@ export async function setAppPasswordWithCode(u: Pick<User, "id" | "name" | "emai
   const where = await setPasswordKey(u.id, current);
   if (!where) return fail("Sign in again.", 401);
   const code = text(b.code, 12).replace(/\D/g, "");
-  if (code.length !== 6 || !(await spendSignInCode(u.id, where, code))) return fail(SET_CODE_FAILED, 403);
+  const spent = await spendSignInCodeTelling(u.id, where, code.length === 6 ? code : "");
+  if (spent !== "ok") return fail(spent === "spent" ? SET_CODE_SPENT : SET_CODE_FAILED, 403);
   return setPasswordAndRotate(u, current, next, "password_reset", "with an email code, from the app");
 }
