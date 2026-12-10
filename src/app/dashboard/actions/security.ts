@@ -6,6 +6,7 @@ import { endEverySession, stepUp } from "@/lib/step-up";
 import { checkSecondFactor } from "@/lib/security";
 import { passwordStrength } from "@/lib/password-strength";
 import { changePasswordTo, currentSessionHash, destroySession, verifyPassword, requireRole } from "@/lib/auth";
+import { mailPasswordChanged } from "@/lib/password-reset";
 import { APP_URL, sendMail } from "@/lib/mail";
 import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, deviceId, endSession, revokeAllSessions } from "@/lib/sessions";
 import QRCode from "qrcode";
@@ -38,14 +39,7 @@ export async function changePassword(_: SettingsState, form: FormData): Promise<
   // Every other browser, the app and the ops area are signed out, and unused reset links stop working.
   await changePasswordTo(u.id, next, keep);
   await audit(u.id, "password_changed");
-  await sendMail({
-    userId: u.id,
-    audience: "receiver",
-    to: u.email,
-    reserved: true,
-    subject: "Your FloorTest password was changed",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nYour FloorTest password was just changed and every other device was signed out.\n\nIf this wasn't you, reset your password now from the log-in page and contact us.\n\n— FloorTest`,
-  });
+  await mailPasswordChanged(u);
   return { ok: true };
 }
 

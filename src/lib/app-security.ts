@@ -3,7 +3,11 @@ import { issueAppSession, readAccessToken } from "./app-auth";
 import { fail, json } from "./api-v1";
 import { audit } from "./audit";
 import { now, q, type User } from "./db";
-import { allow } from "./ratelimit";
+import { breachedError } from "./breached";
+import { emailRequestBlocked } from "./email-request-limits";
+import { changePasswordTo, mailPasswordChanged, mailResetLink } from "./password-reset";
+import { passwordStrength } from "./password-strength";
+import { allow, requestIp } from "./ratelimit";
 import { listPasskeys, MAX_PASSKEYS } from "./passkeys";
 import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, endSession, listSessions, revokeAllSessions, deviceId } from "./sessions";
 import { stepUp } from "./step-up";
@@ -106,4 +110,49 @@ export async function setAppSigninAlerts(u: Pick<User, "id">, on: boolean) {
   await q.run("UPDATE users SET signin_alerts = ? WHERE id = ?", on ? 1 : 0, u.id);
   await audit(u.id, on ? "signin_alerts_on" : "signin_alerts_off", "from the app");
   return json({ ok: true, on });
+}
+
+/** Ends this phone's session and starts a new one with the same label and first sign-in time. Null if it already ended. */
+async function rotateThisPhone(userId: number, current: string) {
+  const row = await q.get<{ label: string; created_at: number }>(
+    "DELETE FROM sessions WHERE token_hash = ? AND user_id = ? AND kind = 'app' RETURNING label, created_at", current, userId);
+  if (!row) return null;
+  const tokens = await issueAppSession(userId, row.label, Number(row.created_at));
+  return { tokens, fresh: readAccessToken(tokens.accessToken)!.session };
+}
+
+/**
+ * Change password (Phase B), the website's changePassword rules in the same order: the hourly limit, the step-up with
+ * the current password, then the new password's checks. Every other device is signed out and this phone gets new tokens.
+ */
+export async function changeAppPassword(u: Pick<User, "id" | "name" | "email" | "handle">, current: string, b: Record<string, unknown>) {
+  if (!(await allow("password_change", String(u.id), 10, 3_600_000))) return tooMany();
+  const old = text(b.current, 200);
+  const next = text(b.password, 200);
+  const denied = await appStepUp(u.id, { password: old, code: b.code });
+  if (denied) return denied;
+  if (next === old) return fail("Pick a password you haven't used here.", 400);
+  const strength = passwordStrength(next, [u.name, u.email, u.handle]);
+  if (!strength.ok) return fail(strength.tip ?? "Choose a stronger password.", 400);
+  if (text(b.confirm, 200) !== next) return fail("The two new passwords don't match.", 400);
+  const leaked = await breachedError(next);
+  if (leaked) return fail(leaked, 400);
+  const phone = await rotateThisPhone(u.id, current);
+  if (!phone) return fail("Sign in again.", 401);
+  await changePasswordTo(u.id, next, phone.fresh);
+  await audit(u.id, "password_changed", "from the app");
+  await mailPasswordChanged(u);
+  return json({ ok: true, ...phone.tokens });
+}
+
+/**
+ * "Set a password": the reset link, sent only to the account's own confirmed address, under the website's reset limits.
+ * Answers the same whether or not anything was sent.
+ */
+export async function mailAppResetLink(u: Pick<User, "id" | "name" | "email" | "email_verified_at">) {
+  const sent = json({ ok: true });
+  if (!(await allow("reset_account", String(u.id), 3, 3_600_000))) return sent;
+  if (await emailRequestBlocked("reset", u.email, await requestIp(), new FormData())) return sent;
+  if (u.email_verified_at) await mailResetLink(u, u.email);
+  return sent;
 }

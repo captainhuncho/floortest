@@ -1,6 +1,8 @@
 import "server-only";
 import crypto from "node:crypto";
 import { now, q } from "./db";
+import { accountEmailAllowed } from "./email-budget";
+import { APP_URL, sendMail } from "./mail";
 import { breachedError } from "./breached";
 import { hashPassword } from "./password-hash";
 import { allow } from "./ratelimit";
@@ -77,5 +79,32 @@ export async function changePasswordTo(userId: number, newPassword: string, keep
   return q.tx(async (db) => {
     await db.run("UPDATE users SET password_hash = ? WHERE id = ?", newHash, userId);
     return revokeAllSessions(userId, { keep, db });
+  });
+}
+
+/** The reset email: a one-hour, single-use link. Used by "Forgot your password?" and the app's "Set a password". */
+export async function mailResetLink(user: { id: number; name: string }, email: string) {
+  if (!(await accountEmailAllowed())) return;
+  const token = await createPasswordReset(user.id);
+  await sendMail({
+    reserved: true,
+    userId: user.id,
+    audience: "receiver",
+    to: email,
+    secrets: [token],
+    subject: "Reset your FloorTest password",
+    body: `Hi ${user.name.split(/\s+/)[0]},\n\nUse this link within an hour to choose a new password:\n${APP_URL}/reset/${token}\n\nIf you didn't ask for this, ignore this email. Your password hasn't changed.\n\n— FloorTest`,
+  });
+}
+
+/** Sent after a signed-in password change, from the website or the app. */
+export async function mailPasswordChanged(user: { id: number; name: string; email: string }) {
+  await sendMail({
+    userId: user.id,
+    audience: "receiver",
+    to: user.email,
+    reserved: true,
+    subject: "Your FloorTest password was changed",
+    body: `Hi ${user.name.split(/\s+/)[0]},\n\nYour FloorTest password was just changed and every other device was signed out.\n\nIf this wasn't you, reset your password now from the log-in page and contact us.\n\n— FloorTest`,
   });
 }
