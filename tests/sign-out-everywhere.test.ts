@@ -57,8 +57,8 @@ test("with two-step on, the password alone is not enough: the code is needed too
   const secret = newTotpSecret();
   await q.run("UPDATE users SET totp_secret = ?, totp_enabled_at = ? WHERE id = ?", sealSecret(secret, env.secret), me.t, me.id);
 
-  assert.equal(await endEverySession(me.id, PASSWORD, ""), "That two-step code didn't work.");
-  assert.equal(await endEverySession(me.id, PASSWORD, "000000"), "That two-step code didn't work.");
+  assert.equal(await endEverySession(me.id, PASSWORD, ""), "That password or code isn't right.");
+  assert.equal(await endEverySession(me.id, PASSWORD, "000000"), "That password or code isn't right.");
   assert.deepEqual(await me.left(), { sessions: 3, ops: 1 }, "nothing ended without the code");
 
   assert.equal(await endEverySession(me.id, PASSWORD, totpCode(secret, Math.floor(Date.now() / 30_000))), null);
