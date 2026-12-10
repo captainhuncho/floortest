@@ -471,6 +471,9 @@ struct CollectionDetail: Decodable, Sendable {
         let decision: String?
         let createdAt: Double
         let audio: String
+        /// Team desks only (#1004): who shortlisted it (a name, or "Former teammate"), and how many team comments.
+        var shortlistedBy: String? = nil
+        var comments: Int? = nil
 
         /// The shared player plays FloorTrack, so a collection track becomes one (sets aren't shown here).
         var floorTrack: FloorTrack {
@@ -492,6 +495,8 @@ struct CollectionDetail: Decodable, Sendable {
 
     let collection: Info
     let tracks: [Track]
+    /// Whether the desk has a team (#1004). Missing on an older server, which counts as no team.
+    var team: Bool? = nil
 }
 
 /// The two halves of Collections, in the order the switch shows them.

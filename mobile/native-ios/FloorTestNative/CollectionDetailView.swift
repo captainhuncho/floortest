@@ -27,6 +27,10 @@ struct CollectionDetailView: View {
     @State private var saved: (track: CollectionDetail.Track, file: URL)?
     @State private var noting: CollectionDetail.Track?
     @State private var moving: CollectionDetail.Track?
+    /// The desk has a team (#1004): the ··· menu adds Shortlist and Comment for the team.
+    @State private var team = false
+    @State private var commenting: CollectionDetail.Track?
+    @State private var shortlisting: Int?
 
     private var cover: String? { changedCover ?? summary.covers?.first }
 
@@ -126,6 +130,9 @@ struct CollectionDetailView: View {
         .sheet(item: $noting) { t in
             NoteSheet(track: t) { toast = SettingsToast(text: TrackMenu.noteSaved) }.environmentObject(session)
         }
+        .sheet(item: $commenting) { t in
+            TeamCommentsSheet(track: t) { Task { await load() } }.environmentObject(session)
+        }
         .sheet(item: $moving) { t in
             MoveToCalloutSheet(track: t, from: summary.id) { callout in
                 tracks?.removeAll { $0.id == t.id }
@@ -149,6 +156,19 @@ struct CollectionDetailView: View {
         Section {
             Button { noting = t } label: { Label(TrackMenu.addNote, systemImage: "note.text") }
         }
+        if team {
+            Section(TrackMenu.teamNote) {
+                Button { Task { await toggleShortlist(t) } } label: {
+                    if let name = t.shortlistedBy {
+                        Label(TrackMenu.shortlisted(by: name), systemImage: "star.fill")
+                    } else {
+                        Label(TrackMenu.shortlist, systemImage: "star")
+                    }
+                }
+                .disabled(shortlisting != nil)
+                Button { commenting = t } label: { Label(TrackMenu.commentForTeam, systemImage: "text.bubble") }
+            }
+        }
         Section {
             Button { Task { await download(t) } } label: { Label(TrackMenu.download, systemImage: "arrow.down.to.line") }
                 .disabled(saving != nil)
@@ -161,6 +181,21 @@ struct CollectionDetailView: View {
         }
         Section {
             Button { moving = t } label: { Label(TrackMenu.moveToCallout, systemImage: "folder") }
+        }
+    }
+
+    /// Shortlist for the team, or take it off; the list re-reads so the label shows who shortlisted it.
+    private func toggleShortlist(_ t: CollectionDetail.Track) async {
+        guard shortlisting == nil else { return }
+        shortlisting = t.id
+        defer { shortlisting = nil }
+        do {
+            _ = try await session.access { try await APIClient.shared.toggleShortlist(trackID: t.id, token: $0) }
+            await load()
+        } catch FloorTestError.message(let m) {
+            toast = SettingsToast(text: m)
+        } catch {
+            toast = SettingsToast(text: TrackMenu.failed)
         }
     }
 
@@ -210,6 +245,7 @@ struct CollectionDetailView: View {
         do {
             let detail = try await session.access { try await APIClient.shared.collection(id: summary.id, token: $0) }
             tracks = detail.tracks
+            team = detail.team == true
             failed = false
         } catch {
             if tracks == nil { failed = true }
@@ -970,6 +1006,93 @@ struct MoveToCalloutSheet: View {
             _ = try await session.access { try await APIClient.shared.moveTrack(track.id, toCallout: c.id, token: $0) }
             moved(c)
             dismiss()
+        } catch FloorTestError.message(let m) {
+            error = m
+        } catch {
+            self.error = TrackMenu.failed
+        }
+    }
+}
+
+/// Comment for the team (track menus spec v2): the team's comments on the track, then a box to add one. Plain text
+/// only; never sent to the sender.
+struct TeamCommentsSheet: View {
+    let track: CollectionDetail.Track
+    let posted: () -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var comments: [TeamComment]?
+    @State private var failed = false
+    @State private var text = ""
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if let comments {
+                        ForEach(comments) { c in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: c.author).font(.footnote.weight(.semibold)).foregroundStyle(Color.mute)
+                                Text(verbatim: c.body).font(.body).foregroundStyle(Color.bone)
+                            }
+                            .frame(minHeight: 44, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                        }
+                    } else if failed {
+                        Text(TrackMenu.failed).foregroundStyle(Color.bone).frame(minHeight: 44, alignment: .leading)
+                    } else {
+                        ForEach(0..<2, id: \.self) { _ in SkeletonBar(height: 14).frame(minHeight: 44) }
+                    }
+                } footer: {
+                    Text(TrackMenu.teamNote).foregroundStyle(Color.mute)
+                }
+                .listRowBackground(Color.boothCard)
+                Section {
+                    TextField(TrackMenu.commentForTeam, text: Binding(get: { text }, set: { text = String($0.prefix(TrackMenu.commentLimit)) }),
+                              axis: .vertical)
+                        .lineLimit(1...6)
+                        .font(.body)
+                        .disabled(working)
+                    Button(working ? TrackMenu.posting : TrackMenu.comment) { Task { await post() } }
+                        .disabled(working || TrackMenu.comment(text).isEmpty)
+                        .frame(minHeight: 44)
+                } footer: {
+                    if let error { Text(error).foregroundStyle(Color.danger) }
+                }
+                .listRowBackground(Color.boothCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.boothBlack)
+            .navigationTitle(Text(verbatim: track.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .task { await load() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        do {
+            comments = try await session.access { try await APIClient.shared.teamComments(trackID: track.id, token: $0) }
+            failed = false
+        } catch {
+            failed = comments == nil
+        }
+    }
+
+    private func post() async {
+        let body = TrackMenu.comment(text)
+        guard !body.isEmpty, !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await session.access { try await APIClient.shared.addTeamComment(trackID: track.id, body: body, token: $0) }
+            text = ""
+            await load()
+            posted()
         } catch FloorTestError.message(let m) {
             error = m
         } catch {
