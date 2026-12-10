@@ -386,6 +386,53 @@ final class APIClientTests: XCTestCase {
         try await client.unblock(senderID: 4, token: "t")
     }
 
+    func testDeleteButtonWorksOnlyForTheExactPhrase() {
+        XCTAssertFalse(DeleteAccount.matches(""))
+        XCTAssertFalse(DeleteAccount.matches("delete floortest"), "capitals matter, as on the server")
+        XCTAssertFalse(DeleteAccount.matches("DELETE FLOORTES"))
+        XCTAssertFalse(DeleteAccount.matches("DELETE  FLOORTEST"))
+        XCTAssertTrue(DeleteAccount.matches("DELETE FLOORTEST"))
+        XCTAssertTrue(DeleteAccount.matches("  DELETE FLOORTEST "), "only spaces around it are ignored")
+    }
+
+    func testDeleteAccountSendsThePhraseAndAsksForTheCodeWhenTwoStepIsOn() async throws {
+        var calls: [[String: String]] = []
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/me/delete")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer t")
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: String])
+            calls.append(json)
+            if json["code"] == nil {
+                return Self.response(for: request, status: 403, json: #"{"error":"That two-step code didn't work.","needsCode":true}"#)
+            }
+            return Self.response(for: request, status: 200, json: #"{"deleted":true,"restoreUntil":1}"#)
+        }
+        do {
+            try await client.deleteAccount(confirm: "DELETE FLOORTEST", code: nil, token: "t")
+            XCTFail("expected needsCode")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .needsCode("That two-step code didn't work."))
+        }
+        try await client.deleteAccount(confirm: "DELETE FLOORTEST", code: "123456", token: "t")
+        XCTAssertEqual(calls, [["confirm": "DELETE FLOORTEST"], ["confirm": "DELETE FLOORTEST", "code": "123456"]],
+                       "no code key until the server asks for one")
+    }
+
+    func testDeleteFailuresSayNothingWasDeleted() {
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.unsupportedResponse), DeleteAccount.failed)
+        XCTAssertEqual(DeleteAccount.failureMessage(URLError(.timedOut)), DeleteAccount.unconfirmed,
+                       "a dropped connection can't promise nothing was deleted")
+        XCTAssertTrue(DeleteAccount.failed.hasPrefix("Nothing has been deleted"))
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message(FloorTestError.noWords)), DeleteAccount.failed)
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message("Type DELETE FLOORTEST to confirm. Nothing has been deleted.")),
+                       "Type DELETE FLOORTEST to confirm. Nothing has been deleted.")
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message("Too many tries. Wait an hour and try again.")),
+                       "Too many tries. Wait an hour and try again. Nothing has been deleted.")
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.needsCode("That two-step code didn't work.")),
+                       "That two-step code didn't work.")
+    }
+
     private static func response(
         for request: URLRequest,
         status: Int,
