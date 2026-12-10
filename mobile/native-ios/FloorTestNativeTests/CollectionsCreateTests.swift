@@ -172,4 +172,18 @@ final class CollectionsCreateTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: temp.path))
         try? FileManager.default.removeItem(at: temp)
     }
+
+    // MARK: Copy link (track menus spec v2)
+
+    func testQueueLinkIsTheWebsiteQueueAddressWithNoToken() {
+        let api = APIClient(baseURL: URL(string: "https://floortest.app")!)
+        XCTAssertEqual(api.queueLink(trackID: 42)?.absoluteString,
+                       "https://floortest.app/dashboard/review?view=queue&s=all&t=42")
+        XCTAssertEqual(TrackMenu.linkCopied, "Link copied. It opens this track for people on this desk.")
+    }
+
+    func testQueueLinkRefusesPlainHttpAndBadIDs() {
+        XCTAssertNil(APIClient(baseURL: URL(string: "http://floortest.app")!).queueLink(trackID: 42))
+        XCTAssertNil(APIClient(baseURL: URL(string: "https://floortest.app")!).queueLink(trackID: 0))
+    }
 }
