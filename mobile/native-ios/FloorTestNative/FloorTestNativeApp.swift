@@ -162,6 +162,18 @@ final class SessionStore: ObservableObject {
         return screen
     }
 
+    /// Settings → Sign-in and security: signs out every other device; this iPhone keeps the new tokens it gets back.
+    func signOutOtherDevices(password: String, code: String?) async throws -> Int {
+        do {
+            let ended = try await core.signOutOtherDevices(password: password, code: code)
+            await sync()
+            return ended
+        } catch {
+            await sync()
+            throw error
+        }
+    }
+
     /// The account was deleted: the server ended every session, so this only forgets the sign-in here (no logout call).
     func accountDeleted() async {
         isSignedIn = false
