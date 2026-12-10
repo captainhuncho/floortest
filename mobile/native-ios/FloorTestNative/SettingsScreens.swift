@@ -207,3 +207,116 @@ struct ReceivingView: View {
         }
     }
 }
+
+/// Emails (settings-spec.md, PR 7): the last 20 emails FloorTest sent this person as a receiver, as on the website's
+/// "Recent emails to you". Each opens as it went out, plain selectable text only: never HTML or a web view. Sign-in
+/// codes and private links arrive already replaced by HIDDEN from the server.
+struct EmailsView: View {
+    @EnvironmentObject var session: SessionStore
+    @State private var emails: [SettingsEmail]?
+    @State private var loadFailed = false
+
+    var body: some View {
+        List {
+            if let emails {
+                Section {
+                    if emails.isEmpty {
+                        Text("None yet. When a track arrives or your storage fills up, the email shows here too.")
+                            .font(.subheadline).foregroundStyle(Color.mute).frame(minHeight: 44, alignment: .leading)
+                    } else {
+                        ForEach(emails) { m in
+                            NavigationLink { EmailDetailView(email: m) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: m.subject).font(.body).foregroundStyle(Color.bone).lineLimit(2)
+                                    Text(EmailDetailView.when(m.sentAt)).font(.footnote).foregroundStyle(Color.mute).monospacedDigit()
+                                }
+                                .frame(minHeight: 44, alignment: .leading)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("The last 20 we sent. Open one to read it as it went out.").foregroundStyle(Color.faint)
+                }
+                .listRowBackground(Color.boothCard)
+            } else if loadFailed {
+                Section {
+                    Text("Couldn't load your emails.").foregroundStyle(Color.bone)
+                    Button("Try again") { Task { await load() } }.foregroundStyle(Color.bone).frame(minHeight: 44)
+                }
+                .listRowBackground(Color.boothCard)
+            } else {
+                Section {
+                    ForEach(0..<5, id: \.self) { _ in SkeletonBar(height: 14).frame(minHeight: 44) }
+                }
+                .listRowBackground(Color.boothCard)
+                .accessibilityLabel("Loading your emails")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.boothBlack)
+        .navigationTitle("Recent emails to you")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
+        .task { if emails == nil { await load() } }
+    }
+
+    private func load() async {
+        do {
+            emails = try await session.access { try await APIClient.shared.settingsEmails(token: $0) }
+            loadFailed = false
+        } catch {
+            if emails == nil { loadFailed = true }
+        }
+    }
+}
+
+/// One email as it went out. The body is plain text (Text(verbatim:)), selectable, with no tappable links.
+struct EmailDetailView: View {
+    let email: SettingsEmail
+    @EnvironmentObject var session: SessionStore
+    @State private var detail: SettingsEmailDetail?
+    @State private var failed = false
+
+    /// The day and time it went out, in the person's own locale (the server sends milliseconds).
+    static func when(_ ms: Double) -> String {
+        Date(timeIntervalSince1970: ms / 1000).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(verbatim: email.subject).font(.title3.weight(.semibold)).foregroundStyle(Color.bone)
+                Text(Self.when(email.sentAt)).font(.footnote).foregroundStyle(Color.mute).monospacedDigit()
+                Divider().overlay(Color.boothField)
+                if let detail {
+                    Text(verbatim: detail.body)
+                        .font(.body).foregroundStyle(Color.mute)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if failed {
+                    Text("Couldn't open this email.").foregroundStyle(Color.bone)
+                    Button("Try again") { Task { await load() } }.foregroundStyle(Color.bone).frame(minHeight: 44)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(0..<6, id: \.self) { _ in SkeletonBar(height: 12) }
+                    }
+                    .accessibilityLabel("Loading the email")
+                }
+            }
+            .padding(16)
+        }
+        .background(Color.boothBlack)
+        .navigationTitle("Email")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if detail == nil { await load() } }
+    }
+
+    private func load() async {
+        do {
+            detail = try await session.access { try await APIClient.shared.settingsEmail(id: email.id, token: $0) }
+            failed = false
+        } catch {
+            failed = true
+        }
+    }
+}
