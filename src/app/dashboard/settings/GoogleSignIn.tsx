@@ -51,9 +51,9 @@ export function GoogleSignIn({ connectedAt, note, twoFactor = false }: { connect
               <input className="input" type="password" name="password" required autoComplete="current-password" />
             </label>
             {twoFactor && (
-              <label className="flex flex-col gap-1.5 sm:max-w-44">
+              <label className="flex flex-1 flex-col gap-1.5">
                 <span className={FIELD}>Two-step code</span>
-                <input className="input font-mono tracking-widest" name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit or recovery code" required maxLength={40} />
+                <input className="input" name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit or recovery code" required maxLength={40} />
               </label>
             )}
           </div>
