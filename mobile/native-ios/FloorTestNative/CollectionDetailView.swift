@@ -140,6 +140,7 @@ struct CollectionDetailView: View {
         guard saving == nil else { return }
         saving = t
         defer { saving = nil }
+        var made: URL?
         do {
             let link = try await session.access { try await APIClient.shared.downloadLink(trackID: t.id, token: $0) }
             guard let url = URL(string: link.url), url.scheme == "https" else { throw FloorTestError.unsupportedResponse }
@@ -149,10 +150,13 @@ struct CollectionDetailView: View {
             }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            made = dir
             let file = dir.appendingPathComponent(Crate.safeFileName(link.fileName, fallback: "Track \(t.id)"))
             try FileManager.default.moveItem(at: tmp, to: file)
             saved = (t, file)
         } catch {
+            // A download or move that stopped partway leaves nothing behind.
+            if let made { try? FileManager.default.removeItem(at: made) }
             toast = SettingsToast(text: TrackMenu.failed, isError: true)
         }
     }
