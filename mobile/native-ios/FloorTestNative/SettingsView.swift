@@ -323,11 +323,34 @@ struct SettingsView: View {
         }
     }
 
+    /// A small three-way switch, as on the website: the chosen one in lime on a raised pill. Small type so it sits on
+    /// the Theme line even on a small phone; each choice still takes a full 44 pt tap.
     private var themePicker: some View {
-        Picker("Theme", selection: $theme) {
-            ForEach(AppTheme.allCases) { Text($0.title).tag($0.rawValue) }
+        HStack(spacing: 2) {
+            ForEach(AppTheme.allCases) { choice in
+                let on = AppTheme.from(theme) == choice
+                Button { theme = choice.rawValue } label: {
+                    Text(choice.title)
+                        .font(.footnote.weight(on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.cueLimeText : Color.mute)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(on ? Color.boothRaised : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
         }
-        .pickerStyle(.segmented)
+        .padding(.horizontal, 3)
+        .background(RoundedRectangle(cornerRadius: 10).stroke(Color.boothLine))
+        .frame(height: 36)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Theme")
     }
 
     private func load() async {
