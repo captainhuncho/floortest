@@ -1636,6 +1636,26 @@ enum TrackMenu {
     static func opensInQueue(decision: String?) -> Bool { decision != "kept" && decision != "passed" }
 }
 
+/// Files exported from the app's temporary space (a crate, a downloaded track) each sit in their own folder there.
+/// Files keeps its own copy, so once the picker closes (saved or cancelled) that folder is deleted: no unreleased
+/// track stays on the phone.
+enum TempExport {
+    /// The folder directly under `temp` that holds `url`, or nil when `url` isn't inside `temp`.
+    static func folder(of url: URL, in temp: URL) -> URL? {
+        // Compared as built (both come from temporaryDirectory); standardizing can drop "/private" from one side only.
+        let base = temp.pathComponents
+        let parts = url.pathComponents
+        guard !parts.contains(".."), !parts.contains("."),
+              parts.count > base.count + 1, Array(parts.prefix(base.count)) == base else { return nil }
+        return temp.appendingPathComponent(parts[base.count], isDirectory: true)
+    }
+
+    static func cleanUp(_ url: URL, temp: URL = FileManager.default.temporaryDirectory) {
+        guard let dir = folder(of: url, in: temp) else { return }
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
+
 struct DownloadLink: Decodable, Equatable, Sendable {
     let url: String
     let fileName: String
