@@ -216,3 +216,103 @@ struct TickStyle: ToggleStyle {
         .accessibilityValue(configuration.isOn ? "Ticked" : "Not ticked")
     }
 }
+
+// MARK: Settings building blocks (settings-spec.md, PR 1 of 10)
+
+/// The Settings switch. The system switch is green, which breaks the colour rule, so this one is neutral:
+/// on = primary, off = boothRaised with a 1px boothField edge. 51×31 track, 27pt knob, 44×44 hit area.
+struct SettingsSwitchStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 12) {
+                configuration.label
+                Spacer(minLength: 8)
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(configuration.isOn ? Color.primary : Color.boothRaised)
+                        .overlay(Capsule().strokeBorder(configuration.isOn ? Color.clear : Color.boothField, lineWidth: 1))
+                        .frame(width: 51, height: 31)
+                    Circle()
+                        .fill(configuration.isOn ? Color.onPrimary : Color.bone)
+                        .frame(width: 27, height: 27)
+                        .padding(2)
+                }
+                .frame(width: 51, height: 44)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: configuration.isOn)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+}
+
+/// A short message at the bottom of the screen: 3 s, or 5 s for errors. Announced to VoiceOver.
+struct SettingsToast: Equatable {
+    let text: String
+    var isError = false
+    var seconds: Double { isError ? 5 : 3 }
+}
+
+struct SettingsToastView: View {
+    let toast: SettingsToast
+
+    var body: some View {
+        Text(toast.text)
+            .font(.subheadline)
+            .foregroundStyle(toast.isError ? Color.danger : Color.bone)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 640, alignment: .leading)
+            .background(Color.boothRaised, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .onAppear { UIAccessibility.post(notification: .announcement, argument: toast.text) }
+            .accessibilityAddTraits(.isStaticText)
+    }
+}
+
+extension View {
+    /// Shows `toast` at the bottom and clears it after its time.
+    func settingsToast(_ toast: Binding<SettingsToast?>) -> some View {
+        overlay(alignment: .bottom) {
+            if let t = toast.wrappedValue {
+                SettingsToastView(toast: t)
+                    .transition(.opacity)
+                    .task(id: t) {
+                        try? await Task.sleep(nanoseconds: UInt64(t.seconds * 1_000_000_000))
+                        if toast.wrappedValue == t { toast.wrappedValue = nil }
+                    }
+            }
+        }
+    }
+}
+
+/// A grey placeholder bar for loading screens. Pulses every 1.2 s; still under Reduce Motion.
+struct SkeletonBar: View {
+    var width: CGFloat? = nil
+    var height: CGFloat = 12
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4)
+            .fill(Color.boothRaised)
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+            .opacity(dim ? 0.5 : 1)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { dim = true }
+            }
+            .accessibilityHidden(true)
+    }
+}
