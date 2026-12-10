@@ -340,6 +340,9 @@ test("Played out on a team desk: a member gets the website's refusal on the list
   assert.deepEqual(await list.json(), { error: "Played out isn't available on this account." });
   const none = await run(async () => (await import("../src/app/api/v1/played-out/none/route")).POST(req(m, "/api/v1/played-out/none", { desk: team, body: {} })));
   assert.equal(none.status, 403);
+  const batch = await run(async () => (await import("../src/app/api/v1/played-out/route")).POST(req(m, "/api/v1/played-out", { desk: team, body: { trackIds: [1] } })));
+  assert.equal(batch.status, 403);
+  assert.deepEqual(await batch.json(), { error: "Played out isn't available on this account." });
   // A desk the person isn't on: the one desk-gone answer, before any Played out check.
   const stranger = await account();
   const s = await signedIn(stranger);
