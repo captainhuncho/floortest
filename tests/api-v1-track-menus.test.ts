@@ -253,3 +253,70 @@ test("signed out, every menu route is 401", async () => {
   const t = await track(await account(), "Anyone");
   for (const r of [await note("", t), await shortlist("", t), await comments("", t), await comment("", t), await uncomment("", 1), await move("", t)]) assert.equal(r.status, 401);
 });
+
+test("a deleted track is Not found on every menu route", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { owner, memberTok } = await team();
+  const t = await track(owner, "Gone");
+  const c = await collection(owner, "Promo");
+  await q.run("UPDATE tracks SET deleted_at = ? WHERE id = ?", now(), t);
+  for (const r of [
+    await note(memberTok, t, { desk: owner, body: { body: "x" } }),
+    await shortlist(memberTok, t, { desk: owner }),
+    await comments(memberTok, t, { desk: owner }),
+    await comment(memberTok, t, { desk: owner, body: { body: "x" } }),
+    await move(memberTok, t, { desk: owner, body: { collectionId: c } }),
+  ])
+    assert.equal(r.status, 404);
+});
+
+test("note: a copy added from Projects is Not found, as the website shows no note box on it", async () => {
+  const { q } = await import("../src/lib/db");
+  const { owner, ownerTok } = await team();
+  const t = await track(owner, "From projects");
+  await q.run("UPDATE tracks SET project_track_id = 1 WHERE id = ?", t);
+  assert.deepEqual(await (await note(ownerTok, t, { body: { body: "x" } })).json(), NF);
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM events WHERE type = 'note' AND track_id = ?", t))?.n, 0);
+});
+
+test("comments: cut to 1000 characters", async () => {
+  const { owner, ownerTok } = await team();
+  const t = await track(owner, "Long talk");
+  assert.equal((await comment(ownerTok, t, { body: { body: "z".repeat(1500) } })).status, 200);
+  assert.equal((await (await comments(ownerTok, t)).json()).comments[0].body.length, 1000);
+});
+
+test("comments: the person's own comment on another desk can't be removed through this desk", async () => {
+  const { q } = await import("../src/lib/db");
+  await teamsOn();
+  const a = await account();
+  const b = await account();
+  const member = await account();
+  await join(a, member);
+  await join(b, member);
+  const tok = await signedIn(member);
+  const onB = await track(b, "Desk B");
+  await comment(tok, onB, { desk: b, body: { body: "Mine on B" } });
+  const id = (await (await comments(tok, onB, { desk: b })).json()).comments[0].id;
+  assert.deepEqual(await (await uncomment(tok, id, { desk: a })).json(), NF);
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM track_comments WHERE id = ?", id))?.n, 1);
+  assert.equal((await uncomment(tok, id, { desk: b })).status, 200);
+});
+
+test("comments: removing has its own limit, 120 an hour, then 429", async () => {
+  const { owner, member, memberTok } = await team();
+  const t = await track(owner, "Busy removing");
+  await comment(memberTok, t, { desk: owner, body: { body: "x" } });
+  const id = (await (await comments(memberTok, t, { desk: owner })).json()).comments[0].id;
+  await fill("app_comment_delete", `${owner}:${member}`, 120);
+  assert.equal((await uncomment(memberTok, id, { desk: owner })).status, 429);
+});
+
+test("move: another desk's track is Not found even to a callout of this desk", async () => {
+  const { q } = await import("../src/lib/db");
+  const { owner, memberTok } = await team();
+  const mine = await collection(owner, "Promo");
+  const elsewhere = await track(await account(), "Not this desk");
+  assert.deepEqual(await (await move(memberTok, elsewhere, { desk: owner, body: { collectionId: mine } })).json(), NF);
+  assert.equal((await q.get<{ c: number | null }>("SELECT collection_id AS c FROM tracks WHERE id = ?", elsewhere))?.c ?? null, null);
+});
