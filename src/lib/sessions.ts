@@ -49,6 +49,10 @@ export const TOUCH_EVERY_MS = 3_600_000;
 
 export type SessionRow = { id: string; kind: "web" | "app"; device: string; createdAt: number; lastSeenAt: number | null; current: boolean };
 
+/** One-device sign-outs an hour per account, from the website and the app together (one bucket). */
+export const DEVICE_SIGNOUT_BUCKET = "device_signout";
+export const DEVICE_SIGNOUTS_PER_HOUR = 30;
+
 /**
  * The id the Security page (and the app's) uses for a session: keyed with the app secret and bound to the account, so
  * the page never holds the session's lookup key (the token hash, which app access tokens also carry), and an id means

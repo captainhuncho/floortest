@@ -130,7 +130,7 @@ test("two accounts: A never sees B's devices and can't sign one out; unknown, ma
   assert.deepEqual(await b.mail(), []);
 });
 
-test("signing out one device: ends that session on the server, never this phone, emails a notice and writes the log", async () => {
+test("signing out one device: ends that session on the server, never this phone, writes the log", async () => {
   const { deviceId } = await import("../src/lib/sessions");
   const { readAccessToken } = await import("../src/lib/app-auth");
   const a = await person();
@@ -142,7 +142,7 @@ test("signing out one device: ends that session on the server, never this phone,
   assert.deepEqual([r.status, r.json], [200, { ok: true }]);
   assert.equal(await a.live(a.web), false, "the browser's session is gone");
   assert.ok(await a.live(phoneHash), "this phone stays");
-  assert.deepEqual(await a.mail(), ["A device was signed out of FloorTest"]);
+  assert.deepEqual(await a.mail(), [], "no email, as on the website");
   assert.ok((await a.log()).includes("signed_out"));
   // Again: already signed out, the same 404.
   assert.equal((await signOut(a.phone.accessToken, deviceId(a.id, a.web))).status, 404);
@@ -170,7 +170,7 @@ test("signing out every other device: one answer for a wrong password, then ever
   const fresh = await overview(r.json.accessToken);
   assert.equal(fresh.status, 200);
   assert.deepEqual(fresh.json.devices.map((d: { device: string; current: boolean }) => [d.device, d.current]), [["Tess's iPhone", true]]);
-  assert.deepEqual(await a.mail(), ["Your other devices were signed out of FloorTest"]);
+  assert.deepEqual(await a.mail(), [], "no email, as on the website");
   assert.ok((await a.log()).includes("signed_out_others"));
 });
 
@@ -191,7 +191,7 @@ test("two-step on: a wrong code gets the same answer as a wrong password; a righ
   assert.ok(await a.live(a.web), "the replay ended nothing");
 });
 
-test("sign-in alerts: on needs nothing; off needs the check, then emails a notice and writes the log; a body without on is 400", async () => {
+test("sign-in alerts: on needs nothing; off needs the check, then writes the log; a body without on is 400", async () => {
   const { q } = await import("../src/lib/db");
   const a = await person();
   const flag = async () => Number((await q.get<{ s: number }>("SELECT signin_alerts AS s FROM users WHERE id = ?", a.id))!.s);
@@ -204,12 +204,11 @@ test("sign-in alerts: on needs nothing; off needs the check, then emails a notic
   const off = await alerts(a.phone.accessToken, { on: false, password: PASSWORD });
   assert.deepEqual([off.status, off.json], [200, { ok: true, on: false }]);
   assert.equal(await flag(), 0);
-  assert.deepEqual(await a.mail(), ["Sign-in alerts were turned off"]);
+  assert.deepEqual(await a.mail(), [], "no email, as on the website");
 
   const on = await alerts(a.phone.accessToken, { on: true });
   assert.deepEqual([on.status, on.json], [200, { ok: true, on: true }]);
   assert.equal(await flag(), 1);
-  assert.deepEqual(await a.mail(), ["Sign-in alerts were turned off"], "turning them on sends nothing");
   assert.deepEqual((await a.log()).filter((x) => x.startsWith("signin_alerts")), ["signin_alerts_off", "signin_alerts_on"]);
 });
 
@@ -230,4 +229,62 @@ test("only the account owner: anything else is refused before any change", async
     const r = notAccountOwner(u as never)!;
     assert.equal(r.status, 403);
   }
+});
+
+test("after this phone refreshes, its old device id is stale: one 404, nothing ends, and the new list still marks it current", async () => {
+  const { deviceId } = await import("../src/lib/sessions");
+  const { readAccessToken, refreshAppSession } = await import("../src/lib/app-auth");
+  const a = await person();
+  const oldId = deviceId(a.id, readAccessToken(a.phone.accessToken)!.session);
+  const next = await refreshAppSession(a.phone.refreshToken);
+  assert.ok(next && "accessToken" in next, "the refresh worked");
+  const stale = await signOut(next.accessToken, oldId);
+  assert.deepEqual([stale.status, stale.json], [404, { error: "That device wasn't found." }]);
+  assert.ok(await a.live(a.web), "nothing ended");
+  const list = (await overview(next.accessToken)).json.devices;
+  const me = list.find((d: { current: boolean }) => d.current);
+  assert.equal(me.device, "Tess's iPhone");
+  assert.notEqual(me.id, oldId);
+});
+
+test("wrong tries on the website and in the app count against the one step-up limit", async () => {
+  const { stepUp } = await import("../src/lib/step-up");
+  const a = await person();
+  for (let i = 0; i < 5; i++) assert.ok(await stepUp(a.id, "wrong", ""), "a website try is refused");
+  for (let i = 0; i < 5; i++) assert.equal((await alerts(a.phone.accessToken, { on: false, password: "wrong" })).status, 403);
+  assert.equal((await others(a.phone.accessToken, { password: PASSWORD })).status, 429);
+});
+
+test("signing out every other device with two-step on: a right code passes, and the ops area ends too", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { hashToken } = await import("../src/lib/token-hash");
+  const { newTotpSecret, totpCode, currentStep } = await import("../src/lib/totp");
+  const secret = newTotpSecret();
+  const a = await person({ twoStep: secret });
+  await q.run("INSERT INTO admin_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?,?,?,?,?)", hashToken(`ops-${a.id}`), a.id, now(), now(), now() + 3_600_000);
+  const r = await others(a.phone.accessToken, { password: PASSWORD, code: totpCode(secret, currentStep()) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.ended, 2, "the browser and the ops area");
+  assert.equal(await a.live(a.web), false);
+  assert.equal(Number((await q.get<{ c: number }>("SELECT COUNT(*) AS c FROM admin_sessions WHERE user_id = ?", a.id))!.c), 0);
+  assert.equal((await overview(r.json.accessToken)).status, 200);
+});
+
+test("two sign-out-others at once: only one gets new tokens, and those tokens work", async () => {
+  const a = await person();
+  const [x, y] = await Promise.all([others(a.phone.accessToken, { password: PASSWORD }), others(a.phone.accessToken, { password: PASSWORD })]);
+  const won = [x, y].filter((r) => r.status === 200);
+  assert.equal(won.length, 1, "one wins; the other is told to sign in again");
+  assert.equal((await overview(won[0].json.accessToken)).status, 200);
+});
+
+test("one-device sign-outs share a limit of 30 an hour with the website", async () => {
+  const { allow } = await import("../src/lib/ratelimit");
+  const { DEVICE_SIGNOUT_BUCKET, deviceId } = await import("../src/lib/sessions");
+  const a = await person();
+  for (let i = 0; i < 30; i++) await allow(DEVICE_SIGNOUT_BUCKET, String(a.id), 30, 3_600_000);
+  const r = await signOut(a.phone.accessToken, deviceId(a.id, a.web));
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get("retry-after"), "3600");
+  assert.ok(await a.live(a.web));
 });

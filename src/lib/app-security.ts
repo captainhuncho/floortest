@@ -3,15 +3,15 @@ import { issueAppSession, readAccessToken } from "./app-auth";
 import { fail, json } from "./api-v1";
 import { audit } from "./audit";
 import { now, q, type User } from "./db";
-import { sendMail } from "./mail";
+import { allow } from "./ratelimit";
 import { listPasskeys, MAX_PASSKEYS } from "./passkeys";
-import { endSession, listSessions, revokeAllSessions, deviceId } from "./sessions";
+import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, endSession, listSessions, revokeAllSessions, deviceId } from "./sessions";
 import { stepUp } from "./step-up";
 
 /**
  * The app's Sign-in and security screen (board #470, Phase A): the website's Security page rules, through the same
- * session, passkey and step-up code. Password, code and tokens are never logged or put in an answer they didn't come
- * from; failed checks give one answer whichever part was wrong.
+ * session, passkey and step-up code, the same account log lines and the same limits. Password, code and tokens are never
+ * logged or put in an answer they didn't come from; failed checks give one answer whichever part was wrong.
  */
 
 /** One answer for a wrong password or a wrong two-step code, so a guess never learns which half was right. */
@@ -58,38 +58,27 @@ export async function securityView(u: Pick<User, "id" | "email" | "totp_enabled_
   };
 }
 
+const tooMany = (error = "Too many tries. Wait an hour and try again.") => {
+  const r = fail(error, 429, { retryAfter: 3600 });
+  r.headers.set("Retry-After", "3600");
+  return r;
+};
+
 /** The website's step-up (password, and the two-step or recovery code when it's on). Null when it passed. */
 export async function appStepUp(userId: number, b: Record<string, unknown>): Promise<Response | null> {
   const denied = await stepUp(userId, text(b.password, 200), text(b.code, 40));
   if (!denied) return null;
-  if (denied.startsWith("Too many")) {
-    const r = fail(denied, 429, { retryAfter: 3600 });
-    r.headers.set("Retry-After", "3600");
-    return r;
-  }
+  if (denied.startsWith("Too many")) return tooMany(denied);
   return fail(STEP_UP_FAILED, 403);
 }
 
-/** A security notice that always goes, whatever the person's email choices (like the website's password notice). */
-async function notice(u: Pick<User, "id" | "email" | "name">, subject: string, line: string) {
-  await sendMail({
-    userId: u.id,
-    audience: "receiver",
-    to: u.email,
-    reserved: true,
-    subject,
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\n${line}\n\nIf this wasn't you, reset your password now from the log-in page and contact us.\n\n— FloorTest`,
-  });
-}
-
 /** Ends one of the account's own sessions by its device id; never this phone's. */
-export async function signOutOneDevice(u: Pick<User, "id" | "email" | "name">, id: string, current: string | null) {
+export async function signOutOneDevice(u: Pick<User, "id">, id: string, current: string | null) {
+  if (!(await allow(DEVICE_SIGNOUT_BUCKET, String(u.id), DEVICE_SIGNOUTS_PER_HOUR, 3_600_000))) return tooMany();
   if (!/^[a-f0-9]{32}$/.test(id)) return fail(DEVICE_NOT_FOUND, 404);
   if (current && id === deviceId(u.id, current)) return fail(USE_SIGN_OUT, 400);
-  const device = (await listSessions(u.id, current)).find((s) => s.id === id)?.device ?? "A device";
   if (!(await endSession(u.id, id))) return fail(DEVICE_NOT_FOUND, 404);
   await audit(u.id, "signed_out", "one device, from the app");
-  await notice(u, "A device was signed out of FloorTest", `${device} was just signed out of your FloorTest account from the FloorTest app.`);
   return json({ ok: true });
 }
 
@@ -97,27 +86,24 @@ export async function signOutOneDevice(u: Pick<User, "id" | "email" | "name">, i
  * Ends every other session (browsers, other phones, the ops area) and gives this phone new tokens, so a copy of its old
  * ones stops working too. The new session keeps the first sign-in time, so the 90-day limit still counts from it.
  */
-export async function signOutOtherDevices(u: Pick<User, "id" | "email" | "name">, current: string) {
+export async function signOutOtherDevices(u: Pick<User, "id">, current: string) {
+  // Claimed the way a refresh claims it, so two taps at once can't each sign out the other's new session.
   const row = await q.get<{ label: string; created_at: number }>(
-    "SELECT label, created_at FROM sessions WHERE token_hash = ? AND user_id = ? AND kind = 'app'",
+    "DELETE FROM sessions WHERE token_hash = ? AND user_id = ? AND kind = 'app' RETURNING label, created_at",
     current,
     u.id,
   );
   if (!row) return fail("Sign in again.", 401);
   const tokens = await issueAppSession(u.id, row.label, Number(row.created_at));
   const fresh = readAccessToken(tokens.accessToken)!.session;
-  // Everything but the new session goes, the old one for this phone included.
-  const n = await revokeAllSessions(u.id, { keep: fresh });
-  const ended = Math.max(0, n - 1);
+  const ended = await revokeAllSessions(u.id, { keep: fresh });
   await audit(u.id, "signed_out_others", `${ended} device${ended === 1 ? "" : "s"}, from the app`);
-  await notice(u, "Your other devices were signed out of FloorTest", "Every other device signed in to your FloorTest account was just signed out from the FloorTest app. The phone that did it stays signed in.");
   return json({ ended, ...tokens });
 }
 
-/** Sign-in alerts: on needs nothing more; off needs the step-up (checked by the caller) and sends a notice. */
-export async function setAppSigninAlerts(u: Pick<User, "id" | "email" | "name">, on: boolean) {
+/** Sign-in alerts: on needs nothing more; off needs the step-up (checked by the caller). */
+export async function setAppSigninAlerts(u: Pick<User, "id">, on: boolean) {
   await q.run("UPDATE users SET signin_alerts = ? WHERE id = ?", on ? 1 : 0, u.id);
   await audit(u.id, on ? "signin_alerts_on" : "signin_alerts_off", "from the app");
-  if (!on) await notice(u, "Sign-in alerts were turned off", "Sign-in alerts for your FloorTest account were just turned off from the FloorTest app. You won't get an email when someone signs in.");
   return json({ ok: true, on });
 }

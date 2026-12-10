@@ -7,7 +7,7 @@ import { checkSecondFactor } from "@/lib/security";
 import { passwordStrength } from "@/lib/password-strength";
 import { changePasswordTo, currentSessionHash, destroySession, verifyPassword, requireRole } from "@/lib/auth";
 import { APP_URL, sendMail } from "@/lib/mail";
-import { deviceId, endSession, revokeAllSessions } from "@/lib/sessions";
+import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, deviceId, endSession, revokeAllSessions } from "@/lib/sessions";
 import QRCode from "qrcode";
 import { redirect } from "next/navigation";
 import { env } from "@/lib/env";
@@ -171,6 +171,7 @@ export async function disconnectGoogle(_: SettingsState, form: FormData): Promis
 /** Signs out one device from the list on the Security page. Not the current one: that's Sign out. */
 export async function signOutDevice(id: string): Promise<{ ok: true } | { error: string }> {
   const u = await requireRole("owner");
+  if (!(await allow(DEVICE_SIGNOUT_BUCKET, String(u.id), DEVICE_SIGNOUTS_PER_HOUR, 3_600_000))) return { error: "Too many tries. Wait an hour and try again." };
   const d = String(id || "");
   if (!/^[a-f0-9]{32}$/.test(d)) return { error: "That device wasn't found." };
   const current = await currentSessionHash();
