@@ -53,7 +53,8 @@ export const shortlistOf = (trackId: number) =>
 
 /**
  * The team's marks on many tracks at once, for a track list: who shortlisted each (a display name, or FORMER) and how
- * many team comments it has. One query each, keyed on ids the caller already took from the desk's own track query.
+ * many team comments it has (all of them; the comment list itself shows the first 200). One row per track in
+ * track_shortlist (its key). One query each, keyed on ids the caller already took from the desk's own track query.
  * Run it as the person (asPerson), like shortlistOf and commentsFor.
  */
 export async function teamMarks(trackIds: number[]) {
@@ -62,7 +63,7 @@ export async function teamMarks(trackIds: number[]) {
   if (!trackIds.length) return { shortlistedBy, comments };
   const ids = trackIds.map(() => "?").join(",");
   const picks = await q.all<{ track_id: number; name: string }>(
-    `SELECT DISTINCT ON (s.track_id) s.track_id, COALESCE(u.name, '${FORMER}') AS name FROM track_shortlist s LEFT JOIN users u ON u.id = s.user_id WHERE s.track_id IN (${ids}) ORDER BY s.track_id, s.created_at`,
+    `SELECT s.track_id, COALESCE(u.name, '${FORMER}') AS name FROM track_shortlist s LEFT JOIN users u ON u.id = s.user_id WHERE s.track_id IN (${ids})`,
     ...trackIds,
   );
   for (const r of picks) shortlistedBy.set(Number(r.track_id), r.name);

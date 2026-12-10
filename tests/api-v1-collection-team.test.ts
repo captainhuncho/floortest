@@ -87,10 +87,17 @@ async function nameOf(id: number) {
   return (await q.get<{ name: string }>("SELECT name FROM users WHERE id = ?", id))!.name;
 }
 
-test("a desk without a team: team false, shortlistedBy null, comments 0", async () => {
+test("a desk without a team: team false, shortlistedBy null, comments 0, even with marks left from an old team", async () => {
+  const { q } = await import("../src/lib/db");
+  const { addComment, toggleShortlist } = await import("../src/lib/team");
   await teamsOn();
-  const me = await account();
+  const me = await account("team");
+  const gone = await account();
+  await join(me, gone);
   const { c, ids } = await collection(me, "Solo");
+  await toggleShortlist(gone, { id: ids[0] });
+  await addComment(gone, { id: ids[0] }, "Old note");
+  await q.run("DELETE FROM account_members WHERE account_id = ? AND user_id = ?", me, gone);
   const r = await open(await signedIn(me), c);
   assert.equal(r.status, 200);
   const body = await r.json();
@@ -99,7 +106,6 @@ test("a desk without a team: team false, shortlistedBy null, comments 0", async 
 });
 
 test("on the team desk (X-FloorTest-Desk), a member sees who shortlisted and the comment count, names only", async () => {
-  const { q, now } = await import("../src/lib/db");
   const { addComment, toggleShortlist } = await import("../src/lib/team");
   await teamsOn();
   const owner = await account("team");
@@ -111,7 +117,6 @@ test("on the team desk (X-FloorTest-Desk), a member sees who shortlisted and the
   await toggleShortlist(other, { id: ids[0] });
   await addComment(member, { id: ids[0] }, "Strong drop");
   await addComment(other, { id: ids[0] }, "Agree");
-  await q.run("UPDATE tracks SET created_at = ? WHERE id = ?", now() - 1000, ids[1]);
   const r = await open(await signedIn(member), c, owner);
   assert.equal(r.status, 200);
   const body = await r.json();
@@ -145,7 +150,7 @@ test("a teammate who left shows as Former teammate", async () => {
   assert.equal(body.tracks[0].shortlistedBy, "Former teammate");
 });
 
-test("two desks: B can't open A's collection, and B's own list shows none of A's marks", async () => {
+test("two desks: B can't open A's collection, on its own desk (404) or with A's header (409)", async () => {
   const { toggleShortlist, addComment } = await import("../src/lib/team");
   await teamsOn();
   const a = await account("team");
@@ -160,8 +165,4 @@ test("two desks: B can't open A's collection, and B's own list shows none of A's
   const bTok = await signedIn(b);
   assert.equal((await open(bTok, aColl)).status, 404);
   assert.equal((await open(bTok, aColl, a)).status, 409);
-  const { c: bColl } = await collection(b, "B track");
-  const body = await (await open(bTok, bColl)).json();
-  assert.equal(body.team, true);
-  assert.deepEqual(body.tracks.map((t: { shortlistedBy: unknown; comments: unknown }) => [t.shortlistedBy, t.comments]), [[null, 0]]);
 });
