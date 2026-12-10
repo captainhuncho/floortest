@@ -332,6 +332,20 @@ actor APIClient {
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
 
+    /// A track's address in the website's Queue (track menus spec v2, "Copy link"). It carries no token: it opens only
+    /// for someone signed in on the desk that holds the track. Nil unless the server is https.
+    nonisolated func queueLink(trackID: Int) -> URL? {
+        guard baseURL.scheme == "https", let host = baseURL.host, trackID > 0 else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host
+        c.port = baseURL.port
+        c.path = "/dashboard/review"
+        c.queryItems = [URLQueryItem(name: "view", value: "queue"), URLQueryItem(name: "s", value: "all"),
+                        URLQueryItem(name: "t", value: String(trackID))]
+        return c.url
+    }
+
     /// An artwork image link: only a path on our own server over https, never another host. The path must start with
     /// a single "/" (no scheme, host, "//" or backslash); `size` is added (see `ArtSize.served`). Nil otherwise.
     nonisolated func artURL(_ path: String?, size: ArtSize = .thumb) -> URL? {
@@ -1639,6 +1653,8 @@ enum TrackMenu {
     static let addToPrepare = "Add to Prepare"
     static let openInQueue = "Open in Queue"
     static let download = "Download"
+    static let copyLink = "Copy link"
+    static let linkCopied = "Link copied. It opens this track for people on this desk."
     static let failed = "Couldn't do that. Try again."
 
     static func more(_ title: String) -> String { "More for \(title)" }
