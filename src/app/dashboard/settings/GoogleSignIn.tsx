@@ -53,7 +53,7 @@ export function GoogleSignIn({ connectedAt, note, twoFactor = false }: { connect
             {twoFactor && (
               <label className="flex flex-col gap-1.5 sm:max-w-44">
                 <span className={FIELD}>Two-step code</span>
-                <input className="input font-mono tracking-widest" name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength={40} />
+                <input className="input font-mono tracking-widest" name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit or recovery code" required maxLength={40} />
               </label>
             )}
           </div>
@@ -67,7 +67,7 @@ export function GoogleSignIn({ connectedAt, note, twoFactor = false }: { connect
           </div>
           <span className={`${HELP} sm:col-span-2`}>Signed up with Google? Set a password first with &ldquo;Forgot your password?&rdquo; on the log-in page.</span>
           {state?.error && (
-            <Notice tone="error" className="sm:col-span-2" next={twoFactor ? "Google is still connected. Check your password and code, then try again." : "Google is still connected. Check your password and try again."}>
+            <Notice tone="error" className="sm:col-span-2" next={twoFactor ? "Google is still connected. Check your password and use a fresh code, then try again." : "Google is still connected. Check your password and try again."}>
               {state.error}
             </Notice>
           )}
