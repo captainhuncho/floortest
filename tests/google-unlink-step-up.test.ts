@@ -34,7 +34,7 @@ async function person(twoStep: string | null) {
     const { disconnectGoogle } = await import("../src/app/dashboard/actions/security");
     const form = new FormData();
     for (const [k, v] of Object.entries(fields)) form.set(k, v);
-    return (await inRequest(jar, "203.0.113.49", () => disconnectGoogle({}, form), { dropAfter: true })).answer;
+    return (await inRequest(jar, "203.0.113.49", () => disconnectGoogle({}, form), { dropAfter: true })).answer as { ok?: true; error?: string } | undefined;
   };
   const linked = async () => !!(await q.get<{ s: string | null }>("SELECT google_sub AS s FROM users WHERE id = ?", id))?.s;
   return { id, remove, linked };
@@ -45,10 +45,10 @@ test("two-step on: the password alone doesn't remove Google; a wrong code doesn'
   const secret = newTotpSecret();
   const a = await person(secret);
   const alone = await a.remove({ password: PASSWORD });
-  assert.ok(alone && "error" in alone, "refused without the code");
+  assert.ok(alone?.error, "refused without the code");
   assert.ok(await a.linked());
   const wrong = await a.remove({ password: PASSWORD, code: "000000" });
-  assert.ok(wrong && "error" in wrong, "refused with a wrong code");
+  assert.ok(wrong?.error, "refused with a wrong code");
   assert.ok(await a.linked());
   assert.deepEqual(await a.remove({ password: PASSWORD, code: totpCode(secret, currentStep()) }), { ok: true });
   assert.equal(await a.linked(), false);
@@ -57,7 +57,7 @@ test("two-step on: the password alone doesn't remove Google; a wrong code doesn'
 test("two-step off: a wrong password is refused, the right one removes Google", async () => {
   const a = await person(null);
   const wrong = await a.remove({ password: "not-the-password" });
-  assert.ok(wrong && "error" in wrong);
+  assert.ok(wrong?.error);
   assert.ok(await a.linked());
   assert.deepEqual(await a.remove({ password: PASSWORD }), { ok: true });
   assert.equal(await a.linked(), false);
@@ -67,7 +67,7 @@ test("wrong tries here count against the shared step-up limit", async () => {
   const { stepUp } = await import("../src/lib/step-up");
   const a = await person(null);
   for (let i = 0; i < 9; i++) await stepUp(a.id, "wrong", "");
-  assert.ok("error" in ((await a.remove({ password: "wrong" })) as object), "the 10th try is refused for the password");
+  assert.ok((await a.remove({ password: "wrong" }))?.error, "the 10th try is refused for the password");
   const after = await a.remove({ password: PASSWORD });
   assert.deepEqual(after, { error: "Too many tries. Wait an hour and try again." }, "the 11th, right password included, hits the limit");
   assert.ok(await a.linked());
