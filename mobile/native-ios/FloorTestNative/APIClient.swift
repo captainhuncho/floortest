@@ -420,6 +420,13 @@ actor APIClient {
         try await send("/api/v1/tracks/\(trackID)/download", method: "GET", body: Optional<String>.none, token: token)
     }
 
+    /// A copy of one of the desk's own Projects tracks in the review queue or straight in Prepare
+    /// (POST /api/v1/projects/tracks/<id>/review or /prepare). The track stays in its project; `already` says the copy
+    /// was there before.
+    func addProjectTrack(_ trackID: Int, to target: ProjectTrackTarget, token: String) async throws -> ProjectTrackAdded {
+        try await send("/api/v1/projects/tracks/\(trackID)/\(target.rawValue)", method: "POST", body: Optional<String>.none, token: token)
+    }
+
     /// Called once the original is saved on the phone (POST /api/v1/tracks/<id>/downloaded): marks it Downloaded and
     /// tells the sender, as a download on the website does.
     func markDownloaded(trackID: Int, token: String) async throws {
@@ -629,6 +636,37 @@ actor APIClient {
         return list.emails
     }
 
+    // MARK: Sign-in and security, Phase A (board #470): devices and sign-in alerts, the person's own account only.
+
+    func securityOverview(token: String) async throws -> SecurityOverview {
+        try await send("/api/v1/settings/security", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Signs out one other device by the id the overview gave. Ids are 32 hex characters; anything else never reaches
+    /// a URL. The server answers 404 for an unknown id or one already signed out.
+    func signOutDevice(id: String, token: String) async throws {
+        guard SecurityScreen.isDeviceID(id) else { throw FloorTestError.message(SecurityScreen.deviceGone) }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/settings/security/devices/\(id)/sign-out", method: "POST",
+                                   body: [String: String](), token: token, timeout: 15, typedRefusals: true)
+    }
+
+    /// Signs out every other device after the password (and two-step code) check. This phone's tokens end too, so
+    /// the answer carries new ones, which the caller keeps at once.
+    func signOutOtherDevices(password: String, code: String?, token: String) async throws -> SignedOutOthers {
+        try await send("/api/v1/settings/security/sign-out-others", method: "POST",
+                       body: StepUp(password: password, code: code), token: token, timeout: 15, typedRefusals: true)
+    }
+
+    /// Sign-in alerts on needs nothing more; off needs the password (and two-step code) check.
+    func setSigninAlerts(_ on: Bool, password: String?, code: String?, token: String) async throws {
+        struct Body: Encodable { let on: Bool; let password: String?; let code: String? }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/settings/security/alerts", method: "POST",
+                                   body: Body(on: on, password: password, code: code), token: token, timeout: 15,
+                                   typedRefusals: true)
+    }
+
     /// Deletes the signed-in person's own account (POST /api/v1/me/delete). A 403 { needsCode } means two-step is on:
     /// ask for the code and send again. On success the server has already ended every session.
     func deleteAccount(confirm: String, code: String?, token: String) async throws {
@@ -733,6 +771,10 @@ actor SessionCore {
     private var refreshing: Task<AppTokens, Error>?
     /// Bumped on every sign-in and sign-out, so a refresh that finishes afterwards can't bring an old sign-in back.
     private var generation = 0
+    /// True while Sign out other devices runs. Its answer replaces this phone's tokens, so other refreshes wait for it
+    /// instead of sending the old refresh token (which the server has just ended).
+    private var rotations = 0
+    private var rotationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(api: APIClient, store: TokenStore) {
         self.api = api
@@ -812,7 +854,10 @@ actor SessionCore {
         }
     }
 
-    private func refreshOnce(from used: AppTokens) async throws -> AppTokens {
+    private func refreshOnce(from used: AppTokens, duringRotation: Bool = false) async throws -> AppTokens {
+        while rotations > 0 && !duringRotation {
+            await withCheckedContinuation { rotationWaiters.append($0) }
+        }
         guard let current = tokens else { throw FloorTestError.signedOut }
         if current.accessToken != used.accessToken { return current } // someone else already refreshed
         if let pending = refreshing { return try await pending.value }
@@ -833,6 +878,38 @@ actor SessionCore {
             if generation == started { refreshing = nil }
             throw error
         }
+    }
+
+    /// Signs out every other device and keeps the new tokens the server sends back straight away: the old ones have
+    /// already ended, so they must never be used (or refreshed) again. Answers how many devices were signed out.
+    /// Other calls that need a refresh meanwhile wait for it, then use the new tokens.
+    func signOutOtherDevices(password: String, code: String?) async throws -> Int {
+        guard let current = tokens else { throw FloorTestError.signedOut }
+        rotations += 1
+        defer { endRotation() }
+        let answer: SignedOutOthers
+        do {
+            answer = try await api.signOutOtherDevices(password: password, code: code, token: current.accessToken)
+        } catch FloorTestError.signedOut {
+            let fresh = try await refreshOnce(from: current, duringRotation: true)
+            answer = try await api.signOutOtherDevices(password: password, code: code, token: fresh.accessToken)
+        }
+        // The server has already ended the old tokens, so the new ones are used at once even if the Keychain can't
+        // keep them; then only the next launch asks to sign in again.
+        let fresh = AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn)
+        generation += 1
+        refreshing = nil
+        tokens = fresh
+        try? store.save(fresh)
+        return answer.ended
+    }
+
+    private func endRotation() {
+        rotations -= 1
+        guard rotations == 0 else { return }
+        let waiting = rotationWaiters
+        rotationWaiters = []
+        waiting.forEach { $0.resume() }
     }
 
     /// Forgets the sign-in on this iPhone without a logout call, for when the server has already ended it (the
@@ -1529,6 +1606,56 @@ struct ReplyOutcome: Decodable, Equatable, Sendable {
 }
 
 /// A short-lived link to an original file, and the name to save it under.
+enum ProjectTrackTarget: String, Sendable { case review, prepare }
+
+struct ProjectTrackAdded: Decodable, Equatable, Sendable {
+    let trackId: Int
+    let already: Bool
+}
+
+/// The track ··· menus on callout and project pages (track-menus spec v1, owner approved 10 Dec). Only the items whose
+/// app call exists are offered; the rest come with their calls. The server checks every role.
+enum TrackMenu {
+    static let addToQueue = "Add to review queue"
+    static let addToPrepare = "Add to Prepare"
+    static let openInQueue = "Open in Queue"
+    static let download = "Download"
+    static let failed = "Couldn't do that. Try again."
+
+    static func more(_ title: String) -> String { "More for \(title)" }
+
+    /// The toast after an Add, in the website's words.
+    static func added(_ title: String, to target: ProjectTrackTarget, already: Bool) -> String {
+        switch target {
+        case .review: already ? "\(title) is already in your review queue" : "Added \(title) to your review queue"
+        case .prepare: "Added \(title) to Prepare"
+        }
+    }
+
+    /// Open in Queue only for a track still waiting there; a decided track has left the Queue.
+    static func opensInQueue(decision: String?) -> Bool { decision != "kept" && decision != "passed" }
+}
+
+/// Files exported from the app's temporary space (a crate, a downloaded track) each sit in their own folder there.
+/// Files keeps its own copy, so once the picker closes (saved or cancelled) that folder is deleted: no unreleased
+/// track stays on the phone.
+enum TempExport {
+    /// The folder directly under `temp` that holds `url`, or nil when `url` isn't inside `temp`.
+    static func folder(of url: URL, in temp: URL) -> URL? {
+        // Compared as built (both come from temporaryDirectory); standardizing can drop "/private" from one side only.
+        let base = temp.pathComponents
+        let parts = url.pathComponents
+        guard !parts.contains(".."), !parts.contains("."),
+              parts.count > base.count + 1, Array(parts.prefix(base.count)) == base else { return nil }
+        return temp.appendingPathComponent(parts[base.count], isDirectory: true)
+    }
+
+    static func cleanUp(_ url: URL, temp: URL = FileManager.default.temporaryDirectory) {
+        guard let dir = folder(of: url, in: temp) else { return }
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
+
 struct DownloadLink: Decodable, Equatable, Sendable {
     let url: String
     let fileName: String
@@ -2161,6 +2288,12 @@ enum DeleteAccount {
     static let failed = "Nothing has been deleted. Check your connection and try again."
     /// The connection dropped after sending: the server may have finished, so the app can't say nothing was deleted.
     static let unconfirmed = "We couldn't confirm it went through. If you're signed out next time, it worked; sign in on the website within 14 days to restore."
+    /// App Store subscriptions carry on after the account goes (board #486, words the owner picked 10 Dec). The app
+    /// can't yet tell who bought one in the App Store, so everyone sees it.
+    static let subscriptionNote = "Deleting your account doesn't cancel a subscription bought through the App Store. Cancel it with Apple, or you'll keep being charged."
+    static let manageSubscriptions = "Manage subscriptions"
+    static let manageSubscriptionsHint = "Opens the App Store"
+    static let manageSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
 
     /// The danger button only works once this is true.
     static func matches(_ typed: String) -> Bool { typed.trimmingCharacters(in: .whitespaces) == phrase }
@@ -2215,5 +2348,116 @@ enum Settings {
             return m == FloorTestError.noWords ? didntSave : m
         }
         return didntSave
+    }
+}
+
+// MARK: Sign-in and security, Phase A (board #470)
+
+/// GET /api/v1/settings/security. Dates are epoch milliseconds. Phase A uses the devices and sign-in alerts; the rest
+/// waits for Phase B.
+struct SecurityOverview: Decodable, Equatable, Sendable {
+    let email: String
+    let twoFactor: Bool
+    let signinAlerts: Bool
+    let devices: [SecurityDevice]
+}
+
+struct SecurityDevice: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    let device: String
+    let app: Bool
+    let current: Bool
+    let signedIn: Double
+    let lastUsed: Double?
+}
+
+/// The password check every protected change sends: the password, and the two-step code when two-step is on.
+struct StepUp: Encodable, Sendable {
+    let password: String
+    let code: String?
+}
+
+struct SignedOutOthers: Decodable, Sendable {
+    let ended: Int
+    let accessToken: String
+    let refreshToken: String
+    let expiresIn: Int
+}
+
+/// The screen's words and rules (spec v3, words approved by the owner, 10 Dec), kept out of the view so they can be
+/// tested.
+enum SecurityScreen {
+    static let title = "Sign-in and security"
+    static let rowSub = "Email, password and devices"
+    static let loadFailed = "Can't load your sign-in settings."
+    static let offline = "You're offline. Changes wait until you're back."
+    static let onlyHere = "Only signed in on this iPhone."
+    static let deviceGone = "That device wasn't found."
+    static let signOutOthers = "Sign out other devices"
+    static let signOutOthersTitle = "Sign out other devices?"
+    static let signOutOthersMessage =
+        "Every other phone and browser signed in to your account is signed out. This iPhone stays signed in."
+    static let confirmTitle = "First, confirm it's you."
+    static let alertsTitle = "Sign-in alerts"
+    static let alertsSub = "An email each time your account is signed in to, with the device and time."
+    static let alertsOffTitle = "Turn off sign-in alerts?"
+    static let alertsOffButton = "Turn off alerts"
+    /// Devices shown before "Show all {n}".
+    static let shownDevices = 5
+
+    static func isDeviceID(_ id: String) -> Bool {
+        id.count == 32 && id.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    /// This iPhone first, then the rest as the server listed them (most recent first).
+    static func ordered(_ devices: [SecurityDevice]) -> [SecurityDevice] {
+        devices.filter(\.current) + devices.filter { !$0.current }
+    }
+
+    /// "Signed in 3 Dec, last used 9 Dec", the last part only when it is another day; app sign-ins say so first.
+    static func detail(_ d: SecurityDevice, calendar: Calendar = .current, format: (Date) -> String = day) -> String {
+        let signed = Date(timeIntervalSince1970: d.signedIn / 1000)
+        var line = "Signed in \(format(signed))"
+        if let used = d.lastUsed.map({ Date(timeIntervalSince1970: $0 / 1000) }), !calendar.isDate(used, inSameDayAs: signed) {
+            line += ", last used \(format(used))"
+        }
+        return d.app && d.device != "FloorTest app" ? "FloorTest app, " + line.prefix(1).lowercased() + line.dropFirst() : line
+    }
+
+    static func day(_ date: Date) -> String {
+        let sameYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
+        return sameYear ? date.formatted(.dateTime.day().month(.abbreviated))
+                        : date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
+    static func signedOutOne(_ device: String) -> String { "Signed out \(device)" }
+
+    static func signedOutOthers(_ n: Int) -> String {
+        n == 0 ? "No other devices were signed in" : n == 1 ? "Signed out 1 other device" : "Signed out \(n) other devices"
+    }
+
+    /// The server's one answer to a wrong password or code (told apart by its words, not the 403).
+    static let stepUpRefused = "That password or code isn't right."
+    /// Sign out other devices sent, but the answer never came back (owner's words, 10 Dec, board #470).
+    static let unconfirmed = "We couldn't confirm it went through. If this iPhone asks you to sign in again, your other devices were signed out."
+    /// Anything unexpected: fixed words, never a system error's text (owner's words, 10 Dec, board #470).
+    static let somethingWrong = "Something went wrong. Try again."
+
+    /// What the confirm sheet shows for a refusal: the approved "Nothing changed" words for a wrong password or code,
+    /// otherwise the server's own words.
+    static func confirmFailure(_ serverWords: String, twoStep: Bool) -> String {
+        serverWords == stepUpRefused ? checkFailed(twoStep: twoStep) : serverWords
+    }
+
+    /// A wrong password or code: nothing changed.
+    static func checkFailed(twoStep: Bool) -> String {
+        twoStep ? "Nothing changed. Check your password and use a fresh code, then try again."
+                : "Nothing changed. Check your password and try again."
+    }
+
+    /// "Too many tries. Wait {n} minutes and try again." from Retry-After seconds (an hour when it's missing).
+    static func tooMany(retryAfter: Int?) -> String {
+        let minutes = max(1, Int((Double(retryAfter ?? 3600) / 60).rounded(.up)))
+        return "Too many tries. Wait \(minutes) minute\(minutes == 1 ? "" : "s") and try again."
     }
 }

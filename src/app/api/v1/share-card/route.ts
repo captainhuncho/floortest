@@ -1,5 +1,5 @@
 import { fail, unauthorized } from "@/lib/api-v1";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { cardFields, linkCardFields } from "@/lib/callout-card/fields";
 import { photoFrom } from "@/lib/callout-card/photo";
 import { renderCard, type CardFields, type CardFormat, type CardTheme, type FittedPhoto } from "@/lib/callout-card/render";
@@ -30,7 +30,7 @@ type CardCollection = {
  * /api/callout-card/[id] stays cookie-only.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!u.email_verified_at) return fail("Confirm your email first.", 403);
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
   if (!FORMATS.includes(format)) return fail("Unknown format", 400);
   const theme = url.searchParams.get("theme") ?? "night";
   if (!THEMES.includes(theme)) return fail("Unknown theme", 400);
-  if (!(await allow("app-share-card", String(u.id), CARDS_PER_MINUTE, MINUTE))) {
+  if (!(await allow("app-share-card", rateKey(u), CARDS_PER_MINUTE, MINUTE))) {
     const slow = fail("Too many tries. Try again shortly.", 429, { retryAfter: 60 });
     slow.headers.set("Retry-After", "60");
     return slow;

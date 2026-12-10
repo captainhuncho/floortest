@@ -102,4 +102,74 @@ final class CollectionsCreateTests: XCTestCase {
         // Project names don't count toward folder numbers.
         XCTAssertEqual(NewCollectionName.defaultFolder(existing: ["FloorTest Project 05"]), "FloorTest Folder 01")
     }
+
+    // MARK: Track menus (track-menus spec v1)
+
+    func testAddProjectTrackPostsToReviewOrPrepare() async throws {
+        for (target, path) in [(ProjectTrackTarget.review, "review"), (.prepare, "prepare")] {
+            MockURLProtocol.handler = { request in
+                XCTAssertEqual(request.url?.path, "/api/v1/projects/tracks/42/\(path)")
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access")
+                return Self.reply(request, 201, #"{"trackId":77,"already":false}"#)
+            }
+            let r = try await client.addProjectTrack(42, to: target, token: "access")
+            XCTAssertEqual(r, ProjectTrackAdded(trackId: 77, already: false))
+        }
+    }
+
+    func testAddProjectTrackRefusalShowsTheServerWords() async {
+        MockURLProtocol.handler = { request in Self.reply(request, 404, #"{"error":"Not found"}"#) }
+        do {
+            _ = try await client.addProjectTrack(42, to: .review, token: "access")
+            XCTFail("expected a refusal")
+        } catch FloorTestError.message(let words) {
+            XCTAssertEqual(words, "Not found")
+        } catch { XCTFail("unexpected \(error)") }
+    }
+
+    func testTrackMenuWords() {
+        XCTAssertEqual(TrackMenu.added("Dusk", to: .review, already: false), "Added Dusk to your review queue")
+        XCTAssertEqual(TrackMenu.added("Dusk", to: .review, already: true), "Dusk is already in your review queue")
+        XCTAssertEqual(TrackMenu.added("Dusk", to: .prepare, already: false), "Added Dusk to Prepare")
+        XCTAssertEqual(TrackMenu.more("Dusk"), "More for Dusk")
+        XCTAssertEqual(TrackMenu.failed, "Couldn't do that. Try again.")
+    }
+
+    func testOpenInQueueOnlyForWaitingTracks() {
+        XCTAssertTrue(TrackMenu.opensInQueue(decision: nil))
+        XCTAssertTrue(TrackMenu.opensInQueue(decision: "waiting"))
+        XCTAssertFalse(TrackMenu.opensInQueue(decision: "kept"))
+        XCTAssertFalse(TrackMenu.opensInQueue(decision: "passed"))
+    }
+
+    // MARK: Temporary export folders (Safety, #996 follow-up)
+
+    func testTempExportFindsTheFolderUnderTemp() {
+        let temp = URL(fileURLWithPath: "/private/var/tmp", isDirectory: true)
+        let file = URL(fileURLWithPath: "/private/var/tmp/ABC-123/Night set/01 Dusk.wav")
+        XCTAssertEqual(TempExport.folder(of: file, in: temp)?.lastPathComponent, "ABC-123")
+        XCTAssertEqual(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/ABC-123/Dusk.wav"), in: temp)?.lastPathComponent, "ABC-123")
+    }
+
+    func testTempExportNeverTouchesAnythingOutsideTemp() {
+        let temp = URL(fileURLWithPath: "/private/var/tmp", isDirectory: true)
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/loose.wav"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/Users/me/Documents/a/b.wav"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmpx/a/b.wav"), in: temp))
+        XCTAssertNil(TempExport.folder(of: URL(fileURLWithPath: "/private/var/tmp/../../etc/a/b"), in: temp))
+    }
+
+    func testTempExportCleanUpDeletesTheWholeFolder() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = temp.appendingPathComponent("EXPORT", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("Dusk.wav")
+        try Data("x".utf8).write(to: file)
+        TempExport.cleanUp(file, temp: temp)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: temp.path))
+        try? FileManager.default.removeItem(at: temp)
+    }
 }

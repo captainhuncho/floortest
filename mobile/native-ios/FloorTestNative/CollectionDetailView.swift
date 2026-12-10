@@ -21,6 +21,10 @@ struct CollectionDetailView: View {
     @State private var query = ""
     @State private var shareLink: URL?
     @State private var sharing = false
+    @Environment(\.openInQueue) private var openInQueue
+    @State private var toast: SettingsToast?
+    @State private var saving: CollectionDetail.Track?
+    @State private var saved: (track: CollectionDetail.Track, file: URL)?
 
     private var cover: String? { changedCover ?? summary.covers?.first }
 
@@ -69,10 +73,14 @@ struct CollectionDetailView: View {
                         .listRowBackground(Color.boothBlack)
                 } else {
                     ForEach(shown) { t in
-                        Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
-                            .buttonStyle(.plain)
-                            .listRowBackground(Color.boothBlack)
-                            .listRowSeparatorTint(Color.boothLine)
+                        HStack(spacing: 0) {
+                            Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
+                                .buttonStyle(.plain)
+                                .contextMenu { menu(t) }
+                            TrackMenuButton(title: t.title) { menu(t) }
+                        }
+                        .listRowBackground(Color.boothBlack)
+                        .listRowSeparatorTint(Color.boothLine)
                     }
                 }
             } else if failed {
@@ -102,8 +110,55 @@ struct CollectionDetailView: View {
         .sheet(isPresented: $sharing) {
             if let shareLink { ShareCardSheet(link: shareLink, collections: [summary], onShared: {}).environmentObject(session) }
         }
+        .sheet(isPresented: Binding(get: { saved != nil }, set: { if !$0 { saved = nil } })) {
+            if let saved {
+                ExportPicker(url: saved.file) { ok in
+                    let track = saved.track
+                    self.saved = nil
+                    // Files keeps its own copy; the temporary one goes, saved or cancelled.
+                    TempExport.cleanUp(saved.file)
+                    if ok { Task { try? await session.access { try await APIClient.shared.markDownloaded(trackID: track.id, token: $0) } } }
+                }
+            }
+        }
+        .settingsToast($toast)
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
+    }
+
+    /// The track's ··· menu (track-menus spec v1): only the items the app can do today.
+    @ViewBuilder private func menu(_ t: CollectionDetail.Track) -> some View {
+        if TrackMenu.opensInQueue(decision: t.decision) {
+            Button { openInQueue(t.id) } label: { Label(TrackMenu.openInQueue, systemImage: "tray.full") }
+        }
+        Button { Task { await download(t) } } label: { Label(TrackMenu.download, systemImage: "arrow.down.to.line") }
+            .disabled(saving != nil)
+    }
+
+    /// The original, fetched to the app's temporary space, then handed to Files. Marked Downloaded once Files saved it.
+    private func download(_ t: CollectionDetail.Track) async {
+        guard saving == nil else { return }
+        saving = t
+        defer { saving = nil }
+        var made: URL?
+        do {
+            let link = try await session.access { try await APIClient.shared.downloadLink(trackID: t.id, token: $0) }
+            guard let url = URL(string: link.url), url.scheme == "https" else { throw FloorTestError.unsupportedResponse }
+            let (tmp, response) = try await URLSession.shared.download(from: url)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw FloorTestError.unsupportedResponse
+            }
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            made = dir
+            let file = dir.appendingPathComponent(Crate.safeFileName(link.fileName, fallback: "Track \(t.id)"))
+            try FileManager.default.moveItem(at: tmp, to: file)
+            saved = (t, file)
+        } catch {
+            // A download or move that stopped partway leaves nothing behind.
+            if let made { try? FileManager.default.removeItem(at: made) }
+            toast = SettingsToast(text: TrackMenu.failed, isError: true)
+        }
     }
 
     private var shareable: Bool {
@@ -204,6 +259,8 @@ struct ProjectDetailView: View {
     @State private var playError: String?
     @State private var searching = false
     @State private var query = ""
+    @State private var toast: SettingsToast?
+    @State private var adding = false
 
     var body: some View {
         ScrollViewReader { scroller in
@@ -250,10 +307,14 @@ struct ProjectDetailView: View {
                         .listRowBackground(Color.boothBlack)
                 } else {
                     ForEach(shown) { t in
-                        Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
-                            .buttonStyle(.plain)
-                            .listRowBackground(Color.boothBlack)
-                            .listRowSeparatorTint(Color.boothLine)
+                        HStack(spacing: 0) {
+                            Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
+                                .buttonStyle(.plain)
+                                .contextMenu { menu(t) }
+                            TrackMenuButton(title: t.title) { menu(t) }
+                        }
+                        .listRowBackground(Color.boothBlack)
+                        .listRowSeparatorTint(Color.boothLine)
                     }
                 }
             } else if failed {
@@ -289,6 +350,7 @@ struct ProjectDetailView: View {
         // A project's art is only ever its own cover (the server builds none from tracks), so Remove shows with it.
         .modifier(CoverChanging(kind: .project, id: project.id, art: art, canRemove: art != nil,
                                 asking: $askingCover, busy: $coverBusy, onChange: { changedArt = .some($0) }))
+        .settingsToast($toast)
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
@@ -305,6 +367,27 @@ struct ProjectDetailView: View {
                     ForEach(folders) { Text($0.name).tag(Int?.some($0.id)) }
                 }
             } label: { Label("Move to folder", systemImage: "folder") }
+        }
+    }
+
+    /// The track's ··· menu (track-menus spec v1): anyone on the desk may add a copy to the review queue or Prepare;
+    /// the track stays here. Rename, Move and Delete come with their app calls.
+    @ViewBuilder private func menu(_ t: ProjectTrack) -> some View {
+        Button { Task { await add(t, to: .review) } } label: { Label(TrackMenu.addToQueue, systemImage: "tray.and.arrow.down") }
+        Button { Task { await add(t, to: .prepare) } } label: { Label(TrackMenu.addToPrepare, systemImage: "square.stack") }
+    }
+
+    private func add(_ t: ProjectTrack, to target: ProjectTrackTarget) async {
+        guard !adding else { return }
+        adding = true
+        defer { adding = false }
+        do {
+            let r = try await session.access { try await APIClient.shared.addProjectTrack(t.id, to: target, token: $0) }
+            toast = SettingsToast(text: TrackMenu.added(t.title, to: target, already: r.already))
+        } catch FloorTestError.message(let words) {
+            toast = SettingsToast(text: words, isError: true)
+        } catch {
+            toast = SettingsToast(text: TrackMenu.failed, isError: true)
         }
     }
 
@@ -695,5 +778,22 @@ struct FolderSearchButton: ToolbarContent {
             }
             .accessibilityLabel(searching ? "Close search" : "Search")
         }
+    }
+}
+
+/// The ··· at the end of a track row: 44 pt, the app's small menu. Long-press on the row opens the same items.
+struct TrackMenuButton<Items: View>: View {
+    let title: String
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu { items() } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.mute)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(TrackMenu.more(title))
     }
 }

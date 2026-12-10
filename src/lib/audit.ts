@@ -14,6 +14,7 @@ export const AUDIT_LABELS = {
   password_changed: "Changed password",
   signed_out_others: "Signed out other devices",
   app_token_reused: "App sign-in ended: an old sign-in token was used again",
+  app_team_desk: "Worked on a team's desk from the app",
   two_factor_on: "Turned on two-factor sign-in",
   two_factor_off: "Turned off two-factor sign-in",
   passkey_added: "Added a passkey",
@@ -93,7 +94,7 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
   "signed_in", "signed_out", "password_reset", "password_changed", "signed_out_others", "two_factor_on", "two_factor_off",
   "google_connected", "google_disconnected", "signin_alerts_on", "signin_alerts_off", "plan_changed", "plan_requested",
   "plan_request_withdrawn", "identity_submitted", "notifications_updated", "digest_sent",
-  "app_token_reused", "deletion_requested", "account_restored",
+  "app_token_reused", "app_team_desk", "deletion_requested", "account_restored",
 ];
 
 /**
@@ -137,6 +138,9 @@ async function actorOn(userId: number) {
   try {
     const admin = await viewingAdminFor(userId);
     if (admin) return admin;
+    // An app request on a team desk names the person in its own sign-in (src/lib/app-desk.ts).
+    const fromApp = await (await import("./app-desk")).appActorOn(userId);
+    if (fromApp) return fromApp;
     const { currentUser } = await import("./auth");
     const u = await currentUser();
     return u && u.id === userId && u.actor_id !== u.id ? u.actor_id : null;

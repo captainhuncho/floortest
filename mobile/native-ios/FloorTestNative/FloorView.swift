@@ -114,7 +114,7 @@ struct FloorView: View {
                 FloorBriefList(rows: rows(stats), calloutArt: calloutArt, open: open)
                 linkCard
                     .padding(.top, 8)
-                howItWorksLink
+                FloorMoreRows()
             }
         } else {
             failed
@@ -241,10 +241,6 @@ struct FloorView: View {
         }
     }
 
-    private var howItWorksLink: some View {
-        NavigationLink { HowItWorksView() } label: { HowItWorksLabel() }
-    }
-
     private var failed: some View {
         VStack(spacing: 12) {
             Image(systemName: "wifi.exclamationmark")
@@ -357,7 +353,16 @@ private struct OpenCollectionKey: EnvironmentKey {
     static let defaultValue: (CollectionSummary) -> Void = { _ in }
 }
 
+/// Opens the Queue with one track as the card (a callout's track menu). MainTabView sets it.
+private struct OpenInQueueKey: EnvironmentKey {
+    static let defaultValue: (Int) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
+    var openInQueue: (Int) -> Void {
+        get { self[OpenInQueueKey.self] }
+        set { self[OpenInQueueKey.self] = newValue }
+    }
     var switchTab: (AppTab) -> Void {
         get { self[SwitchTabKey.self] }
         set { self[SwitchTabKey.self] = newValue }
@@ -707,5 +712,70 @@ private struct BriefRowStyle: ButtonStyle {
             .background(configuration.isPressed ? Color.boothRaised.opacity(0.6) : Color.clear)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 1), value: configuration.isPressed)
+    }
+}
+
+/// Contacts, Activity and How it works, below the Your link card (owner, 9 Dec: moved here from Settings). Same card
+/// and row look as the brief list above. Contacts and Activity open the "not in the app yet" page until they're built.
+struct FloorMoreRows: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 28
+
+    private enum Row: CaseIterable, Identifiable {
+        case contacts, activity, howItWorks
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .contacts: "Contacts"
+            case .activity: "Activity"
+            case .howItWorks: "How it works"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .contacts: "person.2"
+            case .activity: "waveform.path.ecg"
+            case .howItWorks: "questionmark.circle"
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(Row.allCases.enumerated()), id: \.element) { index, row in
+                if index > 0 {
+                    Rectangle().fill(line).frame(height: 1).padding(.leading, 16 + iconSize + 14)
+                        .accessibilityHidden(true)
+                }
+                NavigationLink { destination(row) } label: { label(row) }
+                    .buttonStyle(BriefRowStyle())
+            }
+        }
+        .background(Color.boothCard)
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var line: Color { contrast == .increased ? .boothField : .boothLine }
+
+    @ViewBuilder private func destination(_ row: Row) -> some View {
+        switch row {
+        case .howItWorks: HowItWorksView()
+        default: PlaceholderView(title: row.title, icon: row.icon)
+        }
+    }
+
+    private func label(_ row: Row) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: row.icon).foregroundStyle(Color.bone).frame(width: iconSize, height: iconSize)
+                .accessibilityHidden(true)
+            Text(row.title).font(.body).foregroundStyle(Color.bone)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.mute)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
     }
 }

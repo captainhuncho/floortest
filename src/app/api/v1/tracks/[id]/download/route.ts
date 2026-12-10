@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { crateFileName } from "@/lib/crate";
 import { fileAccess } from "@/lib/file-access";
@@ -13,10 +13,10 @@ export const runtime = "nodejs";
  * file arrived).
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/download">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_download", String(u.id), 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_download", rateKey(u), 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   // Strict, like #850's appTrackId: digits only, no leading zero, at most 12; anything else ("1e3", "01") is not found.
   const raw = (await ctx.params).id;
   const id = /^[1-9]\d{0,11}$/.test(raw) ? Number(raw) : 0;

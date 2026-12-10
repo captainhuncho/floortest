@@ -156,7 +156,7 @@ test("queue rows carry art only when there is artwork, and never the storage key
 test("track art reads are rate limited per person before any work, and size comes from a fixed list", async () => {
   const fs = await import("node:fs/promises");
   const src = await fs.readFile(new URL("../src/app/api/v1/tracks/[id]/art/route.ts", import.meta.url), "utf8");
-  assert.match(src, /allow\("app_track_art", String\(u\.actor_id\), READS_PER_HOUR, 3_600_000\)[\s\S]*fileAccess\(/, "the limit comes before the lookup");
+  assert.match(src, /allow\("app_track_art", rateKey\(u\), READS_PER_HOUR, 3_600_000\)[\s\S]*fileAccess\(/, "the limit comes before the lookup");
   assert.match(src, /fileAccess\([\s\S]*wantsThumb[\s\S]*wantsLarge[\s\S]*wantsOriginal/, "every size is served only after the access check");
   const a = await user(40);
   const token = await signedIn(a);
