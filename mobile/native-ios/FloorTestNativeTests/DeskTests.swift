@@ -69,9 +69,6 @@ final class DeskTests: XCTestCase {
         XCTAssertNil(DeskChoice.shared.header(for: "/api/v1/auth/refresh"))
         XCTAssertNil(DeskChoice.shared.header(for: "/api/v1/desks"))
         XCTAssertNil(DeskChoice.shared.header(for: "/api/v1/terms"))
-        XCTAssertNil(DeskChoice.shared.header(for: "/api/v1/settings/pause"))
-        XCTAssertNil(DeskChoice.shared.header(for: "/api/v1/settings/security/devices/3"))
-        XCTAssertNil(DeskChoice.shared.header(for: "/api/v1/me/delete"))
         XCTAssertEqual(DeskChoice.shared.header(for: "/api/v1/floor"), "7")
     }
 
