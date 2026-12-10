@@ -8,8 +8,6 @@ struct SettingsView: View {
     @EnvironmentObject var player: PlayerStore
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// Picture width (56, scaled) plus its 14 pt gap, so "Edit profile" starts under the name.
-    @ScaledMetric private var editIndent: CGFloat = 70
     @State private var askingToSignOut = false
     @State private var profile: SettingsProfile?
     @State private var loadFailed = false
@@ -51,20 +49,6 @@ struct SettingsView: View {
         List {
             Section {
                 profileCard
-                if profile != nil {
-                    // Lines up under the name and reads like the other rows (owner, 9 Dec: it looked misplaced).
-                    Button { editingProfile = true } label: {
-                        HStack {
-                            Text("Edit profile").font(.body).foregroundStyle(Color.bone)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                                .foregroundStyle(Color.mute).accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                        .padding(.leading, typeSize.isAccessibilitySize ? 0 : editIndent)
-                    }
-                    .listRowBackground(Color.boothCard)
-                }
             }
             Section {
                 ForEach(Row.allCases) { row in
@@ -222,32 +206,37 @@ struct SettingsView: View {
 
     // MARK: Profile card
 
-    /// The card itself only shows; "Edit profile" below it opens the sheet.
+    /// Tapping the card opens Edit profile; its third line says so (owner, 9 Dec: Edit profile in place of the Verified line).
     @ViewBuilder private var profileCard: some View {
         Group {
             if let profile {
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(spacing: 14))
-                layout {
-                    ProfilePictureView(url: APIClient.shared.profilePictureURL(profile.imageUrl), initials: profile.initials)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(profile.displayName).font(.headline).foregroundStyle(Color.bone)
-                        Text("floortest.app/\(profile.handle)").font(.footnote).foregroundStyle(Color.mute)
-                        if profile.verified {
-                            // A plain row, not Label: inside a List, Label spaces its icon like a row icon.
-                            HStack(spacing: 4) {
-                                CuePointMark(size: 16).accessibilityHidden(true)
-                                Text("Verified")
+                Button { editingProfile = true } label: {
+                    layout {
+                        ProfilePictureView(url: APIClient.shared.profilePictureURL(profile.imageUrl), initials: profile.initials)
+                        VStack(alignment: .leading, spacing: 3) {
+                            // The mark sits beside the name, as on the website's link page (owner, 9 Dec).
+                            HStack(spacing: 6) {
+                                Text(profile.displayName).font(.headline).foregroundStyle(Color.bone)
+                                if profile.verified { CuePointMark(size: 16) }
                             }
-                            .font(.footnote).foregroundStyle(Color.mute)
+                            Text("floortest.app/\(profile.handle)").font(.footnote).foregroundStyle(Color.mute)
+                            Text("Edit profile").font(.footnote.weight(.semibold)).foregroundStyle(Color.bone)
                         }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                            .foregroundStyle(Color.mute).accessibilityHidden(true)
                     }
-                    Spacer(minLength: 0)
+                    .contentShape(Rectangle())
                 }
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel([profile.displayName, profile.handle, profile.verified ? "verified" : nil]
                     .compactMap { $0 }.joined(separator: ", "))
+                .accessibilityHint("Edit profile")
+                .accessibilityAddTraits(.isButton)
             } else if loadFailed {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Couldn't load your settings.").font(.subheadline).foregroundStyle(Color.bone)
@@ -267,10 +256,8 @@ struct SettingsView: View {
                 .accessibilityLabel("Loading your profile")
             }
         }
-        .padding(.top, 10)
-        .frame(minHeight: 66)
-        // The card and Edit profile read as one block: no divider between them.
-        .listRowSeparator(.hidden, edges: .bottom)
+        .padding(.vertical, 10)
+        .frame(minHeight: 76)
         .listRowBackground(Color.boothCard)
     }
 
