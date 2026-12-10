@@ -1,27 +1,21 @@
 import type { Page } from "@playwright/test";
-import { expect, hydrated, test, signUp as guidedSignUp } from "./fixtures";
+import { expect, hydrated, logIn, test, TEST_PASSWORD } from "./fixtures";
+import { LINKS } from "./link-pages-data";
 
 /**
  * The website's two password emails, sent from one shared place (board #470, Phase B a): "Forgot your password?" emails
- * a working one-hour link, and changing the password on the Security page emails the notice.
+ * a working one-hour link, and changing the password on the Security page emails the notice. Seeded accounts, so this
+ * spec adds no sign-ups to the run's per-connection sign-up limit.
  */
 
 const MAIL = `http://127.0.0.1:${Number(process.env.E2E_MAIL_PORT || 3212)}/mail`;
-const PASSWORD = "lantern-harbour-quiet-58";
 const NEXT = "copper-meadow-signal-47";
-
-async function signUp(page: Page, prefix: string) {
-  const stamp = Date.now().toString(36);
-  const email = `${prefix}+${stamp}@example.test`;
-  await guidedSignUp(page, { kind: "DJ", first: "Remy", last: "Reset", handle: `${prefix}${stamp}`, email, password: PASSWORD });
-  return email;
-}
 
 const inbox = async (page: Page, email: string, since: number) =>
   ((await (await page.request.get(`${MAIL}?to=${encodeURIComponent(email)}`)).json()) as { subject?: string; body: string; at: number }[]).filter((m) => m.at >= since);
 
-test("forgot your password: the reset email arrives and its link sets a new password", async ({ page, browser }) => {
-  const email = await signUp(page, "forgot");
+test("forgot your password: the reset email arrives and its link sets a new password", async ({ browser }) => {
+  const email = LINKS.pwForgot.email;
   const other = await browser.newContext();
   const visitor = await other.newPage();
   const since = Date.now();
@@ -48,11 +42,12 @@ test("forgot your password: the reset email arrives and its link sets a new pass
 });
 
 test("changing the password on the Security page emails the notice", async ({ page }) => {
-  const email = await signUp(page, "pwchange");
+  const email = LINKS.pwChange.email;
+  await logIn(page, email);
   const since = Date.now();
   await page.goto("/dashboard/settings/security");
   await hydrated(page.getByLabel("Current password"));
-  await page.getByLabel("Current password").fill(PASSWORD);
+  await page.getByLabel("Current password").fill(TEST_PASSWORD);
   await page.getByLabel("New password", { exact: true }).fill(NEXT);
   await page.getByLabel("Repeat new password").fill(NEXT);
   await page.getByRole("button", { name: "Change password" }).click();
