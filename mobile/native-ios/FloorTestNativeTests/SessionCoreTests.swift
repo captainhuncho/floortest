@@ -237,6 +237,30 @@ final class SessionCoreTests: XCTestCase {
         XCTAssertTrue(signedIn)
     }
 
+    /// An expired access token: one refresh, then Sign out other devices is sent again with the fresh token.
+    func testSignOutOthersRefreshesOnceThenSends() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        let log = RequestLog()
+        MockURLProtocol.handler = { [log] request in
+            let path = request.url!.path
+            log.add(path)
+            if path == "/api/v1/auth/refresh" {
+                return Self.reply(request, 200, #"{"accessToken":"mid","refreshToken":"r-mid","expiresIn":900}"#)
+            }
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer old" {
+                return Self.reply(request, 401, #"{"error":"expired"}"#)
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer mid")
+            return Self.reply(request, 200, #"{"ended":3,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+        }
+        let ended = try await core.signOutOtherDevices(password: "pw", code: nil)
+        XCTAssertEqual(ended, 3)
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 1)
+        XCTAssertEqual(store.current?.accessToken, "after")
+    }
+
     /// A wrong password changes nothing: the old sign-in stays.
     func testSignOutOthersRefusedKeepsTheSignIn() async throws {
         let store = MemoryTokenStore(old)

@@ -552,6 +552,7 @@ struct SignInSecurityView: View {
     @State private var confirming: Confirm?
     @State private var working = false
     @State private var alertsOn = false
+    @State private var sheetDone = false
 
     private enum Confirm: Identifiable {
         case signOutOthers, alertsOff
@@ -597,12 +598,17 @@ struct SignInSecurityView: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(SecurityScreen.signOutOthersTitle, isPresented: $askingOthers, titleVisibility: .visible) {
-            Button(SecurityScreen.signOutOthers, role: .destructive) { confirming = .signOutOthers }
+            // Opened after the dialog has gone, so the sheet always shows (iOS 16).
+            Button(SecurityScreen.signOutOthers, role: .destructive) { DispatchQueue.main.async { confirming = .signOutOthers } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(SecurityScreen.signOutOthersMessage)
         }
-        .sheet(item: $confirming, onDismiss: { alertsOn = overview?.signinAlerts ?? alertsOn }) { which in
+        .sheet(item: $confirming, onDismiss: {
+            // A cancelled "turn off" puts the switch back; a finished one keeps it as it is.
+            if !sheetDone { alertsOn = overview?.signinAlerts ?? alertsOn }
+            sheetDone = false
+        }) { which in
             ConfirmItsYouSheet(
                 title: which == .alertsOff ? SecurityScreen.alertsOffTitle : SecurityScreen.confirmTitle,
                 button: which == .alertsOff ? SecurityScreen.alertsOffButton : "Continue",
@@ -704,6 +710,7 @@ struct SignInSecurityView: View {
     }
 
     private func signOut(_ d: SecurityDevice) async {
+        guard !working else { return }
         working = true
         defer { working = false }
         do {
@@ -717,23 +724,30 @@ struct SignInSecurityView: View {
 
     /// The sheet's work: nil closes it, a message stays in it.
     private func signOutOthers(password: String, code: String?) async -> String? {
+        guard !working else { return nil }
         working = true
         defer { working = false }
         do {
             let n = try await session.signOutOtherDevices(password: password, code: code)
+            sheetDone = true
             toast = SettingsToast(text: SecurityScreen.signedOutOthers(n))
             await load()
             return nil
+        } catch is URLError {
+            // Sent, but no answer: the server may have finished, so don't say it failed.
+            return SecurityScreen.unconfirmed
         } catch {
             return failure(error, twoStep: overview?.twoFactor ?? false, stepUp: true)
         }
     }
 
     private func alertsOff(password: String, code: String?) async -> String? {
+        guard !working else { return nil }
         working = true
         defer { working = false }
         do {
             try await session.access { try await APIClient.shared.setSigninAlerts(false, password: password, code: code, token: $0) }
+            sheetDone = true
             toast = SettingsToast(text: "Sign-in alerts off")
             await load()
             return nil
@@ -743,12 +757,15 @@ struct SignInSecurityView: View {
     }
 
     private func alertsOnNow() async {
+        guard !working else { alertsOn = overview?.signinAlerts ?? false; return }
         working = true
         defer { working = false }
         do {
             try await session.access { try await APIClient.shared.setSigninAlerts(true, password: nil, code: nil, token: $0) }
             toast = SettingsToast(text: "Sign-in alerts on")
         } catch {
+            // Not turned on: the switch goes back to what the server last said, even if the list can't reload.
+            alertsOn = overview?.signinAlerts ?? false
             toast = SettingsToast(text: failure(error, twoStep: false), isError: true)
         }
         await load()
@@ -760,7 +777,7 @@ struct SignInSecurityView: View {
         case FloorTestError.refused(_, let m, _): return m
         case FloorTestError.message(let m): return stepUp ? SecurityScreen.confirmFailure(m, twoStep: twoStep) : m
         case is URLError: offline = true; return SecurityScreen.offline
-        default: return error.localizedDescription
+        default: return SecurityScreen.somethingWrong
         }
     }
 }
@@ -830,7 +847,7 @@ private struct ConfirmItsYouSheet: View {
         Task {
             let problem = await submit(password, twoStep ? code : nil)
             working = false
-            if let problem { error = problem; code = "" } else { dismiss() }
+            if let problem { error = problem; code = "" } else { password = ""; code = ""; dismiss() }
         }
     }
 }

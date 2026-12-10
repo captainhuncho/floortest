@@ -766,7 +766,7 @@ actor SessionCore {
     private var generation = 0
     /// True while Sign out other devices runs. Its answer replaces this phone's tokens, so other refreshes wait for it
     /// instead of sending the old refresh token (which the server has just ended).
-    private var rotating = false
+    private var rotations = 0
     private var rotationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(api: APIClient, store: TokenStore) {
@@ -848,7 +848,7 @@ actor SessionCore {
     }
 
     private func refreshOnce(from used: AppTokens, duringRotation: Bool = false) async throws -> AppTokens {
-        if rotating && !duringRotation {
+        while rotations > 0 && !duringRotation {
             await withCheckedContinuation { rotationWaiters.append($0) }
         }
         guard let current = tokens else { throw FloorTestError.signedOut }
@@ -878,7 +878,7 @@ actor SessionCore {
     /// Other calls that need a refresh meanwhile wait for it, then use the new tokens.
     func signOutOtherDevices(password: String, code: String?) async throws -> Int {
         guard let current = tokens else { throw FloorTestError.signedOut }
-        rotating = true
+        rotations += 1
         defer { endRotation() }
         let answer: SignedOutOthers
         do {
@@ -887,12 +887,19 @@ actor SessionCore {
             let fresh = try await refreshOnce(from: current, duringRotation: true)
             answer = try await api.signOutOtherDevices(password: password, code: code, token: fresh.accessToken)
         }
-        try adopt(AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn))
+        // The server has already ended the old tokens, so the new ones are used at once even if the Keychain can't
+        // keep them; then only the next launch asks to sign in again.
+        let fresh = AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn)
+        generation += 1
+        refreshing = nil
+        tokens = fresh
+        try? store.save(fresh)
         return answer.ended
     }
 
     private func endRotation() {
-        rotating = false
+        rotations -= 1
+        guard rotations == 0 else { return }
         let waiting = rotationWaiters
         rotationWaiters = []
         waiting.forEach { $0.resume() }
@@ -2368,6 +2375,10 @@ enum SecurityScreen {
 
     /// The server's one answer to a wrong password or code (told apart by its words, not the 403).
     static let stepUpRefused = "That password or code isn't right."
+    /// Sign out other devices sent, but the answer never came back (words pending the owner's OK, board #470).
+    static let unconfirmed = "We couldn't confirm it went through. If this iPhone asks you to sign in again, your other devices were signed out."
+    /// Anything unexpected: fixed words, never a system error's text (pending the owner's OK, board #470).
+    static let somethingWrong = "Something went wrong. Try again."
 
     /// What the confirm sheet shows for a refusal: the approved "Nothing changed" words for a wrong password or code,
     /// otherwise the server's own words.
