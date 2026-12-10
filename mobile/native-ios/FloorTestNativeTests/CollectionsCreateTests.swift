@@ -214,5 +214,19 @@ final class CollectionsCreateTests: XCTestCase {
         let b = CollectionSummary(id: 2, name: "B", active: false, closed: true, closesAt: nil, tracks: 1, waiting: 0, kept: 0)
         XCTAssertEqual(TrackMenu.moveTargets([a, b], from: 1).map(\.id), [2])
     }
+
+    // MARK: Copy link (track menus spec v2)
+
+    func testQueueLinkIsTheWebsiteQueueAddressWithNoToken() {
+        let api = APIClient(baseURL: URL(string: "https://floortest.app")!)
+        XCTAssertEqual(api.queueLink(trackID: 42)?.absoluteString,
+                       "https://floortest.app/dashboard/review?view=queue&s=all&t=42")
+        XCTAssertEqual(TrackMenu.linkCopied, "Link copied. It opens this track for people on this desk.")
+    }
+
+    func testQueueLinkRefusesPlainHttpAndBadIDs() {
+        XCTAssertNil(APIClient(baseURL: URL(string: "http://floortest.app")!).queueLink(trackID: 42))
+        XCTAssertNil(APIClient(baseURL: URL(string: "https://floortest.app")!).queueLink(trackID: 0))
+    }
 }
 

@@ -152,6 +152,12 @@ struct CollectionDetailView: View {
         Section {
             Button { Task { await download(t) } } label: { Label(TrackMenu.download, systemImage: "arrow.down.to.line") }
                 .disabled(saving != nil)
+            if let link = APIClient.shared.queueLink(trackID: t.id) {
+                Button {
+                    UIPasteboard.general.url = link
+                    toast = SettingsToast(text: TrackMenu.linkCopied)
+                } label: { Label(TrackMenu.copyLink, systemImage: "link") }
+            }
         }
         Section {
             Button { moving = t } label: { Label(TrackMenu.moveToCallout, systemImage: "folder") }
