@@ -326,3 +326,22 @@ test("rate-limit keys: the own desk keeps its old key, a team desk keys on desk 
   assert.equal(rateKey({ id: 7, actor_id: 7 }), "7");
   assert.equal(rateKey({ id: 9, actor_id: 7 }), "9:7");
 });
+
+test("Played out on a team desk: a member gets the website's refusal on the list and on None this weekend", async () => {
+  const { q } = await import("../src/lib/db");
+  await teamsOn();
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  await q.run("UPDATE users SET tools = 'played_out' WHERE id = ?", team);
+  const m = await signedIn(member);
+  const list = await run(async () => (await import("../src/app/api/v1/played-out/route")).GET(req(m, "/api/v1/played-out", { desk: team })));
+  assert.equal(list.status, 403);
+  assert.deepEqual(await list.json(), { error: "Played out isn't available on this account." });
+  const none = await run(async () => (await import("../src/app/api/v1/played-out/none/route")).POST(req(m, "/api/v1/played-out/none", { desk: team, body: {} })));
+  assert.equal(none.status, 403);
+  // A desk the person isn't on: the one desk-gone answer, before any Played out check.
+  const stranger = await account();
+  const s = await signedIn(stranger);
+  assert.equal((await run(async () => (await import("../src/app/api/v1/played-out/route")).GET(req(s, "/api/v1/played-out", { desk: team })))).status, 409);
+});
