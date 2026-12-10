@@ -16,8 +16,8 @@ final class AppLockTests: XCTestCase {
     func testLockedOnEveryReturnWithNoGracePeriod() {
         var lock = AppLock()
         lock.launched(enabled: true)
-        XCTAssertTrue(lock.beginCheck())
-        lock.checkEnded(passed: true)
+        let id = lock.beginCheck()!
+        lock.checkEnded(passed: true, id: id)
         XCTAssertEqual(lock.phase, .open)
         lock.resigned(enabled: true)
         lock.backgrounded(enabled: true)
@@ -28,8 +28,8 @@ final class AppLockTests: XCTestCase {
     func testAppSwitcherCoverGoesUpOnInactiveAndDownWhenBackWithoutBackground() {
         var lock = AppLock()
         lock.launched(enabled: true)
-        _ = lock.beginCheck()
-        lock.checkEnded(passed: true)
+        let id = lock.beginCheck()!
+        lock.checkEnded(passed: true, id: id)
         lock.resigned(enabled: true)
         XCTAssertEqual(lock.phase, .covered)
         XCTAssertTrue(lock.covering)
@@ -50,25 +50,25 @@ final class AppLockTests: XCTestCase {
     func testCancelOrFailKeepsTheCoverUpWithTryAgain() {
         var lock = AppLock()
         lock.launched(enabled: true)
-        XCTAssertTrue(lock.beginCheck())
-        XCTAssertFalse(lock.beginCheck(), "one check at a time")
-        lock.checkEnded(passed: false)
+        let first = lock.beginCheck()!
+        XCTAssertNil(lock.beginCheck(), "one check at a time")
+        lock.checkEnded(passed: false, id: first)
         XCTAssertEqual(lock.phase, .failed)
         XCTAssertTrue(lock.covering)
         lock.activated(enabled: true)
         XCTAssertEqual(lock.phase, .failed, "coming back from the iOS sheet never skips the lock")
-        XCTAssertTrue(lock.beginCheck())
-        lock.checkEnded(passed: true)
+        let second = lock.beginCheck()!
+        lock.checkEnded(passed: true, id: second)
         XCTAssertEqual(lock.phase, .open)
     }
 
     func testTheIOSSheetDoesNotPutUpTheSwitcherCover() {
         var lock = AppLock()
         lock.launched(enabled: true)
-        _ = lock.beginCheck()
+        let id = lock.beginCheck()!
         lock.resigned(enabled: true)
         XCTAssertEqual(lock.phase, .checking)
-        lock.checkEnded(passed: true)
+        lock.checkEnded(passed: true, id: id)
         lock.activated(enabled: true)
         XCTAssertEqual(lock.phase, .open)
     }
@@ -76,8 +76,8 @@ final class AppLockTests: XCTestCase {
     func testNothingToCheckWhenOpen() {
         var lock = AppLock()
         lock.launched(enabled: false)
-        XCTAssertFalse(lock.beginCheck())
-        lock.checkEnded(passed: true)
+        XCTAssertNil(lock.beginCheck())
+        lock.checkEnded(passed: true, id: lock.checkID)
         XCTAssertEqual(lock.phase, .open)
     }
 
@@ -128,6 +128,46 @@ final class AppLockTests: XCTestCase {
         lock.backgrounded(enabled: true)
         lock.activated(enabled: true)
         XCTAssertEqual(lock.phase, .locked, "nothing but a passed check opens it")
+    }
+
+    /// The main bypass case: a check still running when the app backgrounds answers late. It never opens the app,
+    /// and it never spoils the new check's answer.
+    func testALateAnswerFromBeforeTheBackgroundChangesNothing() {
+        var lock = AppLock()
+        lock.launched(enabled: true)
+        let old = lock.beginCheck()!
+        lock.backgrounded(enabled: true)
+        lock.checkEnded(passed: true, id: old)
+        XCTAssertEqual(lock.phase, .locked)
+        let new = lock.beginCheck()!
+        lock.checkEnded(passed: false, id: old)
+        XCTAssertEqual(lock.phase, .checking, "the old answer is ignored")
+        lock.checkEnded(passed: true, id: new)
+        XCTAssertEqual(lock.phase, .open)
+    }
+
+    func testFailedThenBackgroundIsLockedAgain() {
+        var lock = AppLock()
+        lock.launched(enabled: true)
+        let id = lock.beginCheck()!
+        lock.checkEnded(passed: false, id: id)
+        lock.backgrounded(enabled: true)
+        XCTAssertEqual(lock.phase, .locked)
+    }
+
+    /// Turning the lock off from Settings: iOS's sheet bounces the app inactive and active, with no cover over it.
+    func testSettingsSheetPutsUpNoCover() {
+        var lock = AppLock()
+        lock.launched(enabled: true)
+        let id = lock.beginCheck()!
+        lock.checkEnded(passed: true, id: id)
+        lock.settingsSheet(showing: true)
+        lock.resigned(enabled: true)
+        XCTAssertEqual(lock.phase, .open)
+        lock.activated(enabled: true)
+        lock.settingsSheet(showing: false)
+        lock.resigned(enabled: true)
+        XCTAssertEqual(lock.phase, .covered, "after the sheet, the switcher cover works again")
     }
 
     func testApprovedWords() {

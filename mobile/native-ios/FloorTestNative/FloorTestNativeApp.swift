@@ -50,6 +50,8 @@ struct RootView: View {
         // Until the lock's own window is up, nothing of the app shows on a locked open.
         .overlay { if appLock.lock.covering { Color.boothBlack.ignoresSafeArea().accessibilityHidden(true) } }
         .accessibilityHidden(appLock.lock.covering)
+        // A cold launch may report no scene phase change: put the covers up and ask for Face ID from here too.
+        .onAppear { appLock.kick() }
     }
 }
 

@@ -49,6 +49,8 @@ struct AppLock: Equatable {
     private(set) var phase: Phase = .open
     /// Set while iOS shows its own Face ID or passcode sheet, which makes the app inactive and active again.
     private var askedOS = false
+    /// Each check gets a number; an answer for an older one (from before a trip to the background) is ignored.
+    private(set) var checkID = 0
 
     /// The cover is up (locked, checking, failed or the app-switcher cover): it blocks everything under it.
     var covering: Bool { phase != .open }
@@ -81,20 +83,25 @@ struct AppLock: Equatable {
         if phase == .covered { phase = .open }
     }
 
-    /// Unlock was asked for. False when a check is already running or nothing is locked.
-    mutating func beginCheck() -> Bool {
-        guard phase == .locked || phase == .failed else { return false }
+    /// Unlock was asked for: the new check's number, or nil when a check is already running or nothing is locked.
+    mutating func beginCheck() -> Int? {
+        guard phase == .locked || phase == .failed else { return nil }
         phase = .checking
         askedOS = true
-        return true
+        checkID += 1
+        return checkID
     }
 
-    /// iOS answered. Only a pass opens the app; a cancel or a fail keeps the cover up with Try again.
-    mutating func checkEnded(passed: Bool) {
-        guard phase == .checking else { return }
+    /// iOS answered check `id`. Only a pass on the current check opens the app; a cancel or a fail keeps the cover
+    /// up with Try again; an answer for an older check changes nothing.
+    mutating func checkEnded(passed: Bool, id: Int) {
+        guard phase == .checking, id == checkID else { return }
         askedOS = false
         phase = passed ? .open : .failed
     }
+
+    /// Settings is showing iOS's sheet to turn the lock on or off: its inactive and active bounce puts up no cover.
+    mutating func settingsSheet(showing: Bool) { askedOS = showing }
 
     /// The lock was turned off from Settings (after its check): nothing stays covered.
     mutating func turnedOff() { phase = .open }
@@ -112,7 +119,9 @@ struct LocalDeviceOwnerCheck: DeviceOwnerCheck {
         let context = LAContext()
         var error: NSError?
         let canOwner = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
-        guard canOwner else { return .noPasscode }
+        // Only a missing passcode hides Unlock; any other answer leaves it, and iOS says what's wrong when tapped.
+        guard canOwner || (error as? LAError)?.code != .passcodeNotSet else { return .noPasscode }
+        guard canOwner else { return .ready(.none) }
         var bioError: NSError?
         if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &bioError) {
             switch context.biometryType {

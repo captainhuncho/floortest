@@ -12,12 +12,17 @@ final class AppLockController: ObservableObject {
     @Published private(set) var lock = AppLock()
     @Published private(set) var availability: AppLock.Availability = .ready(.faceID)
     let check: DeviceOwnerCheck = LocalDeviceOwnerCheck()
-    private var window: UIWindow?
-    private var started = false
+    /// One cover per scene (iPad windows each get their own), keyed by the scene's session.
+    private var covers: [String: UIWindow] = [:]
+    /// The window that was key in each scene before its cover went up, given the keys back after unlock.
+    private var keyBefore: [String: UIWindow] = [:]
+    /// Windows this lock hid from VoiceOver, and only those, are shown again after unlock.
+    private var hidden: [ObjectIdentifier: UIWindow] = [:]
 
-    /// Locked from the very first frame when the lock is on (the cover window follows once the scene is up).
+    /// Locked from the very first frame when the lock is on (the cover windows follow once the scene is up).
     private init() {
         lock.launched(enabled: AppLockSetting.isOn())
+        availability = check.availability()
     }
 
     var biometry: AppLock.Biometry {
@@ -25,16 +30,14 @@ final class AppLockController: ObservableObject {
         return .faceID
     }
 
-    /// The first scene phase: puts up the cover window if the app opened locked.
-    func start() {
-        guard !started else { return }
-        started = true
-        availability = check.availability()
+    /// Called as each scene's root view appears: SwiftUI may not report a scene phase change on a cold launch, so
+    /// this puts the covers up and asks for Face ID if the app is already on screen and locked.
+    func kick() {
         refresh()
+        if UIApplication.shared.applicationState == .active, lock.phase == .locked { Task { await unlock() } }
     }
 
     func scene(_ phase: ScenePhase) {
-        start()
         let on = AppLockSetting.isOn()
         switch phase {
         case .inactive: lock.resigned(enabled: on)
@@ -49,12 +52,15 @@ final class AppLockController: ObservableObject {
     }
 
     func unlock() async {
-        guard lock.beginCheck() else { return }
+        guard let id = lock.beginCheck() else { return }
         refresh()
         let passed = await check.confirm(reason: AppLockWords.reason)
-        lock.checkEnded(passed: passed)
+        lock.checkEnded(passed: passed, id: id)
         refresh()
     }
+
+    /// Settings is about to show iOS's sheet to turn the lock on or off, or it has gone.
+    func settingsSheet(showing: Bool) { lock.settingsSheet(showing: showing) }
 
     /// Settings turned the lock off (after its check).
     func turnedOff() {
@@ -65,29 +71,47 @@ final class AppLockController: ObservableObject {
     func refreshAvailability() { availability = check.availability() }
 
     private func refresh() {
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
-        let others = scene.windows.filter { $0 !== window }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         if lock.covering {
             // Typing stops first, so no keyboard or half-typed text sits over or beside the cover (Safety, 10 Dec).
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            let cover = window ?? makeWindow(scene)
-            cover.overrideUserInterfaceStyle = Self.style()
-            if cover.isHidden { cover.makeKeyAndVisible() }
-            others.forEach { $0.accessibilityElementsHidden = true }
-        } else if let cover = window, !cover.isHidden {
-            cover.isHidden = true
-            others.forEach { $0.accessibilityElementsHidden = false }
-            others.first?.makeKey()
+            for scene in scenes { cover(scene) }
+        } else {
+            for (key, cover) in covers where !cover.isHidden {
+                cover.isHidden = true
+                if let before = keyBefore[key], before.windowScene != nil, !before.isHidden { before.makeKey() }
+            }
+            keyBefore = [:]
+            hidden.values.forEach { $0.accessibilityElementsHidden = false }
+            hidden = [:]
         }
     }
 
-    private func makeWindow(_ scene: UIWindowScene) -> UIWindow {
+    private func cover(_ scene: UIWindowScene) {
+        let key = scene.session.persistentIdentifier
+        let cover = covers[key] ?? makeWindow(scene, key: key)
+        cover.overrideUserInterfaceStyle = Self.style()
+        for w in scene.windows where w !== cover && !w.accessibilityElementsHidden {
+            w.accessibilityElementsHidden = true
+            hidden[ObjectIdentifier(w)] = w
+        }
+        guard cover.isHidden else { return }
+        if let current = scene.windows.first(where: { $0.isKeyWindow && $0 !== cover }) { keyBefore[key] = current }
+        cover.makeKeyAndVisible()
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    private func makeWindow(_ scene: UIWindowScene, key: String) -> UIWindow {
         let w = UIWindow(windowScene: scene)
         w.windowLevel = .alert + 1
+        // Solid from the first frame, so a snapshot taken before SwiftUI lays out still shows nothing of the app.
+        w.backgroundColor = UIColor(Color.boothBlack)
         let host = UIHostingController(rootView: AppLockScreen(controller: self))
-        host.view.backgroundColor = .clear
+        host.view.backgroundColor = UIColor(Color.boothBlack)
         w.rootViewController = host
-        window = w
+        w.isHidden = true
+        w.layoutIfNeeded()
+        covers[key] = w
         return w
     }
 
@@ -108,16 +132,16 @@ struct AppLockScreen: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
+        // Scrolls at the largest text sizes, so the title, any notice and Unlock always fit.
+        GeometryReader { geo in ScrollView { VStack(spacing: 20) {
             Image("Crest").resizable().frame(width: 72, height: 72)
                 .accessibilityLabel(Text(verbatim: "FloorTest"))
                 .accessibilityHidden(controller.lock.phase != .covered)
             if controller.lock.phase != .covered { locked }
-            Spacer()
         }
         .padding(.horizontal, 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 48)
+        .frame(maxWidth: .infinity, minHeight: geo.size.height) } }
         .background(Color.boothBlack.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -170,7 +194,7 @@ struct AppLockSection: View {
 
     var body: some View {
         Section {
-            Toggle(isOn: Binding(get: { on }, set: { want in Task { await change(to: want) } })) {
+            Toggle(isOn: Binding(get: { on }, set: { want in Task { @MainActor in await change(to: want) } })) {
                 HStack(spacing: 12) {
                     Image(systemName: AppLockWords.icon(controller.biometry)).foregroundStyle(Color.bone).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
@@ -190,12 +214,16 @@ struct AppLockSection: View {
         .onAppear { controller.refreshAvailability(); on = AppLockSetting.isOn() }
     }
 
-    private func change(to want: Bool) async {
+    @MainActor private func change(to want: Bool) async {
         guard !working, want != on else { return }
         working = true
-        defer { working = false }
         on = want
-        guard await AppLockSetting.change(to: want, check: controller.check) else {
+        // iOS's own sheet bounces the app inactive and active: no app-switcher cover over Settings for it.
+        controller.settingsSheet(showing: true)
+        let changed = await AppLockSetting.change(to: want, check: controller.check)
+        controller.settingsSheet(showing: false)
+        working = false
+        guard changed else {
             on = AppLockSetting.isOn()
             return
         }
