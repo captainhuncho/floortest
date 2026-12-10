@@ -88,9 +88,9 @@ test("the list: own kept tracks from the last 14 days, evaluation-only held back
     assert.equal(r.status, 200);
     assert.equal(r.headers.get("cache-control"), "no-store");
     const j = await r.json();
-    assert.deepEqual(Object.keys(j).sort(), ["from", "heldBack", "promptOpen", "to", "tracks"]);
+    assert.deepEqual(Object.keys(j).sort(), ["from", "heldBack", "promptOpen", "senders", "to", "tracks"]);
     assert.deepEqual(j.tracks.map((t: { title: string }) => t.title), ["Weekend Keeper"]);
-    assert.deepEqual(Object.keys(j.tracks[0]).sort(), ["artist", "bpm", "id", "title"]);
+    assert.deepEqual(Object.keys(j.tracks[0]).sort(), ["artist", "bpm", "id", "sender", "title"]);
     assert.deepEqual(j.heldBack, ["Ask First"]);
     assert.equal(j.promptOpen, true);
     assert.equal(j.to - j.from, 14 * 86_400_000);
