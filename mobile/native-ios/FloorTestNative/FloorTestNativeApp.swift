@@ -151,6 +151,16 @@ final class SessionStore: ObservableObject {
         return screen
     }
 
+    /// The account was deleted: the server ended every session, so this only forgets the sign-in here (no logout call).
+    func accountDeleted() async {
+        isSignedIn = false
+        termsNeeded = false
+        welcomeBack = nil
+        greetAfterTerms = false
+        await core.endLocally()
+        error = nil
+    }
+
     func signOut() async {
         isSignedIn = false
         QueueArtLoader.clear()
