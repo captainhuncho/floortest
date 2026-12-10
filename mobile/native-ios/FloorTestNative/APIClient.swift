@@ -420,6 +420,13 @@ actor APIClient {
         try await send("/api/v1/tracks/\(trackID)/download", method: "GET", body: Optional<String>.none, token: token)
     }
 
+    /// A copy of one of the desk's own Projects tracks in the review queue or straight in Prepare
+    /// (POST /api/v1/projects/tracks/<id>/review or /prepare). The track stays in its project; `already` says the copy
+    /// was there before.
+    func addProjectTrack(_ trackID: Int, to target: ProjectTrackTarget, token: String) async throws -> ProjectTrackAdded {
+        try await send("/api/v1/projects/tracks/\(trackID)/\(target.rawValue)", method: "POST", body: Optional<String>.none, token: token)
+    }
+
     /// Called once the original is saved on the phone (POST /api/v1/tracks/<id>/downloaded): marks it Downloaded and
     /// tells the sender, as a download on the website does.
     func markDownloaded(trackID: Int, token: String) async throws {
@@ -1599,6 +1606,36 @@ struct ReplyOutcome: Decodable, Equatable, Sendable {
 }
 
 /// A short-lived link to an original file, and the name to save it under.
+enum ProjectTrackTarget: String, Sendable { case review, prepare }
+
+struct ProjectTrackAdded: Decodable, Equatable, Sendable {
+    let trackId: Int
+    let already: Bool
+}
+
+/// The track ··· menus on callout and project pages (track-menus spec v1, owner approved 10 Dec). Only the items whose
+/// app call exists are offered; the rest come with their calls. The server checks every role.
+enum TrackMenu {
+    static let addToQueue = "Add to review queue"
+    static let addToPrepare = "Add to Prepare"
+    static let openInQueue = "Open in Queue"
+    static let download = "Download"
+    static let failed = "Couldn't do that. Try again."
+
+    static func more(_ title: String) -> String { "More for \(title)" }
+
+    /// The toast after an Add, in the website's words.
+    static func added(_ title: String, to target: ProjectTrackTarget, already: Bool) -> String {
+        switch target {
+        case .review: already ? "\(title) is already in your review queue" : "Added \(title) to your review queue"
+        case .prepare: "Added \(title) to Prepare"
+        }
+    }
+
+    /// Open in Queue only for a track still waiting there; a decided track has left the Queue.
+    static func opensInQueue(decision: String?) -> Bool { decision != "kept" && decision != "passed" }
+}
+
 struct DownloadLink: Decodable, Equatable, Sendable {
     let url: String
     let fileName: String

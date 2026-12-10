@@ -19,6 +19,8 @@ struct QueueView: View {
     var onTopCard: (Int?) -> Void = { _ in }
     /// Keep or Not for me chosen in the full player; carried out here so it gets the same Undo hold and toast.
     var decisionRequest: Binding<QueueDecisionRequest?> = .constant(nil)
+    /// Open in Queue from a callout's track menu: that track becomes the card, nothing plays by itself.
+    var focusRequest: Binding<Int?> = .constant(nil)
     @AppStorage("queueSwipeHintSeen") private var hintSeen = false
     /// The ✓ and ✕ tucked off the right edge; remembered on this phone.
     @AppStorage("queueButtonsTucked") private var tucked = false
@@ -86,11 +88,25 @@ struct QueueView: View {
         .onAppear {
             onTopCard(deck.current?.id)
             takeDecisionRequest()
+            takeFocusRequest()
             player.queueTrackEnded = { id in await playNextAfterEnd(id) }
         }
         .onChange(of: deck.current?.id) { onTopCard($0) }
         .onChange(of: decisionRequest.wrappedValue) { _ in takeDecisionRequest() }
-        .onChange(of: loaded) { _ in takeDecisionRequest() }
+        .onChange(of: loaded) { _ in takeDecisionRequest(); takeFocusRequest() }
+        .onChange(of: focusRequest.wrappedValue) { _ in takeFocusRequest() }
+    }
+
+    /// Held until the Queue has loaded. A track not in the list yet (it arrived since) is read fresh first; one that
+    /// isn't waiting any more leaves the card as it is.
+    private func takeFocusRequest() {
+        guard loaded, let id = focusRequest.wrappedValue else { return }
+        focusRequest.wrappedValue = nil
+        if deck.tracks.contains(where: { $0.id == id }) { deck.playFirst(id); return }
+        Task {
+            await load()
+            deck.playFirst(id)
+        }
     }
 
     private func takeDecisionRequest() {

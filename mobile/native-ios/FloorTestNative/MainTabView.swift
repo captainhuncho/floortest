@@ -21,6 +21,7 @@ struct MainTabView<Floor: View>: View {
     @State private var expandedOpen = false
     /// Keep or Not for me from the full player, for the Queue's own handler to carry out (decision 3A).
     @State private var queueDecision: QueueDecisionRequest?
+    @State private var queueFocus: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let floor: Floor
 
@@ -59,6 +60,11 @@ struct MainTabView<Floor: View>: View {
         .toolbarBackground(.visible, for: .tabBar)
         // The Floor's tiles open Queue or Prepare.
         .environment(\.switchTab) { tab = $0 }
+        // Open in Queue from a callout's track menu.
+        .environment(\.openInQueue) { id in
+            queueFocus = id
+            tab = .queue
+        }
         // A collection tapped on the Floor opens in the Collections tab, over its list (owner, 5 Dec).
         .environment(\.openCollection) { c in
             var path = NavigationPath()
@@ -160,7 +166,7 @@ struct MainTabView<Floor: View>: View {
         case .floor: floor
         case .collections: NavigationStack(path: $collectionsPath) { CollectionsView().toolbar { AppLogoItem(); TopRightButtons() } }
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
-        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }, onTopCard: { queueTopID = $0 }, decisionRequest: $queueDecision).toolbar { AppLogoItem(); TopRightButtons() } }
+        case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }, onTopCard: { queueTopID = $0 }, decisionRequest: $queueDecision, focusRequest: $queueFocus).toolbar { AppLogoItem(); TopRightButtons() } }
         case .prepare: NavigationStack { PrepareView().toolbar { AppLogoItem(); TopRightButtons() } }
         case .send: NavigationStack { SendView().toolbar { AppLogoItem(); TopRightButtons() } }
         }

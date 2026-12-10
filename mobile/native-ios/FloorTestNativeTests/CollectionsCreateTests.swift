@@ -102,4 +102,44 @@ final class CollectionsCreateTests: XCTestCase {
         // Project names don't count toward folder numbers.
         XCTAssertEqual(NewCollectionName.defaultFolder(existing: ["FloorTest Project 05"]), "FloorTest Folder 01")
     }
+
+    // MARK: Track menus (track-menus spec v1)
+
+    func testAddProjectTrackPostsToReviewOrPrepare() async throws {
+        for (target, path) in [(ProjectTrackTarget.review, "review"), (.prepare, "prepare")] {
+            MockURLProtocol.handler = { request in
+                XCTAssertEqual(request.url?.path, "/api/v1/projects/tracks/42/\(path)")
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access")
+                return Self.reply(request, 201, #"{"trackId":77,"already":false}"#)
+            }
+            let r = try await client.addProjectTrack(42, to: target, token: "access")
+            XCTAssertEqual(r, ProjectTrackAdded(trackId: 77, already: false))
+        }
+    }
+
+    func testAddProjectTrackRefusalShowsTheServerWords() async {
+        MockURLProtocol.handler = { request in Self.reply(request, 404, #"{"error":"Not found"}"#) }
+        do {
+            _ = try await client.addProjectTrack(42, to: .review, token: "access")
+            XCTFail("expected a refusal")
+        } catch FloorTestError.message(let words) {
+            XCTAssertEqual(words, "Not found")
+        } catch { XCTFail("unexpected \(error)") }
+    }
+
+    func testTrackMenuWords() {
+        XCTAssertEqual(TrackMenu.added("Dusk", to: .review, already: false), "Added Dusk to your review queue")
+        XCTAssertEqual(TrackMenu.added("Dusk", to: .review, already: true), "Dusk is already in your review queue")
+        XCTAssertEqual(TrackMenu.added("Dusk", to: .prepare, already: false), "Added Dusk to Prepare")
+        XCTAssertEqual(TrackMenu.more("Dusk"), "More for Dusk")
+        XCTAssertEqual(TrackMenu.failed, "Couldn't do that. Try again.")
+    }
+
+    func testOpenInQueueOnlyForWaitingTracks() {
+        XCTAssertTrue(TrackMenu.opensInQueue(decision: nil))
+        XCTAssertTrue(TrackMenu.opensInQueue(decision: "waiting"))
+        XCTAssertFalse(TrackMenu.opensInQueue(decision: "kept"))
+        XCTAssertFalse(TrackMenu.opensInQueue(decision: "passed"))
+    }
 }
