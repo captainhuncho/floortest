@@ -157,6 +157,144 @@ final class SessionCoreTests: XCTestCase {
         MockURLProtocol.handler = handler
     }
 
+    /// Sign out other devices keeps the new tokens the server sends back, in memory and in the Keychain, at once.
+    func testSignOutOthersKeepsTheNewTokens() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url!.path, "/api/v1/settings/security/sign-out-others")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+            return Self.reply(request, 200, #"{"ended":2,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+        }
+        let ended = try await core.signOutOtherDevices(password: "pw", code: nil)
+        XCTAssertEqual(ended, 2)
+        XCTAssertEqual(store.current?.accessToken, "after")
+        XCTAssertEqual(store.current?.refreshToken, "r-after")
+        let tokens = await core.tokens
+        XCTAssertEqual(tokens?.accessToken, "after")
+    }
+
+    /// Another call that needs a refresh while Sign out other devices runs waits for it and uses the new tokens: it
+    /// never sends the old refresh token, and the phone stays signed in.
+    func testCallsDuringSignOutOthersWaitForTheNewTokens() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        let log = RequestLog()
+        MockURLProtocol.handler = { [log] request in
+            log.add(request.url!.path)
+            if request.url!.path == "/api/v1/settings/security/sign-out-others" {
+                Thread.sleep(forTimeInterval: 0.3)
+                return Self.reply(request, 200, #"{"ended":1,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+            }
+            return Self.reply(request, 401, #"{"error":"Sign in again."}"#)
+        }
+        let rotation = Task { try await core.signOutOtherDevices(password: "pw", code: nil) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let other = try await core.access { token -> String in
+            if token == "old" { throw FloorTestError.signedOut }
+            return token
+        }
+        _ = try await rotation.value
+        XCTAssertEqual(other, "after")
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 0, "the old refresh token is never sent")
+        XCTAssertEqual(store.current?.accessToken, "after")
+        let signedIn = await core.isSignedIn
+        XCTAssertTrue(signedIn)
+    }
+
+    /// Sign out other devices refused (wrong password): a call that waited goes on with the unchanged sign-in (one
+    /// normal refresh after the refusal), and nothing is signed out.
+    func testCallsDuringRefusedSignOutOthersGoOnWithTheOldSignIn() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        let log = RequestLog()
+        let refusedAt = RequestLog()
+        MockURLProtocol.handler = { [log, refusedAt] request in
+            let path = request.url!.path
+            log.add(path)
+            if path == "/api/v1/settings/security/sign-out-others" {
+                Thread.sleep(forTimeInterval: 0.3)
+                refusedAt.add("done")
+                return Self.reply(request, 403, #"{"error":"That password or code isn't right."}"#)
+            }
+            XCTAssertEqual(refusedAt.count("done"), 1, "the refresh waits until the refusal is in")
+            return Self.reply(request, 200, #"{"accessToken":"re","refreshToken":"r-re","expiresIn":900}"#)
+        }
+        let rotation = Task { try await core.signOutOtherDevices(password: "nope", code: nil) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let other = try await core.access { token -> String in
+            if token == "old" { throw FloorTestError.signedOut }
+            return token
+        }
+        do { _ = try await rotation.value; XCTFail("expected a refusal") } catch FloorTestError.message {}
+        XCTAssertEqual(other, "re")
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 1)
+        XCTAssertEqual(store.current?.accessToken, "re")
+        let signedIn = await core.isSignedIn
+        XCTAssertTrue(signedIn)
+    }
+
+    /// An expired access token: one refresh, then Sign out other devices is sent again with the fresh token.
+    func testSignOutOthersRefreshesOnceThenSends() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        let log = RequestLog()
+        MockURLProtocol.handler = { [log] request in
+            let path = request.url!.path
+            log.add(path)
+            if path == "/api/v1/auth/refresh" {
+                return Self.reply(request, 200, #"{"accessToken":"mid","refreshToken":"r-mid","expiresIn":900}"#)
+            }
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer old" {
+                return Self.reply(request, 401, #"{"error":"expired"}"#)
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer mid")
+            return Self.reply(request, 200, #"{"ended":3,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+        }
+        let ended = try await core.signOutOtherDevices(password: "pw", code: nil)
+        XCTAssertEqual(ended, 3)
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 1)
+        XCTAssertEqual(store.current?.accessToken, "after")
+    }
+
+    /// The Keychain can't keep the new tokens: the server already ended the old ones, so the new ones are used at once
+    /// (this launch stays signed in) and nothing throws.
+    func testSignOutOthersUsesTheNewTokensEvenIfTheKeychainFails() async throws {
+        final class FailingSaveStore: TokenStore, @unchecked Sendable {
+            let saved: AppTokens
+            init(_ t: AppTokens) { saved = t }
+            func save(_ tokens: AppTokens) throws { throw URLError(.cannotWriteToFile) }
+            func load() throws -> AppTokens? { saved }
+            func clear() {}
+        }
+        let core = SessionCore(api: api, store: FailingSaveStore(old))
+        _ = await core.loadSaved()
+        MockURLProtocol.handler = { request in
+            Self.reply(request, 200, #"{"ended":1,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+        }
+        let ended = try await core.signOutOtherDevices(password: "pw", code: nil)
+        XCTAssertEqual(ended, 1)
+        let tokens = await core.tokens
+        XCTAssertEqual(tokens?.accessToken, "after")
+    }
+
+    /// A wrong password changes nothing: the old sign-in stays.
+    func testSignOutOthersRefusedKeepsTheSignIn() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        MockURLProtocol.handler = { request in Self.reply(request, 403, #"{"error":"That password or code isn't right."}"#) }
+        do {
+            _ = try await core.signOutOtherDevices(password: "nope", code: nil)
+            XCTFail("expected a refusal")
+        } catch FloorTestError.message {}
+        XCTAssertEqual(store.current, old)
+    }
+
     private static func reply(_ request: URLRequest, _ status: Int, _ json: String) -> (HTTPURLResponse, Data) {
         (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
     }
