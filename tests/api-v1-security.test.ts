@@ -96,7 +96,7 @@ test("the overview: exact fields, this phone marked current, device ids bound to
   const r = await overview(a.phone.accessToken);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("cache-control"), "no-store");
-  assert.deepEqual(Object.keys(r.json).sort(), ["devices", "email", "maxPasskeys", "passkeys", "pendingEmail", "signinAlerts", "twoFactor"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["devices", "email", "emailVerified", "maxPasskeys", "passkeys", "pendingEmail", "signinAlerts", "twoFactor"]);
   assert.equal(r.json.email, `appsec${n}@example.test`);
   assert.equal(r.json.twoFactor, false);
   assert.equal(r.json.signinAlerts, true);

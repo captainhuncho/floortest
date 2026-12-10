@@ -2231,6 +2231,12 @@ enum DeleteAccount {
     static let failed = "Nothing has been deleted. Check your connection and try again."
     /// The connection dropped after sending: the server may have finished, so the app can't say nothing was deleted.
     static let unconfirmed = "We couldn't confirm it went through. If you're signed out next time, it worked; sign in on the website within 14 days to restore."
+    /// App Store subscriptions carry on after the account goes (board #486, words the owner picked 10 Dec). The app
+    /// can't yet tell who bought one in the App Store, so everyone sees it.
+    static let subscriptionNote = "Deleting your account doesn't cancel a subscription bought through the App Store. Cancel it with Apple, or you'll keep being charged."
+    static let manageSubscriptions = "Manage subscriptions"
+    static let manageSubscriptionsHint = "Opens the App Store"
+    static let manageSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
 
     /// The danger button only works once this is true.
     static func matches(_ typed: String) -> Bool { typed.trimmingCharacters(in: .whitespaces) == phrase }

@@ -27,4 +27,7 @@ export const LINKS = {
   /** A password reset link: the same headers as the pages above (hub review of #375, 2 Nov). */
   resetter: { email: "resetter.links@floortest.test", newPassword: "Quiet-Harbour-Lantern-2049" },
   resetToken: "e2eLinkPagesPasswordResetToken01",
+  /** The password emails spec (e2e/password-emails.spec.ts): seeded, so it adds no sign-ups to the run's per-connection limit. */
+  pwForgot: { email: "forgot.pw@floortest.test" },
+  pwChange: { email: "change.pw@floortest.test" },
 } as const;

@@ -9,10 +9,10 @@ import { cookies } from "next/headers";
 import { NEXT_COOKIE, safeNext, TEAM_INVITE_COOKIE } from "@/lib/next-path";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
-import { createPasswordReset, createSession, currentPerson, destroySession, hashPassword, setDesk, verifyPassword, upgradePasswordHash } from "@/lib/auth";
+import { createSession, currentPerson, destroySession, hashPassword, setDesk, verifyPassword, upgradePasswordHash } from "@/lib/auth";
 import { now, q } from "@/lib/db";
 import { env } from "@/lib/env";
-import { afterResponse, APP_URL, sendMail } from "@/lib/mail";
+import { afterResponse } from "@/lib/mail";
 import { allow, recentCount, record, requestIp } from "@/lib/ratelimit";
 import { afterRightPassword, claimTry, holdAnswer, loginLocked, passwordHold, recordLoginFailure } from "@/lib/login-limits";
 import { alertGuessedAccount } from "@/lib/login-alert";
@@ -22,10 +22,9 @@ import { checkSecondFactor, finishSignIn, sendEmailVerification } from "@/lib/se
 import { issueTicket, TICKET_MS, ticketUser, spendTicket } from "@/lib/two-step-ticket";
 import { GOOGLE_LINK_COOKIE, GOOGLE_SIGNUP_COOKIE, readIdentity, readPendingLink } from "@/lib/google-auth";
 import { pinGoogle } from "@/lib/google-link";
-import { accountEmailAllowed } from "@/lib/email-budget";
 import { HUMAN_CHECK_AFTER, HUMAN_MESSAGE, humanCheck, recentFailures } from "@/lib/human-check";
 import { breachedError } from "@/lib/breached";
-import { resetWithLink } from "@/lib/password-reset";
+import { mailResetLink, resetWithLink } from "@/lib/password-reset";
 import { checkPasskey, hasPasskey, secondStepOptions, signInOptions } from "@/lib/passkeys";
 import { guardTwoStep } from "@/lib/two-step-limits";
 import { restorable } from "@/lib/account-deletion";
@@ -203,17 +202,7 @@ export async function requestPasswordReset(_: FormState, form: FormData): Promis
   // an account (sign-in audit M2). A suspended account gets no link: it couldn't use the session anyway.
   afterResponse(async () => {
     const user = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ? AND suspended_at IS NULL", email);
-    if (!user || !(await accountEmailAllowed())) return;
-    const token = await createPasswordReset(user.id);
-    await sendMail({
-      reserved: true,
-      userId: user.id,
-      audience: "receiver",
-      to: email,
-      secrets: [token],
-      subject: "Reset your FloorTest password",
-      body: `Hi ${user.name.split(/\s+/)[0]},\n\nUse this link within an hour to choose a new password:\n${APP_URL}/reset/${token}\n\nIf you didn't ask for this, ignore this email. Your password hasn't changed.\n\n— FloorTest`,
-    });
+    if (user) await mailResetLink(user, email);
   }, "[reset] reset email failed");
   return { ok: true };
 }

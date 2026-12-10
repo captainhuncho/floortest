@@ -11,6 +11,14 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
     /// The tabs shown: Send only while the website's `send_music` switch is on for you.
     static func shown(sendOn: Bool) -> [AppTab] { allCases.filter { $0 != .send || sendOn } }
 
+    /// The tab under a finger sliding along the menu (owner, 10 Dec): the button whose centre is nearest across.
+    /// A name that isn't a tab is skipped; no buttons, no tab.
+    static func nearest(to x: Double, buttons: [(title: String, midX: Double)]) -> AppTab? {
+        buttons
+            .compactMap { button in allCases.first { $0.title == button.title }.map { ($0, abs(button.midX - x)) } }
+            .min { $0.1 < $1.1 }?.0
+    }
+
     var title: String {
         switch self {
         case .floor: "Floor"
@@ -33,18 +41,16 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// What Settings lists, in order. Sign out comes last, in its own Account section.
+/// What Settings lists, in order. Sign out comes last, in its own Account section. Contacts, Activity and How it works
+/// moved to the Floor, below Your link (owner, 9 Dec).
 enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
-    case notifications, contacts, activity, howItWorks, signOut
+    case notifications, signOut
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .notifications: "Notifications"
-        case .contacts: "Contacts"
-        case .activity: "Activity"
-        case .howItWorks: "How it works"
         case .signOut: "Sign out"
         }
     }
@@ -52,9 +58,6 @@ enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
     var icon: String {
         switch self {
         case .notifications: "bell"
-        case .contacts: "person.2"
-        case .activity: "waveform.path.ecg"
-        case .howItWorks: "questionmark.circle"
         case .signOut: "rectangle.portrait.and.arrow.right"
         }
     }
