@@ -204,6 +204,39 @@ final class SessionCoreTests: XCTestCase {
         XCTAssertTrue(signedIn)
     }
 
+    /// Sign out other devices refused (wrong password): a call that waited goes on with the unchanged sign-in (one
+    /// normal refresh after the refusal), and nothing is signed out.
+    func testCallsDuringRefusedSignOutOthersGoOnWithTheOldSignIn() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        let log = RequestLog()
+        let refusedAt = RequestLog()
+        MockURLProtocol.handler = { [log, refusedAt] request in
+            let path = request.url!.path
+            log.add(path)
+            if path == "/api/v1/settings/security/sign-out-others" {
+                Thread.sleep(forTimeInterval: 0.3)
+                refusedAt.add("done")
+                return Self.reply(request, 403, #"{"error":"That password or code isn't right."}"#)
+            }
+            XCTAssertEqual(refusedAt.count("done"), 1, "the refresh waits until the refusal is in")
+            return Self.reply(request, 200, #"{"accessToken":"re","refreshToken":"r-re","expiresIn":900}"#)
+        }
+        let rotation = Task { try await core.signOutOtherDevices(password: "nope", code: nil) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let other = try await core.access { token -> String in
+            if token == "old" { throw FloorTestError.signedOut }
+            return token
+        }
+        do { _ = try await rotation.value; XCTFail("expected a refusal") } catch FloorTestError.message {}
+        XCTAssertEqual(other, "re")
+        XCTAssertEqual(log.count("/api/v1/auth/refresh"), 1)
+        XCTAssertEqual(store.current?.accessToken, "re")
+        let signedIn = await core.isSignedIn
+        XCTAssertTrue(signedIn)
+    }
+
     /// A wrong password changes nothing: the old sign-in stays.
     func testSignOutOthersRefusedKeepsTheSignIn() async throws {
         let store = MemoryTokenStore(old)
