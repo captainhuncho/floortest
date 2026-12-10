@@ -82,7 +82,7 @@ export async function changePasswordTo(userId: number, newPassword: string, keep
   });
 }
 
-/** The reset email: a one-hour, single-use link. Used by "Forgot your password?" and the app's "Set a password". */
+/** The reset email: a one-hour, single-use link, for "Forgot your password?". */
 export async function mailResetLink(user: { id: number; name: string }, email: string) {
   if (!(await accountEmailAllowed())) return;
   const token = await createPasswordReset(user.id);
