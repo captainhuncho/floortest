@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var receiving: SettingsReceiving?
     @State private var pauseSheet = false
     @State private var toast: SettingsToast?
+    @State private var editingProfile = false
 
     /// Rows that open their own screen in later PRs; for now each opens the placeholder page.
     private enum Row: String, CaseIterable, Identifiable {
@@ -44,7 +45,9 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section { profileCard }
+            Section {
+                profileCard
+            }
             Section {
                 ForEach(Row.allCases) { row in
                     NavigationLink { destination(row) } label: {
@@ -94,6 +97,14 @@ struct SettingsView: View {
         .refreshable { await load() }
         .task { if profile == nil { await load() } }
         .settingsToast($toast)
+        .sheet(isPresented: $editingProfile) {
+            if let profile {
+                EditProfileSheet(profile: profile) { saved in
+                    self.profile = saved
+                    toast = SettingsToast(text: "Profile saved")
+                }
+            }
+        }
         .sheet(isPresented: $pauseSheet) {
             if let receiving {
                 PauseSheet(editing: receiving.paused, message: receiving.pauseMessage,
@@ -169,27 +180,37 @@ struct SettingsView: View {
 
     // MARK: Profile card
 
-    /// Read-only until the Edit profile sheet (PR 8): no chevron and no "Edit", so nothing on it looks tappable.
+    /// Tapping the card opens Edit profile; its third line says so (owner, 9 Dec: Edit profile in place of the Verified line).
     @ViewBuilder private var profileCard: some View {
         Group {
             if let profile {
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(spacing: 14))
-                layout {
-                    Avatar(initials: profile.initials)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(profile.displayName).font(.headline).foregroundStyle(Color.bone)
-                        Text("floortest.app/\(profile.handle)").font(.footnote).foregroundStyle(Color.mute)
-                        if profile.verified {
-                            Label("Verified", systemImage: "checkmark.seal").font(.footnote).foregroundStyle(Color.mute)
+                Button { editingProfile = true } label: {
+                    layout {
+                        Avatar(initials: profile.initials)
+                        VStack(alignment: .leading, spacing: 3) {
+                            // The mark sits beside the name, as on the website's link page (owner, 9 Dec).
+                            HStack(spacing: 6) {
+                                Text(profile.displayName).font(.headline).foregroundStyle(Color.bone)
+                                if profile.verified { CuePointMark(size: 16) }
+                            }
+                            Text("floortest.app/\(profile.handle)").font(.footnote).foregroundStyle(Color.mute)
+                            Text("Edit profile").font(.footnote.weight(.semibold)).foregroundStyle(Color.bone)
                         }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                            .foregroundStyle(Color.mute).accessibilityHidden(true)
                     }
-                    Spacer(minLength: 0)
+                    .contentShape(Rectangle())
                 }
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel([profile.displayName, profile.handle, profile.verified ? "verified" : nil]
                     .compactMap { $0 }.joined(separator: ", "))
+                .accessibilityHint("Edit profile")
+                .accessibilityAddTraits(.isButton)
             } else if loadFailed {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Couldn't load your settings.").font(.subheadline).foregroundStyle(Color.bone)

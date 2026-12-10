@@ -320,3 +320,130 @@ struct EmailDetailView: View {
         }
     }
 }
+
+/// Edit profile (settings-spec.md, PR 8): first name, surname and professional name, as on the website. The profile
+/// picture comes in PR 10; the link is changed on the website only. Changing the professional name takes the Verified
+/// mark away until it's checked again, so a verified person is asked first. Leaving with changes asks too.
+struct EditProfileSheet: View {
+    let profile: SettingsProfile
+    let saved: (SettingsProfile) -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var first: String
+    @State private var last: String
+    @State private var name: String
+    @State private var saving = false
+    @State private var error: String?
+    @State private var askingVerified = false
+    @State private var askingDiscard = false
+    @FocusState private var field: Field?
+
+    private enum Field { case first, last, name }
+
+    init(profile: SettingsProfile, saved: @escaping (SettingsProfile) -> Void) {
+        self.profile = profile
+        self.saved = saved
+        _first = State(initialValue: profile.firstName)
+        _last = State(initialValue: profile.lastName)
+        _name = State(initialValue: profile.name)
+    }
+
+    private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var changed: Bool {
+        clean(first) != profile.firstName || clean(last) != profile.lastName || clean(name) != profile.name
+    }
+    private var nameChanged: Bool { clean(name) != profile.name }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    nameField("First name", text: $first, max: 60, focus: .first, next: .last)
+                    nameField("Surname", text: $last, max: 60, focus: .last, next: .name)
+                } footer: {
+                    if let error { Text(verbatim: error).foregroundStyle(Color.danger) }
+                }
+                .listRowBackground(Color.boothCard)
+                Section {
+                    nameField("Professional name", text: $name, max: 80, focus: .name, next: nil)
+                } footer: {
+                    if profile.verified {
+                        Text("Changing your name removes your Verified mark until we check it again.").foregroundStyle(Color.faint)
+                    }
+                }
+                .listRowBackground(Color.boothCard)
+                Section {
+                    LabeledContent("Link") {
+                        Text(verbatim: "floortest.app/\(profile.handle)").foregroundStyle(Color.mute)
+                    }
+                    .frame(minHeight: 44)
+                } footer: {
+                    Text("Your link can only be changed on the website.").foregroundStyle(Color.faint)
+                }
+                .listRowBackground(Color.boothCard)
+            }
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color.boothBlack)
+            .navigationTitle("Edit profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { if changed { askingDiscard = true } else { dismiss() } }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { trySave() }.disabled(!changed || saving)
+                }
+            }
+            .confirmationDialog("Discard your changes?", isPresented: $askingDiscard, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) { dismiss() }
+                Button("Keep editing", role: .cancel) {}
+            }
+            .alert("Remove your Verified mark?", isPresented: $askingVerified) {
+                Button("Save") { Task { await save() } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Changing your name removes your Verified mark until we check it again.")
+            }
+        }
+        .interactiveDismissDisabled(changed || saving)
+    }
+
+    private func nameField(_ title: String, text: Binding<String>, max: Int, focus: Field, next: Field?) -> some View {
+        TextField(title, text: text)
+            .font(.system(size: 17))
+            .textContentType(focus == .first ? .givenName : focus == .last ? .familyName : .nickname)
+            .autocorrectionDisabled()
+            .submitLabel(next == nil ? .done : .next)
+            .focused($field, equals: focus)
+            .onSubmit { if let next { field = next } else { trySave() } }
+            .onChange(of: text.wrappedValue) { v in if v.count > max { text.wrappedValue = String(v.prefix(max)) } }
+            .frame(minHeight: 44)
+            .accessibilityLabel(title)
+    }
+
+    private func trySave() {
+        guard changed, !saving else { return }
+        if clean(first).isEmpty || clean(last).isEmpty {
+            error = "Add your first name and surname."
+            field = clean(first).isEmpty ? .first : .last
+            return
+        }
+        error = nil
+        if profile.verified && nameChanged { askingVerified = true } else { Task { await save() } }
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        do {
+            let result = try await session.access {
+                try await APIClient.shared.saveProfileNames(firstName: clean(first), lastName: clean(last), name: clean(name), token: $0)
+            }
+            saved(result)
+            dismiss()
+        } catch {
+            self.error = Settings.failureMessage(error)
+        }
+    }
+}
