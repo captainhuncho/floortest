@@ -2,7 +2,7 @@
 
 /** Security: password, other devices, two-factor and sign-in alerts. */
 import { allow } from "@/lib/ratelimit";
-import { endEverySession, stepUp } from "@/lib/step-up";
+import { endEverySession, PASSWORD_OR_CODE_WRONG, stepUp } from "@/lib/step-up";
 import { checkSecondFactor } from "@/lib/security";
 import { passwordStrength } from "@/lib/password-strength";
 import { changePasswordTo, currentSessionHash, destroySession, verifyPassword, requireRole } from "@/lib/auth";
@@ -126,10 +126,11 @@ export async function disableTwoFactor(_: SettingsState, form: FormData): Promis
   const u = await requireRole("owner");
   if (!(await allow("twofa_disable", String(u.id), 10, 3_600_000))) return { error: "Too many tries. Wait an hour and try again." };
   const row = await q.get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", u.id);
-  if (!row || !(await verifyPassword(String(form.get("password") || ""), row.password_hash))) return { error: "Your password isn't right." };
+  // One answer for a wrong password or a wrong code (two-step is on here), as in stepUp.
+  if (!row || !(await verifyPassword(String(form.get("password") || ""), row.password_hash))) return { error: PASSWORD_OR_CODE_WRONG };
   // The same check as the sign-in step: the code's time step is recorded and a recovery code is used up, so neither
   // can be used again.
-  if (!(await checkSecondFactor(u.id, String(form.get("code") || "").slice(0, 40)))) return { error: "That code didn't work." };
+  if (!(await checkSecondFactor(u.id, String(form.get("code") || "").slice(0, 40)))) return { error: PASSWORD_OR_CODE_WRONG };
   await q.run("UPDATE users SET totp_enabled_at = NULL, totp_secret = NULL, totp_last_step = NULL, recovery_codes = '[]' WHERE id = ?", u.id);
   await audit(u.id, "two_factor_off");
   await sendMail({
