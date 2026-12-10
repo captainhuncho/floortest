@@ -163,7 +163,7 @@ export function TwoFactor({ enabled, alerts }: { enabled: boolean; alerts: boole
             </label>
             <label className="flex flex-col gap-1.5">
               <span className={FIELD}>Code or recovery code</span>
-              <input className="input font-mono" name="code" required autoComplete="one-time-code" />
+              <input className="input font-mono" name="code" required inputMode="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="one-time-code" />
             </label>
             <div className="flex gap-2">
               <button className={`${BTN_DANGER} flex-1 sm:flex-none`} disabled={offPending}>
