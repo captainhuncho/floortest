@@ -16,7 +16,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/d
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_download", String(u.id), 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_download", `${u.id}:${u.actor_id}`, 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   // Strict, like #850's appTrackId: digits only, no leading zero, at most 12; anything else ("1e3", "01") is not found.
   const raw = (await ctx.params).id;
   const id = /^[1-9]\d{0,11}$/.test(raw) ? Number(raw) : 0;

@@ -1,7 +1,7 @@
 import "server-only";
 import { atLeast, type TeamRole } from "./account-members";
 import { appUserAgreed } from "./app-auth";
-import { fail, unauthorized } from "./api-v1";
+import { fail } from "./api-v1";
 import { audit } from "./audit";
 import { now, q, type User } from "./db";
 import { allow } from "./ratelimit";
@@ -26,7 +26,7 @@ export async function appPerson(req: Request): Promise<User | null | Response> {
 /** The desk id the request names, or null for the person's own desk; "bad" when it isn't a plain account id. */
 function namedDesk(req: Request): number | null | "bad" {
   const raw = req.headers.get(DESK_HEADER);
-  if (raw === null || raw === "") return null;
+  if (raw === null) return null;
   return /^[1-9]\d{0,11}$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : "bad";
 }
 
@@ -50,16 +50,10 @@ export async function appDesk(req: Request, min: TeamRole): Promise<User | null 
     }
     desk = user;
     await noteTeamWork(person.id, desk);
+    await rememberDesk(desk.id, person.id);
   }
   if (!atLeast(desk.role, min)) return fail(NOT_FOR_ROLE, 403);
   return desk;
-}
-
-/** The desk route's own guard for "signed in at all", so routes read the same as with appUserAgreed. */
-export async function appDeskOr401(req: Request, min: TeamRole): Promise<User | Response> {
-  const d = await appDesk(req, min);
-  if (d instanceof Response) return d;
-  return d ?? unauthorized();
 }
 
 /** Once a day per team desk, the person's own account log says they worked on it from the app (no track or contact). */
@@ -69,16 +63,27 @@ async function noteTeamWork(personId: number, desk: User) {
   if (!seen) await audit(personId, "app_team_desk", String(desk.id));
 }
 
-/**
- * For audit lines on a team desk written from the app: the person acting, read from the request's own app sign-in and
- * desk header (the website finds it from its desk cookie instead). Null when the request isn't an app one on that desk.
- */
+// The team desk appDesk resolved for this request, keyed on the request's own header store (one per request), so an
+// audit line names the person only when appDesk itself checked that desk for them in this same request.
+const resolvedDesks = new WeakMap<object, { deskId: number; personId: number }>();
+
+async function requestKey(): Promise<object | null> {
+  try {
+    const { headers } = await import("next/headers");
+    return await headers();
+  } catch {
+    return null; // Outside a request (cron, scripts): nothing to remember.
+  }
+}
+
+async function rememberDesk(deskId: number, personId: number) {
+  const key = await requestKey();
+  if (key) resolvedDesks.set(key, { deskId, personId });
+}
+
+/** For audit lines on a team desk written from the app: the person appDesk resolved on that desk in this request. */
 export async function appActorOn(deskId: number): Promise<number | null> {
-  const { headers } = await import("next/headers");
-  const h = await headers();
-  const auth = h.get("authorization");
-  if (!auth || namedDesk(new Request("http://desk.local", { headers: { [DESK_HEADER]: h.get(DESK_HEADER) ?? "" } })) !== deskId) return null;
-  const { readAccessToken } = await import("./app-auth");
-  const t = readAccessToken(auth.replace(/^Bearer\s+/i, ""));
-  return t && t.userId !== deskId ? t.userId : null;
+  const key = await requestKey();
+  const r = key ? resolvedDesks.get(key) : undefined;
+  return r && r.deskId === deskId ? r.personId : null;
 }

@@ -12,7 +12,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_decision", String(u.id), 600, 3_600_000))) return fail("Too many changes. Try again shortly.", 429);
+  if (!(await allow("app_decision", `${u.id}:${u.actor_id}`, 600, 3_600_000))) return fail("Too many changes. Try again shortly.", 429);
   const decision = (await body(req)).decision;
   if (!isDecision(decision)) return fail("Choose kept or passed.", 400);
   const t = await ownedTrack(u, Number((await ctx.params).id));

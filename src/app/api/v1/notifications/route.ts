@@ -42,7 +42,7 @@ export async function GET(req: Request) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_notices_read", String(u.actor_id), READ_LIMIT, HOUR))) return tooMany(HOUR);
+  if (!(await allow("app_notices_read", `${u.id}:${u.actor_id}`, READ_LIMIT, HOUR))) return tooMany(HOUR);
   const params = new URL(req.url).searchParams;
   const before = parseCursor(params.get("before"));
   const limit = whole(params.get("limit"), BELL_PAGE_MAX);
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_notices_mark", String(u.actor_id), MARK_LIMIT, MINUTE))) return tooMany(MINUTE);
+  if (!(await allow("app_notices_mark", `${u.id}:${u.actor_id}`, MARK_LIMIT, MINUTE))) return tooMany(MINUTE);
   await body(req);
   await markBell(u);
   return json({ ok: true });

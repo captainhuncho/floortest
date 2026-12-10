@@ -18,7 +18,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const token = readAccessToken(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""));
-  if (!token || token.userId !== u.id) return unauthorized();
+  if (!token || token.userId !== u.actor_id) return unauthorized();
   const event = (await body(req)).event;
   if (event !== "play" && event !== "beat") return fail("Choose play or beat.", 400);
   const t = await ownedTrack(u, Number((await ctx.params).id));

@@ -201,6 +201,6 @@ test("the approval alert follows the website's rule: an approver sees it, a Memb
 test("the app route reads the list as the signed-in desk owner, like every app session today", async () => {
   const fs = await import("node:fs/promises");
   const src = await fs.readFile(new URL("../src/app/api/v1/notifications/route.ts", import.meta.url), "utf8");
-  assert.match(src, /const u = await appUserAgreed\(req\);[\s\S]*notificationsFor\(u, \{ before, limit \}\)/);
+  assert.match(src, /const u = await appDesk\(req, "member"\);[\s\S]*notificationsFor\(u, \{ before, limit \}\)/);
   assert.match(src, /markBell\(u\)/);
 });

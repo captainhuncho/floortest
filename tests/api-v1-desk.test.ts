@@ -115,6 +115,8 @@ test("a desk the person can't open gets one answer, never their own desk; a malf
   assert.deepEqual(await missing.json(), GONE, "the same answer whether or not the desk exists");
   assert.equal((await queue(token, "12abc")).status, 400);
   assert.equal((await queue(token, "-3")).status, 400);
+  assert.equal((await queue(token, "")).status, 400, "an empty header is a client bug, never the own desk");
+  assert.equal((await queue(token, `${team}, ${team}`)).status, 400, "a doubled header");
   // A change named for a desk they can't open doesn't land on their own desk either.
   const own = await track(stranger, "Own");
   assert.equal((await decide(token, own, team)).status, 409);
@@ -235,4 +237,86 @@ test("every app route says which kind it is: no route reads the sign-in without 
     assert.ok(!/\bappUser\(/.test(src), `${route} must use appDesk or appPerson`);
     assert.ok(kinds.test(src), `${route} must say whether it's a desk or person route`);
   }
+});
+
+test("the desk's link page: an admin changes the team's page, a member is refused, profile stays the person's", async () => {
+  const { q } = await import("../src/lib/db");
+  await teamsOn();
+  const team = await account("team");
+  const admin = await account();
+  const member = await account();
+  await join(team, admin, "admin");
+  await join(team, member, "member");
+  await q.run("UPDATE users SET totp_enabled_at = ? WHERE id = ?", Date.now(), admin);
+  const route = await import("../src/app/api/v1/settings/link-page/route");
+  const m = await signedIn(member);
+  const refused = await run(async () => route.POST(req(m, "/api/v1/settings/link-page", { desk: team, body: { roleLine: "Hijack" } })));
+  assert.equal(refused.status, 403);
+  assert.notEqual((await q.get<{ r: string | null }>("SELECT role_line AS r FROM users WHERE id = ?", team))?.r, "Hijack");
+  const ad = await signedIn(admin);
+  const ok = await run(async () => route.POST(req(ad, "/api/v1/settings/link-page", { desk: team, body: { roleLine: "Label line" } })));
+  assert.equal(ok.status, 200);
+  assert.equal((await q.get<{ r: string | null }>("SELECT role_line AS r FROM users WHERE id = ?", team))?.r, "Label line");
+  const line = await q.get<{ actor_id: number | null }>("SELECT actor_id FROM account_log WHERE user_id = ? AND action = 'page_updated' ORDER BY id DESC LIMIT 1", team);
+  assert.equal(line?.actor_id, admin, "the desk's log names the admin who changed it");
+  assert.notEqual((await q.get<{ r: string | null }>("SELECT role_line AS r FROM users WHERE id = ?", admin))?.r, "Label line", "not the admin's own page");
+  // Their own desk: their own page, never the team's.
+  const own = await run(async () => route.POST(req(m, "/api/v1/settings/link-page", { body: { roleLine: "Mine" } })));
+  assert.equal(own.status, 200);
+  assert.equal((await q.get<{ r: string | null }>("SELECT role_line AS r FROM users WHERE id = ?", member))?.r, "Mine");
+  assert.notEqual((await q.get<{ r: string | null }>("SELECT role_line AS r FROM users WHERE id = ?", team))?.r, "Mine");
+});
+
+test("desk-scoped rate limits count per person: one teammate can't use up another's", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const a = await account();
+  const b = await account();
+  await join(team, a);
+  await join(team, b);
+  const ta = await signedIn(a);
+  const tb = await signedIn(b);
+  const t = await track(team, "Shared");
+  for (let i = 0; i < 600; i++) await decide(ta, t, team);
+  assert.equal((await decide(ta, t, team)).status, 429, "a is capped");
+  assert.equal((await decide(tb, t, team)).status, 200, "b still has their own limit");
+});
+
+test("an audit line written outside any request (cron, scripts) still saves, with no actor", async () => {
+  const { q } = await import("../src/lib/db");
+  const { audit } = await import("../src/lib/audit");
+  const desk = await account();
+  await audit(desk, "page_updated", "from a job");
+  const line = await q.get<{ actor_id: number | null }>("SELECT actor_id FROM account_log WHERE user_id = ? AND detail = 'from a job'", desk);
+  assert.ok(line, "saved");
+  assert.equal(line?.actor_id ?? null, null);
+});
+
+test("a member without the callouts tick, and an admin without two-step, get the website's refusals", async () => {
+  const { q } = await import("../src/lib/db");
+  await teamsOn();
+  const team = await account("team");
+  const member = await account();
+  const admin = await account();
+  await join(team, member);
+  await join(team, admin, "admin"); // no two-step sign-in: works as a member
+  const m = await signedIn(member);
+  const create = await run(async () => (await import("../src/app/api/v1/collections/route")).POST(req(m, "/api/v1/collections", { desk: team, body: { name: "Nope" } })));
+  assert.equal(create.status, 403);
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM collections WHERE user_id = ?", team))?.n, 0);
+  const a = await signedIn(admin);
+  const page = await run(async () => (await import("../src/app/api/v1/settings/link-page/route")).POST(req(a, "/api/v1/settings/link-page", { desk: team, body: { roleLine: "x" } })));
+  assert.equal(page.status, 403, "admin powers need two-step");
+});
+
+test("an audit line names the person only for the desk appDesk checked in that request", async () => {
+  const { q } = await import("../src/lib/db");
+  await teamsOn();
+  const victim = await account();
+  const caller = await account();
+  const token = await signedIn(caller);
+  // A person-only route with a header naming someone else's account: whatever it logs is never stamped with the caller.
+  await run(async () => (await import("../src/app/api/v1/settings/profile/route")).POST(req(token, "/api/v1/settings/profile", { desk: victim, body: { firstName: "C", lastName: "D", name: "Caller Two" } })));
+  const stamped = await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM account_log WHERE user_id = ? AND actor_id = ?", victim, caller);
+  assert.equal(stamped?.n, 0);
 });

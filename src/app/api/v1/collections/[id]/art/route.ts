@@ -64,7 +64,7 @@ async function ownCallout(req: Request, raw: string) {
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await canRunCallouts(u))) return fail(CALLOUTS_DENIED, 403);
-  if (!(await allow("app_cover_art", String(u.actor_id), COVER_UPLOADS_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
+  if (!(await allow("app_cover_art", `${u.id}:${u.actor_id}`, COVER_UPLOADS_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
   const id = appTrackId(raw);
   const c = id
     ? await asPerson(u.actor_id, () => q.get<Pick<Collection, "id" | "name" | "art_key">>("SELECT id, name, art_key FROM collections WHERE id = ? AND user_id = ?", id, u.id))

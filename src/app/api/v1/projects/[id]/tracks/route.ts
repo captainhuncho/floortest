@@ -17,7 +17,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/projects/[id]
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_project_tracks", String(u.id), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_project_tracks", `${u.id}:${u.actor_id}`, READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const raw = (await ctx.params).id;
   if (raw === "none") return json({ tracks: await appProjectTracks(u, null) });
   // Project ids follow the same strict rule as track ids.

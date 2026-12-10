@@ -13,7 +13,7 @@ export const PROJECT_WRITES_PER_MINUTE = 30;
 
 /** The signed-in owner or A&R / Admin, inside the change limit; otherwise the answer to send. */
 export async function projectWriter(req: Request): Promise<User | Response> {
-  const u = await appDesk(req, "admin");
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!atLeast(u.role, "admin")) return fail(ORGANISE_DENIED, 403);

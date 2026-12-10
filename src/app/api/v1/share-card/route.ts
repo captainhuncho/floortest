@@ -42,7 +42,7 @@ export async function GET(req: Request) {
   if (!FORMATS.includes(format)) return fail("Unknown format", 400);
   const theme = url.searchParams.get("theme") ?? "night";
   if (!THEMES.includes(theme)) return fail("Unknown theme", 400);
-  if (!(await allow("app-share-card", String(u.id), CARDS_PER_MINUTE, MINUTE))) {
+  if (!(await allow("app-share-card", `${u.id}:${u.actor_id}`, CARDS_PER_MINUTE, MINUTE))) {
     const slow = fail("Too many tries. Try again shortly.", 429, { retryAfter: 60 });
     slow.headers.set("Retry-After", "60");
     return slow;

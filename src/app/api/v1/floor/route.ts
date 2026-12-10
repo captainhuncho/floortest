@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_floor", String(u.id), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_floor", `${u.id}:${u.actor_id}`, READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const t = now();
   const [stats, staleRow, keptRow, active] = await asPerson(u.actor_id, () =>
     Promise.all([

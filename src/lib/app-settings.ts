@@ -28,7 +28,7 @@ export async function deskSettingsUser(req: Request, bucket: string, perHour: nu
 async function limited(u: User | null | Response, bucket: string, perHour: number): Promise<User | Response> {
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow(bucket, String(u.id), perHour, HOUR))) return fail("Too many tries. Try again shortly.", 429);
+  if (!(await allow(bucket, `${u.id}:${u.actor_id}`, perHour, HOUR))) return fail("Too many tries. Try again shortly.", 429);
   return u;
 }
 

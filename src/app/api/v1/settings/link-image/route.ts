@@ -14,7 +14,7 @@ async function owner(req: Request, bucket: string): Promise<Pick<User, "id" | "h
   const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow(bucket, String(u.id), 20, DAY))) return fail("Too many changes today. Try again tomorrow.", 429);
+  if (!(await allow(bucket, `${u.id}:${u.actor_id}`, 20, DAY))) return fail("Too many changes today. Try again tomorrow.", 429);
   return { id: u.id, handle: u.handle };
 }
 

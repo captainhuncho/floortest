@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_getting_started", String(u.id), 600, 3_600_000))) return fail("Too many tries. Try again shortly.", 429);
+  if (!(await allow("app_getting_started", `${u.id}:${u.actor_id}`, 600, 3_600_000))) return fail("Too many tries. Try again shortly.", 429);
   const steps = await gettingStarted(u.id, u.handle);
   return json({ steps: steps?.map(({ id, done, label, hint }) => ({ id, done, label, hint })) ?? null });
 }
