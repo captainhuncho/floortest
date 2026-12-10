@@ -582,6 +582,8 @@ struct SignInSecurityView: View {
                 Section { SkeletonBar(height: 14).frame(minHeight: 44) }.listRowBackground(Color.boothCard)
                     .accessibilityLabel("Loading sign-in and security")
             }
+            // Device only: shows offline too, so a lock that's on can always be turned off.
+            AppLockSection(toast: $toast)
         }
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)

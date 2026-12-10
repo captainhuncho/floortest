@@ -5,6 +5,7 @@ struct FloorTestNativeApp: App {
     @StateObject private var session = SessionStore()
     /// Settings → Theme, kept on this iPhone; System leaves the look to the phone.
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
+    @Environment(\.scenePhase) private var scenePhase
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -12,6 +13,8 @@ struct FloorTestNativeApp: App {
                 .task { await session.restore() }
                 .preferredColorScheme(scheme)
         }
+        // Face ID lock (board #498): the cover goes up before the app leaves the screen and stays until unlock.
+        .onChange(of: scenePhase) { phase in AppLockController.shared.scene(phase) }
     }
 
     private var scheme: ColorScheme? {
@@ -28,6 +31,7 @@ struct FloorTestNativeApp: App {
 struct RootView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var appLock = AppLockController.shared
 
     var body: some View {
         ZStack {
@@ -43,6 +47,9 @@ struct RootView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: session.screen)
+        // Until the lock's own window is up, nothing of the app shows on a locked open.
+        .overlay { if appLock.lock.covering { Color.boothBlack.ignoresSafeArea().accessibilityHidden(true) } }
+        .accessibilityHidden(appLock.lock.covering)
     }
 }
 
