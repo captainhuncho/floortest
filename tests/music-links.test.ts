@@ -674,7 +674,14 @@ test("a heard report counts only for the start /play gave it, once; a resume kee
 
   const first = (await (await play(secret, 1)).json()).play;
   assert.match(first, /^[A-Za-z0-9_-]{40,120}$/, "an opaque id");
-  assert.ok(!first.includes(String(j.link.id)) && !first.includes(secret), "it holds no readable id or secret");
+  // Sealed, not just scrambled: it decrypts to this link, yet its bytes never spell the plain address or the secret.
+  // (A bare digit check flaked: random base64url text sometimes contains the link id's digits by chance.)
+  const { readAddress } = await import("../src/lib/music-links");
+  const sealed = readAddress("p", first);
+  assert.equal(sealed?.linkId, j.link.id, "it is this link's play id");
+  const plain = `p.${j.link.id}.${sealed!.trackId}.`;
+  assert.ok(!Buffer.from(first, "base64url").toString("latin1").includes(plain) && !first.includes(plain), "it holds no readable id");
+  assert.ok(!first.includes(secret), "it holds no secret");
   // A resume after the audio address ran out sends the id back and gets the same one; a fresh start gets a new one.
   assert.equal((await (await play(secret, 1, undefined, first)).json()).play, first);
   assert.notEqual((await (await play(secret, 1)).json()).play, first);
