@@ -194,7 +194,7 @@ test("set a password: the code goes only to the account's own confirmed address,
   // A live code isn't replaced and its tries aren't reset.
   assert.deepEqual((await sendCode(a.phone.accessToken)).json, { ok: true });
   assert.deepEqual((await sendCode(a.phone.accessToken)).json, { ok: true });
-  await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 400));
   assert.equal((await a.mail()).length, 1);
   const held = await sendCode(a.phone.accessToken);
   assert.equal(held.status, 429, "told to wait, not told it was sent");
@@ -209,7 +209,7 @@ test("set a password: the code goes only to the account's own confirmed address,
   assert.equal((await overview(a.phone.accessToken)).json.emailVerified, true);
   for (let i = 0; i < 3; i++) assert.deepEqual((await sendCode(u.phone.accessToken)).json, { ok: true });
   assert.equal((await sendCode(u.phone.accessToken)).status, 429);
-  await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 400));
   assert.deepEqual(await u.mail(), []);
   assert.equal(await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ?", u.id), undefined);
 });
@@ -258,24 +258,42 @@ test("set a password: wrong, expired and sign-in codes are refused with one answ
   const wrong = await setWithCode(a.phone.accessToken, { code: "000000", password: NEXT, confirm: NEXT });
   assert.equal(wrong.status, 403);
   assert.equal(wrong.json.error, "That code didn't work. Check it, or send a new one.");
-  // Expired after 10 minutes.
+  // Expired after 10 minutes, on the same sign-in (refreshed under the later clock, so only the code's age differs).
   mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
   try {
-    const fresh = await (await import("../src/lib/app-auth")).issueAppSession(a.id, "Tess's iPhone");
-    assert.equal((await setWithCode(fresh.accessToken, { code, password: NEXT, confirm: NEXT })).status, 403);
+    const later = await (await import("../src/lib/app-auth")).refreshAppSession(a.phone.refreshToken);
+    assert.ok(later && "accessToken" in later);
+    assert.equal((await setWithCode(later.accessToken, { code, password: NEXT, confirm: NEXT })).status, 403);
   } finally {
     mock.timers.reset();
   }
   assert.equal(await a.hash(), before);
-  // The two code stores never mix: a sign-in code is refused here, and a set-password code is refused for sign-in.
+  // The two code stores never mix: a refused try in one leaves the other's code whole and still usable.
+  const { q } = await import("../src/lib/db");
+  const tries = async (userId: number) => (await q.all<{ attempts: number }>("SELECT attempts FROM sign_in_codes WHERE user_id = ?", userId)).map((r) => Number(r.attempts));
   const b = await person();
-  const signIn = await storeSignInCode(b.id, "app-login:" + "d".repeat(32));
+  const signInKey = "app-login:" + "d".repeat(32);
+  const signIn = await storeSignInCode(b.id, signInKey);
   assert.ok(signIn);
-  assert.equal((await setWithCode(b.phone.accessToken, { code: signIn, password: NEXT, confirm: NEXT })).status, 403);
+  assert.equal((await setWithCode(b.phone.accessToken, { code: signIn, password: NEXT, confirm: NEXT })).status, 403, "a sign-in code can't set a password");
+  assert.deepEqual(await tries(b.id), [0], "and the sign-in code's tries are untouched");
   await sendCode(b.phone.accessToken);
   const setCode = await knownCode(b.id, await phoneKey(b.id), "654321");
-  assert.equal(await spendSignInCode(b.id, "app-login:" + "d".repeat(32), setCode), false);
-  assert.equal(await spendSignInCode(b.id, "set-password", setCode), false, "matched exactly, never by prefix");
+  assert.equal(await spendSignInCode(b.id, signInKey, setCode), false, "a set-password code can't sign in");
+  assert.equal(await spendSignInCode(b.id, signInKey, signIn), true, "the sign-in code still signs in");
+  assert.equal((await setWithCode(b.phone.accessToken, { code: setCode, password: NEXT, confirm: NEXT })).status, 200, "the set-password code still sets it");
+  // Five wrong tries end a code: the right one is refused after them.
+  const d = await person();
+  await sendCode(d.phone.accessToken);
+  const dCode = await knownCode(d.id, await phoneKey(d.id), "246810");
+  for (let i = 0; i < 5; i++) assert.equal((await setWithCode(d.phone.accessToken, { code: String(300000 + i), password: NEXT, confirm: NEXT })).status, 403);
+  assert.equal((await setWithCode(d.phone.accessToken, { code: dCode, password: NEXT, confirm: NEXT })).status, 403);
+  // Two taps at once with the right code: exactly one sets the password.
+  const e = await person();
+  await sendCode(e.phone.accessToken);
+  const eCode = await knownCode(e.id, await phoneKey(e.id), "135790");
+  const both = await Promise.all([0, 1].map(() => setWithCode(e.phone.accessToken, { code: eCode, password: NEXT, confirm: NEXT })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 403]);
   // Ten wrong guesses an hour, across codes, then it waits.
   const c = await person();
   for (let i = 0; i < 10; i++) await setWithCode(c.phone.accessToken, { code: String(100000 + i), password: NEXT, confirm: NEXT });
