@@ -324,7 +324,7 @@ struct SettingsView: View {
     }
 
     /// A small three-way switch, as on the website: the chosen one in lime on a raised pill. Small type so it sits on
-    /// the Theme line even on a small phone; each choice still takes a full 44 pt tap.
+    /// the Theme line even on a small phone.
     private var themePicker: some View {
         HStack(spacing: 2) {
             ForEach(AppTheme.allCases) { choice in
@@ -337,8 +337,8 @@ struct SettingsView: View {
                         .fixedSize()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
+                        .frame(minHeight: 36)
                         .background(on ? Color.boothRaised : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -346,9 +346,8 @@ struct SettingsView: View {
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .padding(.horizontal, 3)
-        .background(RoundedRectangle(cornerRadius: 10).stroke(Color.boothLine))
-        .frame(height: 36)
+        .padding(4) // 36 + 8: each choice is a 44 pt tall tap
+        .background(RoundedRectangle(cornerRadius: 12).stroke(Color.boothLine))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Theme")
     }
