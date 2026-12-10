@@ -53,7 +53,7 @@ test("changing the password on the Security page emails the notice", async ({ pa
   await page.goto("/dashboard/settings/security");
   await hydrated(page.getByLabel("Current password"));
   await page.getByLabel("Current password").fill(PASSWORD);
-  await page.getByLabel("New password").fill(NEXT);
+  await page.getByLabel("New password", { exact: true }).fill(NEXT);
   await page.getByLabel("Repeat new password").fill(NEXT);
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText("Password changed. Other devices were signed out.")).toBeVisible();
