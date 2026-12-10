@@ -261,6 +261,27 @@ final class SessionCoreTests: XCTestCase {
         XCTAssertEqual(store.current?.accessToken, "after")
     }
 
+    /// The Keychain can't keep the new tokens: the server already ended the old ones, so the new ones are used at once
+    /// (this launch stays signed in) and nothing throws.
+    func testSignOutOthersUsesTheNewTokensEvenIfTheKeychainFails() async throws {
+        final class FailingSaveStore: TokenStore, @unchecked Sendable {
+            let saved: AppTokens
+            init(_ t: AppTokens) { saved = t }
+            func save(_ tokens: AppTokens) throws { throw URLError(.cannotWriteToFile) }
+            func load() throws -> AppTokens? { saved }
+            func clear() {}
+        }
+        let core = SessionCore(api: api, store: FailingSaveStore(old))
+        _ = await core.loadSaved()
+        MockURLProtocol.handler = { request in
+            Self.reply(request, 200, #"{"ended":1,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+        }
+        let ended = try await core.signOutOtherDevices(password: "pw", code: nil)
+        XCTAssertEqual(ended, 1)
+        let tokens = await core.tokens
+        XCTAssertEqual(tokens?.accessToken, "after")
+    }
+
     /// A wrong password changes nothing: the old sign-in stays.
     func testSignOutOthersRefusedKeepsTheSignIn() async throws {
         let store = MemoryTokenStore(old)
