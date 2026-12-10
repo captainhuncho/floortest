@@ -45,8 +45,9 @@ test("the devices list shows live sessions, newest use first, and leaves out a b
     "the idle browser and the forgotten one are gone; the app session stays (it refreshes itself)",
   );
   // The page gets an opaque id per device, never the session's lookup key (app access tokens carry that one).
-  assert.equal(list[0].id, deviceId(laptop));
-  assert.equal(list[1].id, deviceId(phoneApp));
+  assert.equal(list[0].id, deviceId(me, laptop));
+  assert.equal(list[1].id, deviceId(me, phoneApp));
+  assert.notEqual(deviceId(me, laptop), deviceId(me + 1, laptop), "the id is bound to the account");
   assert.ok(list.every((s) => !JSON.stringify(s).includes(laptop) && !JSON.stringify(s).includes(phoneApp)), "no token hash in the list");
 });
 
@@ -55,7 +56,7 @@ test("a device can be signed out only by its own account", async () => {
   const { deviceId, endSession, listSessions } = await import("../src/lib/sessions");
   const me = await user("owner1");
   const other = await user("other1");
-  const h = deviceId(await session(me, "mine", { device: "Edge on Windows" }));
+  const h = deviceId(me, await session(me, "mine", { device: "Edge on Windows" }));
   assert.equal(await endSession(other, h), false, "someone else's account can't end it");
   assert.equal((await listSessions(me, null)).length, 1);
   assert.equal(await endSession(me, h), true);

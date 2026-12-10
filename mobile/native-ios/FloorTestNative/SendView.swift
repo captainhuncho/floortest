@@ -77,8 +77,7 @@ struct SendView: View {
                     HStack(spacing: 6) {
                         Text(receiver.name).font(.headline).foregroundStyle(Color.bone)
                         if receiver.verified {
-                            Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.bone)
-                                .accessibilityLabel("Verified by FloorTest")
+                            CuePointMark(size: 20).accessibilityLabel("Verified by FloorTest")
                         }
                     }
                     if !receiver.roleLine.isEmpty { Text(receiver.roleLine).font(.subheadline).foregroundStyle(Color.mute) }

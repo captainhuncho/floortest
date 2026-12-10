@@ -370,6 +370,9 @@ actor APIClient {
         case forgot = "/forgot"
         case terms = "/terms"
         case privacy = "/privacy"
+        /// Settings → Help (owner, 10 Dec).
+        case contact = "/contact"
+        case trust = "/trust"
         /// The home page's waitlist form.
         case waitlist = "/"
 
@@ -581,6 +584,91 @@ actor APIClient {
                        typedRefusals: true)
     }
 
+    // MARK: Settings (settings-spec.md, PR 2 of 10). Every call is the person's own account, with the bearer token.
+
+    func settingsProfile(token: String) async throws -> SettingsProfile {
+        try await send("/api/v1/settings/profile", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Saves the names only (decision 7a). Changing the professional name clears Verified on the server.
+    func saveProfileNames(firstName: String, lastName: String, name: String, token: String) async throws -> SettingsProfile {
+        struct Names: Encodable { let firstName: String; let lastName: String; let name: String }
+        return try await send("/api/v1/settings/profile", method: "POST",
+                              body: Names(firstName: firstName, lastName: lastName, name: name), token: token, timeout: 15)
+    }
+
+    func settingsReceiving(token: String) async throws -> SettingsReceiving {
+        try await send("/api/v1/settings/receiving", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    func saveRerouteClosed(_ on: Bool, token: String) async throws -> SettingsReceiving {
+        struct Body: Encodable { let rerouteClosed: Bool }
+        return try await send("/api/v1/settings/receiving", method: "POST", body: Body(rerouteClosed: on), token: token, timeout: 15)
+    }
+
+    func unblock(senderID: Int, token: String) async throws {
+        struct Body: Encodable { let senderId: Int }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/settings/receiving/unblock", method: "POST", body: Body(senderId: senderID), token: token, timeout: 15)
+    }
+
+    /// Pauses the link. `until` is a calendar day ("YYYY-MM-DD") or nil for no end date.
+    func pauseLink(message: String, until: String?, tzOffsetMinutes: Int = Settings.tzOffsetMinutes(), token: String) async throws -> SettingsReceiving {
+        struct Body: Encodable { let message: String; let until: String; let tzOffsetMinutes: Int }
+        return try await send("/api/v1/settings/pause", method: "POST",
+                              body: Body(message: message, until: until ?? "", tzOffsetMinutes: tzOffsetMinutes), token: token, timeout: 15)
+    }
+
+    func resumeLink(token: String) async throws -> SettingsReceiving {
+        try await send("/api/v1/settings/resume", method: "POST", body: [String: String](), token: token, timeout: 15)
+    }
+
+    func settingsEmails(token: String) async throws -> [SettingsEmail] {
+        struct List: Decodable { let emails: [SettingsEmail] }
+        let list: List = try await send("/api/v1/settings/emails", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+        return list.emails
+    }
+
+    /// Deletes the signed-in person's own account (POST /api/v1/me/delete). A 403 { needsCode } means two-step is on:
+    /// ask for the code and send again. On success the server has already ended every session.
+    func deleteAccount(confirm: String, code: String?, token: String) async throws {
+        struct Body: Encodable { let confirm: String; let code: String? }
+        struct Done: Decodable { let deleted: Bool }
+        let done: Done = try await send("/api/v1/me/delete", method: "POST", body: Body(confirm: confirm, code: code), token: token, timeout: 20)
+        guard done.deleted else { throw FloorTestError.message(DeleteAccount.failed) }
+    }
+
+    func settingsEmail(id: Int, token: String) async throws -> SettingsEmailDetail {
+        try await send("/api/v1/settings/emails/\(id)", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    // MARK: Profile picture (settings-spec.md, PR 10)
+
+    /// Uploads the profile picture (POST /api/v1/settings/link-image, multipart `file`). The server checks the bytes,
+    /// size and type and re-encodes it; it answers the new picture's path on our own host.
+    func uploadProfilePicture(jpeg: Data, token: String) async throws -> String? {
+        struct Done: Decodable { let imageUrl: String? }
+        let form = ProfilePicture.multipart(jpeg: jpeg)
+        let done: Done = try await send("/api/v1/settings/link-image", method: "POST", body: Optional<String>.none,
+                                        token: token, timeout: 60, upload: (form.body, form.contentType))
+        return done.imageUrl
+    }
+
+    func removeProfilePicture(token: String) async throws {
+        struct Done: Decodable { let imageUrl: String? }
+        let _: Done = try await send("/api/v1/settings/link-image", method: "DELETE", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// A picture path from the server as a full address, only ever on our own host over https: a path that doesn't start
+    /// with a single "/" (another host, "//", a scheme) gives nil, so nothing loads from elsewhere.
+    nonisolated func profilePictureURL(_ path: String?) -> URL? {
+        guard let path, path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\") else { return nil }
+        guard var c = URLComponents(string: path), c.scheme == nil, c.host == nil else { return nil }
+        c.scheme = "https"
+        c.host = baseURL.host ?? "floortest.app"
+        return c.url
+    }
+
     private func send<Response: Decodable, Body: Encodable>(
         _ path: String,
         method: String,
@@ -746,6 +834,10 @@ actor SessionCore {
             throw error
         }
     }
+
+    /// Forgets the sign-in on this iPhone without a logout call, for when the server has already ended it (the
+    /// account was deleted).
+    func endLocally() { clearLocal() }
 
     private func clearLocal() {
         generation += 1
@@ -1968,5 +2060,160 @@ enum NoticeLink: Equatable, Sendable {
             return .collection(id)
         default: return .none
         }
+    }
+}
+
+
+// MARK: Settings types and rules (settings-spec.md)
+
+struct SettingsProfile: Decodable, Equatable, Sendable {
+    let firstName: String
+    let lastName: String
+    let name: String
+    let handle: String
+    let verified: Bool
+    let imageUrl: String?
+
+    /// The card's name: the professional name, else the handle.
+    var displayName: String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? handle : n
+    }
+    /// Up to two letters from the card's name, for the avatar until profile pictures work in the app.
+    var initials: String {
+        let words = displayName.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" }).prefix(2)
+        let letters = words.compactMap(\.first).map { String($0).uppercased() }.joined()
+        return letters.isEmpty ? "?" : letters
+    }
+}
+
+struct BlockedSender: Decodable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let name: String
+    let blockedAt: Double
+}
+
+struct SettingsReceiving: Decodable, Equatable, Sendable {
+    var rerouteClosed: Bool
+    var paused: Bool
+    var pauseUntil: Double?
+    var pauseMessage: String
+    var blocked: [BlockedSender]
+}
+
+struct SettingsEmail: Decodable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let subject: String
+    let status: String
+    let sentAt: Double
+}
+
+struct SettingsEmailDetail: Decodable, Equatable, Sendable {
+    let id: Int
+    let subject: String
+    let body: String
+    let status: String
+    let sentAt: Double
+}
+
+/// Profile picture (settings-spec.md, PR 10): the photo on the person's link. The app sends a square JPEG, at most
+/// 1600 px a side and under the server's 8 MB limit (src/lib/link-image.ts); the server checks it again.
+enum ProfilePicture {
+    static let maxSide = 1600
+    static let quality = 0.85
+    static let maxBytes = 8 * 1024 * 1024
+    static let tooBig = "Images must be under 8 MB."
+    static let unreadable = "We couldn't read that image. Try another JPG, PNG or WebP."
+
+    /// A multipart/form-data body with one `file` part, named profile.jpg.
+    static func multipart(jpeg: Data, boundary: String = "FloorTest-\(UUID().uuidString)") -> (body: Data, contentType: String) {
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"profile.jpg\"\r\n".utf8))
+        body.append(Data("Content-Type: image/jpeg\r\n\r\n".utf8))
+        body.append(jpeg)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return (body, "multipart/form-data; boundary=\(boundary)")
+    }
+
+    /// The centred square to crop from a picture of this size, in its own pixels.
+    static func squareCrop(width: Double, height: Double) -> (x: Double, y: Double, side: Double) {
+        let side = min(width, height)
+        return ((width - side) / 2, (height - side) / 2, side)
+    }
+
+    /// The side to draw the square at: never larger than it is, never above 1600.
+    static func outputSide(for side: Double) -> Double { min(side, Double(maxSide)) }
+}
+
+
+/// Delete account (settings-spec.md, PR 9). The person types the phrase exactly (capitals matter, spaces around it
+/// don't), as the server checks (src/lib/delete-phrase.ts). Restoring is only by signing in on the website within
+/// 14 days: an app sign-in answers "suspended" (src/lib/security.ts issues the restore ticket on a website sign-in).
+enum DeleteAccount {
+    static let phrase = "DELETE FLOORTEST"
+    static let firstTitle = "Delete account?"
+    static let firstMessage = "Your desk, link, collections, tracks and receipts will be switched off at once and deleted after 14 days. Sign in on the FloorTest website within 14 days to restore it."
+    static let secondTitle = "Are you sure?"
+    static let secondMessage = "Type DELETE FLOORTEST to confirm."
+    static let button = "Delete my account"
+    static let codePrompt = "Two-step is on. Enter the code from your authenticator app."
+    static let failed = "Nothing has been deleted. Check your connection and try again."
+    /// The connection dropped after sending: the server may have finished, so the app can't say nothing was deleted.
+    static let unconfirmed = "We couldn't confirm it went through. If you're signed out next time, it worked; sign in on the website within 14 days to restore."
+
+    /// The danger button only works once this is true.
+    static func matches(_ typed: String) -> Bool { typed.trimmingCharacters(in: .whitespaces) == phrase }
+
+    /// What the sheet shows after a failed try: fixed copy, or the server's own words when it says why (wrong code,
+    /// too many tries), which always end in nothing having been deleted.
+    static func failureMessage(_ error: Error) -> String {
+        if error is URLError { return unconfirmed }
+        switch error {
+        case FloorTestError.needsCode(let m): return m == FloorTestError.noWords ? codePrompt : m
+        case FloorTestError.message(let m) where m != FloorTestError.noWords:
+            return m.contains("Nothing has been deleted") ? m : "\(m) Nothing has been deleted."
+        default: return failed
+        }
+    }
+}
+
+enum Settings {
+    static let pauseMessageMax = 280
+    static let tooManyTries = "Too many tries. Try again shortly."
+    static let didntSave = "That didn't save. Check your connection and try again."
+    static let linkDidntChange = "Your link didn't change. Check your connection and try again."
+
+    /// Minutes to add to local time to get UTC, as the server wants (-secondsFromGMT / 60), kept within ±840.
+    static func tzOffsetMinutes(_ zone: TimeZone = .current, at date: Date = Date()) -> Int {
+        max(-840, min(840, -zone.secondsFromGMT(for: date) / 60))
+    }
+
+    /// The day sent for "Back on", in the iPhone's calendar: "YYYY-MM-DD".
+    static func day(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// The Pause row's sub-line.
+    static func pauseLine(_ r: SettingsReceiving, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        guard r.paused else { return "Senders see you're on a break" }
+        guard let until = r.pauseUntil else { return "Senders see you're away" }
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = locale
+        f.setLocalizedDateFormatFromTemplate("d MMM")
+        return "Back on \(f.string(from: Date(timeIntervalSince1970: until / 1000))) · senders see you're away"
+    }
+
+    /// What a failed save says: the server's own words, the rate-limit line, or the generic line.
+    static func failureMessage(_ error: Error) -> String {
+        if case FloorTestError.needsHuman = error { return tooManyTries }
+        if case FloorTestError.message(let m) = error {
+            if m.localizedCaseInsensitiveContains("too many") { return tooManyTries }
+            return m == FloorTestError.noWords ? didntSave : m
+        }
+        return didntSave
     }
 }

@@ -300,6 +300,186 @@ final class APIClientTests: XCTestCase {
         XCTAssertTrue(first)
     }
 
+    // MARK: Settings (settings-spec.md PR 2)
+
+    func testPauseSendsMessageDayAndOffsetAndDecodesReceiving() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/settings/pause")
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: Any])
+            XCTAssertEqual(json["message"] as? String, "On tour")
+            XCTAssertEqual(json["until"] as? String, "")
+            XCTAssertEqual(json["tzOffsetMinutes"] as? Int, -60)
+            return Self.response(for: request, status: 200, json: #"{"rerouteClosed":false,"paused":true,"pauseUntil":null,"pauseMessage":"On tour","blocked":[{"id":4,"name":"Kofi","blockedAt":1764000000000}]}"#)
+        }
+        let r = try await client.pauseLink(message: "On tour", until: nil, tzOffsetMinutes: -60, token: "t")
+        XCTAssertTrue(r.paused)
+        XCTAssertEqual(r.blocked.map(\.name), ["Kofi"])
+        XCTAssertEqual(Settings.pauseLine(r), "Senders see you're away")
+    }
+
+    func testPauseLineSaysBreakOrBackOnDate() {
+        var r = SettingsReceiving(rerouteClosed: false, paused: false, pauseUntil: nil, pauseMessage: "", blocked: [])
+        XCTAssertEqual(Settings.pauseLine(r), "Senders see you're on a break")
+        r.paused = true
+        r.pauseUntil = 1_765_756_800_000 // 15 Dec 2025, 00:00 UTC
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(Settings.pauseLine(r, calendar: cal, locale: Locale(identifier: "en_GB")), "Back on 15 Dec · senders see you're away")
+    }
+
+    func testTimeZoneOffsetAndDayFollowTheServerRules() {
+        XCTAssertEqual(Settings.tzOffsetMinutes(TimeZone(identifier: "Africa/Lagos")!), -60)
+        XCTAssertEqual(Settings.tzOffsetMinutes(TimeZone(identifier: "America/New_York")!, at: Date(timeIntervalSince1970: 1_765_756_800)), 300)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(Settings.day(Date(timeIntervalSince1970: 1_765_756_800), calendar: cal), "2025-12-15")
+    }
+
+    func testSettingsFailuresUseTheSpecWords() async {
+        MockURLProtocol.handler = { request in Self.response(for: request, status: 429, json: #"{"error":"Too many requests. Try again shortly."}"#) }
+        do {
+            _ = try await client.saveRerouteClosed(true, token: "t")
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertEqual(Settings.failureMessage(error), Settings.tooManyTries)
+        }
+        XCTAssertEqual(Settings.failureMessage(URLError(.notConnectedToInternet)), Settings.didntSave)
+        XCTAssertEqual(Settings.failureMessage(FloorTestError.message("Add your first name and surname.")), "Add your first name and surname.")
+    }
+
+    func testProfileNamesSaveAndDisplayNameFallsBackToHandle() async throws {
+        MockURLProtocol.handler = { request in
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: String])
+            XCTAssertEqual(json, ["firstName": "Ama", "lastName": "Mensah", "name": ""])
+            return Self.response(for: request, status: 200, json: #"{"firstName":"Ama","lastName":"Mensah","name":"","handle":"ama","kind":null,"kindNote":"","roleLine":"","pageStyle":"classic","links":[],"verified":false,"imageUrl":null}"#)
+        }
+        let p = try await client.saveProfileNames(firstName: "Ama", lastName: "Mensah", name: "", token: "t")
+        XCTAssertEqual(p.displayName, "ama")
+    }
+
+    func testProfileInitialsComeFromTheCardName() {
+        func p(_ name: String, _ handle: String) -> SettingsProfile {
+            SettingsProfile(firstName: "", lastName: "", name: name, handle: handle, verified: false, imageUrl: nil)
+        }
+        XCTAssertEqual(p("Kwame Mensah", "km").initials, "KM")
+        XCTAssertEqual(p("DJ Ama Gold", "x").initials, "DA")
+        XCTAssertEqual(p("  ", "ama_beats").initials, "AB")
+        XCTAssertEqual(p("", "").initials, "?")
+    }
+
+    func testEmailDetailAndUnblockUseTheirRoutes() async throws {
+        MockURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/v1/settings/emails/7":
+                return Self.response(for: request, status: 200, json: #"{"id":7,"subject":"Your code","body":"HIDDEN","status":"sent","sentAt":1}"#)
+            case "/api/v1/settings/receiving/unblock":
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: Int])
+                XCTAssertEqual(json, ["senderId": 4], "the route reads body.senderId")
+                return Self.response(for: request, status: 200, json: #"{"ok":true}"#)
+            default:
+                XCTFail("unexpected \(request.url?.path ?? "")")
+                return Self.response(for: request, status: 404, json: "{}")
+            }
+        }
+        let mail = try await client.settingsEmail(id: 7, token: "t")
+        XCTAssertEqual(mail.body, "HIDDEN")
+        try await client.unblock(senderID: 4, token: "t")
+    }
+
+    func testProfilePictureUploadsOneMultipartFileAndRemoveUsesDelete() async throws {
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/settings/link-image")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer t")
+            if request.httpMethod == "DELETE" {
+                return Self.response(for: request, status: 200, json: #"{"imageUrl":null}"#)
+            }
+            XCTAssertEqual(request.httpMethod, "POST")
+            let type = try XCTUnwrap(request.value(forHTTPHeaderField: "Content-Type"))
+            XCTAssertTrue(type.hasPrefix("multipart/form-data; boundary="))
+            let body = try XCTUnwrap(Self.bodyData(from: request))
+            let text = String(decoding: body, as: UTF8.self)
+            XCTAssertTrue(text.contains(#"Content-Disposition: form-data; name="file"; filename="profile.jpg""#))
+            XCTAssertTrue(text.contains("Content-Type: image/jpeg"))
+            XCTAssertNotNil(body.range(of: jpeg), "the JPEG bytes go in unchanged")
+            return Self.response(for: request, status: 200, json: #"{"imageUrl":"/api/cover/ama?v=abc"}"#)
+        }
+        let url = try await client.uploadProfilePicture(jpeg: jpeg, token: "t")
+        XCTAssertEqual(url, "/api/cover/ama?v=abc")
+        try await client.removeProfilePicture(token: "t")
+    }
+
+    func testProfilePictureURLStaysOnOurOwnHost() {
+        let host = client.websiteURL(.privacy).host
+        let ok = client.profilePictureURL("/api/cover/ama?v=abc")
+        XCTAssertEqual(ok?.scheme, "https")
+        XCTAssertEqual(ok?.host, host)
+        XCTAssertEqual(ok?.path, "/api/cover/ama")
+        XCTAssertNil(client.profilePictureURL(nil))
+        XCTAssertNil(client.profilePictureURL("https://evil.example/x.png"))
+        XCTAssertNil(client.profilePictureURL("//evil.example/x.png"))
+        XCTAssertNil(client.profilePictureURL("/\\evil.example/x.png"))
+        XCTAssertNil(client.profilePictureURL("javascript:alert(1)"))
+    }
+
+    func testProfilePictureCropsTheCentreSquareAtMost1600() {
+        let wide = ProfilePicture.squareCrop(width: 4000, height: 3000)
+        XCTAssertEqual(wide.x, 500); XCTAssertEqual(wide.y, 0); XCTAssertEqual(wide.side, 3000)
+        let tall = ProfilePicture.squareCrop(width: 1000, height: 1400)
+        XCTAssertEqual(tall.x, 0); XCTAssertEqual(tall.y, 200); XCTAssertEqual(tall.side, 1000)
+        XCTAssertEqual(ProfilePicture.outputSide(for: 3000), 1600)
+        XCTAssertEqual(ProfilePicture.outputSide(for: 800), 800, "never scaled up")
+        XCTAssertEqual(ProfilePicture.quality, 0.85)
+        XCTAssertEqual(ProfilePicture.maxBytes, 8 * 1024 * 1024)
+    }
+
+    func testDeleteButtonWorksOnlyForTheExactPhrase() {
+        XCTAssertFalse(DeleteAccount.matches(""))
+        XCTAssertFalse(DeleteAccount.matches("delete floortest"), "capitals matter, as on the server")
+        XCTAssertFalse(DeleteAccount.matches("DELETE FLOORTES"))
+        XCTAssertFalse(DeleteAccount.matches("DELETE  FLOORTEST"))
+        XCTAssertTrue(DeleteAccount.matches("DELETE FLOORTEST"))
+        XCTAssertTrue(DeleteAccount.matches("  DELETE FLOORTEST "), "only spaces around it are ignored")
+    }
+
+    func testDeleteAccountSendsThePhraseAndAsksForTheCodeWhenTwoStepIsOn() async throws {
+        var calls: [[String: String]] = []
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/me/delete")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer t")
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Self.bodyData(from: request))) as? [String: String])
+            calls.append(json)
+            if json["code"] == nil {
+                return Self.response(for: request, status: 403, json: #"{"error":"That two-step code didn't work.","needsCode":true}"#)
+            }
+            return Self.response(for: request, status: 200, json: #"{"deleted":true,"restoreUntil":1}"#)
+        }
+        do {
+            try await client.deleteAccount(confirm: "DELETE FLOORTEST", code: nil, token: "t")
+            XCTFail("expected needsCode")
+        } catch {
+            XCTAssertEqual(error as? FloorTestError, .needsCode("That two-step code didn't work."))
+        }
+        try await client.deleteAccount(confirm: "DELETE FLOORTEST", code: "123456", token: "t")
+        XCTAssertEqual(calls, [["confirm": "DELETE FLOORTEST"], ["confirm": "DELETE FLOORTEST", "code": "123456"]],
+                       "no code key until the server asks for one")
+    }
+
+    func testDeleteFailuresSayNothingWasDeleted() {
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.unsupportedResponse), DeleteAccount.failed)
+        XCTAssertEqual(DeleteAccount.failureMessage(URLError(.timedOut)), DeleteAccount.unconfirmed,
+                       "a dropped connection can't promise nothing was deleted")
+        XCTAssertTrue(DeleteAccount.failed.hasPrefix("Nothing has been deleted"))
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message(FloorTestError.noWords)), DeleteAccount.failed)
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message("Type DELETE FLOORTEST to confirm. Nothing has been deleted.")),
+                       "Type DELETE FLOORTEST to confirm. Nothing has been deleted.")
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.message("Too many tries. Wait an hour and try again.")),
+                       "Too many tries. Wait an hour and try again. Nothing has been deleted.")
+        XCTAssertEqual(DeleteAccount.failureMessage(FloorTestError.needsCode("That two-step code didn't work.")),
+                       "That two-step code didn't work.")
+    }
+
     private static func response(
         for request: URLRequest,
         status: Int,
