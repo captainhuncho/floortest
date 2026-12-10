@@ -69,6 +69,10 @@ struct SettingsView: View {
                 webRow("Privacy Policy", icon: "hand.raised", url: APIClient.shared.websiteURL(.privacy))
             } header: { Eyebrow("Legal") }
             Section {
+                NavigationLink { SignInSecurityView() } label: {
+                    rowLabel(SecurityScreen.title, icon: "lock", sub: SecurityScreen.rowSub)
+                }
+                .listRowBackground(Color.boothCard)
                 // Delete account, its own danger row just above Sign out (owner, "apply all").
                 Button(role: .destructive) { askingToDelete = true } label: {
                     HStack(spacing: 12) {
