@@ -81,3 +81,26 @@ struct Confirmation: Equatable, Sendable {
     let action: String
     let message: String
 }
+
+/// Settings → Theme (owner, 10 Dec, as on the website): Night, Day or System. Kept on this iPhone only.
+enum AppTheme: String, CaseIterable, Identifiable, Sendable {
+    case night, day, system
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .night: "Night"
+        case .day: "Day"
+        case .system: "System"
+        }
+    }
+    /// The key the choice is kept under on this iPhone.
+    static let storageKey = "theme"
+    /// The stored choice, or System when nothing (or something unknown) is stored: the app followed the phone until now.
+    static func from(_ raw: String?) -> AppTheme { raw.flatMap(AppTheme.init(rawValue:)) ?? .system }
+}
+
+/// Settings → Help → Instagram (owner, 10 Dec: "so they can follow us @floortest.app"). A fixed address.
+enum Instagram {
+    static let handle = "@floortest.app"
+    static let url = URL(string: "https://www.instagram.com/floortest.app/")!
+}

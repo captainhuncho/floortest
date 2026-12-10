@@ -15,31 +15,29 @@ struct SettingsView: View {
     @State private var pauseSheet = false
     @State private var toast: SettingsToast?
     @State private var editingProfile = false
+    @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
     @State private var askingToDelete = false
     @State private var deleting = false
 
-    /// Rows that open their own screen in later PRs; for now each opens the placeholder page.
+    /// Rows that open their own screen. Emails was taken out (owner, 10 Dec).
     private enum Row: String, CaseIterable, Identifiable {
-        case notifications, emails, receiving
+        case notifications, receiving
         var id: Self { self }
         var title: String {
             switch self {
             case .notifications: "Notifications"
-            case .emails: "Emails"
             case .receiving: "Receiving"
             }
         }
         var icon: String {
             switch self {
             case .notifications: "bell"
-            case .emails: "envelope"
             case .receiving: "tray.and.arrow.down"
             }
         }
         var sub: String {
             switch self {
             case .notifications: "In the app and by email"
-            case .emails: "Recent emails to you"
             case .receiving: "Blocked senders and desk rules"
             }
         }
@@ -58,6 +56,7 @@ struct SettingsView: View {
                     .listRowBackground(Color.boothCard)
                 }
                 if let receiving { pauseRow(receiving) }
+                themeRow
             }
             Section {
                 ForEach(SettingsItem.allCases.filter { !$0.hasNativeScreen }) { item in
@@ -66,9 +65,17 @@ struct SettingsView: View {
                     }
                     .listRowBackground(Color.boothCard)
                 }
-                webRow("Privacy Policy", icon: "hand.raised", url: APIClient.shared.websiteURL(.privacy))
-                webRow("Terms", icon: "doc.text", url: APIClient.shared.websiteURL(.terms))
             }
+            Section {
+                webRow("Contact us", icon: "envelope", url: APIClient.shared.websiteURL(.contact))
+                webRow("Trust & security", icon: "shield", url: APIClient.shared.websiteURL(.trust))
+                linkRow("Instagram", icon: "camera", sub: Instagram.handle, url: Instagram.url,
+                        hint: "Opens FloorTest on Instagram")
+            } header: { Eyebrow("Help") }
+            Section {
+                webRow("Terms", icon: "doc.text", url: APIClient.shared.websiteURL(.terms))
+                webRow("Privacy Policy", icon: "hand.raised", url: APIClient.shared.websiteURL(.privacy))
+            } header: { Eyebrow("Legal") }
             Section {
                 // Delete account, its own danger row just above Sign out (owner, "apply all").
                 Button(role: .destructive) { askingToDelete = true } label: {
@@ -145,8 +152,6 @@ struct SettingsView: View {
         switch row {
         case .notifications: NotifyMeView()
         case .receiving: ReceivingView()
-        case .emails: EmailsView()
-        default: PlaceholderView(title: row.title, icon: row.icon)
         }
     }
 
@@ -277,14 +282,34 @@ struct SettingsView: View {
 
     /// Privacy and Terms open the website pages (decision 5a; the wording stays the owner's).
     private func webRow(_ title: String, icon: String, url: URL) -> some View {
+        linkRow(title, icon: icon, sub: nil, url: url, hint: "Opens on the FloorTest website")
+    }
+
+    private func linkRow(_ title: String, icon: String, sub: String?, url: URL, hint: String) -> some View {
         Button { openURL(url) } label: {
             HStack {
-                rowLabel(title, icon: icon, sub: nil)
+                rowLabel(title, icon: icon, sub: sub)
                 Spacer()
                 Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Color.mute).accessibilityHidden(true)
             }
         }
-        .accessibilityHint("Opens on the FloorTest website")
+        .accessibilityHint(hint)
+        .listRowBackground(Color.boothCard)
+    }
+
+    /// Theme (owner, 10 Dec, as on the website): Night, Day or System, kept on this iPhone.
+    private var themeRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "moon").frame(width: 28, height: 28).foregroundStyle(Color.bone).accessibilityHidden(true)
+            Text("Theme").font(.body).foregroundStyle(Color.bone)
+            Spacer(minLength: 12)
+            Picker("Theme", selection: $theme) {
+                ForEach(AppTheme.allCases) { Text($0.title).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+        }
+        .frame(minHeight: 44)
         .listRowBackground(Color.boothCard)
     }
 

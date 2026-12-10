@@ -370,6 +370,9 @@ actor APIClient {
         case forgot = "/forgot"
         case terms = "/terms"
         case privacy = "/privacy"
+        /// Settings → Help (owner, 10 Dec).
+        case contact = "/contact"
+        case trust = "/trust"
         /// The home page's waitlist form.
         case waitlist = "/"
 

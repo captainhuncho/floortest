@@ -423,29 +423,33 @@ struct EditProfileSheet: View {
     /// old one stays until the server has the new one.
     private var pictureSection: some View {
         Section {
-            HStack(spacing: 16) {
-                ProfilePictureView(url: APIClient.shared.profilePictureURL(imageUrl), initials: profile.initials, size: 72)
-                    .overlay { if picturing { ProgressView().tint(Color.bone) } }
-                VStack(alignment: .leading, spacing: 4) {
-                    PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
-                        Text("Choose profile picture").font(.body.weight(.semibold)).foregroundStyle(Color.bone)
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
-                    .disabled(picturing)
-                    if imageUrl != nil {
-                        Button("Remove profile picture", role: .destructive) { askingRemove = true }
-                            .foregroundStyle(Color.danger)
-                            .frame(minHeight: 44, alignment: .leading)
-                            .buttonStyle(.borderless)
-                            .disabled(picturing)
-                    }
-                }
+            ProfilePictureView(url: APIClient.shared.profilePictureURL(imageUrl), initials: profile.initials, size: 96)
+                .overlay { if picturing { ProgressView().tint(Color.bone) } }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+            PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
+                Label("Choose profile picture", systemImage: "photo.on.rectangle")
+                    .foregroundStyle(Color.bone)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .padding(.vertical, 4)
+            .disabled(picturing)
+            .listRowBackground(Color.boothCard)
+            if imageUrl != nil {
+                Button(role: .destructive) { askingRemove = true } label: {
+                    Label("Remove profile picture", systemImage: "trash")
+                        .foregroundStyle(Color.danger)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(picturing)
+                .listRowBackground(Color.boothCard)
+            }
         } footer: {
             Text("Shown on your link. JPG, PNG or WebP, under 8 MB.").foregroundStyle(Color.faint)
         }
-        .listRowBackground(Color.boothCard)
         .onChange(of: pick) { item in
             guard let item else { return }
             Task { await upload(item) }
@@ -487,17 +491,21 @@ struct EditProfileSheet: View {
         }
     }
 
+    /// A labelled row, like the Link row below it: the label on the left, the editable name on the right.
     private func nameField(_ title: String, text: Binding<String>, max: Int, focus: Field, next: Field?) -> some View {
-        TextField(title, text: text)
-            .font(.system(size: 17))
-            .textContentType(focus == .first ? .givenName : focus == .last ? .familyName : .nickname)
-            .autocorrectionDisabled()
-            .submitLabel(next == nil ? .done : .next)
-            .focused($field, equals: focus)
-            .onSubmit { if let next { field = next } else { trySave() } }
-            .onChange(of: text.wrappedValue) { v in if v.count > max { text.wrappedValue = String(v.prefix(max)) } }
-            .frame(minHeight: 44)
-            .accessibilityLabel(title)
+        LabeledContent(title) {
+            TextField(title, text: text)
+                .font(.system(size: 17))
+                .multilineTextAlignment(.trailing)
+                .textContentType(focus == .first ? .givenName : focus == .last ? .familyName : .nickname)
+                .autocorrectionDisabled()
+                .submitLabel(next == nil ? .done : .next)
+                .focused($field, equals: focus)
+                .onSubmit { if let next { field = next } else { trySave() } }
+                .onChange(of: text.wrappedValue) { v in if v.count > max { text.wrappedValue = String(v.prefix(max)) } }
+                .accessibilityLabel(title)
+        }
+        .frame(minHeight: 44)
     }
 
     private func trySave() {
