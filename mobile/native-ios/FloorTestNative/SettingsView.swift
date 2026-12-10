@@ -329,7 +329,7 @@ struct SettingsView: View {
         HStack(spacing: 2) {
             ForEach(AppTheme.allCases) { choice in
                 let on = AppTheme.from(theme) == choice
-                Button { theme = choice.rawValue } label: {
+                Button { if !on { UISelectionFeedbackGenerator().selectionChanged() }; theme = choice.rawValue } label: {
                     Text(choice.title)
                         .font(.footnote.weight(on ? .semibold : .regular))
                         .foregroundStyle(on ? Color.cueLimeText : Color.mute)
