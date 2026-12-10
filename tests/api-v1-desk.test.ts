@@ -340,8 +340,35 @@ test("Played out on a team desk: a member gets the website's refusal on the list
   assert.deepEqual(await list.json(), { error: "Played out isn't available on this account." });
   const none = await run(async () => (await import("../src/app/api/v1/played-out/none/route")).POST(req(m, "/api/v1/played-out/none", { desk: team, body: {} })));
   assert.equal(none.status, 403);
+  const batch = await run(async () => (await import("../src/app/api/v1/played-out/route")).POST(req(m, "/api/v1/played-out", { desk: team, body: { trackIds: [1] } })));
+  assert.equal(batch.status, 403);
+  assert.deepEqual(await batch.json(), { error: "Played out isn't available on this account." });
   // A desk the person isn't on: the one desk-gone answer, before any Played out check.
   const stranger = await account();
   const s = await signedIn(stranger);
   assert.equal((await run(async () => (await import("../src/app/api/v1/played-out/route")).GET(req(s, "/api/v1/played-out", { desk: team })))).status, 409);
+});
+
+test("Played out on a team desk: an A&R / Admin lists the team's tracks and marks them on the team desk, not their own", async () => {
+  const { q, now } = await import("../src/lib/db");
+  await teamsOn();
+  const team = await account("team");
+  const admin = await account();
+  await join(team, admin, "admin");
+  // An admin acts as one only with two-step sign-in, as on the website.
+  await q.run("UPDATE users SET totp_enabled_at = ? WHERE id = ?", Date.now(), admin);
+  await q.run("UPDATE users SET tools = 'played_out' WHERE id IN (?, ?)", team, admin);
+  const teamTrack = await track(team, "Team Keeper");
+  const ownTrack = await track(admin, "Own Keeper");
+  await q.run("UPDATE tracks SET decision = 'kept', decided_at = ?, sets_ok = 1 WHERE id IN (?, ?)", now(), teamTrack, ownTrack);
+  const a = await signedIn(admin);
+  const listed = await (await run(async () => (await import("../src/app/api/v1/played-out/route")).GET(req(a, "/api/v1/played-out", { desk: team })))).json();
+  assert.deepEqual(listed.tracks.map((t: { id: number }) => t.id), [teamTrack]);
+  const route = await import("../src/app/api/v1/played-out/route");
+  const mine = await (await run(async () => route.POST(req(a, "/api/v1/played-out", { desk: team, body: { trackIds: [ownTrack] } })))).json();
+  assert.deepEqual(mine, { done: [], failed: [{ id: ownTrack, reason: "not_found" }] });
+  const theirs = await (await run(async () => route.POST(req(a, "/api/v1/played-out", { desk: team, body: { trackIds: [teamTrack] } })))).json();
+  assert.deepEqual(theirs, { done: [teamTrack], failed: [] });
+  assert.ok((await q.get<{ p: number | null }>("SELECT played_out_at AS p FROM tracks WHERE id = ?", teamTrack))?.p);
+  assert.equal((await q.get<{ p: number | null }>("SELECT played_out_at AS p FROM tracks WHERE id = ?", ownTrack))?.p ?? null, null);
 });
