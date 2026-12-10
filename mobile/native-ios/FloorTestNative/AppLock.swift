@@ -51,6 +51,9 @@ struct AppLock: Equatable {
     private var askedOS = false
     /// Each check gets a number; an answer for an older one (from before a trip to the background) is ignored.
     private(set) var checkID = 0
+    /// Whether the owner has passed a check since the app started. A lock that's on never opens without one, even if
+    /// the setting couldn't be read when the app started in the background.
+    private var confirmed = false
 
     /// The cover is up (locked, checking, failed or the app-switcher cover): it blocks everything under it.
     var covering: Bool { phase != .open }
@@ -80,7 +83,9 @@ struct AppLock: Equatable {
     /// The app is back on screen. An app-switcher cover that never reached the background comes down; a lock stays.
     mutating func activated(enabled: Bool) {
         if !enabled { phase = .open; return }
-        if phase == .covered { phase = .open }
+        if phase == .covered { phase = confirmed ? .open : .locked }
+        // Not during iOS's own sheet: Settings turning the lock on confirms the owner as it closes.
+        if phase == .open, !confirmed, !askedOS { phase = .locked }
     }
 
     /// Unlock was asked for: the new check's number, or nil when a check is already running or nothing is locked.
@@ -98,7 +103,11 @@ struct AppLock: Equatable {
         guard phase == .checking, id == checkID else { return }
         askedOS = false
         phase = passed ? .open : .failed
+        if passed { confirmed = true }
     }
+
+    /// Settings turned the lock on or off after a passed check: that counts as the owner, so the app stays open.
+    mutating func ownerConfirmed() { confirmed = true }
 
     /// Settings is showing iOS's sheet to turn the lock on or off: its inactive and active bounce puts up no cover.
     mutating func settingsSheet(showing: Bool) { askedOS = showing }

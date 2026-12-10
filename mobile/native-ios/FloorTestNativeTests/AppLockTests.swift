@@ -170,6 +170,64 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(lock.phase, .covered, "after the sheet, the switcher cover works again")
     }
 
+    /// The setting couldn't be read when the app started in the background: the first time on screen still locks.
+    func testLockOnButReadAsOffAtLaunchStillLocksOnFirstActive() {
+        var lock = AppLock()
+        lock.launched(enabled: false)
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .locked)
+    }
+
+    /// Turning the lock on from Settings passes a check, so the app stays open after iOS's sheet.
+    func testTurningTheLockOnKeepsTheAppOpen() {
+        var lock = AppLock()
+        lock.launched(enabled: false)
+        lock.settingsSheet(showing: true)
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .open, "no lock while iOS's sheet is closing")
+        lock.ownerConfirmed()
+        lock.settingsSheet(showing: false)
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .open)
+    }
+
+    func testSwitcherCoverThenBackgroundLocks() {
+        var lock = AppLock()
+        lock.launched(enabled: true)
+        let id = lock.beginCheck()!
+        lock.checkEnded(passed: true, id: id)
+        lock.resigned(enabled: true)
+        lock.backgrounded(enabled: true)
+        XCTAssertEqual(lock.phase, .locked)
+    }
+
+    func testInactiveOrActiveNeverOpensALockedOrFailedApp() {
+        var lock = AppLock()
+        lock.launched(enabled: true)
+        lock.resigned(enabled: true)
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .locked)
+        let id = lock.beginCheck()!
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .checking, "coming back mid-check changes nothing")
+        lock.checkEnded(passed: false, id: id)
+        lock.resigned(enabled: true)
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .failed)
+    }
+
+    func testAPassFromAnOldCheckNeverOpensANewLock() {
+        var lock = AppLock()
+        lock.launched(enabled: true)
+        let old = lock.beginCheck()!
+        lock.backgrounded(enabled: true)
+        let new = lock.beginCheck()!
+        lock.checkEnded(passed: true, id: old)
+        XCTAssertEqual(lock.phase, .checking)
+        lock.checkEnded(passed: false, id: new)
+        XCTAssertEqual(lock.phase, .failed)
+    }
+
     func testApprovedWords() {
         XCTAssertEqual(AppLockWords.row(.faceID), "Face ID lock")
         XCTAssertEqual(AppLockWords.row(.touchID), "Touch ID lock")

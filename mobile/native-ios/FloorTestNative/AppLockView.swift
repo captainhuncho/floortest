@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Runs the app lock: follows the app's scene phase and shows the cover in its own window above every other window,
+/// Runs the app lock: follows each scene's UIKit notifications (sent before iOS takes the app-switcher snapshot, unlike
+/// SwiftUI's combined scene phase) and shows the cover in its own window above every other window,
 /// so sheets, menus, the full-screen player and anything opened into the app all sit under it until unlock. While
 /// it's up the app's own windows are hidden from VoiceOver. It never touches the sign-in, tokens or the player:
 /// music keeps playing and the lock-screen controls keep working.
@@ -23,6 +24,24 @@ final class AppLockController: ObservableObject {
     private init() {
         lock.launched(enabled: AppLockSetting.isOn())
         availability = check.availability()
+        let center = NotificationCenter.default
+        let watch: [(Notification.Name, ScenePhase?)] = [
+            (UIScene.willDeactivateNotification, .inactive),
+            (UIScene.didEnterBackgroundNotification, .background),
+            (UIScene.didActivateNotification, .active),
+            (UIScene.willConnectNotification, nil),
+            (UIScene.didDisconnectNotification, nil),
+            (UIWindow.didBecomeVisibleNotification, nil),
+        ]
+        // Delivered on the main thread, synchronously, as UIKit sends them.
+        for (name, phase) in watch {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let phase { self.scene(phase) } else { self.refresh() }
+                }
+            }
+        }
     }
 
     var biometry: AppLock.Biometry {
@@ -34,7 +53,14 @@ final class AppLockController: ObservableObject {
     /// this puts the covers up and asks for Face ID if the app is already on screen and locked.
     func kick() {
         refresh()
-        if UIApplication.shared.applicationState == .active, lock.phase == .locked { Task { await unlock() } }
+        autoUnlock()
+    }
+
+    /// Asks for Face ID on its own only when the app is on screen, locked, and Unlock is offered (never with no passcode).
+    private func autoUnlock() {
+        guard UIApplication.shared.applicationState == .active, lock.phase == .locked,
+              AppLock.offersUnlock(availability) else { return }
+        Task { await unlock() }
     }
 
     func scene(_ phase: ScenePhase) {
@@ -48,7 +74,7 @@ final class AppLockController: ObservableObject {
         @unknown default: break
         }
         refresh()
-        if phase == .active, lock.phase == .locked { Task { await unlock() } }
+        if phase == .active { autoUnlock() }
     }
 
     func unlock() async {
@@ -62,9 +88,10 @@ final class AppLockController: ObservableObject {
     /// Settings is about to show iOS's sheet to turn the lock on or off, or it has gone.
     func settingsSheet(showing: Bool) { lock.settingsSheet(showing: showing) }
 
-    /// Settings turned the lock off (after its check).
-    func turnedOff() {
-        lock.turnedOff()
+    /// Settings turned the lock on or off after a passed check.
+    func ownerChanged(lockOn: Bool) {
+        lock.ownerConfirmed()
+        if !lockOn { lock.turnedOff() }
         refresh()
     }
 
@@ -72,6 +99,14 @@ final class AppLockController: ObservableObject {
 
     private func refresh() {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        // Covers of closed iPad windows are let go; covers for new scenes are made ahead, hidden, when the lock is on.
+        let live = Set(scenes.map { $0.session.persistentIdentifier })
+        for key in covers.keys where !live.contains(key) { covers[key] = nil; keyBefore[key] = nil }
+        if AppLockSetting.isOn() {
+            for scene in scenes where covers[scene.session.persistentIdentifier] == nil {
+                _ = makeWindow(scene, key: scene.session.persistentIdentifier)
+            }
+        }
         if lock.covering {
             // Typing stops first, so no keyboard or half-typed text sits over or beside the cover (Safety, 10 Dec).
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -79,7 +114,13 @@ final class AppLockController: ObservableObject {
         } else {
             for (key, cover) in covers where !cover.isHidden {
                 cover.isHidden = true
-                if let before = keyBefore[key], before.windowScene != nil, !before.isHidden { before.makeKey() }
+                if let before = keyBefore[key], before.windowScene != nil, !before.isHidden {
+                    before.makeKey()
+                } else if let main = cover.windowScene?.windows.first(where: {
+                    $0 !== cover && !$0.isHidden && $0.windowLevel == .normal
+                }) {
+                    main.makeKey()
+                }
             }
             keyBefore = [:]
             hidden.values.forEach { $0.accessibilityElementsHidden = false }
@@ -108,6 +149,8 @@ final class AppLockController: ObservableObject {
         w.backgroundColor = UIColor(Color.boothBlack)
         let host = UIHostingController(rootView: AppLockScreen(controller: self))
         host.view.backgroundColor = UIColor(Color.boothBlack)
+        // VoiceOver stays inside the cover, also over windows opened after it went up.
+        host.view.accessibilityViewIsModal = true
         w.rootViewController = host
         w.isHidden = true
         w.layoutIfNeeded()
@@ -150,7 +193,7 @@ struct AppLockScreen: View {
     @ViewBuilder private var locked: some View {
         Text(AppLockWords.lockedTitle).font(.title2.weight(.bold)).foregroundStyle(Color.bone)
             .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-        if controller.lock.phase == .failed {
+        if controller.lock.phase == .failed, AppLock.offersUnlock(controller.availability) {
             Text(AppLockWords.failed).font(.body).foregroundStyle(Color.mute).multilineTextAlignment(.center)
         }
         if let line = notice {
@@ -166,11 +209,11 @@ struct AppLockScreen: View {
             } label: {
                 Text(controller.lock.phase == .failed ? AppLockWords.tryAgain : AppLockWords.unlock(controller.biometry))
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.boothBlack)
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
             .buttonStyle(.borderedProminent)
             .tint(Color.bone)
-            .foregroundStyle(Color.boothBlack)
             .disabled(controller.lock.phase == .checking)
         }
     }
@@ -227,7 +270,7 @@ struct AppLockSection: View {
             on = AppLockSetting.isOn()
             return
         }
-        if !want { controller.turnedOff() }
+        controller.ownerChanged(lockOn: want)
         toast = SettingsToast(text: want ? AppLockWords.on : AppLockWords.off)
     }
 }
