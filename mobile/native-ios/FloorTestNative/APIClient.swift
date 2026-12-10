@@ -50,6 +50,8 @@ enum FloorTestError: LocalizedError, Equatable {
     /// A 400 or 429, only for calls that ask for it (Notify me): the status, the server's words and, for a 429, how
     /// many seconds Retry-After says to wait.
     case refused(status: Int, message: String, retryAfter: Int?)
+    /// 409 { deskGone: true }: the person can't open the team desk the request named any more. Nothing was done there.
+    case deskGone
 
     var errorDescription: String? {
         switch self {
@@ -63,6 +65,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .needsTicketCode(let message, _): message
         case .needsVerify(let message): message
         case .refused(_, let message, _): message
+        case .deskGone: "You're no longer on that desk."
         }
     }
 }
@@ -74,6 +77,7 @@ private struct APIProblem: Decodable {
     let needsHuman: Bool?
     let ticket: String?
     let needsVerify: Bool?
+    let deskGone: Bool?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -105,6 +109,14 @@ actor APIClient {
     init(session: URLSession = APIClient.uncachedSession(), baseURL: URL? = nil) {
         self.session = session
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
+    }
+
+    /// The desks the person can work on (GET /api/v1/desks): their own first, then each team desk they hold an active
+    /// seat on. A person route: it never carries the desk header.
+    func desks(token: String) async throws -> [Desk] {
+        struct List: Decodable { let desks: [Desk] }
+        let list: List = try await send("/api/v1/desks", method: "GET", body: Optional<String>.none, token: token)
+        return list.desks
     }
 
     /// `deviceId` lets an unconfirmed email get a code for this install (403 needsVerify) instead of "Update the app".
@@ -725,6 +737,7 @@ actor APIClient {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if token != nil, let desk = DeskChoice.shared.header(for: path) { request.setValue(desk, forHTTPHeaderField: DeskChoice.header) }
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -738,6 +751,7 @@ actor APIClient {
         guard (200..<300).contains(http.statusCode) else {
             let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
+            if http.statusCode == 409, problem?.deskGone == true { throw FloorTestError.deskGone }
             let message = problem?.error ?? FloorTestError.noWords
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
@@ -2461,3 +2475,81 @@ enum SecurityScreen {
         return "Too many tries. Wait \(minutes) minute\(minutes == 1 ? "" : "s") and try again."
     }
 }
+
+// MARK: Switch desk (board #472, spec v3, owner "Words ok" 10 Dec)
+
+/// One desk the person can work on. Their own desk has role "owner".
+struct Desk: Decodable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let name: String
+    let role: String
+
+    /// "Owner", "A&R / Admin" or "Member", in the website's words.
+    var roleLabel: String {
+        switch role {
+        case "owner": "Owner"
+        case "admin": "A&R / Admin"
+        default: "Member"
+        }
+    }
+}
+
+/// Which desk the app works on: nil for the person's own. Only the desk's id is kept on the phone (to reopen on the
+/// last desk used); nothing from a team desk is stored. Every desk request names it in the header, and the server
+/// checks it fresh each time.
+final class DeskChoice: @unchecked Sendable {
+    static let shared = DeskChoice()
+    static let header = "x-floortest-desk"
+    static let key = "desk.current"
+    private let lock = NSLock()
+    private let defaults: UserDefaults
+    private var id: Int?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = defaults.integer(forKey: Self.key)
+        id = saved > 0 ? saved : nil
+    }
+
+    var current: Int? { lock.lock(); defer { lock.unlock() }; return id }
+
+    func set(_ desk: Int?) {
+        lock.lock(); defer { lock.unlock() }
+        id = desk
+        if let desk { defaults.set(desk, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
+    }
+
+    /// The header value for a request, or nil: never on the person's own desk, and never on person routes (sign-in,
+    /// Terms, the desk list), which act on the person whatever desk is open.
+    func header(for path: String) -> String? {
+        guard let id = current, !Self.personOnly(path) else { return nil }
+        return String(id)
+    }
+
+    static func personOnly(_ path: String) -> Bool {
+        path.hasPrefix("/api/v1/auth/") || path == "/api/v1/desks" || path == "/api/v1/terms"
+    }
+}
+
+/// The switcher's and the desk line's words (spec v3, approved).
+enum DeskWords {
+    static let switchDesk = "Switch desk"
+    static let switchButton = "Switch"
+    static let ownDesk = "Your own desk"
+    static let loading = "Loading your desks"
+    static let loadFailed = "Can't load your desks."
+    static let offline = "You're offline. Switch when you're back."
+    static let backHome = "Back on your own desk."
+
+    static func deskName(_ name: String) -> String { "\(name)'s desk" }
+    static func yours(_ name: String) -> String { "\(name) (yours)" }
+    static func nowOn(_ name: String) -> String { "Now on \(name)'s desk." }
+    static func cantOpen(current: String) -> String { "Can't open that desk right now. You're still on \(current)." }
+    static func lost(_ name: String) -> String { "You're no longer on \(name)'s desk. You're back on your own desk." }
+
+    /// The line on a team desk: "On {name}'s desk as a member" or "… as an A&R / Admin".
+    static func line(_ desk: Desk) -> String {
+        "On \(desk.name)'s desk as \(desk.role == "admin" ? "an A&R / Admin" : "a member")"
+    }
+}
+
