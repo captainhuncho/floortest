@@ -227,7 +227,7 @@ export async function sendAppSetPasswordCode(u: Pick<User, "id" | "name" | "emai
  * an outside service), then the new password's checks, so a typo there never uses up the code, then the code itself.
  */
 export async function setAppPasswordWithCode(u: Pick<User, "id" | "name" | "email" | "handle">, current: string, b: Record<string, unknown>) {
-  if (!(await allow("set_password_guess", String(u.id), SET_GUESSES_PER_HOUR, 3_600_000))) return tooMany();
+  if (!(await allow("set_password_guess", String(u.id), SET_GUESSES_PER_HOUR, 3_600_000))) return tooMany("Too many tries. Try again in an hour.");
   const next = typeof b.password === "string" ? b.password : "";
   const problem = await newPasswordProblem(u, next, b.confirm);
   if (problem) return problem;

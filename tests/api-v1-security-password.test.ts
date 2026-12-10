@@ -322,4 +322,5 @@ test("set a password: wrong, expired and sign-in codes are refused with one answ
   const capped = await setWithCode(c.phone.accessToken, { code: "123456", password: NEXT, confirm: NEXT });
   assert.equal(capped.status, 429);
   assert.equal(capped.headers.get("retry-after"), "3600");
+  assert.equal(capped.json.error, "Too many tries. Try again in an hour.");
 });
