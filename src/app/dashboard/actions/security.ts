@@ -157,12 +157,15 @@ export async function setSigninAlerts(on: boolean, password = "", code = ""): Pr
   return { ok: true };
 }
 
-/** Removes Google sign-in after checking the password (so a borrowed session can't quietly change how you sign in). */
+/**
+ * Removes Google sign-in after the same check as other sensitive changes: the password, and the two-step code when it's
+ * on (so a borrowed session can't quietly change how you sign in).
+ */
 export async function disconnectGoogle(_: SettingsState, form: FormData): Promise<SettingsState> {
   const u = await requireRole("owner");
   if (!(await allow("google_unlink", String(u.id), 10, 3_600_000))) return { error: "Too many tries. Wait an hour and try again." };
-  const row = await q.get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", u.id);
-  if (!row || !(await verifyPassword(String(form.get("password") || ""), row.password_hash))) return { error: "Your password isn't right." };
+  const denied = await stepUp(u.id, String(form.get("password") || "").slice(0, 200), String(form.get("code") || "").slice(0, 40));
+  if (denied) return { error: denied };
   await unpinGoogle(u.id);
   done();
   return { ok: true };

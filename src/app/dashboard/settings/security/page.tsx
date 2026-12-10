@@ -58,6 +58,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
           <GoogleSignIn
             connectedAt={user.google_linked_at ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: user.tz || "UTC" }).format(Number(user.google_linked_at)) : null}
             note={sp.google}
+            twoFactor={!!user.totp_enabled_at}
           />
         </Section>
       )}
