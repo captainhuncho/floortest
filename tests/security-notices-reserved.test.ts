@@ -6,7 +6,8 @@ import path from "node:path";
 // Security notices tell someone their account changed or was used. They must still send when the day's email is nearly
 // used up, like sign-in codes and resets: each is queued with reserved: true (lib/mail-quota, MAIL_RESERVED_SHARE).
 const NOTICES: [string, string][] = [
-  ["src/app/dashboard/actions/security.ts", "Your FloorTest password was changed"],
+  ["src/lib/password-reset.ts", "Your FloorTest password was changed"],
+  ["src/lib/password-reset.ts", "Reset your FloorTest password"],
   ["src/app/dashboard/actions/security.ts", "Two-factor sign-in was turned on"],
   ["src/app/dashboard/actions/security.ts", "Two-factor sign-in was turned off"],
   ["src/app/dashboard/actions/passkeys.ts", "A passkey was added to your FloorTest account"],

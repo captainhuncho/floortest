@@ -59,14 +59,6 @@ struct SettingsView: View {
                 themeRow
             }
             Section {
-                ForEach(SettingsItem.allCases.filter { !$0.hasNativeScreen }) { item in
-                    NavigationLink { PlaceholderView(title: item.title, icon: item.icon) } label: {
-                        rowLabel(item.title, icon: item.icon, sub: nil)
-                    }
-                    .listRowBackground(Color.boothCard)
-                }
-            }
-            Section {
                 webRow("Contact us", icon: "envelope", url: APIClient.shared.websiteURL(.contact))
                 webRow("Trust & security", icon: "shield", url: APIClient.shared.websiteURL(.trust))
                 linkRow("Instagram", icon: "camera", sub: nil, url: Instagram.url,
@@ -329,7 +321,7 @@ struct SettingsView: View {
         HStack(spacing: 2) {
             ForEach(AppTheme.allCases) { choice in
                 let on = AppTheme.from(theme) == choice
-                Button { theme = choice.rawValue } label: {
+                Button { if !on { UISelectionFeedbackGenerator().selectionChanged() }; theme = choice.rawValue } label: {
                     Text(choice.title)
                         .font(.footnote.weight(on ? .semibold : .regular))
                         .foregroundStyle(on ? Color.cueLimeText : Color.mute)
