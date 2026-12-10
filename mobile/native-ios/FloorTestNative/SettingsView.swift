@@ -337,8 +337,10 @@ struct SettingsView: View {
                         .fixedSize()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .frame(minHeight: 36)
-                        .background(on ? Color.boothRaised : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .frame(minHeight: 44) // the tap is 44 pt tall; the pill drawn inside it is 36
+                        .background {
+                            RoundedRectangle(cornerRadius: 8).fill(on ? Color.boothRaised : Color.clear).padding(.vertical, 4)
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -346,7 +348,7 @@ struct SettingsView: View {
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .padding(4) // 36 + 8: each choice is a 44 pt tall tap
+        .padding(.horizontal, 4)
         .background(RoundedRectangle(cornerRadius: 12).stroke(Color.boothLine))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Theme")
