@@ -32,6 +32,8 @@ struct MainTabView<Floor: View>: View {
                     .modifier(MiniInsetBar(shown: miniShown && !MiniPlacement.usesAccessory, reduceMotion: reduceMotion, open: openExpanded))
                     // Green belongs to the selected tab only (owner, 29 Nov); the pages and their toolbars stay neutral.
                     .tint(Color.bone)
+                    // Sliding a finger along the menu switches tab as it passes each one (owner, 10 Dec).
+                    .background(MenuSlide { tab = $0 })
                     .tabItem { Label(item.title, systemImage: item.icon) }
                     .tag(item)
             }
@@ -69,6 +71,8 @@ struct MainTabView<Floor: View>: View {
         .task { await refreshSendOn() }
         .task { await refreshNotices() }
         // The send switch lives on the website too, so it's read again each time the app comes back to the front.
+        // A light tick each time the tab changes: a tap, or a finger sliding along the menu (owner, 10 Dec).
+        .onChange(of: tab) { _ in UISelectionFeedbackGenerator().selectionChanged() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await refreshSendOn() }; Task { await warmArtwork() }; Task { await refreshNotices() } }
         }
@@ -236,5 +240,96 @@ private struct SearchButton: View {
                 .environmentObject(session)
                 .environmentObject(player)
             }
+    }
+}
+
+/// The system menu follows a sliding finger but only switches when it lifts. This watches the same slide on the
+/// menu (public UIKit only: a pan alongside the menu's own touches) and switches to the tab under the finger as it
+/// passes, so each tab shows at once and ticks (owner, 10 Dec). Taps are untouched. If the menu's buttons can't be
+/// found, nothing changes and the menu works as before.
+private struct MenuSlide: UIViewRepresentable {
+    let select: (AppTab) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+    func makeUIView(context: Context) -> Probe { Probe(coordinator: context.coordinator) }
+    func updateUIView(_ uiView: Probe, context: Context) { context.coordinator.select = select }
+
+    /// An empty view inside a tab's page; once on screen it finds the menu above it.
+    final class Probe: UIView {
+        let coordinator: Coordinator
+
+        init(coordinator: Coordinator) {
+            self.coordinator = coordinator
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var next: UIResponder? = self
+            while let responder = next, !(responder is UITabBarController) { next = responder.next }
+            if let bar = (next as? UITabBarController)?.tabBar { coordinator.attach(to: bar) }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        static let name = "floortest.menuSlide"
+        var select: (AppTab) -> Void
+        private weak var bar: UITabBar?
+        private var buttons: [(title: String, midX: Double)] = []
+        private var last: AppTab?
+
+        init(select: @escaping (AppTab) -> Void) { self.select = select }
+
+        /// One slide watcher per menu, however many pages hold a probe.
+        func attach(to bar: UITabBar) {
+            guard bar.gestureRecognizers?.contains(where: { $0.name == Self.name }) != true else { return }
+            self.bar = bar
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(slid(_:)))
+            pan.name = Self.name
+            pan.cancelsTouchesInView = false
+            pan.delaysTouchesBegan = false
+            pan.delaysTouchesEnded = false
+            pan.delegate = self
+            bar.addGestureRecognizer(pan)
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        @objc private func slid(_ pan: UIPanGestureRecognizer) {
+            guard let bar else { return }
+            switch pan.state {
+            case .began:
+                buttons = Self.buttons(in: bar)
+                last = nil
+            case .changed:
+                let point = pan.location(in: bar)
+                // Only along the menu itself: a finger that has moved up into the page leaves the tab as it is.
+                guard bar.bounds.insetBy(dx: 0, dy: -12).contains(point),
+                      let tab = AppTab.nearest(to: point.x, buttons: buttons), tab != last else { return }
+                last = tab
+                select(tab)
+            default:
+                buttons = []
+                last = nil
+            }
+        }
+
+        /// The menu's buttons, found by their spoken names (each tab's title).
+        private static func buttons(in bar: UITabBar) -> [(title: String, midX: Double)] {
+            let titles = Set((bar.items ?? []).compactMap(\.title))
+            var found: [(title: String, midX: Double)] = []
+            func walk(_ view: UIView) {
+                if let label = view.accessibilityLabel, titles.contains(label) {
+                    found.append((label, view.convert(view.bounds, to: bar).midX))
+                    return
+                }
+                view.subviews.forEach(walk)
+            }
+            walk(bar)
+            return found
+        }
     }
 }

@@ -11,6 +11,21 @@ final class TabBarTests: XCTestCase {
         )
     }
 
+    // A finger sliding along the menu picks the tab under it (owner, 10 Dec).
+    private let menu: [(title: String, midX: Double)] = [("Floor", 69), ("Collections", 145), ("Queue", 220), ("Prepare", 295)]
+
+    func testSlidePicksTheTabUnderTheFinger() {
+        XCTAssertEqual(AppTab.nearest(to: 150, buttons: menu), .collections)
+        XCTAssertEqual(AppTab.nearest(to: 10, buttons: menu), .floor)
+        XCTAssertEqual(AppTab.nearest(to: 430, buttons: menu), .prepare)
+    }
+
+    func testSlideSkipsNamesThatAreNotTabs() {
+        XCTAssertEqual(AppTab.nearest(to: 100, buttons: [("Search", 100), ("Queue", 220)]), .queue)
+        XCTAssertNil(AppTab.nearest(to: 100, buttons: [("Search", 100)]))
+        XCTAssertNil(AppTab.nearest(to: 100, buttons: []))
+    }
+
     func testFarSwipeRightKeepsAndLeftPasses() {
         XCTAssertEqual(QueueSwipe.decision(translation: 120, predictedEnd: 130), "kept")
         XCTAssertEqual(QueueSwipe.decision(translation: -120, predictedEnd: -130), "passed")
