@@ -41,18 +41,16 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// What Settings lists, in order. Sign out comes last, in its own Account section.
+/// What Settings lists, in order. Sign out comes last, in its own Account section. Contacts, Activity and How it works
+/// moved to the Floor, below Your link (owner, 9 Dec).
 enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
-    case notifications, contacts, activity, howItWorks, signOut
+    case notifications, signOut
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .notifications: "Notifications"
-        case .contacts: "Contacts"
-        case .activity: "Activity"
-        case .howItWorks: "How it works"
         case .signOut: "Sign out"
         }
     }
@@ -60,9 +58,6 @@ enum SettingsItem: String, CaseIterable, Identifiable, Sendable {
     var icon: String {
         switch self {
         case .notifications: "bell"
-        case .contacts: "person.2"
-        case .activity: "waveform.path.ecg"
-        case .howItWorks: "questionmark.circle"
         case .signOut: "rectangle.portrait.and.arrow.right"
         }
     }
@@ -88,4 +83,26 @@ struct Confirmation: Equatable, Sendable {
     let title: String
     let action: String
     let message: String
+}
+
+/// Settings → Theme (owner, 10 Dec, as on the website): Night, Day or System. Kept on this iPhone only.
+enum AppTheme: String, CaseIterable, Identifiable, Sendable {
+    case night, day, system
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .night: "Night"
+        case .day: "Day"
+        case .system: "System"
+        }
+    }
+    /// The key the choice is kept under on this iPhone.
+    static let storageKey = "theme"
+    /// The stored choice, or System when nothing (or something unknown) is stored: the app followed the phone until now.
+    static func from(_ raw: String?) -> AppTheme { raw.flatMap(AppTheme.init(rawValue:)) ?? .system }
+}
+
+/// Settings → Help → Instagram (owner, 10 Dec: "so they can follow us @floortest.app"). A fixed address.
+enum Instagram {
+    static let url = URL(string: "https://www.instagram.com/floortest.app/")!
 }

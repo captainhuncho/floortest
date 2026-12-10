@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 /// The Pause your link sheet: the message senders see and an optional "Back on" day (settings-spec.md).
 struct PauseSheet: View {
@@ -337,6 +339,10 @@ struct EditProfileSheet: View {
     @State private var askingVerified = false
     @State private var askingDiscard = false
     @FocusState private var field: Field?
+    @State private var imageUrl: String?
+    @State private var pick: PhotosPickerItem?
+    @State private var picturing = false
+    @State private var askingRemove = false
 
     private enum Field { case first, last, name }
 
@@ -346,6 +352,7 @@ struct EditProfileSheet: View {
         _first = State(initialValue: profile.firstName)
         _last = State(initialValue: profile.lastName)
         _name = State(initialValue: profile.name)
+        _imageUrl = State(initialValue: profile.imageUrl)
     }
 
     private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -357,6 +364,7 @@ struct EditProfileSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                pictureSection
                 Section {
                     nameField("First name", text: $first, max: 60, focus: .first, next: .last)
                     nameField("Surname", text: $last, max: 60, focus: .last, next: .name)
@@ -409,17 +417,97 @@ struct EditProfileSheet: View {
         .interactiveDismissDisabled(changed || saving)
     }
 
+    // MARK: Profile picture (PR 10)
+
+    /// The picture, Choose profile picture and Remove profile picture. A new one uploads as soon as it's picked; the
+    /// old one stays until the server has the new one.
+    private var pictureSection: some View {
+        Section {
+            PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
+                Label("Choose profile picture", systemImage: "photo.on.rectangle")
+                    .foregroundStyle(Color.bone)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(picturing)
+            .listRowBackground(Color.boothCard)
+            if imageUrl != nil {
+                Button(role: .destructive) { askingRemove = true } label: {
+                    Label("Remove profile picture", systemImage: "trash")
+                        .foregroundStyle(Color.danger)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(picturing)
+                .listRowBackground(Color.boothCard)
+            }
+        } header: {
+            // The picture sits above its card, centred, so the card keeps its rounded corners.
+            ProfilePictureView(url: APIClient.shared.profilePictureURL(imageUrl), initials: profile.initials, size: 96)
+                .overlay { if picturing { ProgressView().tint(Color.bone) } }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 12)
+                .textCase(nil)
+        } footer: {
+            Text("Shown on your link. JPG, PNG or WebP, under 8 MB.").foregroundStyle(Color.faint)
+        }
+        .onChange(of: pick) { item in
+            guard let item else { return }
+            Task { await upload(item) }
+        }
+        .confirmationDialog("Remove your profile picture?", isPresented: $askingRemove, titleVisibility: .visible) {
+            Button("Remove profile picture", role: .destructive) { Task { await removePicture() } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func upload(_ item: PhotosPickerItem) async {
+        picturing = true
+        defer { picturing = false; pick = nil }
+        error = nil
+        guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = ProfilePictureImage.jpeg(from: data) else {
+            error = ProfilePicture.unreadable
+            return
+        }
+        guard jpeg.count < ProfilePicture.maxBytes else { error = ProfilePicture.tooBig; return }
+        do {
+            let url = try await session.access { try await APIClient.shared.uploadProfilePicture(jpeg: jpeg, token: $0) }
+            imageUrl = url
+            saved(profile.withImage(url))
+        } catch {
+            self.error = Settings.failureMessage(error)
+        }
+    }
+
+    private func removePicture() async {
+        picturing = true
+        defer { picturing = false }
+        error = nil
+        do {
+            try await session.access { try await APIClient.shared.removeProfilePicture(token: $0) }
+            imageUrl = nil
+            saved(profile.withImage(nil))
+        } catch {
+            self.error = Settings.failureMessage(error)
+        }
+    }
+
+    /// A labelled row, like the Link row below it: the label on the left, the editable name on the right.
     private func nameField(_ title: String, text: Binding<String>, max: Int, focus: Field, next: Field?) -> some View {
-        TextField(title, text: text)
-            .font(.system(size: 17))
-            .textContentType(focus == .first ? .givenName : focus == .last ? .familyName : .nickname)
-            .autocorrectionDisabled()
-            .submitLabel(next == nil ? .done : .next)
-            .focused($field, equals: focus)
-            .onSubmit { if let next { field = next } else { trySave() } }
-            .onChange(of: text.wrappedValue) { v in if v.count > max { text.wrappedValue = String(v.prefix(max)) } }
-            .frame(minHeight: 44)
-            .accessibilityLabel(title)
+        LabeledContent(title) {
+            TextField(title, text: text)
+                .font(.system(size: 17))
+                .multilineTextAlignment(.trailing)
+                .textContentType(focus == .first ? .givenName : focus == .last ? .familyName : .nickname)
+                .autocorrectionDisabled()
+                .submitLabel(next == nil ? .done : .next)
+                .focused($field, equals: focus)
+                .onSubmit { if let next { field = next } else { trySave() } }
+                .onChange(of: text.wrappedValue) { v in if v.count > max { text.wrappedValue = String(v.prefix(max)) } }
+                .accessibilityLabel(title)
+        }
+        .frame(minHeight: 44)
     }
 
     private func trySave() {
@@ -440,7 +528,7 @@ struct EditProfileSheet: View {
             let result = try await session.access {
                 try await APIClient.shared.saveProfileNames(firstName: clean(first), lastName: clean(last), name: clean(name), token: $0)
             }
-            saved(result)
+            saved(result.withImage(imageUrl))
             dismiss()
         } catch {
             self.error = Settings.failureMessage(error)

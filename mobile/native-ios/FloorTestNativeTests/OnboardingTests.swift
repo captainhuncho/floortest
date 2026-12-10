@@ -33,6 +33,8 @@ final class OnboardingTests: XCTestCase {
             .forgot: "https://preview.floortest.test/forgot",
             .terms: "https://preview.floortest.test/terms",
             .privacy: "https://preview.floortest.test/privacy",
+            .contact: "https://preview.floortest.test/contact",
+            .trust: "https://preview.floortest.test/trust",
             .waitlist: "https://preview.floortest.test/#waitlist",
         ]
         for page in APIClient.WebsitePage.allCases {

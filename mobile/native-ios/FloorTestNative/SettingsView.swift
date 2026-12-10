@@ -15,29 +15,29 @@ struct SettingsView: View {
     @State private var pauseSheet = false
     @State private var toast: SettingsToast?
     @State private var editingProfile = false
+    @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
+    @State private var askingToDelete = false
+    @State private var deleting = false
 
-    /// Rows that open their own screen in later PRs; for now each opens the placeholder page.
+    /// Rows that open their own screen. Emails was taken out (owner, 10 Dec).
     private enum Row: String, CaseIterable, Identifiable {
-        case notifications, emails, receiving
+        case notifications, receiving
         var id: Self { self }
         var title: String {
             switch self {
             case .notifications: "Notifications"
-            case .emails: "Emails"
             case .receiving: "Receiving"
             }
         }
         var icon: String {
             switch self {
             case .notifications: "bell"
-            case .emails: "envelope"
             case .receiving: "tray.and.arrow.down"
             }
         }
         var sub: String {
             switch self {
             case .notifications: "In the app and by email"
-            case .emails: "Recent emails to you"
             case .receiving: "Blocked senders and desk rules"
             }
         }
@@ -56,18 +56,36 @@ struct SettingsView: View {
                     .listRowBackground(Color.boothCard)
                 }
                 if let receiving { pauseRow(receiving) }
+                themeRow
             }
             Section {
-                ForEach(SettingsItem.allCases.filter { !$0.hasNativeScreen }) { item in
-                    NavigationLink { PlaceholderView(title: item.title, icon: item.icon) } label: {
-                        rowLabel(item.title, icon: item.icon, sub: nil)
-                    }
-                    .listRowBackground(Color.boothCard)
-                }
-                webRow("Privacy Policy", icon: "hand.raised", url: APIClient.shared.websiteURL(.privacy))
+                webRow("Contact us", icon: "envelope", url: APIClient.shared.websiteURL(.contact))
+                webRow("Trust & security", icon: "shield", url: APIClient.shared.websiteURL(.trust))
+                linkRow("Instagram", icon: "camera", sub: nil, url: Instagram.url,
+                        hint: "Opens FloorTest on Instagram")
+            } header: { Eyebrow("Help") }
+            Section {
                 webRow("Terms", icon: "doc.text", url: APIClient.shared.websiteURL(.terms))
-            }
+                webRow("Privacy Policy", icon: "hand.raised", url: APIClient.shared.websiteURL(.privacy))
+            } header: { Eyebrow("Legal") }
             Section {
+                // Delete account, its own danger row just above Sign out (owner, "apply all").
+                Button(role: .destructive) { askingToDelete = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "trash").frame(width: 28, height: 28)
+                        Text("Delete account").font(.body)
+                    }
+                    .foregroundStyle(Color.danger)
+                    .frame(minHeight: 44)
+                }
+                .accessibilityHint("Asks twice before anything is deleted")
+                .listRowBackground(Color.boothCard)
+                .confirmationDialog(DeleteAccount.firstTitle, isPresented: $askingToDelete, titleVisibility: .visible) {
+                    Button("Continue", role: .destructive) { deleting = true }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(DeleteAccount.firstMessage)
+                }
                 Button { askingToSignOut = true } label: {
                     rowLabel(SettingsItem.signOut.title, icon: SettingsItem.signOut.icon, sub: nil)
                 }
@@ -97,6 +115,13 @@ struct SettingsView: View {
         .refreshable { await load() }
         .task { if profile == nil { await load() } }
         .settingsToast($toast)
+        .sheet(isPresented: $deleting) {
+            DeleteAccountSheet {
+                // The music stops first, then the sign-in is forgotten here; the server already ended it everywhere.
+                player.stop()
+                await session.accountDeleted()
+            }
+        }
         .sheet(isPresented: $editingProfile) {
             if let profile {
                 EditProfileSheet(profile: profile) { saved in
@@ -119,8 +144,6 @@ struct SettingsView: View {
         switch row {
         case .notifications: NotifyMeView()
         case .receiving: ReceivingView()
-        case .emails: EmailsView()
-        default: PlaceholderView(title: row.title, icon: row.icon)
         }
     }
 
@@ -189,7 +212,7 @@ struct SettingsView: View {
                     : AnyLayout(HStackLayout(spacing: 14))
                 Button { editingProfile = true } label: {
                     layout {
-                        Avatar(initials: profile.initials)
+                        ProfilePictureView(url: APIClient.shared.profilePictureURL(profile.imageUrl), initials: profile.initials)
                         VStack(alignment: .leading, spacing: 3) {
                             // The mark sits beside the name, as on the website's link page (owner, 9 Dec).
                             HStack(spacing: 6) {
@@ -235,17 +258,6 @@ struct SettingsView: View {
         .listRowBackground(Color.boothCard)
     }
 
-    private struct Avatar: View {
-        let initials: String
-        @ScaledMetric private var size: CGFloat = 56
-        var body: some View {
-            Circle().fill(Color.boothRaised)
-                .overlay(Text(initials).font(.headline).foregroundStyle(Color.bone))
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        }
-    }
-
     // MARK: Rows
 
     private func rowLabel(_ title: String, icon: String, sub: String?) -> some View {
@@ -262,15 +274,76 @@ struct SettingsView: View {
 
     /// Privacy and Terms open the website pages (decision 5a; the wording stays the owner's).
     private func webRow(_ title: String, icon: String, url: URL) -> some View {
+        linkRow(title, icon: icon, sub: nil, url: url, hint: "Opens on the FloorTest website")
+    }
+
+    private func linkRow(_ title: String, icon: String, sub: String?, url: URL, hint: String) -> some View {
         Button { openURL(url) } label: {
             HStack {
-                rowLabel(title, icon: icon, sub: nil)
+                rowLabel(title, icon: icon, sub: sub)
                 Spacer()
                 Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Color.mute).accessibilityHidden(true)
             }
         }
-        .accessibilityHint("Opens on the FloorTest website")
+        .accessibilityHint(hint)
         .listRowBackground(Color.boothCard)
+    }
+
+    /// Theme (owner, 10 Dec, as on the website): Night, Day or System, kept on this iPhone.
+    /// On a narrow phone or with large text the three choices move under the word, full width, so "Theme" never breaks.
+    private var themeRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                themeLabel
+                Spacer(minLength: 12)
+                themePicker.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                themeLabel
+                themePicker
+            }
+            .padding(.vertical, 6)
+        }
+        .frame(minHeight: 44)
+        .listRowBackground(Color.boothCard)
+    }
+
+    private var themeLabel: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "moon").frame(width: 28, height: 28).foregroundStyle(Color.bone).accessibilityHidden(true)
+            Text("Theme").font(.body).foregroundStyle(Color.bone).lineLimit(1).fixedSize()
+        }
+    }
+
+    /// A small three-way switch, as on the website: the chosen one in lime on a raised pill. Small type so it sits on
+    /// the Theme line even on a small phone.
+    private var themePicker: some View {
+        HStack(spacing: 2) {
+            ForEach(AppTheme.allCases) { choice in
+                let on = AppTheme.from(theme) == choice
+                Button { theme = choice.rawValue } label: {
+                    Text(choice.title)
+                        .font(.footnote.weight(on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.cueLimeText : Color.mute)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(minHeight: 44) // the tap is 44 pt tall; the pill drawn inside it is 36
+                        .background {
+                            RoundedRectangle(cornerRadius: 8).fill(on ? Color.boothRaised : Color.clear).padding(.vertical, 4)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(.horizontal, 4)
+        .background(RoundedRectangle(cornerRadius: 12).stroke(Color.boothLine))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Theme")
     }
 
     private func load() async {
