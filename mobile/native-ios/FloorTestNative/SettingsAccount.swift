@@ -51,6 +51,18 @@ struct DeleteAccountSheet: View {
                     }
                     .listRowBackground(Color.boothCard)
                 }
+                // App Store subscriptions don't end with the account (board #486): say so above the button.
+                Section {
+                    Link(destination: DeleteAccount.manageSubscriptionsURL) {
+                        Text(DeleteAccount.manageSubscriptions).font(.footnote.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .foregroundStyle(Color.bone)
+                    .accessibilityHint(DeleteAccount.manageSubscriptionsHint)
+                    .listRowBackground(Color.clear)
+                } header: {
+                    Text(DeleteAccount.subscriptionNote).font(.footnote).foregroundStyle(Color.mute).textCase(nil)
+                }
                 Section {
                     if let error {
                         Text(verbatim: error).font(.footnote).foregroundStyle(Color.danger)
