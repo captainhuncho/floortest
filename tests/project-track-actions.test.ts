@@ -160,7 +160,7 @@ test("every path that adds checks the Terms and limits how often", async () => {
   const fs = await import("node:fs");
   for (const to of ["review", "prepare"]) {
     const src = fs.readFileSync(`src/app/api/v1/projects/tracks/[trackId]/${to}/route.ts`, "utf8");
-    assert.match(src, /appUserAgreed\(req\)/, `${to}: Terms`);
+    assert.match(src, /appDesk\(req, "member"\)/, `${to}: Terms`);
     assert.match(src, /allow\("app_project_add"/, `${to}: rate limit`);
   }
 });

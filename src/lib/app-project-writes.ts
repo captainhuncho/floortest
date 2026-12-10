@@ -1,6 +1,6 @@
 import "server-only";
 import { atLeast } from "./account-members";
-import { appUserAgreed } from "./app-auth";
+import { appDesk } from "./app-desk";
 import { tooManyCalloutChanges } from "./app-callouts";
 import { fail, unauthorized } from "./api-v1";
 import { allow } from "./ratelimit";
@@ -13,7 +13,7 @@ export const PROJECT_WRITES_PER_MINUTE = 30;
 
 /** The signed-in owner or A&R / Admin, inside the change limit; otherwise the answer to send. */
 export async function projectWriter(req: Request): Promise<User | Response> {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!atLeast(u.role, "admin")) return fail(ORGANISE_DENIED, 403);

@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
@@ -19,10 +19,10 @@ const READS_PER_HOUR = 1200;
  * 1080px one at high quality for Queue cards, `?size=original` the stored artwork as stored (board #425). Anything not theirs, missing or held gets one answer.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/art">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_track_art", String(u.actor_id), READS_PER_HOUR, 3_600_000))) {
+  if (!(await allow("app_track_art", rateKey(u), READS_PER_HOUR, 3_600_000))) {
     const slow = fail("Too many requests. Try again shortly.", 429, { retryAfter: 60 });
     slow.headers.set("Retry-After", "60");
     return slow;

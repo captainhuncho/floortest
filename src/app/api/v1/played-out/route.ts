@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { prefsForView } from "@/lib/notify";
 import { canMarkPlayedOut, playedOutPicks, playedOutPrompt } from "@/lib/played-out-prompt";
@@ -12,10 +12,10 @@ export const runtime = "nodejs";
  * week's Monday question is still open ("None this weekend" can close it). Marking stays on POST /tracks/[id]/played-out.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_played_out_list", String(u.id), 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_played_out_list", rateKey(u), 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   if (!canMarkPlayedOut(u)) return fail("Played out isn't available on this account.", 403);
   const picks = await playedOutPicks(u);
   if (!picks) return fail("Played out isn't available on this account.", 403);
