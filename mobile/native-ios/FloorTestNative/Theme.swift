@@ -167,7 +167,7 @@ struct FTSwitchStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
+        Button { UISelectionFeedbackGenerator().selectionChanged(); configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 configuration.label.frame(maxWidth: .infinity, alignment: .leading)
                 track(on: configuration.isOn)
@@ -202,7 +202,7 @@ struct FTSwitchStyle: ToggleStyle {
 struct TickStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Button { configuration.isOn.toggle() } label: {
+            Button { UISelectionFeedbackGenerator().selectionChanged(); configuration.isOn.toggle() } label: {
                 Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
                     .font(.title2)
                     .foregroundStyle(configuration.isOn ? Color.bone : Color.mute)
@@ -226,7 +226,7 @@ struct SettingsSwitchStyle: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
+        Button { UISelectionFeedbackGenerator().selectionChanged(); configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 configuration.label
                 Spacer(minLength: 8)
