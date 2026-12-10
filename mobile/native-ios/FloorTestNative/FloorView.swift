@@ -353,7 +353,16 @@ private struct OpenCollectionKey: EnvironmentKey {
     static let defaultValue: (CollectionSummary) -> Void = { _ in }
 }
 
+/// Opens the Queue with one track as the card (a callout's track menu). MainTabView sets it.
+private struct OpenInQueueKey: EnvironmentKey {
+    static let defaultValue: (Int) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
+    var openInQueue: (Int) -> Void {
+        get { self[OpenInQueueKey.self] }
+        set { self[OpenInQueueKey.self] = newValue }
+    }
     var switchTab: (AppTab) -> Void {
         get { self[SwitchTabKey.self] }
         set { self[SwitchTabKey.self] = newValue }
