@@ -53,6 +53,10 @@ struct AppLock: Equatable {
     /// The cover is up (locked, checking, failed or the app-switcher cover): it blocks everything under it.
     var covering: Bool { phase != .open }
 
+    /// Whether the locked screen offers Unlock. With no passcode on the iPhone it doesn't: the app stays locked until
+    /// one is set (Safety, 10 Dec: the safe outcome; never turn this into a skip).
+    static func offersUnlock(_ availability: Availability) -> Bool { availability != .noPasscode }
+
     /// The app's first frame: locked when the lock is on.
     mutating func launched(enabled: Bool) {
         phase = enabled ? .locked : .open

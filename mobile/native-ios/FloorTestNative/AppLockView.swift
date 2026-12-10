@@ -68,6 +68,8 @@ final class AppLockController: ObservableObject {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let others = scene.windows.filter { $0 !== window }
         if lock.covering {
+            // Typing stops first, so no keyboard or half-typed text sits over or beside the cover (Safety, 10 Dec).
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             let cover = window ?? makeWindow(scene)
             cover.overrideUserInterfaceStyle = Self.style()
             if cover.isHidden { cover.makeKeyAndVisible() }
@@ -134,7 +136,7 @@ struct AppLockScreen: View {
             }
             .font(.body.weight(.semibold)).foregroundStyle(Color.bone).frame(minHeight: 44)
         }
-        if controller.availability != .noPasscode {
+        if AppLock.offersUnlock(controller.availability) {
             Button {
                 Task { await controller.unlock() }
             } label: {

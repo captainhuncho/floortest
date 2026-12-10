@@ -113,6 +113,23 @@ final class AppLockTests: XCTestCase {
         XCTAssertFalse(AppLockSetting.isOn(defaults))
     }
 
+    /// The lock is on and the passcode is removed later: no Unlock, the app stays locked until a passcode is set.
+    /// Safety accepted this as the safe outcome (10 Dec); it must never become a skip.
+    func testPasscodeRemovedLaterKeepsTheAppLockedWithNoUnlock() {
+        XCTAssertFalse(AppLock.offersUnlock(.noPasscode))
+        XCTAssertTrue(AppLock.offersUnlock(.ready(.faceID)))
+        XCTAssertTrue(AppLock.offersUnlock(.faceIDOff), "the passcode still unlocks when Face ID is off for the app")
+        var lock = AppLock()
+        lock.launched(enabled: true)
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .locked)
+        XCTAssertTrue(lock.covering)
+        lock.resigned(enabled: true)
+        lock.backgrounded(enabled: true)
+        lock.activated(enabled: true)
+        XCTAssertEqual(lock.phase, .locked, "nothing but a passed check opens it")
+    }
+
     func testApprovedWords() {
         XCTAssertEqual(AppLockWords.row(.faceID), "Face ID lock")
         XCTAssertEqual(AppLockWords.row(.touchID), "Touch ID lock")
