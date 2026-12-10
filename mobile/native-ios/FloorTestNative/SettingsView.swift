@@ -298,19 +298,36 @@ struct SettingsView: View {
     }
 
     /// Theme (owner, 10 Dec, as on the website): Night, Day or System, kept on this iPhone.
+    /// On a narrow phone or with large text the three choices move under the word, full width, so "Theme" never breaks.
     private var themeRow: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "moon").frame(width: 28, height: 28).foregroundStyle(Color.bone).accessibilityHidden(true)
-            Text("Theme").font(.body).foregroundStyle(Color.bone)
-            Spacer(minLength: 12)
-            Picker("Theme", selection: $theme) {
-                ForEach(AppTheme.allCases) { Text($0.title).tag($0.rawValue) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                themeLabel
+                Spacer(minLength: 12)
+                themePicker.fixedSize()
             }
-            .pickerStyle(.segmented)
-            .fixedSize()
+            VStack(alignment: .leading, spacing: 8) {
+                themeLabel
+                themePicker
+            }
+            .padding(.vertical, 6)
         }
         .frame(minHeight: 44)
         .listRowBackground(Color.boothCard)
+    }
+
+    private var themeLabel: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "moon").frame(width: 28, height: 28).foregroundStyle(Color.bone).accessibilityHidden(true)
+            Text("Theme").font(.body).foregroundStyle(Color.bone).lineLimit(1).fixedSize()
+        }
+    }
+
+    private var themePicker: some View {
+        Picker("Theme", selection: $theme) {
+            ForEach(AppTheme.allCases) { Text($0.title).tag($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
     }
 
     private func load() async {
