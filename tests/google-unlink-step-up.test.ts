@@ -78,3 +78,40 @@ test("wrong tries here count against the shared step-up limit", async () => {
   assert.deepEqual(after, { error: "Too many tries. Wait an hour and try again." }, "the 11th, right password included, hits the limit");
   assert.ok(await a.linked());
 });
+
+test("the Security page reads when Google was linked from the person's own row, and passes only the date", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync("src/app/dashboard/settings/security/page.tsx", "utf8");
+  // The session's user row (USER_COLUMNS) has no Google fields, so the page reads it itself: one bound query, own row.
+  assert.match(src, /SELECT google_linked_at AS at FROM users WHERE id = \?", user\.actor_id\)/);
+  assert.match(src, /connectedAt=\{linkedAt \? new Intl\.DateTimeFormat/);
+  assert.ok(!/user\.google_linked_at/.test(src), "never the session row's missing field");
+  assert.ok(!/google_sub/.test(src), "the Google id never reaches the page");
+  // And the column it reads is really set by linking and cleared by unlinking.
+  const { q } = await import("../src/lib/db");
+  const a = await person(null);
+  const at = async () => (await q.get<{ at: number | null }>("SELECT google_linked_at AS at FROM users WHERE id = ?", a.id))?.at;
+  assert.ok(await at(), "linked: a date to show");
+  assert.deepEqual(await a.remove({ password: PASSWORD }), { ok: true });
+  assert.equal(await at(), null, "unlinked: Connect Google");
+});
+
+test("on a team desk the Security page is the owner's alone: a member is sent away before anything is read", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { createSession, DESK_COOKIE, requireRole } = await import("../src/lib/auth");
+  await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('teams', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now());
+  const owner = await person(null);
+  await q.run("UPDATE users SET plan = 'team' WHERE id = ?", owner.id);
+  const member = await person(null);
+  await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)", owner.id, member.id, now());
+  const jar: Jar = new Map();
+  await inRequest(jar, "203.0.113.49", () => createSession(member.id));
+  jar.set(DESK_COOKIE, String(owner.id));
+  // The page starts with requireRole("owner"): on the owner's desk a member never gets past it.
+  assert.equal((await inRequest(jar, "203.0.113.49", () => requireRole("owner"), { dropAfter: true })).redirect, "/dashboard/settings/team?denied=1");
+  // On their own desk they are the owner, and actor_id is their own id: the row the page reads is theirs.
+  jar.delete(DESK_COOKIE);
+  const own = (await inRequest(jar, "203.0.113.49", () => requireRole("owner"), { dropAfter: true })).answer as { id: number; actor_id: number };
+  assert.equal(own.actor_id, member.id);
+  assert.equal(own.id, member.id);
+});

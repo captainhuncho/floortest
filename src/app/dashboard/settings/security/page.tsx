@@ -19,6 +19,9 @@ export default async function Security({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   // Google sign-in stays on the website until the app offers Sign in with Apple too (App Review 4.8; owner, 21 Nov).
   const google = !!googleConfig() && !isPreview && !(await inApp());
+  // When the person linked Google: the session's user row doesn't carry it, so read it here, for their own row only
+  // (the same id disconnectGoogle acts on; the page is owner-only, so that's always the person's own account).
+  const linkedAt = google ? (await q.get<{ at: number | null }>("SELECT google_linked_at AS at FROM users WHERE id = ?", user.actor_id))?.at : null;
   // Every device signed in to this account, for the list under Password and devices.
   const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: user.tz || "UTC" });
   const devices = (await listSessions(user.id, await currentSessionHash())).map((s) => ({
@@ -56,7 +59,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
       {google && (
         <Section id="google-h" icon="link" title="Google sign-in">
           <GoogleSignIn
-            connectedAt={user.google_linked_at ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: user.tz || "UTC" }).format(Number(user.google_linked_at)) : null}
+            connectedAt={linkedAt ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: user.tz || "UTC" }).format(Number(linkedAt)) : null}
             note={sp.google}
             twoFactor={!!user.totp_enabled_at}
           />
