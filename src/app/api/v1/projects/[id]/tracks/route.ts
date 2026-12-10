@@ -1,4 +1,4 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appProjectTracks } from "@/lib/app-projects";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, json, unauthorized } from "@/lib/api-v1";
@@ -17,7 +17,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/projects/[id]
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_project_tracks", `${u.id}:${u.actor_id}`, READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_project_tracks", rateKey(u), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const raw = (await ctx.params).id;
   if (raw === "none") return json({ tracks: await appProjectTracks(u, null) });
   // Project ids follow the same strict rule as track ids.

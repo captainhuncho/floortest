@@ -1,4 +1,4 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { audit, trackLabel } from "@/lib/audit";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { fileAccess } from "@/lib/file-access";
@@ -18,7 +18,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_downloaded", `${u.id}:${u.actor_id}`, 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_downloaded", rateKey(u), 120, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   // Strict, like #850's appTrackId: digits only, no leading zero, at most 12; anything else ("1e3", "01") is not found.
   const raw = (await ctx.params).id;
   const id = /^[1-9]\d{0,11}$/.test(raw) ? Number(raw) : 0;

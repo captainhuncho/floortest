@@ -23,6 +23,12 @@ export async function appPerson(req: Request): Promise<User | null | Response> {
   return appUserAgreed(req);
 }
 
+/**
+ * The rate-limit key for a desk route: the account alone on the person's own desk (unchanged from before teams), the
+ * desk and the person on a team desk, so one teammate can't use up another's limit.
+ */
+export const rateKey = (u: Pick<User, "id" | "actor_id">): string => (u.actor_id === u.id ? String(u.id) : `${u.id}:${u.actor_id}`);
+
 /** The desk id the request names, or null for the person's own desk; "bad" when it isn't a plain account id. */
 function namedDesk(req: Request): number | null | "bad" {
   const raw = req.headers.get(DESK_HEADER);

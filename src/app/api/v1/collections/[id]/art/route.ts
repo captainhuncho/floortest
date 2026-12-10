@@ -1,5 +1,5 @@
 import { canRunCallouts } from "@/lib/account-members";
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appCollectionArt } from "@/lib/app-covers";
 import { CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
 import { appTrackId } from "@/lib/app-track-id";
@@ -64,7 +64,7 @@ async function ownCallout(req: Request, raw: string) {
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await canRunCallouts(u))) return fail(CALLOUTS_DENIED, 403);
-  if (!(await allow("app_cover_art", `${u.id}:${u.actor_id}`, COVER_UPLOADS_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
+  if (!(await allow("app_cover_art", rateKey(u), COVER_UPLOADS_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
   const id = appTrackId(raw);
   const c = id
     ? await asPerson(u.actor_id, () => q.get<Pick<Collection, "id" | "name" | "art_key">>("SELECT id, name, art_key FROM collections WHERE id = ? AND user_id = ?", id, u.id))

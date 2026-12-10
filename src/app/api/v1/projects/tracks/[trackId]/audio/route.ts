@@ -1,4 +1,4 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, unauthorized } from "@/lib/api-v1";
 import { libraryFileAccess } from "@/lib/file-access";
@@ -18,7 +18,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/projects/trac
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_project_audio", `${u.id}:${u.actor_id}`, PLAYS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_project_audio", rateKey(u), PLAYS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const f = await libraryFileAccess(u, appTrackId((await ctx.params).trackId));
   if (!f) return fail("Not found", 404);
   const store = await storage();

@@ -1,5 +1,5 @@
 import { loadRows } from "@/app/dashboard/rows";
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { calloutAbilities, calloutView, CALLOUT_WRITES_PER_MINUTE, CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
 import { saveCalloutSettings } from "@/lib/callout-save";
@@ -44,7 +44,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/collections
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await calloutAbilities(u)).canCreate) return fail(CALLOUTS_DENIED, 403);
-  if (!(await allow("app_callout_write", `${u.id}:${u.actor_id}`, CALLOUT_WRITES_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
+  if (!(await allow("app_callout_write", rateKey(u), CALLOUT_WRITES_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
   const b = await readJsonObject(req, V1_MAX_BODY);
   if (b === "too big") return fail("That's too much to send.", 413);
   if (!b || KEYS.some((k) => !(k in b))) return fail("Check the callout's settings.", 400);

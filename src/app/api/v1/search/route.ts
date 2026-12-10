@@ -1,4 +1,4 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
 import { searchDesk } from "@/lib/search";
@@ -23,7 +23,7 @@ export async function GET(req: Request) {
   const query = (new URL(req.url).searchParams.get("q") ?? "").trim();
   if (query.length > MAX_QUERY) return fail("Search is too long.", 400);
   if (!query) return json({ query: "", results: [] });
-  if (!(await allow("quick_search", `${u.id}:${u.actor_id}`, SEARCH_LIMIT, SEARCH_WINDOW_MS))) {
+  if (!(await allow("quick_search", rateKey(u), SEARCH_LIMIT, SEARCH_WINDOW_MS))) {
     const slow = fail("Too many searches. Try again shortly.", 429, { retryAfter: SEARCH_WINDOW_MS / 1000 });
     slow.headers.set("Retry-After", String(SEARCH_WINDOW_MS / 1000));
     return slow;

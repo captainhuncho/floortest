@@ -1,6 +1,6 @@
 import { crateExtras } from "@/app/dashboard/prepare/KeptCards";
 import { loadRows } from "@/app/dashboard/rows";
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { quarantined } from "@/lib/file-digests";
 import { IMAGE_TYPES, type ImageKind } from "@/lib/images";
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_prepare", `${u.id}:${u.actor_id}`, 600, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_prepare", rateKey(u), 600, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const rows = await loadRows(u.id, { inSet: true, actor: u.actor_id });
   const { status, senders, arts: covers } = await crateExtras(u.id, rows);
   // The website's cover links carry the storage key as ?v=<key>; the phone gets signed links to those same files.

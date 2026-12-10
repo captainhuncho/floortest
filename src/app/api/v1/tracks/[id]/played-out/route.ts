@@ -1,4 +1,4 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { audit, trackLabel } from "@/lib/audit";
@@ -22,7 +22,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const id = appTrackId((await ctx.params).id);
-  if (!(await allow("app_played_out", `${u.id}:${u.actor_id}`, 60, HOUR))) return fail("Too many changes. Try again shortly.", 429);
+  if (!(await allow("app_played_out", rateKey(u), 60, HOUR))) return fail("Too many changes. Try again shortly.", 429);
   if (!canMarkPlayedOut(u)) return fail("Played out isn't available on this account.", 403);
   // Ownership first, so the answers below only ever describe the person's own track.
   const t = await ownedTrack(u, id);

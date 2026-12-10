@@ -1,5 +1,5 @@
 import { atLeast } from "@/lib/account-members";
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appProjectArt, servableArt } from "@/lib/app-projects";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, json, unauthorized } from "@/lib/api-v1";
@@ -26,7 +26,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/projects/[id]
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_project_art", `${u.id}:${u.actor_id}`, READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_project_art", rateKey(u), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const id = appTrackId((await ctx.params).id);
   const row = id
     ? await asPerson(u.actor_id, () => q.get<{ art_key: string | null }>("SELECT art_key FROM library_folders WHERE id = ? AND user_id = ?", id, u.id))
@@ -65,7 +65,7 @@ async function ownProject(req: Request, raw: string) {
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!atLeast(u.role, "admin")) return fail(DENIED, 403);
-  if (!(await allow("app_cover_art", `${u.id}:${u.actor_id}`, COVER_UPLOADS_PER_MINUTE, 60_000))) {
+  if (!(await allow("app_cover_art", rateKey(u), COVER_UPLOADS_PER_MINUTE, 60_000))) {
     const r = fail("Too many changes. Try again shortly.", 429, { retryAfter: 60 });
     r.headers.set("Retry-After", "60");
     return r;

@@ -1,4 +1,4 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
@@ -22,7 +22,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/a
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_track_art", `${u.id}:${u.actor_id}`, READS_PER_HOUR, 3_600_000))) {
+  if (!(await allow("app_track_art", rateKey(u), READS_PER_HOUR, 3_600_000))) {
     const slow = fail("Too many requests. Try again shortly.", 429, { retryAfter: 60 });
     slow.headers.set("Retry-After", "60");
     return slow;
