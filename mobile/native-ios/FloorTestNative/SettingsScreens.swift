@@ -423,11 +423,6 @@ struct EditProfileSheet: View {
     /// old one stays until the server has the new one.
     private var pictureSection: some View {
         Section {
-            ProfilePictureView(url: APIClient.shared.profilePictureURL(imageUrl), initials: profile.initials, size: 96)
-                .overlay { if picturing { ProgressView().tint(Color.bone) } }
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
             PhotosPicker(selection: $pick, matching: .images, photoLibrary: .shared()) {
                 Label("Choose profile picture", systemImage: "photo.on.rectangle")
                     .foregroundStyle(Color.bone)
@@ -447,6 +442,13 @@ struct EditProfileSheet: View {
                 .disabled(picturing)
                 .listRowBackground(Color.boothCard)
             }
+        } header: {
+            // The picture sits above its card, centred, so the card keeps its rounded corners.
+            ProfilePictureView(url: APIClient.shared.profilePictureURL(imageUrl), initials: profile.initials, size: 96)
+                .overlay { if picturing { ProgressView().tint(Color.bone) } }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 12)
+                .textCase(nil)
         } footer: {
             Text("Shown on your link. JPG, PNG or WebP, under 8 MB.").foregroundStyle(Color.faint)
         }
