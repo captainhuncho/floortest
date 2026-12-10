@@ -1,5 +1,5 @@
 import { atLeast } from "@/lib/account-members";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { appProjectArt, servableArt } from "@/lib/app-projects";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, json, unauthorized } from "@/lib/api-v1";
@@ -23,7 +23,7 @@ const READS_PER_HOUR = 1200;
  * not theirs, missing, without a cover or held by the fingerprint check gets one answer.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/projects/[id]/art">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_project_art", String(u.id), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
@@ -61,7 +61,7 @@ const DENIED = "Ask an A&R / Admin to change covers.";
 
 /** The person's own project, for changing its cover: owner and A&R / Admin only, like renaming it on the website. */
 async function ownProject(req: Request, raw: string) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!atLeast(u.role, "admin")) return fail(DENIED, 403);

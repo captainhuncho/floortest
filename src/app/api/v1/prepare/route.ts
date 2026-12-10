@@ -1,6 +1,6 @@
 import { crateExtras } from "@/app/dashboard/prepare/KeptCards";
 import { loadRows } from "@/app/dashboard/rows";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { quarantined } from "@/lib/file-digests";
 import { IMAGE_TYPES, type ImageKind } from "@/lib/images";
@@ -19,7 +19,7 @@ const ART_LINK_SECONDS = 300;
  * signed image links, and what this person may do here. The app saves the tracks for offline play.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_prepare", String(u.id), 600, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);

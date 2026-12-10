@@ -1,4 +1,5 @@
-import { readAccessToken, appUserAgreed } from "@/lib/app-auth";
+import { readAccessToken } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { audit, trackLabel } from "@/lib/audit";
 import { ownedTrack } from "@/lib/desk";
@@ -13,7 +14,7 @@ export const runtime = "nodejs";
  * a track listened or supplies a duration.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/listened">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const token = readAccessToken(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""));

@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { appCollectionCovers } from "@/lib/app-covers";
 import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { calloutAbilities, calloutView, CALLOUT_WRITES_PER_MINUTE, CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
@@ -15,7 +15,7 @@ export const runtime = "nodejs";
  * may change (canCreate, canStopAt, canShare) and the genres the website suggests.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const [rows, covers, can] = await Promise.all([collectionsFor(u.id), appCollectionCovers(u), calloutAbilities(u)]);
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
 
 /** POST { name, receiving? }: makes a callout, as the website's New callout does. Only those two keys are read. */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await calloutAbilities(u)).canCreate) return fail(CALLOUTS_DENIED, 403);

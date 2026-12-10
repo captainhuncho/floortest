@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { gettingStarted } from "@/lib/getting-started";
 import { allow } from "@/lib/ratelimit";
@@ -11,7 +11,7 @@ export const runtime = "nodejs";
  * sign-up. Each step carries only what the app shows: id, done, label, hint.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_getting_started", String(u.id), 600, 3_600_000))) return fail("Too many tries. Try again shortly.", 429);

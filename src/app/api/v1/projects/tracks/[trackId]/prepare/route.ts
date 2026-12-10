@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { addProjectTrack, ADDS_PER_HOUR } from "@/lib/project-track-actions";
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 /** POST: Add to Prepare: as Add to review queue, kept straight into the current Prepare batch (an existing copy is kept again). Anyone on the desk may (Members too); another desk's track: "Not found". */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/projects/tracks/[trackId]/prepare">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_project_add", String(u.actor_id), ADDS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);

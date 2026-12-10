@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { appProjectTracks } from "@/lib/app-projects";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, json, unauthorized } from "@/lib/api-v1";
@@ -14,7 +14,7 @@ const READS_PER_HOUR = 600;
  * isn't the person's, or is gone, gets the same "Not found" as a missing one.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/projects/[id]/tracks">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_project_tracks", String(u.id), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);

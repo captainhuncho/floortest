@@ -1,5 +1,5 @@
 import { atLeast } from "@/lib/account-members";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { clearKeptTracks } from "@/lib/prepare-actions";
 import { allow } from "@/lib/ratelimit";
@@ -11,7 +11,7 @@ export const runtime = "nodejs";
  * website's requireRole("admin").
  */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_prepare_clear", String(u.id), 20, 3_600_000))) return fail("Too many changes. Try again shortly.", 429);

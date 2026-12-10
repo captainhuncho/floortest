@@ -1,5 +1,5 @@
 import { atLeast } from "@/lib/account-members";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { appProjects } from "@/lib/app-projects";
 import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { IntakeError } from "@/lib/intake";
@@ -21,7 +21,7 @@ const PROJECTS_DENIED = "Making projects is for the owner or an A&R / Admin.";
  * tracks are in no project and how much of the plan's Projects allowance is used. The same rows as the website.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_projects", String(u.id), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
@@ -35,7 +35,7 @@ export async function GET(req: Request) {
  * read; blank or missing gets the next "FloorTest Project NN" (owner, 6 Dec).
  */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!atLeast(u.role, "admin")) return fail(PROJECTS_DENIED, 403);

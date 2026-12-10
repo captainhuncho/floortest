@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
 import { searchDesk } from "@/lib/search";
@@ -17,7 +17,7 @@ const SEARCH_WINDOW_MS = 10_000;
  * id, title and detail leave the server.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const query = (new URL(req.url).searchParams.get("q") ?? "").trim();

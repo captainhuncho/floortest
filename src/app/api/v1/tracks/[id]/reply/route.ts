@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { ownedSender, ownedTrack } from "@/lib/desk";
 import { sendReply } from "@/lib/prepare-actions";
@@ -13,7 +13,7 @@ export const runtime = "nodejs";
  * email escapes it, src/lib/email-html.ts).
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/reply">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_reply", String(u.id), 30, 3_600_000))) return fail("Too many replies. Try again later.", 429);

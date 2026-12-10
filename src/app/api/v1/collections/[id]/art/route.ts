@@ -1,5 +1,5 @@
 import { canRunCallouts } from "@/lib/account-members";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { appCollectionArt } from "@/lib/app-covers";
 import { CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
 import { appTrackId } from "@/lib/app-track-id";
@@ -22,7 +22,7 @@ const LINK_SECONDS = 300;
  * served here); anything not theirs, missing, without artwork or held by the fingerprint check gets one answer.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[id]/art">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   // Collection ids follow the same strict rule as track ids.
@@ -60,7 +60,7 @@ const GONE = "Callout not found.";
 
 /** The person's own callout, for changing its cover: the same rule as editing it (owner, A&R / Admin, or a Member let run callouts). */
 async function ownCallout(req: Request, raw: string) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await canRunCallouts(u))) return fail(CALLOUTS_DENIED, 403);

@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appPerson } from "@/lib/app-desk";
 import { canSendMusic, SEND_OFF } from "@/lib/app-send";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { userByHandle } from "@/lib/desk";
@@ -16,7 +16,7 @@ export const runtime = "nodejs";
  * is when a file left the desk (it would give the decision away); `notListened` turns on 90 days after an unplayed send.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appPerson(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   // Closed with the rest of sending, as the website's Send page hides the history too (board #231).
@@ -37,7 +37,7 @@ export async function GET(req: Request) {
  * between desks" switch doesn't cover this desk (the same answer for any link).
  */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appPerson(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await canSendMusic(u))) return fail(SEND_OFF, 403);

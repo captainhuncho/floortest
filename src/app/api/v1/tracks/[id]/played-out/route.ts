@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { audit, trackLabel } from "@/lib/audit";
@@ -18,7 +18,7 @@ const HOUR = 3_600_000;
  * Once per track: asking again answers the same and tells no one twice. There is no "unmark", as on the website.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/played-out">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const id = appTrackId((await ctx.params).id);
