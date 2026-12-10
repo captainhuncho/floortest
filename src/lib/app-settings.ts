@@ -1,6 +1,6 @@
 import "server-only";
 import { coverUrl } from "@/lib/cover-url";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, appPerson, rateKey } from "@/lib/app-desk";
 import { fail, unauthorized } from "@/lib/api-v1";
 import { q, type User } from "@/lib/db";
 import { prefsFor } from "@/lib/notify";
@@ -16,10 +16,19 @@ const HOUR = 3_600_000;
 
 /** The person behind the request, or the answer to send: 401 signed out, 403 Terms, 429 over this route's hourly cap. */
 export async function settingsUser(req: Request, bucket: string, perHour: number): Promise<User | Response> {
-  const u = await appUserAgreed(req);
+  // The person's own settings: a desk header is ignored, so these never act on a team account.
+  return limited(await appPerson(req), bucket, perHour);
+}
+
+/** Settings of the desk being worked on (its link, pause, receiving): owner or A&R / Admin, as on the website. */
+export async function deskSettingsUser(req: Request, bucket: string, perHour: number): Promise<User | Response> {
+  return limited(await appDesk(req, "admin"), bucket, perHour);
+}
+
+async function limited(u: User | null | Response, bucket: string, perHour: number): Promise<User | Response> {
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow(bucket, String(u.id), perHour, HOUR))) return fail("Too many tries. Try again shortly.", 429);
+  if (!(await allow(bucket, rateKey(u), perHour, HOUR))) return fail("Too many tries. Try again shortly.", 429);
   return u;
 }
 

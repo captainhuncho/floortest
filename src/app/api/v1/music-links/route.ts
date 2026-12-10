@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { fail, json, readJsonObject } from "@/lib/api-v1";
 import { linkFail, linkOwnerFor, linksOff } from "@/lib/music-link-owner";
 import { CREATE_BODY_MAX, createLink, listLinks } from "@/lib/music-links";
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
   const off = await linksOff();
   if (off) return off;
-  const u = await linkOwnerFor(await appUserAgreed(req));
+  const u = await linkOwnerFor(await appDesk(req, "owner"));
   if (u instanceof Response) return u;
   return json({ links: await listLinks(u) });
 }
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const off = await linksOff();
   if (off) return off;
-  const u = await linkOwnerFor(await appUserAgreed(req));
+  const u = await linkOwnerFor(await appDesk(req, "owner"));
   if (u instanceof Response) return u;
   const b = await readJsonObject(req, CREATE_BODY_MAX);
   if (b === "too big") return fail("That's too much to send.", 413);

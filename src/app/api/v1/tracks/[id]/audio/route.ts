@@ -1,5 +1,5 @@
 import { fileAccess } from "@/lib/file-access";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { fail, unauthorized } from "@/lib/api-v1";
 import { storage } from "@/lib/storage";
 
@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 /** Plays a track in the app: a short-lived signed link to the original (no storage keys on the phone). */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/audio">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const f = await fileAccess(u, "play", Number((await ctx.params).id));

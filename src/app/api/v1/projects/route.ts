@@ -1,5 +1,5 @@
 import { atLeast } from "@/lib/account-members";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appProjects } from "@/lib/app-projects";
 import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { IntakeError } from "@/lib/intake";
@@ -21,10 +21,10 @@ const PROJECTS_DENIED = "Making projects is for the owner or an A&R / Admin.";
  * tracks are in no project and how much of the plan's Projects allowance is used. The same rows as the website.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_projects", String(u.id), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_projects", rateKey(u), READS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const list = await appProjects(u);
   // canCreate as the website decides it: the role, and the fixed cap on projects (not the plan's track allowance).
   return json({ ...list, canCreate: atLeast(u.role, "admin") && list.projects.length < MAX_FOLDERS, maxProjects: MAX_FOLDERS });
@@ -35,11 +35,11 @@ export async function GET(req: Request) {
  * read; blank or missing gets the next "FloorTest Project NN" (owner, 6 Dec).
  */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "admin");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!atLeast(u.role, "admin")) return fail(PROJECTS_DENIED, 403);
-  if (!(await allow("app_project_create", String(u.actor_id), CREATES_PER_HOUR, HOUR))) {
+  if (!(await allow("app_project_create", rateKey(u), CREATES_PER_HOUR, HOUR))) {
     const r = fail("Too many requests. Try again shortly.", 429, { retryAfter: 3600 });
     r.headers.set("Retry-After", "3600");
     return r;

@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, unauthorized } from "@/lib/api-v1";
 import { libraryFileAccess } from "@/lib/file-access";
@@ -15,10 +15,10 @@ const PLAYS_PER_HOUR = 600;
  * phone), checked as the person, with the same fingerprint hold as the website. Not theirs or missing: "Not found".
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/projects/tracks/[trackId]/audio">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_project_audio", String(u.id), PLAYS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
+  if (!(await allow("app_project_audio", rateKey(u), PLAYS_PER_HOUR, 3_600_000))) return fail("Too many requests. Try again shortly.", 429);
   const f = await libraryFileAccess(u, appTrackId((await ctx.params).trackId));
   if (!f) return fail("Not found", 404);
   const store = await storage();
