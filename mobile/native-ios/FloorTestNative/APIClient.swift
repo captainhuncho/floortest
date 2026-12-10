@@ -370,6 +370,9 @@ actor APIClient {
         case forgot = "/forgot"
         case terms = "/terms"
         case privacy = "/privacy"
+        /// Settings → Help (owner, 10 Dec).
+        case contact = "/contact"
+        case trust = "/trust"
         /// The home page's waitlist form.
         case waitlist = "/"
 
@@ -637,6 +640,33 @@ actor APIClient {
 
     func settingsEmail(id: Int, token: String) async throws -> SettingsEmailDetail {
         try await send("/api/v1/settings/emails/\(id)", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    // MARK: Profile picture (settings-spec.md, PR 10)
+
+    /// Uploads the profile picture (POST /api/v1/settings/link-image, multipart `file`). The server checks the bytes,
+    /// size and type and re-encodes it; it answers the new picture's path on our own host.
+    func uploadProfilePicture(jpeg: Data, token: String) async throws -> String? {
+        struct Done: Decodable { let imageUrl: String? }
+        let form = ProfilePicture.multipart(jpeg: jpeg)
+        let done: Done = try await send("/api/v1/settings/link-image", method: "POST", body: Optional<String>.none,
+                                        token: token, timeout: 60, upload: (form.body, form.contentType))
+        return done.imageUrl
+    }
+
+    func removeProfilePicture(token: String) async throws {
+        struct Done: Decodable { let imageUrl: String? }
+        let _: Done = try await send("/api/v1/settings/link-image", method: "DELETE", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// A picture path from the server as a full address, only ever on our own host over https: a path that doesn't start
+    /// with a single "/" (another host, "//", a scheme) gives nil, so nothing loads from elsewhere.
+    nonisolated func profilePictureURL(_ path: String?) -> URL? {
+        guard let path, path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\") else { return nil }
+        guard var c = URLComponents(string: path), c.scheme == nil, c.host == nil else { return nil }
+        c.scheme = "https"
+        c.host = baseURL.host ?? "floortest.app"
+        return c.url
     }
 
     private func send<Response: Decodable, Body: Encodable>(
@@ -2085,6 +2115,37 @@ struct SettingsEmailDetail: Decodable, Equatable, Sendable {
     let status: String
     let sentAt: Double
 }
+
+/// Profile picture (settings-spec.md, PR 10): the photo on the person's link. The app sends a square JPEG, at most
+/// 1600 px a side and under the server's 8 MB limit (src/lib/link-image.ts); the server checks it again.
+enum ProfilePicture {
+    static let maxSide = 1600
+    static let quality = 0.85
+    static let maxBytes = 8 * 1024 * 1024
+    static let tooBig = "Images must be under 8 MB."
+    static let unreadable = "We couldn't read that image. Try another JPG, PNG or WebP."
+
+    /// A multipart/form-data body with one `file` part, named profile.jpg.
+    static func multipart(jpeg: Data, boundary: String = "FloorTest-\(UUID().uuidString)") -> (body: Data, contentType: String) {
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"profile.jpg\"\r\n".utf8))
+        body.append(Data("Content-Type: image/jpeg\r\n\r\n".utf8))
+        body.append(jpeg)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return (body, "multipart/form-data; boundary=\(boundary)")
+    }
+
+    /// The centred square to crop from a picture of this size, in its own pixels.
+    static func squareCrop(width: Double, height: Double) -> (x: Double, y: Double, side: Double) {
+        let side = min(width, height)
+        return ((width - side) / 2, (height - side) / 2, side)
+    }
+
+    /// The side to draw the square at: never larger than it is, never above 1600.
+    static func outputSide(for side: Double) -> Double { min(side, Double(maxSide)) }
+}
+
 
 /// Delete account (settings-spec.md, PR 9). The person types the phrase exactly (capitals matter, spaces around it
 /// don't), as the server checks (src/lib/delete-phrase.ts). Restoring is only by signing in on the website within

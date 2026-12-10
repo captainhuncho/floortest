@@ -5,6 +5,14 @@ import { allow } from "./ratelimit";
 import { checkSecondFactor } from "./security";
 import { revokeAllSessions } from "./sessions";
 
+/** A wrong password when two-step sign-in is off. */
+export const PASSWORD_WRONG = "That password isn't right.";
+/**
+ * A wrong password or a wrong two-step code when two-step sign-in is on: one answer for both, so a wrong code never
+ * tells anyone the password was right.
+ */
+export const PASSWORD_OR_CODE_WRONG = "That password or code isn't right.";
+
 /**
  * The check before a sensitive change (email, password): the current password, and the
  * two-step code (or a recovery code) when two-step sign-in is on. Shared rate limit, so a stolen session can't
@@ -13,8 +21,9 @@ import { revokeAllSessions } from "./sessions";
 export async function stepUp(userId: number, password: string, code: string): Promise<string | null> {
   if (!(await allow("step_up", String(userId), 10, 3_600_000))) return "Too many tries. Wait an hour and try again.";
   const row = await q.get<{ password_hash: string; totp_enabled_at: number | null }>("SELECT password_hash, totp_enabled_at FROM users WHERE id = ?", userId);
-  if (!row || !(await verifyPassword(password, row.password_hash))) return "That password isn't right.";
-  if (row.totp_enabled_at && !(await checkSecondFactor(userId, code.trim()))) return "That two-step code didn't work.";
+  const failed = row?.totp_enabled_at ? PASSWORD_OR_CODE_WRONG : PASSWORD_WRONG;
+  if (!row || !(await verifyPassword(password, row.password_hash))) return failed;
+  if (row.totp_enabled_at && !(await checkSecondFactor(userId, code.trim()))) return failed;
   return null;
 }
 
