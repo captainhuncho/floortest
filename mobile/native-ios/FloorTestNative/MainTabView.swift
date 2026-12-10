@@ -353,6 +353,7 @@ private struct MenuSlide: UIViewRepresentable {
             let titles = (bar.items ?? []).compactMap(\.title)
             let names = Set(titles)
             var found: [(title: String, midX: Double)] = []
+            guard let screen = bar.window?.screen else { return [] }
             func walk(_ view: UIView) {
                 if let label = view.accessibilityLabel, names.contains(label) {
                     found.append((label, view.convert(view.bounds, to: bar).midX))
@@ -360,7 +361,7 @@ private struct MenuSlide: UIViewRepresentable {
                 }
                 for element in view.accessibilityElements ?? [] {
                     guard let object = element as? NSObject, let label = object.accessibilityLabel, names.contains(label) else { continue }
-                    found.append((label, UIAccessibility.convertFromScreenCoordinates(object.accessibilityFrame, in: bar).midX))
+                    found.append((label, bar.convert(object.accessibilityFrame, from: screen.coordinateSpace).midX))
                 }
                 view.subviews.forEach(walk)
             }
