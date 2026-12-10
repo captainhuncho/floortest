@@ -1,4 +1,5 @@
 import { mock, test } from "node:test";
+import crypto from "node:crypto";
 import assert from "node:assert/strict";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
@@ -58,26 +59,52 @@ const call = async (handler: (r: Request, ctx: never) => Promise<Response>, rout
 const overview = async (token: string | null) => call((await import("../src/app/api/v1/settings/security/route")).GET, "/api/v1/settings/security", token);
 const change = async (token: string | null, data: Record<string, unknown>) =>
   call((await import("../src/app/api/v1/settings/security/password/route")).POST, "/api/v1/settings/security/password", token, data);
-const setByEmail = async (token: string | null, data: Record<string, unknown> = {}) =>
-  call((await import("../src/app/api/v1/settings/security/password/email/route")).POST, "/api/v1/settings/security/password/email", token, data);
+const sendCode = async (token: string | null, data: Record<string, unknown> = {}) =>
+  call((await import("../src/app/api/v1/settings/security/password/code/route")).POST, "/api/v1/settings/security/password/code", token, data);
+const setWithCode = async (token: string | null, data: Record<string, unknown>) =>
+  call((await import("../src/app/api/v1/settings/security/password/set/route")).POST, "/api/v1/settings/security/password/set", token, data);
+
+/** The code is only ever emailed; tests swap the stored one for a known code (the email is sent after the answer). */
+async function knownCode(userId: number, requester: string, code = "123456") {
+  const { q } = await import("../src/lib/db");
+  const { env } = await import("../src/lib/env");
+  const r = crypto.createHash("sha256").update(requester).digest("hex");
+  const hash = crypto.createHmac("sha256", env.secret).update(`${userId}:${code}`).digest("hex");
+  let set = 0;
+  for (let i = 0; i < 50 && !set; i++) {
+    set = (await q.run("UPDATE sign_in_codes SET code_hash = ? WHERE user_id = ? AND requester = ?", hash, userId, r)).changes;
+    if (!set) await new Promise((res) => setTimeout(res, 20));
+  }
+  assert.ok(set, "a code was stored");
+  return code;
+}
+/** Where this phone's set-password code lives: the account and the sign-in's first time, which a refresh keeps. */
+async function phoneKey(userId: number) {
+  const { q } = await import("../src/lib/db");
+  const row = await q.get<{ created_at: number }>("SELECT created_at FROM sessions WHERE user_id = ? AND kind = 'app' AND label = ? ORDER BY last_seen_at DESC LIMIT 1", userId, "Tess's iPhone");
+  return `set-password:${userId}:${Number(row!.created_at)}`;
+}
+const waitMail = async (mail: () => Promise<unknown[]>, n: number) => {
+  for (let i = 0; i < 50 && (await mail()).length < n; i++) await new Promise((r) => setTimeout(r, 20));
+};
 const good = { current: PASSWORD, password: NEXT, confirm: NEXT };
 
 test("signed out, an expired access token, a revoked session and Terms not ticked: refused, nothing changes or is sent", async () => {
   const { q } = await import("../src/lib/db");
   const a = await person();
   const before = await a.hash();
-  for (const r of [(t: string | null) => change(t, good), (t: string | null) => setByEmail(t)]) assert.equal((await r(null)).status, 401);
+  for (const r of [(t: string | null) => change(t, good), (t: string | null) => sendCode(t), (t: string | null) => setWithCode(t, { code: "123456", password: NEXT, confirm: NEXT })]) assert.equal((await r(null)).status, 401);
   mock.timers.enable({ apis: ["Date"], now: Date.now() + 16 * 60_000 });
   try {
     assert.equal((await change(a.phone.accessToken, good)).status, 401);
-    assert.equal((await setByEmail(a.phone.accessToken)).status, 401);
+    assert.equal((await sendCode(a.phone.accessToken)).status, 401);
   } finally {
     mock.timers.reset();
   }
   const b = await person();
   await q.run("DELETE FROM sessions WHERE user_id = ? AND kind = 'app'", b.id);
   assert.equal((await change(b.phone.accessToken, good)).status, 401);
-  assert.equal((await setByEmail(b.phone.accessToken)).status, 401);
+  assert.equal((await sendCode(b.phone.accessToken)).status, 401);
   const c = await person({ terms: false });
   assert.equal((await change(c.phone.accessToken, good)).status, 403);
   assert.equal(await a.hash(), before);
@@ -150,36 +177,109 @@ test("change password: a new password longer than sign-in reads is refused, not 
   assert.equal(await a.hash(), before);
 });
 
-test("set a password by email: only to the account's own confirmed address, limited, and never a false 'sent'", async () => {
+test("set a password: the code goes only to the account's own confirmed address, limited, never a false 'sent'", async () => {
   const { q, now } = await import("../src/lib/db");
   const a = await person();
   // A stranger asking the public form for this address three times doesn't stop the account holder's own request.
   for (let i = 0; i < 3; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('reset_email', ?, ?)", a.email, now());
-  const first = await setByEmail(a.phone.accessToken, { email: "someone-else@example.test" });
+  const first = await sendCode(a.phone.accessToken, { email: "someone-else@example.test" });
   assert.equal(first.status, 200);
   assert.deepEqual(first.json, { ok: true });
+  await waitMail(a.mail, 1);
   const sent = await a.mail();
-  assert.deepEqual(sent.map((m) => m.subject), ["Reset your FloorTest password"]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].subject, /is your FloorTest code to set a password$/);
   assert.equal(sent[0].to, a.email, "sent to the account's own address only");
-  // The link itself isn't kept in the outbox, and the reset row holds only its hash, valid for an hour.
-  assert.ok(!/\/reset\/[A-Za-z0-9_-]{20,}/.test(sent[0].body), "the outbox keeps no usable link");
-  const rows = await q.all<{ expires_at: number }>("SELECT expires_at FROM password_resets WHERE user_id = ?", a.id);
-  assert.equal(rows.length, 1);
-  assert.ok(Number(rows[0].expires_at) > Date.now() + 55 * 60_000 && Number(rows[0].expires_at) <= Date.now() + 3_600_000);
-  for (let i = 0; i < 2; i++) assert.deepEqual((await setByEmail(a.phone.accessToken)).json, { ok: true });
-  const held = await setByEmail(a.phone.accessToken);
+  assert.ok(!/\b\d{6}\b/.test(sent[0].subject + sent[0].body), "the stored copy keeps no usable code");
+  // A live code isn't replaced and its tries aren't reset.
+  assert.deepEqual((await sendCode(a.phone.accessToken)).json, { ok: true });
+  assert.deepEqual((await sendCode(a.phone.accessToken)).json, { ok: true });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await a.mail()).length, 1);
+  const held = await sendCode(a.phone.accessToken);
   assert.equal(held.status, 429, "told to wait, not told it was sent");
   assert.equal(held.headers.get("retry-after"), "3600");
-  assert.equal((await a.mail()).length, 3, "three an hour per account");
   // The address's own ceiling, shared with the website's form, holds too.
   const b = await person();
   for (let i = 0; i < 10; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('reset_email', ?, ?)", b.email, now());
-  assert.equal((await setByEmail(b.phone.accessToken)).status, 429);
-  assert.deepEqual(await b.mail(), []);
-  // Not confirmed yet: nothing sent.
+  assert.equal((await sendCode(b.phone.accessToken)).status, 429);
+  // Not confirmed yet: the same answer, nothing sent, and the limit still counts.
   const u = await person({ verified: false });
   assert.equal((await overview(u.phone.accessToken)).json.emailVerified, false, "so the app can say to confirm the email first");
   assert.equal((await overview(a.phone.accessToken)).json.emailVerified, true);
-  assert.deepEqual((await setByEmail(u.phone.accessToken)).json, { ok: true });
+  for (let i = 0; i < 3; i++) assert.deepEqual((await sendCode(u.phone.accessToken)).json, { ok: true });
+  assert.equal((await sendCode(u.phone.accessToken)).status, 429);
+  await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(await u.mail(), []);
+  assert.equal(await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ?", u.id), undefined);
+});
+
+test("set a password: the right code on this phone sets it once, signs out everywhere else and survives a token refresh", async () => {
+  const { issueAppSession, refreshAppSession } = await import("../src/lib/app-auth");
+  const { verifyPassword } = await import("../src/lib/auth");
+  const { q } = await import("../src/lib/db");
+  const a = await person();
+  const tablet = await issueAppSession(a.id, "Tess's iPad");
+  const b = await person();
+  const bHash = await b.hash();
+  await sendCode(a.phone.accessToken);
+  const code = await knownCode(a.id, await phoneKey(a.id));
+  // The phone refreshes its tokens while the person reads the email: the code still works.
+  const refreshed = await refreshAppSession(a.phone.refreshToken);
+  assert.ok(refreshed && "accessToken" in refreshed);
+  // Another device on the same account can't use it.
+  assert.equal((await setWithCode(tablet.accessToken, { code, password: NEXT, confirm: NEXT })).status, 403);
+  // A weak password is refused before the code is tried, so the code is kept.
+  assert.equal((await setWithCode(refreshed.accessToken, { code, password: "short", confirm: "short" })).status, 400);
+  const ok = await setWithCode(refreshed.accessToken, { code, password: NEXT, confirm: NEXT });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(Object.keys(ok.json).sort(), ["accessToken", "expiresIn", "ok", "refreshToken"]);
+  assert.equal(ok.headers.get("cache-control")?.includes("no-store"), true);
+  assert.equal(await verifyPassword(NEXT, await a.hash()), true);
+  assert.equal(await a.live(a.web), false, "the browser was signed out");
+  assert.equal((await overview(tablet.accessToken)).status, 401, "the other phone was signed out");
+  assert.equal((await overview(refreshed.accessToken)).status, 401, "this phone's old access token stopped");
+  assert.equal((await overview(ok.json.accessToken)).status, 200, "the new tokens work");
+  assert.equal(await q.get("SELECT 1 FROM password_resets WHERE user_id = ? AND used_at IS NULL", a.id), undefined, "reset links end too");
+  assert.ok((await a.log()).includes("password_reset"));
+  await waitMail(a.mail, 2);
+  assert.ok((await a.mail()).some((m) => m.subject === "Your FloorTest password was changed"));
+  // Once only.
+  assert.equal((await setWithCode(ok.json.accessToken, { code, password: "another-river-stone-63", confirm: "another-river-stone-63" })).status, 403);
+  assert.equal(await b.hash(), bHash, "someone else's account is untouched");
+});
+
+test("set a password: wrong, expired and sign-in codes are refused with one answer; guesses are capped", async () => {
+  const { storeSignInCode, spendSignInCode } = await import("../src/lib/sign-in-code");
+  const a = await person();
+  const before = await a.hash();
+  await sendCode(a.phone.accessToken);
+  const code = await knownCode(a.id, await phoneKey(a.id));
+  const wrong = await setWithCode(a.phone.accessToken, { code: "000000", password: NEXT, confirm: NEXT });
+  assert.equal(wrong.status, 403);
+  assert.equal(wrong.json.error, "That code didn't work or has expired. Check the latest email, or ask for a new code.");
+  // Expired after 10 minutes.
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
+  try {
+    const fresh = await (await import("../src/lib/app-auth")).issueAppSession(a.id, "Tess's iPhone");
+    assert.equal((await setWithCode(fresh.accessToken, { code, password: NEXT, confirm: NEXT })).status, 403);
+  } finally {
+    mock.timers.reset();
+  }
+  assert.equal(await a.hash(), before);
+  // The two code stores never mix: a sign-in code is refused here, and a set-password code is refused for sign-in.
+  const b = await person();
+  const signIn = await storeSignInCode(b.id, "app-login:" + "d".repeat(32));
+  assert.ok(signIn);
+  assert.equal((await setWithCode(b.phone.accessToken, { code: signIn, password: NEXT, confirm: NEXT })).status, 403);
+  await sendCode(b.phone.accessToken);
+  const setCode = await knownCode(b.id, await phoneKey(b.id), "654321");
+  assert.equal(await spendSignInCode(b.id, "app-login:" + "d".repeat(32), setCode), false);
+  assert.equal(await spendSignInCode(b.id, "set-password", setCode), false, "matched exactly, never by prefix");
+  // Ten wrong guesses an hour, across codes, then it waits.
+  const c = await person();
+  for (let i = 0; i < 10; i++) await setWithCode(c.phone.accessToken, { code: String(100000 + i), password: NEXT, confirm: NEXT });
+  const capped = await setWithCode(c.phone.accessToken, { code: "123456", password: NEXT, confirm: NEXT });
+  assert.equal(capped.status, 429);
+  assert.equal(capped.headers.get("retry-after"), "3600");
 });
