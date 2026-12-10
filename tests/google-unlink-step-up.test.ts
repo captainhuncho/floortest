@@ -42,22 +42,28 @@ async function person(twoStep: string | null) {
 
 test("two-step on: the password alone doesn't remove Google; a wrong code doesn't either; the right pair does", async () => {
   const { newTotpSecret, totpCode, currentStep } = await import("../src/lib/totp");
+  const { PASSWORD_OR_CODE_WRONG } = await import("../src/lib/step-up");
   const secret = newTotpSecret();
   const a = await person(secret);
   const alone = await a.remove({ password: PASSWORD });
-  assert.ok(alone?.error, "refused without the code");
+  assert.equal(alone?.error, PASSWORD_OR_CODE_WRONG, "refused without the code");
   assert.ok(await a.linked());
   const wrong = await a.remove({ password: PASSWORD, code: "000000" });
-  assert.ok(wrong?.error, "refused with a wrong code");
+  assert.equal(wrong?.error, PASSWORD_OR_CODE_WRONG, "refused with a wrong code");
+  assert.ok(await a.linked());
+  // A wrong password with a right code gets the same answer, so it never says which one was wrong.
+  const badPassword = await a.remove({ password: "not-the-password", code: totpCode(secret, currentStep()) });
+  assert.equal(badPassword?.error, PASSWORD_OR_CODE_WRONG, "refused with a wrong password");
   assert.ok(await a.linked());
   assert.deepEqual(await a.remove({ password: PASSWORD, code: totpCode(secret, currentStep()) }), { ok: true });
   assert.equal(await a.linked(), false);
 });
 
 test("two-step off: a wrong password is refused, the right one removes Google", async () => {
+  const { PASSWORD_WRONG } = await import("../src/lib/step-up");
   const a = await person(null);
   const wrong = await a.remove({ password: "not-the-password" });
-  assert.ok(wrong?.error);
+  assert.equal(wrong?.error, PASSWORD_WRONG);
   assert.ok(await a.linked());
   assert.deepEqual(await a.remove({ password: PASSWORD }), { ok: true });
   assert.equal(await a.linked(), false);
