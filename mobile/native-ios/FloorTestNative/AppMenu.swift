@@ -11,6 +11,14 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
     /// The tabs shown: Send only while the website's `send_music` switch is on for you.
     static func shown(sendOn: Bool) -> [AppTab] { allCases.filter { $0 != .send || sendOn } }
 
+    /// The tab under a finger sliding along the menu (owner, 10 Dec): the button whose centre is nearest across.
+    /// A name that isn't a tab is skipped; no buttons, no tab.
+    static func nearest(to x: Double, buttons: [(title: String, midX: Double)]) -> AppTab? {
+        buttons
+            .compactMap { button in allCases.first { $0.title == button.title }.map { ($0, abs(button.midX - x)) } }
+            .min { $0.1 < $1.1 }?.0
+    }
+
     var title: String {
         switch self {
         case .floor: "Floor"
