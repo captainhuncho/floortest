@@ -199,6 +199,7 @@ test("set a password: the code goes only to the account's own confirmed address,
   const held = await sendCode(a.phone.accessToken);
   assert.equal(held.status, 429, "told to wait, not told it was sent");
   assert.equal(held.headers.get("retry-after"), "3600");
+  assert.equal(held.json.error, "Too many codes. Try again in an hour.");
   // The address's own ceiling, shared with the website's form, holds too.
   const b = await person();
   for (let i = 0; i < 10; i++) await q.run("INSERT INTO rate_events (bucket, key, created_at) VALUES ('reset_email', ?, ?)", b.email, now());

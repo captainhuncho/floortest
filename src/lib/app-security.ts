@@ -179,7 +179,7 @@ export async function changeAppPassword(u: Pick<User, "id" | "name" | "email" | 
 /** Set-password codes per account an hour, and wrong codes per account an hour (on top of each code's own tries). */
 const SET_CODES_PER_HOUR = 3;
 const SET_GUESSES_PER_HOUR = 10;
-const WAIT_EMAILS = "Too many emails to this address. Try again in an hour.";
+const WAIT_EMAILS = "Too many codes. Try again in an hour.";
 
 /**
  * Where a set-password code is kept: this sign-in on this phone. A token refresh keeps the account and the first sign-in
