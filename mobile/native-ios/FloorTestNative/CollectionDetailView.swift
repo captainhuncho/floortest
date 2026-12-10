@@ -133,6 +133,12 @@ struct CollectionDetailView: View {
         }
         Button { Task { await download(t) } } label: { Label(TrackMenu.download, systemImage: "arrow.down.to.line") }
             .disabled(saving != nil)
+        if let link = APIClient.shared.queueLink(trackID: t.id) {
+            Button {
+                UIPasteboard.general.url = link
+                toast = SettingsToast(text: TrackMenu.linkCopied)
+            } label: { Label(TrackMenu.copyLink, systemImage: "link") }
+        }
     }
 
     /// The original, fetched to the app's temporary space, then handed to Files. Marked Downloaded once Files saved it.
