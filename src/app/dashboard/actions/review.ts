@@ -12,6 +12,7 @@ import { asPerson, asSystem, isDecision, logEvent, q, type Decision } from "@/li
 import { audit, trackLabel } from "@/lib/audit";
 import { requestStems } from "@/lib/stems";
 import { parseCues } from "@/lib/cues";
+import { templatesOf } from "@/lib/reply-templates";
 import { done, ownCollection } from "./common";
 import { canMarkPlayedOut, closePlayedOutPrompt, markableOnPrepare, playedOutPicks, playedOutPrompt } from "@/lib/played-out-prompt";
 
@@ -143,16 +144,6 @@ export async function skipPlayedOutPrompt() {
   if (prompt) await closePlayedOutPrompt(u.id, prompt.key);
   done();
 }
-
-const templatesOf = async (userId: number) => {
-  const row = await q.get<{ t: string }>("SELECT reply_templates AS t FROM users WHERE id = ?", userId);
-  try {
-    const list = JSON.parse(row?.t || "[]");
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
-  } catch {
-    return [];
-  }
-};
 
 export async function getReplyTemplates(): Promise<string[]> {
   return templatesOf((await requireUser()).id);
