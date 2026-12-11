@@ -456,6 +456,21 @@ actor APIClient {
     /// A copy of one of the desk's own Projects tracks in the review queue or straight in Prepare
     /// (POST /api/v1/projects/tracks/<id>/review or /prepare). The track stays in its project; `already` says the copy
     /// was there before.
+    /// A private note on a received track for the desk (POST /api/v1/tracks/<id>/note), as the website's Save note.
+    func addNote(trackID: Int, body text: String, token: String) async throws {
+        struct Note: Encodable { let body: String }
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/note", method: "POST", body: Note(body: text), token: token)
+    }
+
+    /// Moves a received track to another of the desk's callouts (POST /api/v1/tracks/<id>/move). `false` when it
+    /// was already there.
+    func moveTrack(_ trackID: Int, toCallout collectionID: Int, token: String) async throws -> Bool {
+        struct Move: Encodable { let collectionId: Int }
+        struct Moved: Decodable { let moved: Bool }
+        let r: Moved = try await send("/api/v1/tracks/\(trackID)/move", method: "POST", body: Move(collectionId: collectionID), token: token)
+        return r.moved
+    }
+
     func addProjectTrack(_ trackID: Int, to target: ProjectTrackTarget, token: String) async throws -> ProjectTrackAdded {
         try await send("/api/v1/projects/tracks/\(trackID)/\(target.rawValue)", method: "POST", body: Optional<String>.none, token: token)
     }
@@ -1656,6 +1671,26 @@ enum TrackMenu {
     static let copyLink = "Copy link"
     static let linkCopied = "Link copied. It opens this track for people on this desk."
     static let failed = "Couldn't do that. Try again."
+    // Add a note: the website's note box words; the toast is the app's (owner approved with spec v2, 10 Dec).
+    static let addNote = "Add a note"
+    static let noteLabel = "Private note, never sent to the sender"
+    static let saveNote = "Save note"
+    static let savingNote = "Saving…"
+    static let noteSaved = "Note saved"
+    static let noteLimit = 4000
+    static let moveToCallout = "Move to callout"
+
+    static func moved(_ title: String, to callout: String) -> String { "Moved \(title) to \(callout)" }
+
+    /// The note as the server keeps it: trimmed, at most 4000 characters. Empty means there's nothing to save.
+    static func note(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(noteLimit))
+    }
+
+    /// The callouts a track can move to: every other callout on the desk, in the list's order.
+    static func moveTargets(_ all: [CollectionSummary], from current: Int) -> [CollectionSummary] {
+        all.filter { $0.id != current }
+    }
 
     static func more(_ title: String) -> String { "More for \(title)" }
 

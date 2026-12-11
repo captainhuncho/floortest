@@ -173,6 +173,48 @@ final class CollectionsCreateTests: XCTestCase {
         try? FileManager.default.removeItem(at: temp)
     }
 
+    // MARK: Track menus part 2: Add a note, Move to callout
+
+    func testAddNotePostsToTheTrack() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/tracks/42/note")
+            XCTAssertEqual(request.httpMethod, "POST")
+            return Self.reply(request, 200, #"{"ok":true}"#)
+        }
+        try await client.addNote(trackID: 42, body: "Play at 2am", token: "access")
+    }
+
+    func testMoveTrackPostsTheCalloutAndReadsMoved() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/tracks/42/move")
+            XCTAssertEqual(request.httpMethod, "POST")
+            return Self.reply(request, 200, #"{"ok":true,"moved":false}"#)
+        }
+        let moved = try await client.moveTrack(42, toCallout: 7, token: "access")
+        XCTAssertFalse(moved)
+    }
+
+    func testNoteIsTrimmedAndCut() {
+        XCTAssertEqual(TrackMenu.note("  hi  \n"), "hi")
+        XCTAssertEqual(TrackMenu.note("   "), "")
+        XCTAssertEqual(TrackMenu.note(String(repeating: "a", count: 5000)).count, 4000)
+    }
+
+    func testMenuPart2Words() {
+        XCTAssertEqual(TrackMenu.addNote, "Add a note")
+        XCTAssertEqual(TrackMenu.noteLabel, "Private note, never sent to the sender")
+        XCTAssertEqual(TrackMenu.saveNote, "Save note")
+        XCTAssertEqual(TrackMenu.noteSaved, "Note saved")
+        XCTAssertEqual(TrackMenu.moveToCallout, "Move to callout")
+        XCTAssertEqual(TrackMenu.moved("Dusk", to: "Summer"), "Moved Dusk to Summer")
+    }
+
+    func testMoveTargetsLeaveOutTheCurrentCallout() {
+        let a = CollectionSummary(id: 1, name: "A", active: true, closed: false, closesAt: nil, tracks: 1, waiting: 0, kept: 0)
+        let b = CollectionSummary(id: 2, name: "B", active: false, closed: true, closesAt: nil, tracks: 1, waiting: 0, kept: 0)
+        XCTAssertEqual(TrackMenu.moveTargets([a, b], from: 1).map(\.id), [2])
+    }
+
     // MARK: Copy link (track menus spec v2)
 
     func testQueueLinkIsTheWebsiteQueueAddressWithNoToken() {
@@ -187,3 +229,4 @@ final class CollectionsCreateTests: XCTestCase {
         XCTAssertNil(APIClient(baseURL: URL(string: "https://floortest.app")!).queueLink(trackID: 0))
     }
 }
+
