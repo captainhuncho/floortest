@@ -64,6 +64,20 @@ final class DeskTests: XCTestCase {
         } catch { XCTFail("unexpected \(error)") }
     }
 
+    func testShareCardCarriesTheOpenTeamDeskAndReportsALostDesk() async {
+        DeskChoice.shared.set(7)
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/share-card")
+            XCTAssertEqual(request.value(forHTTPHeaderField: DeskChoice.header), "7")
+            return Self.reply(request, 409, #"{"error":"Gone","deskGone":true}"#)
+        }
+        do {
+            _ = try await client.shareCard(.link, format: .story, theme: .night, token: "access")
+            XCTFail("expected deskGone")
+        } catch FloorTestError.deskGone {
+        } catch { XCTFail("unexpected \(error)") }
+    }
+
     func testPersonRoutesNeverCarryTheDesk() {
         DeskChoice.shared.set(7)
         XCTAssertNil(DeskChoice.shared.header(for: "/api/v1/auth/refresh"))

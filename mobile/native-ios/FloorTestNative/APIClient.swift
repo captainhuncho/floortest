@@ -598,6 +598,7 @@ actor APIClient {
         request.timeoutInterval = ShareCardRequest.timeout
         request.setValue("image/png, application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let desk = DeskChoice.shared.header(for: parts.path) { request.setValue(desk, forHTTPHeaderField: DeskChoice.header) }
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: request) }
         catch is CancellationError { throw CancellationError() }
@@ -606,8 +607,10 @@ actor APIClient {
         guard let http = response as? HTTPURLResponse else { throw ShareCardRequest.failure(status: 0, reason: nil) }
         if http.statusCode == 401 { throw FloorTestError.signedOut }
         guard http.statusCode == 200, http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("image/png") == true else {
-            struct Problem: Decodable { let reason: String? }
-            let reason = (try? JSONDecoder().decode(Problem.self, from: data))?.reason
+            struct Problem: Decodable { let reason: String?; let deskGone: Bool? }
+            let problem = try? JSONDecoder().decode(Problem.self, from: data)
+            if http.statusCode == 409, problem?.deskGone == true { throw FloorTestError.deskGone }
+            let reason = problem?.reason
             throw ShareCardRequest.failure(status: http.statusCode, reason: reason, link: target == .link)
         }
         return data
