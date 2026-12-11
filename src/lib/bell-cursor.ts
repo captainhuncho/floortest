@@ -8,7 +8,7 @@
  */
 export type BellCursor = { at: number; ns: string; id: number };
 
-const SOURCES = /^[aelmprs]$/;
+const SOURCES = /^[aelmnprs]$/;
 
 export const cursorText = (c: BellCursor) => `${c.at}.${c.ns}.${c.id}`;
 

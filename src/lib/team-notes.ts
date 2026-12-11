@@ -69,6 +69,11 @@ export async function noteCounts(desk: Desk, kind: NoteTarget["kind"], ids: numb
   return counts;
 }
 
+/** True when the desk has no teammates: its Notes are the person's own ("Only you see notes.", spec v3 §5). */
+export async function notesSolo(deskId: number) {
+  return !(await q.get<{ ok: number }>("SELECT 1 AS ok FROM account_members WHERE account_id = ? LIMIT 1", deskId));
+}
+
 /** Adds a note as the person; the database sets the author from the session. Text is trimmed to the target's limit. */
 export async function addNote(desk: Desk, t: NoteTarget, body: string) {
   const text = body.trim().slice(0, NOTE_MAX[t.kind]);

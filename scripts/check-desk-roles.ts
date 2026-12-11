@@ -39,6 +39,7 @@ const ROLES: Record<string, Record<string, Need>> = {
     requestPlan: "owner", withdrawPlanRequest: "owner", setRerouteClosed: "admin",
   },
   "team.ts": { commentOnTrack: "member", deleteComment: "member", shortlistTrack: "member" },
+  "notes.ts": { teamNotesFor: "member", addTeamNote: "member", deleteTeamNote: "member" }, // who may delete is checked in src/lib/team-notes.ts
 };
 const GUARD: Record<Need, string | null> = {
   owner: 'requireRole("owner")',

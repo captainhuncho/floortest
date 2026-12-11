@@ -2710,5 +2710,11 @@ grant delete on team_notes to ft_person;
 create policy person_team_notes on team_notes for all to ft_person using (ft_desk(account_id)) with check (ft_desk(account_id) and author_id = ft_person_id());
 alter table held_replies drop constraint if exists held_replies_status_check;
 alter table held_replies add constraint held_replies_status_check check (status in ('waiting', 'sent', 'rejected', 'withdrawn'));`,
+  },  {
+    // A notification choice for team notes (board #505, spec v2 §5a; push lines "Both ok", owner via the hub, 10 Dec):
+    // shown in the bell, or off. Widens the kind check only; nothing is dropped or rewritten.
+    id: "0171_notice_kind_team_notes",
+    sql: `alter table notification_prefs drop constraint if exists notification_prefs_kind_check;
+alter table notification_prefs add constraint notification_prefs_kind_check check (kind in ('submissions','deletions','plays','downloads','opens','requests','shared','announcements','collection_alerts','team_notes'));`,
   },
 ];
