@@ -1,10 +1,13 @@
 # Closes any pull request from `mobile-next` into `main` (owner, 29 Oct). Releases go through a desk release branch from
 # `main` (docs/working.md rule 2); a `mobile-next` → `main` PR would carry everything held on the preview, finished or
 # not. GitHub's "Compare & pull request" banner opened five of these on 28–29 Oct (#55, #59, #63, #65, #67).
-# Runs on `pull_request_target` so the token may close the PR; it never checks out or runs the PR's code.
+# Runs on `pull_request` (11 Dec, board #532). It ran on `pull_request_target` until then, but GitHub restricts that
+# trigger on public repositories by default, so every run since 2 Dec failed at startup and emailed the owner. A
+# mobile-next PR's head is in this repository, so its `pull_request` token still gets `pull-requests: write` and can
+# close it. Fork PRs never match the `if:`. It never checks out or runs the PR's code.
 name: No mobile-next into main
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened]
     branches: [main]
 permissions: {}
