@@ -1,6 +1,7 @@
 import { loadRows } from "@/app/dashboard/rows";
 import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
+import { waitingOn } from "@/lib/app-replies";
 import { calloutAbilities, calloutView, CALLOUT_WRITES_PER_MINUTE, CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
 import { saveCalloutSettings } from "@/lib/callout-save";
 import { asPerson, q } from "@/lib/db";
@@ -13,7 +14,9 @@ export const runtime = "nodejs";
 /**
  * One of your collections and its tracks, newest first. Audio plays from /api/v1/tracks/:id/audio. `team` says whether
  * the desk has a team (the website's Review Together gate); each track then carries `shortlistedBy` (a display name, or
- * "Former teammate", else null) and `comments` (the team comment count). On a desk without a team: false, null and 0.
+ * "Former teammate", else null), `comments` (the team comment count) and `replyWaiting` (a reply on it waits for
+ * approval: any for an approver, the person's own otherwise; `replied_at` marks one sent). On a desk without a team:
+ * false, null, 0 and false.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[id]">) {
   const u = await appDesk(req, "member");
@@ -27,6 +30,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[
   const team = (await teamSize(u.id)) > 0;
   // Ids come from the desk-scoped track query above, never from the request.
   const marks = team ? await asPerson(u.actor_id, () => teamMarks(rows.map((r) => r.id))) : undefined;
+  const waiting = team ? await waitingOn(u, rows.map((r) => r.id)) : new Set<number>();
   return json({
     collection: c,
     team,
@@ -35,6 +39,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[
       audio: `/api/v1/tracks/${r.id}/audio`,
       shortlistedBy: marks?.shortlistedBy.get(r.id) ?? null,
       comments: marks?.comments.get(r.id) ?? 0,
+      replyWaiting: waiting.has(r.id),
     })),
   });
 }
