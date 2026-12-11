@@ -344,6 +344,20 @@ actor APIClient {
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
 
+    /// A track's address in the website's Queue (track menus spec v2, "Copy link"). It carries no token: it opens only
+    /// for someone signed in on the desk that holds the track. Nil unless the server is https.
+    nonisolated func queueLink(trackID: Int) -> URL? {
+        guard baseURL.scheme == "https", let host = baseURL.host, trackID > 0 else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host
+        c.port = baseURL.port
+        c.path = "/dashboard/review"
+        c.queryItems = [URLQueryItem(name: "view", value: "queue"), URLQueryItem(name: "s", value: "all"),
+                        URLQueryItem(name: "t", value: String(trackID))]
+        return c.url
+    }
+
     /// An artwork image link: only a path on our own server over https, never another host. The path must start with
     /// a single "/" (no scheme, host, "//" or backslash); `size` is added (see `ArtSize.served`). Nil otherwise.
     nonisolated func artURL(_ path: String?, size: ArtSize = .thumb) -> URL? {
@@ -421,6 +435,25 @@ actor APIClient {
         let _: OK = try await send("/api/v1/tracks/\(trackID)/played-out", method: "POST", body: Note(note: note), token: token)
     }
 
+    /// "What did you play?" (GET /api/v1/played-out): kept tracks from the last 14 days still to mark, the titles held
+    /// back for evaluation only, and whether this week's Monday question is open. 403 when the desk can't mark.
+    func playedOutList(token: String) async throws -> PlayedOutList {
+        try await send("/api/v1/played-out", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Marks the ticked tracks played out at once, with one optional place (POST /api/v1/played-out).
+    func markPlayedOut(_ ids: [Int], note: String, token: String) async throws -> PlayedOutResult {
+        struct Batch: Encodable { let trackIds: [Int]; let note: String }
+        return try await send("/api/v1/played-out", method: "POST", body: Batch(trackIds: ids, note: note), token: token)
+    }
+
+    /// "None this weekend" (POST /api/v1/played-out/none): closes this week's Monday question.
+    func playedOutNone(token: String) async throws {
+        struct Empty: Encodable {}
+        struct Answer: Decodable { let promptOpen: Bool }
+        let _: Answer = try await send("/api/v1/played-out/none", method: "POST", body: Empty(), token: token)
+    }
+
     /// Reply to the sender of a track (POST /api/v1/tracks/<id>/reply), by email, with the website's limits.
     func reply(trackID: Int, body text: String, token: String) async throws -> ReplyOutcome {
         struct Reply: Encodable { let body: String }
@@ -435,6 +468,43 @@ actor APIClient {
     /// A copy of one of the desk's own Projects tracks in the review queue or straight in Prepare
     /// (POST /api/v1/projects/tracks/<id>/review or /prepare). The track stays in its project; `already` says the copy
     /// was there before.
+    /// A private note on a received track for the desk (POST /api/v1/tracks/<id>/note), as the website's Save note.
+    func addNote(trackID: Int, body text: String, token: String) async throws {
+        struct Note: Encodable { let body: String }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/note", method: "POST", body: Note(body: text), token: token)
+    }
+
+    /// Moves a received track to another of the desk's callouts (POST /api/v1/tracks/<id>/move). `false` when it
+    /// was already there.
+    func moveTrack(_ trackID: Int, toCallout collectionID: Int, token: String) async throws -> Bool {
+        struct Move: Encodable { let collectionId: Int }
+        struct Moved: Decodable { let moved: Bool }
+        let r: Moved = try await send("/api/v1/tracks/\(trackID)/move", method: "POST", body: Move(collectionId: collectionID), token: token)
+        return r.moved
+    }
+
+    /// Shortlists the track for the team, or takes it off (POST /api/v1/tracks/<id>/shortlist). Answers the new state.
+    func toggleShortlist(trackID: Int, token: String) async throws -> Bool {
+        struct State: Decodable { let shortlisted: Bool }
+        let r: State = try await send("/api/v1/tracks/\(trackID)/shortlist", method: "POST", body: Optional<String>.none, token: token)
+        return r.shortlisted
+    }
+
+    /// The team's comments on a track, oldest first (GET /api/v1/tracks/<id>/comments).
+    func teamComments(trackID: Int, token: String) async throws -> [TeamComment] {
+        struct List: Decodable { let comments: [TeamComment] }
+        let list: List = try await send("/api/v1/tracks/\(trackID)/comments", method: "GET", body: Optional<String>.none, token: token)
+        return list.comments
+    }
+
+    /// Adds a comment for the team (POST /api/v1/tracks/<id>/comments `{ body }`; the server keeps 1000 characters).
+    func addTeamComment(trackID: Int, body text: String, token: String) async throws {
+        struct Comment: Encodable { let body: String }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/comments", method: "POST", body: Comment(body: text), token: token)
+    }
+
     func addProjectTrack(_ trackID: Int, to target: ProjectTrackTarget, token: String) async throws -> ProjectTrackAdded {
         try await send("/api/v1/projects/tracks/\(trackID)/\(target.rawValue)", method: "POST", body: Optional<String>.none, token: token)
     }
@@ -1634,7 +1704,44 @@ enum TrackMenu {
     static let addToPrepare = "Add to Prepare"
     static let openInQueue = "Open in Queue"
     static let download = "Download"
+    static let copyLink = "Copy link"
+    static let linkCopied = "Link copied. It opens this track for people on this desk."
     static let failed = "Couldn't do that. Try again."
+    // Add a note: the website's note box words; the toast is the app's (owner approved with spec v2, 10 Dec).
+    static let addNote = "Add a note"
+    static let noteLabel = "Private note, never sent to the sender"
+    static let saveNote = "Save note"
+    static let savingNote = "Saving…"
+    static let noteSaved = "Note saved"
+    static let noteLimit = 4000
+    static let moveToCallout = "Move to callout"
+
+    static func moved(_ title: String, to callout: String) -> String { "Moved \(title) to \(callout)" }
+
+    // The team group (spec v2): only on a desk with a team.
+    static let teamNote = "Only you and the team see comments and the shortlist."
+    static let shortlist = "Shortlist"
+    static let commentForTeam = "Comment for the team"
+    static let comment = "Comment"
+    static let posting = "Posting…"
+    static let commentLimit = 1000
+
+    static func shortlisted(by name: String) -> String { "Shortlisted by \(name)" }
+
+    /// The comment as the server keeps it: trimmed, at most 1000 characters.
+    static func comment(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(commentLimit))
+    }
+
+    /// The note as the server keeps it: trimmed, at most 4000 characters. Empty means there's nothing to save.
+    static func note(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(noteLimit))
+    }
+
+    /// The callouts a track can move to: every other callout on the desk, in the list's order.
+    static func moveTargets(_ all: [CollectionSummary], from current: Int) -> [CollectionSummary] {
+        all.filter { $0.id != current }
+    }
 
     static func more(_ title: String) -> String { "More for \(title)" }
 
@@ -2551,5 +2658,131 @@ enum DeskWords {
     static func line(_ desk: Desk) -> String {
         "On \(desk.name)'s desk as \(desk.role == "admin" ? "an A&R / Admin" : "a member")"
     }
+}
+
+/// One team comment on a track. The words stay plain text.
+struct TeamComment: Decodable, Identifiable, Equatable, Sendable {
+    let id: Int
+    let body: String
+    let author: String
+}
+
+// MARK: Played out list (board #473, spec v2, owner approved words and screens 10 Dec)
+
+struct PlayedOutList: Decodable, Equatable, Sendable {
+    struct Sender: Decodable, Equatable, Sendable {
+        /// Groups tracks by sender within one answer (1, 2, 3...), never a stored id.
+        let key: Int
+        let name: String?
+    }
+
+    struct Track: Decodable, Equatable, Identifiable, Sendable {
+        let id: Int
+        let title: String
+        let artist: String
+        let bpm: Double?
+        /// Nil for a copy added from Projects: no outside sender, nobody to tell.
+        let sender: Sender?
+    }
+
+    /// The 14-day window, in ms.
+    let from: Double
+    let to: Double
+    let tracks: [Track]
+    let heldBack: [String]
+    let senders: Int
+    let promptOpen: Bool
+}
+
+struct PlayedOutResult: Decodable, Equatable, Sendable {
+    struct Failed: Decodable, Equatable, Sendable {
+        let id: Int
+        let reason: String
+    }
+
+    let done: [Int]
+    let failed: [Failed]
+}
+
+/// The screen's words (the website's own where it has them) and its counts.
+enum PlayedOut {
+    static let title = "What did you play?"
+    static let row = "Played out"
+    static let placeLabel = "Where (optional, the senders see it)"
+    static let placeHint = "Sample Club, Saturday"
+    static let placeLimit = 140
+    static let counterFrom = 120
+    static let tickWhatYouPlayed = "Tick what you played"
+    static let confirmTitle = "Mark as played out?"
+    static let confirmAction = "Mark played out"
+    static let sending = "Telling them…"
+    static let failed = "Couldn't tell the senders, so nothing changed. Try again."
+    static let empty = "Nothing to mark. Tracks you keep show here for 14 days, so you can tell their senders when you play them out."
+    static let loadFailed = "Can't load your kept tracks."
+    static let offline = "You're offline. Tell them when you're back."
+    static let tooMany = "Too many changes. Try again shortly."
+    static let noneThisWeekend = "None this weekend"
+    static let loading = "Loading your kept tracks"
+
+    static func rowSub(_ count: Int) -> String {
+        switch count {
+        case 0: "No kept tracks to mark"
+        case 1: "1 kept track still to mark"
+        default: "\(count) kept tracks still to mark"
+        }
+    }
+
+    static func window(from: Double, to: Double, calendar: Calendar = .current) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.setLocalizedDateFormatFromTemplate("d MMM")
+        let a = f.string(from: Date(timeIntervalSince1970: from / 1000))
+        let b = f.string(from: Date(timeIntervalSince1970: to / 1000))
+        return "Kept in the last 14 days · \(a) to \(b)"
+    }
+
+    /// "{artist} · {bpm} BPM", or the artist alone when there's no BPM.
+    static func line(_ t: PlayedOutList.Track) -> String {
+        guard let bpm = t.bpm, bpm > 0 else { return t.artist }
+        return "\(t.artist) · \(Int(bpm.rounded())) BPM"
+    }
+
+    static func heldBack(_ titles: [String]) -> String? {
+        switch titles.count {
+        case 0: return nil
+        case 1: return "Not listed: \(titles[0]). Its sender asked for evaluation only, so ask before playing it out."
+        default:
+            return "Not listed: \(titles.joined(separator: ", ")). Their senders asked for evaluation only, so ask before playing them out."
+        }
+    }
+
+    /// Senders who will actually get an email: two tracks from one sender count once; a track with no sender, none.
+    static func senders(_ tracks: [PlayedOutList.Track]) -> Int {
+        Set(tracks.compactMap { $0.sender?.key }).count
+    }
+
+    static func button(senders: Int) -> String {
+        senders == 1 ? "Tell 1 sender: Played out" : "Tell \(senders) senders: Played out"
+    }
+
+    static func confirmMessage(_ ticked: [PlayedOutList.Track]) -> String {
+        if ticked.count == 1 {
+            let name = ticked[0].sender?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return "We'll email \(name.isEmpty ? "the sender" : name) that you played their track. This can't be undone."
+        }
+        return "We'll email the senders of these \(ticked.count) tracks that you played them. This can't be undone."
+    }
+
+    static func done(senders: Int) -> String {
+        senders == 1 ? "1 sender will see Played out" : "\(senders) senders will see Played out"
+    }
+
+    static func partial(marked: Int, failed: Int) -> String {
+        "\(marked) marked. \(failed) couldn't be marked. Try those again."
+    }
+
+    /// The place, cut to the limit (the field also stops typing there).
+    static func place(_ text: String) -> String { String(text.prefix(placeLimit)) }
 }
 
