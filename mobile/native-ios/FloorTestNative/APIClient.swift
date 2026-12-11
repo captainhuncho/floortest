@@ -459,6 +459,7 @@ actor APIClient {
     /// A private note on a received track for the desk (POST /api/v1/tracks/<id>/note), as the website's Save note.
     func addNote(trackID: Int, body text: String, token: String) async throws {
         struct Note: Encodable { let body: String }
+        struct OK: Decodable { let ok: Bool }
         let _: OK = try await send("/api/v1/tracks/\(trackID)/note", method: "POST", body: Note(body: text), token: token)
     }
 
@@ -469,6 +470,27 @@ actor APIClient {
         struct Moved: Decodable { let moved: Bool }
         let r: Moved = try await send("/api/v1/tracks/\(trackID)/move", method: "POST", body: Move(collectionId: collectionID), token: token)
         return r.moved
+    }
+
+    /// Shortlists the track for the team, or takes it off (POST /api/v1/tracks/<id>/shortlist). Answers the new state.
+    func toggleShortlist(trackID: Int, token: String) async throws -> Bool {
+        struct State: Decodable { let shortlisted: Bool }
+        let r: State = try await send("/api/v1/tracks/\(trackID)/shortlist", method: "POST", body: Optional<String>.none, token: token)
+        return r.shortlisted
+    }
+
+    /// The team's comments on a track, oldest first (GET /api/v1/tracks/<id>/comments).
+    func teamComments(trackID: Int, token: String) async throws -> [TeamComment] {
+        struct List: Decodable { let comments: [TeamComment] }
+        let list: List = try await send("/api/v1/tracks/\(trackID)/comments", method: "GET", body: Optional<String>.none, token: token)
+        return list.comments
+    }
+
+    /// Adds a comment for the team (POST /api/v1/tracks/<id>/comments `{ body }`; the server keeps 1000 characters).
+    func addTeamComment(trackID: Int, body text: String, token: String) async throws {
+        struct Comment: Encodable { let body: String }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/comments", method: "POST", body: Comment(body: text), token: token)
     }
 
     func addProjectTrack(_ trackID: Int, to target: ProjectTrackTarget, token: String) async throws -> ProjectTrackAdded {
@@ -1682,6 +1704,21 @@ enum TrackMenu {
 
     static func moved(_ title: String, to callout: String) -> String { "Moved \(title) to \(callout)" }
 
+    // The team group (spec v2): only on a desk with a team.
+    static let teamNote = "Only you and the team see comments and the shortlist."
+    static let shortlist = "Shortlist"
+    static let commentForTeam = "Comment for the team"
+    static let comment = "Comment"
+    static let posting = "Posting…"
+    static let commentLimit = 1000
+
+    static func shortlisted(by name: String) -> String { "Shortlisted by \(name)" }
+
+    /// The comment as the server keeps it: trimmed, at most 1000 characters.
+    static func comment(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(commentLimit))
+    }
+
     /// The note as the server keeps it: trimmed, at most 4000 characters. Empty means there's nothing to save.
     static func note(_ text: String) -> String {
         String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(noteLimit))
@@ -2530,6 +2567,13 @@ enum SecurityScreen {
         let minutes = max(1, Int((Double(retryAfter ?? 3600) / 60).rounded(.up)))
         return "Too many tries. Wait \(minutes) minute\(minutes == 1 ? "" : "s") and try again."
     }
+}
+
+/// One team comment on a track. The words stay plain text.
+struct TeamComment: Decodable, Identifiable, Equatable, Sendable {
+    let id: Int
+    let body: String
+    let author: String
 }
 
 // MARK: Played out list (board #473, spec v2, owner approved words and screens 10 Dec)

@@ -228,5 +228,50 @@ final class CollectionsCreateTests: XCTestCase {
         XCTAssertNil(APIClient(baseURL: URL(string: "http://floortest.app")!).queueLink(trackID: 42))
         XCTAssertNil(APIClient(baseURL: URL(string: "https://floortest.app")!).queueLink(trackID: 0))
     }
+
+    // MARK: Team group: Shortlist, Comment for the team (#1004)
+
+    func testShortlistTogglesAndReadsTheNewState() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/tracks/42/shortlist")
+            XCTAssertEqual(request.httpMethod, "POST")
+            return Self.reply(request, 200, #"{"shortlisted":true}"#)
+        }
+        let on = try await client.toggleShortlist(trackID: 42, token: "access")
+        XCTAssertTrue(on)
+    }
+
+    func testTeamCommentsReadAndPost() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/tracks/42/comments")
+            if request.httpMethod == "GET" {
+                return Self.reply(request, 200, #"{"comments":[{"id":1,"body":"<b>hi</b>","author":"Ama","createdAt":"2026-12-10","canDelete":true}]}"#)
+            }
+            XCTAssertEqual(Self.body(request)["body"] as? String, "Big tune")
+            return Self.reply(request, 200, #"{"ok":true}"#)
+        }
+        let list = try await client.teamComments(trackID: 42, token: "access")
+        XCTAssertEqual(list, [TeamComment(id: 1, body: "<b>hi</b>", author: "Ama")])
+        try await client.addTeamComment(trackID: 42, body: "Big tune", token: "access")
+    }
+
+    func testTeamFieldsDecodeAndAreOptional() throws {
+        let team = #"{"collection":{"id":1,"name":"A"},"team":true,"tracks":[{"id":1,"title":"a","artist":"b","sender":"c","genre":"d","duration":null,"bpm":null,"decision":null,"createdAt":0,"audio":"","shortlistedBy":"Kofi","comments":2}]}"#
+        let d = try JSONDecoder().decode(CollectionDetail.self, from: Data(team.utf8))
+        XCTAssertEqual(d.team, true)
+        XCTAssertEqual(d.tracks[0].shortlistedBy, "Kofi")
+        XCTAssertEqual(d.tracks[0].comments, 2)
+        let old = #"{"collection":{"id":1,"name":"A"},"tracks":[]}"#
+        XCTAssertNil(try JSONDecoder().decode(CollectionDetail.self, from: Data(old.utf8)).team)
+    }
+
+    func testTeamWords() {
+        XCTAssertEqual(TrackMenu.shortlist, "Shortlist")
+        XCTAssertEqual(TrackMenu.shortlisted(by: "Kofi"), "Shortlisted by Kofi")
+        XCTAssertEqual(TrackMenu.commentForTeam, "Comment for the team")
+        XCTAssertEqual(TrackMenu.posting, "Posting…")
+        XCTAssertEqual(TrackMenu.teamNote, "Only you and the team see comments and the shortlist.")
+        XCTAssertEqual(TrackMenu.comment(String(repeating: "a", count: 1200)).count, 1000)
+    }
 }
 
