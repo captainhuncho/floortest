@@ -6,10 +6,15 @@ import { saveCalloutSettings } from "@/lib/callout-save";
 import { asPerson, q } from "@/lib/db";
 import { collectionsFor } from "@/lib/desk";
 import { allow } from "@/lib/ratelimit";
+import { teamMarks, teamSize } from "@/lib/team";
 
 export const runtime = "nodejs";
 
-/** One of your collections and its tracks, newest first. Audio plays from /api/v1/tracks/:id/audio. */
+/**
+ * One of your collections and its tracks, newest first. Audio plays from /api/v1/tracks/:id/audio. `team` says whether
+ * the desk has a team (the website's Review Together gate); each track then carries `shortlistedBy` (a display name, or
+ * "Former teammate", else null) and `comments` (the team comment count). On a desk without a team: false, null and 0.
+ */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[id]">) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
@@ -19,7 +24,19 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[
   const c = await asPerson(u.actor_id, () => q.get<{ id: number; name: string }>("SELECT id, name FROM collections WHERE id = ? AND user_id = ?", id, u.id));
   if (!c) return fail("Not found", 404);
   const rows = await loadRows(u.id, { collectionId: c.id, actor: u.actor_id });
-  return json({ collection: c, tracks: rows.map((r) => ({ ...r, audio: `/api/v1/tracks/${r.id}/audio` })) });
+  const team = (await teamSize(u.id)) > 0;
+  // Ids come from the desk-scoped track query above, never from the request.
+  const marks = team ? await asPerson(u.actor_id, () => teamMarks(rows.map((r) => r.id))) : undefined;
+  return json({
+    collection: c,
+    team,
+    tracks: rows.map((r) => ({
+      ...r,
+      audio: `/api/v1/tracks/${r.id}/audio`,
+      shortlistedBy: marks?.shortlistedBy.get(r.id) ?? null,
+      comments: marks?.comments.get(r.id) ?? 0,
+    })),
+  });
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
