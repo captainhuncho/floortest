@@ -169,7 +169,9 @@ test("queue, collection and prepare answer with exactly these fields", async ({ 
   expect(typeof col.notes).toBe("number");
   expect(keys(col.collection)).toEqual(["id", "name"]);
   expect(col.tracks.length).toBeGreaterThan(0);
-  for (const t of col.tracks) expect(keys(t)).toEqual([...ROW, "comments", "shortlistedBy"].sort());
+  for (const t of col.tracks) expect(keys(t)).toEqual([...ROW, "comments", "replyWaiting", "shortlistedBy"].sort());
+  // #505: whether a reply on the track waits for approval; the seed holds none.
+  for (const t of col.tracks) expect(t.replyWaiting).toBe(false);
   // demo@ works alone: the solo answer carries no teammate's name and no counts.
   expect(col.team).toBe(false);
   for (const t of col.tracks) expect([t.shortlistedBy, t.comments]).toEqual([null, 0]);

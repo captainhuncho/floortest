@@ -40,6 +40,8 @@ struct MainTabView<Floor: View>: View {
                     .tag(item)
             }
         }
+        // A desk switch rebuilds every tab for the new desk, so nothing from the other desk stays on screen.
+        .id(session.deskEpoch)
         .modifier(MiniAccessory(shown: miniShown, player: player, open: openExpanded))
         // Over everything, tab bar included; the menu underneath is hidden from VoiceOver while it is open.
         .accessibilityHidden(expandedOpen)
@@ -80,6 +82,14 @@ struct MainTabView<Floor: View>: View {
         // The send switch lives on the website too, so it's read again each time the app comes back to the front.
         // A light tick each time the tab changes: a tap, or a finger sliding along the menu (owner, 10 Dec).
         .onChange(of: tab) { _ in UISelectionFeedbackGenerator().selectionChanged() }
+        // Switch desk (spec v3): playback stops (the track belongs to the other desk) and the Floor opens.
+        .onChange(of: session.deskEpoch) { _ in
+            player.stop()
+            expandedOpen = false
+            collectionsPath = NavigationPath()
+            tab = .floor
+            Task { await refreshSendOn(); await refreshNotices() }
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await refreshSendOn() }; Task { await warmArtwork() }; Task { await refreshNotices() } }
         }

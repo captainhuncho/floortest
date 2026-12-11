@@ -16,7 +16,7 @@ import { activeCollection, calloutBlock, capacity, isPaused, NOT_OPEN_YET, pause
 import { fmtDay } from "@/lib/format";
 import { genresFor, RETAIN_UNREVIEWED_DAYS } from "@/lib/plans";
 import { folderLimit, trackArtEnabled } from "@/lib/plan-store";
-import { switchOn } from "@/lib/switches";
+import { sharingTermsWording } from "@/lib/legal-sharing";
 import { botCheckKey } from "@/lib/turnstile";
 import { ReopenAlert } from "./ReopenAlert";
 import { Icon } from "@/components/Kit";
@@ -60,7 +60,7 @@ export default async function ReceiverPage({ params }: Props) {
     if (moved) permanentRedirect(`/${moved}`);
     notFound();
   }
-  const [collection, sharing, { full }, c, editor] = await Promise.all([activeCollection(receiver), switchOn("sharing"), capacity(receiver), siteCopy("link"), siteEditor()]);
+  const [collection, senderSharing, { full }, c, editor] = await Promise.all([activeCollection(receiver), sharingTermsWording(), capacity(receiver), siteCopy("link"), siteEditor()]);
   const { E, panel } = editable(c, !!editor);
   const { list: genres, custom: ownGenres } = genresFor(collection);
   const paused = isPaused(receiver);
@@ -85,7 +85,8 @@ export default async function ReceiverPage({ params }: Props) {
   // The closing date sits in the callout line under the name, so the brief doesn't repeat it.
   const briefRest = collection ? briefItems(collection, [], receiver.tz).filter((b) => b.key !== "genres" && b.key !== "deadline") : [];
   const firstName = receiver.first_name || receiver.name.split(" ")[0];
-  const shareNote = sharing && !!collection?.allow_sharing ? `${firstName} may share what you send privately with people they name.` : null;
+  // Senders see the private-sharing lines only while the Terms carry that wording (held off, owner 11 Dec 2026).
+  const shareNote = senderSharing && !!collection?.allow_sharing ? `${firstName} may share what you send privately with people they name.` : null;
   const brief = closedReason ? null : { heading: <E k="looking_for" />, genres: ownGenres ? genres : [], items: briefRest, shareNote };
   const bpmRange: [number, number] | null = collection?.bpm_min && collection.bpm_max ? [collection.bpm_min, collection.bpm_max] : null;
   const vars = { receiver: receiver.name, days: RETAIN_UNREVIEWED_DAYS };
@@ -141,7 +142,7 @@ export default async function ReceiverPage({ params }: Props) {
           <ReopenAlert handle={receiver.handle} receiverName={receiver.name} botCheckKey={botKey} />
         </section>
       ) : (
-        <SendModes folderBytes={folderBytes} brief={brief} retention={fill(c.bullet_retention, vars)} receiverFirstName={firstName} bpmRange={bpmRange} botCheckKey={botKey} handle={receiver.handle} receiverName={receiver.name} callout={open ? open.name : null} genres={genres} allowSharing={sharing && !!collection?.allow_sharing} trackArt={trackArt} termsHash={(await currentTermsOrNull())?.hash} receiverAsksPlay={receiverAsksPlayChoice(receiver.kind)} />
+        <SendModes folderBytes={folderBytes} brief={brief} retention={fill(c.bullet_retention, vars)} receiverFirstName={firstName} bpmRange={bpmRange} botCheckKey={botKey} handle={receiver.handle} receiverName={receiver.name} callout={open ? open.name : null} genres={genres} allowSharing={senderSharing && !!collection?.allow_sharing} trackArt={trackArt} termsHash={(await currentTermsOrNull())?.hash} receiverAsksPlay={receiverAsksPlayChoice(receiver.kind)} />
       )}
       {/* Once a file is picked the form says this in one line above Send, so the list steps aside. */}
       {!closedReason && (

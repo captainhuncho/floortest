@@ -383,7 +383,7 @@ struct PrepareView: View {
             for t in list {
                 let link = try await session.access { try await APIClient.shared.downloadLink(trackID: t.id, token: $0) }
                 guard let url = URL(string: link.url), url.scheme == "https" else { throw FloorTestError.unsupportedResponse }
-                let (tmp, response) = try await URLSession.shared.download(from: url)
+                let (tmp, response) = try await APIClient.fileSession.download(from: url)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     throw FloorTestError.unsupportedResponse
                 }
