@@ -168,6 +168,9 @@ test("queue, collection and prepare answer with exactly these fields", async ({ 
   expect(keys(col.collection)).toEqual(["id", "name"]);
   expect(col.tracks.length).toBeGreaterThan(0);
   for (const t of col.tracks) expect(keys(t)).toEqual([...ROW, "comments", "shortlistedBy"].sort());
+  // demo@ works alone: the solo answer carries no teammate's name and no counts.
+  expect(col.team).toBe(false);
+  for (const t of col.tracks) expect([t.shortlistedBy, t.comments]).toEqual([null, 0]);
 
   const prep = await (await request.get("/api/v1/prepare", { headers: auth })).json();
   expect(keys(prep)).toEqual(["arts", "canClear", "canMark", "tracks"]);
