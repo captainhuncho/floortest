@@ -15,7 +15,7 @@ import { forgetGateLock } from "./site-gate";
 export const SWITCHES = {
   sharing: {
     label: "Collection share links",
-    description: "Receivers share collections privately with people they name (verified by email), and the Terms, Privacy and Cookie pages show the private-sharing wording. Held until the lawyer approves that wording.",
+    description: "Receivers share collections privately with people they name (verified by email), and the Privacy and Cookie pages show the private-sharing wording. The Terms keep the earlier wording until the owner says (11 Dec), so nobody is asked to accept new Terms.",
     initial: false,
   },
   bot_check: {

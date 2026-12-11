@@ -18,7 +18,7 @@ import {
 } from "@/lib/account-members";
 import { q } from "@/lib/db";
 import { ownedSender, ownedTrack } from "@/lib/desk";
-import { APP_URL, sendMail } from "@/lib/mail";
+import { mailTeamInvite } from "@/lib/team-invite-mail";
 import { reply } from "@/lib/review";
 import { done } from "./common";
 
@@ -30,14 +30,7 @@ export async function inviteTeammate(_prev: TeamState, form: FormData): Promise<
   try {
     const role = form.get("role") === "admin" ? "admin" : "member";
     const { secret, email } = await inviteToTeam(u, String(form.get("email") || ""), role);
-    await sendMail({
-      userId: u.id,
-      audience: "receiver",
-      to: email,
-      secrets: [secret],
-      subject: u.actor_id === u.id ? `${u.name} invited you to their team on FloorTest` : `${u.actor_name} invited you to ${u.name}'s team on FloorTest`,
-      body: `Hi,\n\n${u.actor_id === u.id ? u.name : `${u.actor_name} (${u.name})`} invited you to join their team on FloorTest as ${role === "admin" ? "an A&R / Admin" : "a member"}, to review and reply to the music sent to ${APP_URL.replace(/^https?:\/\//, "")}/${u.handle}.\n\nThere's no code to type: open this link to accept (it works for 7 days):\n${APP_URL}/join/${secret}\n\nYou'll use your own FloorTest login with this email address (${email}). No account yet? Create one from that link, with a password or with Google.\n\n— FloorTest`,
-    });
+    await mailTeamInvite(u, secret, email, role);
     await audit(u.id, "team_invited", `${email} (${role})`);
     done();
     return { ok: `Invite sent to ${email}.` };
