@@ -40,7 +40,7 @@ Full reports, written afterwards, for 29 BACKEND merges from 6 to 10 Dec that ha
 
 ## Checks
 
-CI `checks` passed on every head. Every merge has a successful Vercel production deployment recorded on GitHub. Two merges carry a migration: #950 (`0166_tracks_project_track`) and #972 (`0169_notification_prefs`), both additive. Gaps, listed per PR below: no Safety clear line was found for #958, #968, #971, #974, #981 and #982; no full npm count on the final head was found for #922, #926, #943, #948, #951, #952, #958, #960 and #971 (CI ran the suite on each).
+CI `checks` passed on every head. Every merge has a successful Vercel production deployment recorded on GitHub. Two merges carry a migration: #950 (`0166_tracks_project_track`) and #972 (`0169_notification_prefs`), both additive. Every PR has a Safety clear on its final head. Gaps, listed per PR below: no full npm count on the final head was found for #922, #926, #943, #948, #951, #952, #958, #960 and #971 (CI ran the suite on each).
 
 ### Create callouts and save their settings from the app (#916)
 
@@ -272,7 +272,7 @@ CI `checks` passed on every head. Every merge has a successful Vercel production
 |---|---|
 | Merge | `9acb03bb`, first parent `9b763f5d`, 2026-12-08T17:04:47Z |
 | Lane | lane:auto |
-| Safety | not found in the session records |
+| Safety | CLEAR f7c5b6df on main a79a5794 (from Safety's messages, confirmed 11 Dec) |
 | CI `checks` | passed on `f7c5b6df` (run 48073958439) |
 | npm test | not found in the session records (CI ran the tests) |
 | e2e | not required: test files only |
@@ -299,7 +299,7 @@ CI `checks` passed on every head. Every merge has a successful Vercel production
 |---|---|
 | Merge | `84546a82`, first parent `74f04df7`, 2026-12-08T21:28:03Z |
 | Lane | lane:standard |
-| Safety | not found in the session records |
+| Safety | CLEAR (code) eba53e0b on main 74f04df7 (from Safety's messages, confirmed 11 Dec) |
 | CI `checks` | passed on `eba53e0b` (run 48160574663) |
 | npm test | 1505/1506 on an earlier head (one failure, the known held-uploads flake) |
 | e2e | 144 passed, 1 skipped, 0 failed on eba53e0b |
@@ -312,7 +312,7 @@ CI `checks` passed on every head. Every merge has a successful Vercel production
 |---|---|
 | Merge | `fa941070`, first parent `8e563ae2`, 2026-12-09T00:28:00Z |
 | Lane | lane:standard |
-| Safety | not found in the session records |
+| Safety | CLEAR cad7c044 on main 74f04df7 (from Safety's messages, confirmed 11 Dec) |
 | CI `checks` | passed on `cad7c044` (run 48165033752) |
 | npm test | not found in the session records (CI ran the tests) |
 | e2e | not required: one test file only |
@@ -366,7 +366,7 @@ CI `checks` passed on every head. Every merge has a successful Vercel production
 |---|---|
 | Merge | `391cb3e7`, first parent `16d2123c`, 2026-12-09T14:19:59Z |
 | Lane | lane:standard |
-| Safety | not found in the session records |
+| Safety | CLEAR 59192276 on main 16d2123c (from Safety's messages, confirmed 11 Dec) |
 | CI `checks` | passed on `59192276` (run 48276441731) |
 | npm test | 1543/1543 |
 | e2e | 144 passed, 1 skipped, 0 failed on 59192276 |
@@ -393,7 +393,7 @@ CI `checks` passed on every head. Every merge has a successful Vercel production
 |---|---|
 | Merge | `a4ce84c9`, first parent `015cd24b`, 2026-12-09T23:50:07Z |
 | Lane | lane:standard |
-| Safety | not found in the session records |
+| Safety | CLEAR 979d9410 on main 015cd24b (from Safety's messages, confirmed 11 Dec) |
 | CI `checks` | passed on `979d9410` (run 48433091117) |
 | npm test | 1543/1543 on 979d9410 |
 | e2e | not required: one test file only |
@@ -407,7 +407,7 @@ CI `checks` passed on every head. Every merge has a successful Vercel production
 |---|---|
 | Merge | `0616c951`, first parent `a4ce84c9`, 2026-12-10T00:11:03Z |
 | Lane | lane:standard |
-| Safety | not found in the session records |
+| Safety | CLEAR d54fa378 on main a4ce84c9 (from Safety's messages, confirmed 11 Dec) |
 | CI `checks` | passed on `d54fa378` (run 48435501811) |
 | npm test | 1545/1545 on d54fa378 (concurrency 4) |
 | e2e | not required: test and doc only |
