@@ -65,6 +65,9 @@ async function fakeScanner() {
         return send(202, { waking: true });
       }
       if (state.answer === "down") return send(503, { error: "Scanner starting" });
+      // A request the app already gave up on (its time ran out and it aborted) can still be read here late, under load,
+      // after a test changed the answer: the app never sees that answer, so it isn't a scan of the next run.
+      if (req.socket.destroyed) return;
       state.scanned.push(String((JSON.parse(body || "{}") as { key?: string }).key ?? ""));
       if (state.onScan) await state.onScan();
       // The container couldn't read or check this one file.
