@@ -40,7 +40,12 @@ struct FloorView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) { content }
+                VStack(alignment: .leading, spacing: 16) {
+                    // Switch desk (board #472): the lost-desk message, then the desk line while on a team desk.
+                    LostDeskNotice()
+                    DeskLine()
+                    content
+                }
                     .padding(16)
                     .frame(maxWidth: 560, alignment: .leading)
                     .frame(maxWidth: .infinity)
