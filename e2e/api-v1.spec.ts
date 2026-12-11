@@ -163,8 +163,10 @@ test("queue, collection and prepare answer with exactly these fields", async ({ 
   const cols = await (await request.get("/api/v1/collections", { headers: auth })).json();
   const col = await (await request.get(`/api/v1/collections/${cols.collections[0].id}`, { headers: auth })).json();
   // Team marks (board #1004): `team` on the collection, and on each track who shortlisted it and how many comments it has.
-  expect(keys(col)).toEqual(["collection", "team", "tracks"]);
+  // Team notes (board #505): `notes`, the callout's note count.
+  expect(keys(col)).toEqual(["collection", "notes", "team", "tracks"]);
   expect(typeof col.team).toBe("boolean");
+  expect(typeof col.notes).toBe("number");
   expect(keys(col.collection)).toEqual(["id", "name"]);
   expect(col.tracks.length).toBeGreaterThan(0);
   for (const t of col.tracks) expect(keys(t)).toEqual([...ROW, "comments", "shortlistedBy"].sort());
