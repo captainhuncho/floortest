@@ -350,7 +350,7 @@ test("every menu route asks for the current Terms first (403 termsNeeded)", asyn
     await move(fresh, t, { body: { collectionId: c } }),
   ]) {
     assert.equal(r.status, 403);
-    assert.deepEqual(await r.json(), { termsNeeded: true });
+    assert.deepEqual(await r.json(), { error: "Accept the Terms to continue.", termsNeeded: true });
   }
 });
 
