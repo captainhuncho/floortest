@@ -25,6 +25,8 @@ struct CollectionDetailView: View {
     @State private var toast: SettingsToast?
     @State private var saving: CollectionDetail.Track?
     @State private var saved: (track: CollectionDetail.Track, file: URL)?
+    @State private var noting: CollectionDetail.Track?
+    @State private var moving: CollectionDetail.Track?
 
     private var cover: String? { changedCover ?? summary.covers?.first }
 
@@ -121,23 +123,44 @@ struct CollectionDetailView: View {
                 }
             }
         }
+        .sheet(item: $noting) { t in
+            NoteSheet(track: t) { toast = SettingsToast(text: TrackMenu.noteSaved) }.environmentObject(session)
+        }
+        .sheet(item: $moving) { t in
+            MoveToCalloutSheet(track: t, from: summary.id) { callout in
+                tracks?.removeAll { $0.id == t.id }
+                toast = SettingsToast(text: TrackMenu.moved(t.title, to: callout.name))
+            }
+            .environmentObject(session)
+        }
         .settingsToast($toast)
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
 
-    /// The track's ··· menu (track-menus spec v1): only the items the app can do today.
+    /// The track's ··· menu (track-menus spec v2), in its groups: go to it, answer, use it, organise. Only the items
+    /// the app can do today; the server checks every one.
     @ViewBuilder private func menu(_ t: CollectionDetail.Track) -> some View {
         if TrackMenu.opensInQueue(decision: t.decision) {
-            Button { openInQueue(t.id) } label: { Label(TrackMenu.openInQueue, systemImage: "tray.full") }
+            Section {
+                Button { openInQueue(t.id) } label: { Label(TrackMenu.openInQueue, systemImage: "tray.full") }
+            }
         }
-        Button { Task { await download(t) } } label: { Label(TrackMenu.download, systemImage: "arrow.down.to.line") }
-            .disabled(saving != nil)
-        if let link = APIClient.shared.queueLink(trackID: t.id) {
-            Button {
-                UIPasteboard.general.url = link
-                toast = SettingsToast(text: TrackMenu.linkCopied)
-            } label: { Label(TrackMenu.copyLink, systemImage: "link") }
+        Section {
+            Button { noting = t } label: { Label(TrackMenu.addNote, systemImage: "note.text") }
+        }
+        Section {
+            Button { Task { await download(t) } } label: { Label(TrackMenu.download, systemImage: "arrow.down.to.line") }
+                .disabled(saving != nil)
+            if let link = APIClient.shared.queueLink(trackID: t.id) {
+                Button {
+                    UIPasteboard.general.url = link
+                    toast = SettingsToast(text: TrackMenu.linkCopied)
+                } label: { Label(TrackMenu.copyLink, systemImage: "link") }
+            }
+        }
+        Section {
+            Button { moving = t } label: { Label(TrackMenu.moveToCallout, systemImage: "folder") }
         }
     }
 
@@ -803,3 +826,155 @@ struct TrackMenuButton<Items: View>: View {
         .accessibilityLabel(TrackMenu.more(title))
     }
 }
+
+/// Add a note (track menus spec v2): a private note on the track for the desk, the website's note box. The text
+/// stays plain; it's never sent to the sender.
+struct NoteSheet: View {
+    let track: CollectionDetail.Track
+    let saved: () -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var working = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextEditor(text: Binding(get: { text }, set: { text = String($0.prefix(TrackMenu.noteLimit)) }))
+                        .font(.body)
+                        .foregroundStyle(Color.bone)
+                        .frame(minHeight: 120)
+                        .focused($focused)
+                        .disabled(working)
+                        .accessibilityLabel(TrackMenu.noteLabel)
+                } header: {
+                    Text(TrackMenu.noteLabel).textCase(nil)
+                } footer: {
+                    if let error { Text(error).foregroundStyle(Color.danger) }
+                }
+                .listRowBackground(Color.boothCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.boothBlack)
+            .navigationTitle(Text(verbatim: track.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(working ? TrackMenu.savingNote : TrackMenu.saveNote) { Task { await save() } }
+                        .disabled(working || TrackMenu.note(text).isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save() async {
+        let note = TrackMenu.note(text)
+        guard !note.isEmpty, !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await session.access { try await APIClient.shared.addNote(trackID: track.id, body: note, token: $0) }
+            saved()
+            dismiss()
+        } catch FloorTestError.message(let m) {
+            error = m
+        } catch {
+            self.error = TrackMenu.failed
+        }
+    }
+}
+
+/// Move to callout (track menus spec v2): the desk's other callouts; picking one moves the track there.
+struct MoveToCalloutSheet: View {
+    let track: CollectionDetail.Track
+    let from: Int
+    let moved: (CollectionSummary) -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var callouts: [CollectionSummary]?
+    @State private var failed = false
+    @State private var working: Int?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let callouts {
+                    Section {
+                        ForEach(callouts) { c in
+                            Button { Task { await move(to: c) } } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: c.name).font(.body).foregroundStyle(Color.bone)
+                                        Text(c.summary).font(.footnote).foregroundStyle(Color.mute)
+                                    }
+                                    Spacer(minLength: 0)
+                                    if working == c.id { ProgressView() }
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(working != nil)
+                        }
+                    } footer: {
+                        if let error { Text(error).foregroundStyle(Color.danger) }
+                    }
+                    .listRowBackground(Color.boothCard)
+                } else if failed {
+                    Section {
+                        Text(TrackMenu.failed).foregroundStyle(Color.bone).frame(minHeight: 44, alignment: .leading)
+                        Button("Try again") { Task { await load() } }.foregroundStyle(Color.bone).frame(minHeight: 44)
+                    }
+                    .listRowBackground(Color.boothCard)
+                } else {
+                    Section { ForEach(0..<3, id: \.self) { _ in SkeletonBar(height: 14).frame(minHeight: 44) } }
+                        .listRowBackground(Color.boothCard)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.boothBlack)
+            .navigationTitle(TrackMenu.moveToCallout)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working != nil) }
+            }
+            .task { if callouts == nil { await load() } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        do {
+            let all = try await session.access { try await APIClient.shared.collections(token: $0) }
+            callouts = TrackMenu.moveTargets(all, from: from)
+            failed = false
+        } catch {
+            failed = callouts == nil
+        }
+    }
+
+    private func move(to c: CollectionSummary) async {
+        guard working == nil else { return }
+        working = c.id
+        error = nil
+        defer { working = nil }
+        do {
+            _ = try await session.access { try await APIClient.shared.moveTrack(track.id, toCallout: c.id, token: $0) }
+            moved(c)
+            dismiss()
+        } catch FloorTestError.message(let m) {
+            error = m
+        } catch {
+            self.error = TrackMenu.failed
+        }
+    }
+}
+
