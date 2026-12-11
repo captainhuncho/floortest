@@ -45,6 +45,8 @@ On a collection page, **Share links**: New share link (name, Listen or Listen + 
 
 Where: `/dashboard/collections/[id]`, `/c/<id>`
 
+Legal wording: with the switch on, the Privacy and Cookie pages show the private-sharing wording. The Terms keep the earlier wording until the owner says (owner, 11 Dec 2026), because the Terms version is the hash of the Terms text and a change makes everyone accept again at sign-in (`sharingTermsWording` in `src/lib/legal-sharing.ts`).
+
 ## Callout share card
 
 While your link sends to an open callout (account owner only), the link's **Share** button on Floor, Account, Collections and the collection page opens a sheet with a Story or Square image of that callout. Share image (phones), Save image, Copy caption, Copy link, Share link only. With no open callout, or for team members, Share shares the plain link as before. Cards work while the site is behind the Coming soon password, since receiving links open without it (owner, 11 Nov). No third-party script.

@@ -164,11 +164,11 @@ test("the owner sees what each person has done and removes one with a confirmati
   await expect(page.getByRole("button", { name: "Remove @lena" })).toHaveCount(0);
 });
 
-test("with sharing on, the legal pages carry the private-sharing wording, and the share page links to Privacy", async ({ page }) => {
+test("with sharing on, Privacy and Cookies carry the private-sharing wording, the Terms keep the earlier wording, and the share page links to Privacy", async ({ page }) => {
+  // The Terms are held on the earlier wording while the owner tests sharing (11 Dec 2026), so nobody re-accepts.
   await page.goto("/terms");
-  await expect(page.getByText(/^Private sharing\. If the receiver's collection allows private sharing/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "If someone shares a collection with you" })).toBeVisible();
-  await expect(page.getByText(/colleagues who have FloorTest accounts, through a private link that expires after 7 days/)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Terms of Use" })).toBeVisible();
+  await expect(page.getByText(/^Private sharing\. If the receiver's collection allows private sharing/)).toHaveCount(0);
   await page.goto("/privacy");
   await expect(page.getByRole("heading", { name: "Team review" })).toBeVisible();
   await page.goto("/cookies");
