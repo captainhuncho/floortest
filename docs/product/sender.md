@@ -45,7 +45,7 @@ On a collection page, **Share links**: New share link (name, Listen or Listen + 
 
 Where: `/dashboard/collections/[id]`, `/c/<id>`
 
-Legal wording: with the switch on, the Privacy and Cookie pages show the private-sharing wording. The Terms keep the earlier wording until the owner says (owner, 11 Dec 2026), because the Terms version is the hash of the Terms text and a change makes everyone accept again at sign-in (`sharingTermsWording` in `src/lib/legal-sharing.ts`).
+Legal wording: with the switch on, the Privacy and Cookie pages show the private-sharing wording. The Terms keep the earlier wording until the owner says (owner, 11 Dec 2026), and so does the send form: senders see no private-sharing line and their tracks aren't shareable; the receiver's own uploads still are. This is because the Terms version is the hash of the Terms text and a change makes everyone accept again at sign-in (`sharingTermsWording` in `src/lib/legal-sharing.ts`).
 
 ## Callout share card
 
