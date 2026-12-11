@@ -30,8 +30,10 @@ forces the container off (SIGKILL) if it is still running at the next idle check
 effect only after the Worker is redeployed (owner). Fly.io is only a fallback, for if Cloudflare can't keep up
 (see the end of this file).
 
-Cost: Workers Paid $5 a month, plus memory and disk billed as provisioned **only while it runs** (1 vCPU, 3 GiB: about
-$20 a month always on; $1–3 at beta volume once it sleeps, see docs/costs.md) and CPU only as used.
+Cost: Workers Paid $5 a month, plus memory and disk billed as provisioned **only while it runs** (1 vCPU, 1.5 GiB since
+board #132, was 3 GiB: about $10 a month always on; less than $1–3 at beta volume once it sleeps, see docs/costs.md)
+and CPU only as used. A 15-minute cron stops it if it has been idle 10+ minutes, a backup to the sleep alarm; it never
+starts it. Signatures reload in place after an update (`clamd-extra.conf`), so scans pause briefly then.
 
 > **Status, 14 Oct:** built and run locally (Docker, linux/amd64). Signatures are in the image, so it's ready in about
 > 12 seconds; it used about 1 GB of memory; the EICAR test string came back `Eicar-Test-Signature`, a clean 5 MB file came
