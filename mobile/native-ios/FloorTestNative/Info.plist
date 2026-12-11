@@ -13,6 +13,8 @@
 	<!-- Wording approved by the owner (purpose strings are App Store copy): camera and covers 7 Dec, share card 6 Dec. -->
 	<key>NSCameraUsageDescription</key>
 	<string>FloorTest uses the camera when you take a photo for a cover.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>FloorTest uses Face ID to unlock the app when Face ID lock is on.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>FloorTest saves your share cards and covers to Photos.</string>
 	<key>CFBundleName</key>
