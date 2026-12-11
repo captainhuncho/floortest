@@ -113,3 +113,14 @@ export async function decideInApp(u: User, heldId: number, send: boolean): Promi
   await asSystem(() => reply(u, s, t, d.body));
   return { status: "sent", message: `Reply emailed to ${s.name}.` };
 }
+
+/** The author withdraws their own waiting reply (owner's pick, 10 Dec). Only theirs, only while it waits; once. */
+export async function withdrawHeld(u: Desk, heldId: number) {
+  const r = await asPerson(u.actor_id, () =>
+    q.get<{ id: number }>(
+      "UPDATE held_replies SET status = 'withdrawn', decided_by = ?, decided_at = ? WHERE id = ? AND account_id = ? AND author_id = ? AND status = 'waiting' RETURNING id",
+      u.actor_id, now(), heldId, u.id, u.actor_id,
+    ),
+  );
+  return !!r;
+}

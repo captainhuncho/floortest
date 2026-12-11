@@ -2680,5 +2680,35 @@ grant insert (kind, channel, updated_at) on notification_prefs to ft_person;
 grant update (channel, updated_at) on notification_prefs to ft_person;
 grant delete on notification_prefs to ft_person;
 create policy person_notification_prefs on notification_prefs for all to ft_person using (user_id = ft_person_id()) with check (user_id = ft_person_id());`,
+  },  {
+    // Replies and team notes (board #505, spec v2; Safety 11 Dec). Team notes on a whole callout (collections), a whole
+    // project (library_folders) or a project's own track (library_tracks): exactly one target per note. Written by a
+    // person on the desk for the desk, never sent to anyone. author_id is set by the database from the session; a
+    // teammate who left (or deleted their account) reads as "Former teammate". A Member can withdraw their own waiting
+    // reply: held_replies gains 'withdrawn'. Additive: nothing is dropped or rewritten.
+    id: "0170_team_notes",
+    sql: `create table if not exists team_notes (
+  id bigint generated always as identity primary key,
+  account_id bigint not null references users(id) on delete cascade,
+  author_id bigint default ft_person_id() references users(id) on delete set null,
+  collection_id bigint references collections(id) on delete cascade,
+  folder_id bigint references library_folders(id) on delete cascade,
+  library_track_id bigint references library_tracks(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 4000),
+  created_at bigint not null,
+  check (num_nonnulls(collection_id, folder_id, library_track_id) = 1)
+);
+create index if not exists team_notes_collection on team_notes(collection_id, created_at) where collection_id is not null;
+create index if not exists team_notes_folder on team_notes(folder_id, created_at) where folder_id is not null;
+create index if not exists team_notes_library_track on team_notes(library_track_id, created_at) where library_track_id is not null;
+create index if not exists fk_team_notes_account_id on team_notes(account_id);
+create index if not exists fk_team_notes_author_id on team_notes(author_id);
+alter table team_notes enable row level security;
+grant select (id, account_id, author_id, collection_id, folder_id, library_track_id, body, created_at) on team_notes to ft_person;
+grant insert (account_id, collection_id, folder_id, library_track_id, body, created_at) on team_notes to ft_person;
+grant delete on team_notes to ft_person;
+create policy person_team_notes on team_notes for all to ft_person using (ft_desk(account_id)) with check (ft_desk(account_id) and author_id = ft_person_id());
+alter table held_replies drop constraint if exists held_replies_status_check;
+alter table held_replies add constraint held_replies_status_check check (status in ('waiting', 'sent', 'rejected', 'withdrawn'));`,
   },
 ];
