@@ -22,6 +22,8 @@ Updated: 4 December 2026. This is the active checklist for this assignment in th
 
 ## Current iteration
 
+**6 December Search Console check:** `/receive-new-music` is indexed and Search Console says “URL is on Google.” `/after-you-send-a-track` is still “URL is unknown to Google,” with no crawl recorded. Its live test says the page is available to Google and can be indexed. A new indexing request was accepted into Google's priority crawl queue. This does not establish when Google will crawl or index it. Next, check its indexed status and nonbrand queries after data updates; do not repeat the indexing request without a material page change.
+
 **Search and AI discovery continuation, 4 December:** [baseline](SEARCH-AI-BASELINE-2026-12-04.md). Work in bounded rounds: observe live evidence → choose one verified gap → implement → run privacy/indexing and release gates → inspect Preview → update this loop and [PROJECT_HANDOFF.md](../PROJECT_HANDOFF.md) → repeat. Google recrawl and ranking are external delays; Bing property access is a separate account gate. The current code round adds one sender answer page; production still needs the owner's release word.
 
 1. [x] Reinspect the four previously excluded public URLs. Search Console URL Inspection now says all four are indexed; the older 0-indexed aggregate was last updated 30 November. Evidence: [SEARCH-CONSOLE-BASELINE-2026-12-04.md](SEARCH-CONSOLE-BASELINE-2026-12-04.md), follow-up section.
