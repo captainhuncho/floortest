@@ -143,7 +143,7 @@ export function NotesSheet({ target, name, onClose }: { target: NotesTarget; nam
           )}
         </div>
 
-        <form onSubmit={add} className="border-t border-line px-4 py-3">
+        <form method="post" onSubmit={add} className="border-t border-line px-4 py-3">
           <div className="flex flex-col gap-2 sm:flex-row">
             <label className="sr-only" htmlFor={field}>
               Write a note for the team
