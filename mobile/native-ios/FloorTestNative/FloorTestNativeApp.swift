@@ -12,6 +12,7 @@ struct FloorTestNativeApp: App {
                 .task { await session.restore() }
                 .preferredColorScheme(scheme)
         }
+        // Face ID lock (board #498): the cover goes up before the app leaves the screen and stays until unlock.
     }
 
     private var scheme: ColorScheme? {
@@ -28,6 +29,7 @@ struct FloorTestNativeApp: App {
 struct RootView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var appLock = AppLockController.shared
 
     var body: some View {
         ZStack {
@@ -43,6 +45,11 @@ struct RootView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: session.screen)
+        // Until the lock's own window is up, nothing of the app shows on a locked open.
+        .overlay { if appLock.lock.covering { Color.boothBlack.ignoresSafeArea().accessibilityHidden(true) } }
+        .accessibilityHidden(appLock.lock.covering)
+        // A cold launch may report no scene phase change: put the covers up and ask for Face ID from here too.
+        .onAppear { appLock.kick() }
     }
 }
 
