@@ -102,7 +102,8 @@ export async function decideInApp(u: User, heldId: number, send: boolean): Promi
     if (s.blocked_at) return { status: "refused", message: `Not sent: you blocked ${s.name}.` };
     if (t && (await isProjectCopy(u.id, t.id))) return { status: "refused", message: NO_REPLY_FROM_PROJECTS };
   }
-  const d = await asPerson(u.actor_id, () => decideHeld(u, heldId, send ? "sent" : "rejected")).catch((e) => {
+  // As the website's answerHeldReply: decideHeld reads the desk's approval setting, which is the app's own column.
+  const d = await decideHeld(u, heldId, send ? "sent" : "rejected").catch((e) => {
     if (e instanceof TeamError) return undefined;
     throw e;
   });
