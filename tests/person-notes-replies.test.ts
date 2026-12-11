@@ -60,4 +60,7 @@ test("a sent reply runs as the app only after the sender and track were found as
   assert.match(send, /asSystem\(\(\) => reply\(u, s, t, body\)\)/);
   const noteSrc = src.slice(src.indexOf("export async function addNote"), src.indexOf("export type { ReplyResult }"));
   assert.match(noteSrc, /asPerson\(u\.actor_id, \(\) => logEvent\(/);
+  // A copy added from Projects gets no note, as the app's note route and ReviewPanel (no note box) already say.
+  assert.match(noteSrc, /isProjectCopy\(u\.id, trackId\)/);
+  assert.ok(noteSrc.indexOf("isProjectCopy") < noteSrc.indexOf("logEvent("), "checked before the note is written");
 });

@@ -1,4 +1,4 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { teamTrack } from "@/lib/app-team-track";
 import { asPerson } from "@/lib/db";
@@ -12,12 +12,13 @@ const canDelete = (u: { role: string; actor_id: number }, authorId: number) => u
 
 /**
  * The team's comments on a track, oldest first: { comments: [{ id, body, author, createdAt, canDelete }] }. Team desks
- * only, read as the person (B8). Only the fields the screen shows: no email or account id.
+ * only, read as the person (B8). Only the fields the screen shows: no email or account id. 600 reads an hour.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/comments">) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  if (!(await allow("app_comments_read", rateKey(u), 600, 3_600_000))) return fail("Too many tries. Try again shortly.", 429);
   const t = await teamTrack(u, (await ctx.params).id);
   if (!t) return fail("Not found", 404);
   const rows = await asPerson(u.actor_id, () => commentsFor(t.id));
