@@ -18,6 +18,8 @@ struct SettingsView: View {
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
     @State private var askingToDelete = false
     @State private var deleting = false
+    /// Kept tracks still to mark; nil hides the Played out row (no tool on this desk, or not the owner or an admin).
+    @State private var playedOutCount: Int?
 
     /// Rows that open their own screen. Emails was taken out (owner, 10 Dec).
     private enum Row: String, CaseIterable, Identifiable {
@@ -52,6 +54,12 @@ struct SettingsView: View {
                 ForEach(Row.allCases) { row in
                     NavigationLink { destination(row) } label: {
                         rowLabel(row.title, icon: row.icon, sub: row.sub)
+                    }
+                    .listRowBackground(Color.boothCard)
+                }
+                if let playedOutCount {
+                    NavigationLink { PlayedOutView { self.playedOutCount = $0 } } label: {
+                        rowLabel(PlayedOut.row, icon: "music.note.list", sub: PlayedOut.rowSub(playedOutCount))
                     }
                     .listRowBackground(Color.boothCard)
                 }
@@ -353,9 +361,11 @@ struct SettingsView: View {
     private func load() async {
         async let p = try? session.access { try await APIClient.shared.settingsProfile(token: $0) }
         async let r = try? session.access { try await APIClient.shared.settingsReceiving(token: $0) }
-        let (newProfile, newReceiving) = await (p, r)
+        async let o = try? session.access { try await APIClient.shared.playedOutList(token: $0) }
+        let (newProfile, newReceiving, playedOut) = await (p, r, o)
         if let newProfile { profile = newProfile }
         if let newReceiving { receiving = newReceiving }
+        if let playedOut { playedOutCount = playedOut.tracks.count }
         loadFailed = profile == nil
     }
 }
