@@ -237,6 +237,7 @@ test("move: to another of the desk's callouts, together with its activity line; 
   assert.deepEqual(await (await move(memberTok, t, { desk: owner, body: { collectionId: elsewhere } })).json(), NF);
   assert.equal((await move(memberTok, t, { desk: owner, body: { collectionId: 999999 } })).status, 404);
   assert.equal((await move(memberTok, t, { desk: owner, body: { collectionId: String(b) } })).status, 404);
+  for (const collectionId of [0, -1, 1.5, null, true, [b]]) assert.equal((await move(memberTok, t, { desk: owner, body: { collectionId } })).status, 404, `collectionId ${JSON.stringify(collectionId)}`);
   assert.equal((await move(memberTok, t, { body: { collectionId: b } })).status, 404);
   assert.equal((await q.get<{ c: number }>("SELECT collection_id AS c FROM tracks WHERE id = ?", t))?.c, a);
 });
@@ -259,6 +260,8 @@ test("a deleted track is Not found on every menu route", async () => {
   const { owner, memberTok } = await team();
   const t = await track(owner, "Gone");
   const c = await collection(owner, "Promo");
+  assert.equal((await comment(memberTok, t, { desk: owner, body: { body: "Before it went" } })).status, 200);
+  const said = (await (await comments(memberTok, t, { desk: owner })).json()).comments[0].id;
   await q.run("UPDATE tracks SET deleted_at = ? WHERE id = ?", now(), t);
   for (const r of [
     await note(memberTok, t, { desk: owner, body: { body: "x" } }),
@@ -266,8 +269,10 @@ test("a deleted track is Not found on every menu route", async () => {
     await comments(memberTok, t, { desk: owner }),
     await comment(memberTok, t, { desk: owner, body: { body: "x" } }),
     await move(memberTok, t, { desk: owner, body: { collectionId: c } }),
+    await uncomment(memberTok, said, { desk: owner }),
   ])
     assert.equal(r.status, 404);
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM track_comments WHERE id = ?", said))?.n, 1, "the comment stays");
 });
 
 test("note: a copy added from Projects is Not found, as the website shows no note box on it", async () => {
@@ -319,4 +324,41 @@ test("move: another desk's track is Not found even to a callout of this desk", a
   const elsewhere = await track(await account(), "Not this desk");
   assert.deepEqual(await (await move(memberTok, elsewhere, { desk: owner, body: { collectionId: mine } })).json(), NF);
   assert.equal((await q.get<{ c: number | null }>("SELECT collection_id AS c FROM tracks WHERE id = ?", elsewhere))?.c ?? null, null);
+});
+
+test("comments: 600 reads an hour per person on the desk, then 429", async () => {
+  const { owner, member, memberTok } = await team();
+  const t = await track(owner, "Busy");
+  await fill("app_comments_read", `${owner}:${member}`, 599);
+  assert.equal((await comments(memberTok, t, { desk: owner })).status, 200, "the 600th read is allowed");
+  assert.equal((await comments(memberTok, t, { desk: owner })).status, 429);
+});
+
+test("every menu route asks for the current Terms first (403 termsNeeded)", async () => {
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const me = await account();
+  const t = await track(me, "Unticked");
+  const c = await collection(me, "Promo");
+  // Signed in, but the Terms were never ticked.
+  const { accessToken: fresh } = await issueAppSession(me, "test-no-terms");
+  for (const r of [
+    await note(fresh, t, { body: { body: "x" } }),
+    await shortlist(fresh, t),
+    await comments(fresh, t),
+    await comment(fresh, t, { body: { body: "x" } }),
+    await uncomment(fresh, 1),
+    await move(fresh, t, { body: { collectionId: c } }),
+  ]) {
+    assert.equal(r.status, 403);
+    assert.deepEqual(await r.json(), { error: "Accept the Terms to continue.", termsNeeded: true });
+  }
+});
+
+test("move: a copy added from Projects can be moved, as the website shows Move on it (only the note box is hidden)", async () => {
+  const { q } = await import("../src/lib/db");
+  const { owner, ownerTok } = await team();
+  const t = await track(owner, "From projects");
+  const c = await collection(owner, "Promo");
+  await q.run("UPDATE tracks SET project_track_id = 1 WHERE id = ?", t);
+  assert.deepEqual(await (await move(ownerTok, t, { body: { collectionId: c } })).json(), { ok: true, moved: true });
 });
