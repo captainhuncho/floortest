@@ -7,6 +7,7 @@ import "server-only";
 import { emailTemplate, fillEmail } from "./email-copy";
 import { after } from "next/server";
 import { switchOn } from "./switches";
+import { sharingTermsWording } from "./legal-sharing";
 import crypto from "node:crypto";
 import { logEvent, now, q, USER_COLUMNS, type Collection, type Queryable, type Sender, type Track, type User } from "./db";
 import { noLinks, APP_URL, deliverLater, queueMail } from "./mail";
@@ -445,6 +446,9 @@ export async function completeUpload(receiver: User, uploadId: string, analysis:
 async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: Analysis, opts: CompleteOpts) {
   const store = await storage();
   const sharing = await switchOn("sharing");
+  // A sender's track is shareable only while the Terms carry the sharing wording they agree to (held off, owner
+  // 11 Dec 2026). The receiver's own uploads stay shareable while the switch is on.
+  const senderSharing = await sharingTermsWording();
   let fileKey = up.file_key;
   const discard = async () => {
     await discardFiles([fileKey, up.file_key], "upload discarded", { linkLive: true });
@@ -588,7 +592,7 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
         analysis.bpm,
         analysis.peaks ? JSON.stringify(analysis.peaks) : null,
         now(),
-        sharing && collection?.allow_sharing ? 1 : 0,
+        sharing && collection?.allow_sharing && (meta.ownerCollectionId || senderSharing) ? 1 : 0,
         meta.release?.id ?? null,
         meta.setsOk ? 1 : 0,
         meta.aiUse || null, // owner uploads carry no sender AI declaration
@@ -596,8 +600,8 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
         meta.musicalKey ?? "",
         meta.isrc ?? "",
         meta.batch ?? null,
-        // The wording the sender agreed to (the send form shows it whenever the collection allows sharing).
-        sharing && collection?.allow_sharing ? (meta.ownerCollectionId ? "owner" : SHARING_TERMS_VERSION) : null,
+        // The wording the sender agreed to (the send form shows it while the collection allows sharing and the Terms carry it).
+        sharing && collection?.allow_sharing ? (meta.ownerCollectionId ? "owner" : senderSharing ? SHARING_TERMS_VERSION : null) : null,
         ref,
       ))!;
       await storeReceiptToken(db, track.id, receiptKey);

@@ -4,8 +4,9 @@ import { switchOn } from "./switches";
 
 /**
  * The legal wording for private sharing (collection share links) and team review, from the lawyer brief of 11 Oct
- * 2026 (docs/legal/sharing-brief-2026-10-11.md, section 4). Shown on the Terms, Privacy and Cookie pages only while
- * the "sharing" switch is on, in place of the 1 Oct colleague wording. Paste the lawyer's redlines here and set
+ * 2026 (docs/legal/sharing-brief-2026-10-11.md, section 4). Shown on the Privacy and Cookie pages only while the
+ * "sharing" switch is on, in place of the 1 Oct colleague wording. The Terms part is held off until the owner says
+ * (sharingTermsWording). Paste the lawyer's redlines here and set
  * `updated` to their date before switching sharing on; that date becomes the Terms version new accounts accept.
  */
 /** The owner's wording for shared desks and what people choose to share (approved 29 Oct 2026), on the Terms always. */
@@ -48,10 +49,17 @@ export const SHARING_LEGAL = {
   ],
 };
 
-/** Whether the legal pages show the private-sharing wording (it goes live with the "sharing" switch). */
+/** Whether the Privacy and Cookie pages show the private-sharing wording (it goes live with the "sharing" switch). */
 export const sharingWording = () => switchOn("sharing");
 
-/** The Terms version shown on the legal pages and recorded when someone signs up. */
+/**
+ * Whether the Terms show the private-sharing wording. Held off (owner, 11 Dec 2026): the "sharing" switch stays on
+ * while the owner tests the features, but nobody is asked to accept new Terms until the owner says so. The Terms
+ * version is the hash of the Terms text, so following the switch here would make everyone accept again at sign-in.
+ */
+export const sharingTermsWording = async () => false;
+
+/** The Terms version shown on the Terms page and recorded when someone signs up. */
 export async function termsVersion() {
-  return (await sharingWording()) ? SHARING_LEGAL.updated : LEGAL.updated;
+  return (await sharingTermsWording()) ? SHARING_LEGAL.updated : LEGAL.updated;
 }
