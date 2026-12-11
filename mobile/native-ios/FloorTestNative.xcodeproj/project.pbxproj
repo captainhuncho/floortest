@@ -52,6 +52,7 @@
 		A1000000000000000000C0E5 /* CoverSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000C0E5 /* CoverSheet.swift */; };
 		A1000000000000000000C0E6 /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000C0E6 /* NotificationsView.swift */; };
 		FA00000000000000000000B7 /* Notices.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000B7 /* Notices.swift */; };
+		FA00000000000000000000D5 /* DeskViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000D5 /* DeskViews.swift */; };
 		FA00000000000000000000D2 /* AppLockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000D2 /* AppLockView.swift */; };
 		FA00000000000000000000D1 /* AppLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000D1 /* AppLock.swift */; };
 		FA00000000000000000000D3 /* PlayedOutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000D3 /* PlayedOutView.swift */; };
@@ -112,6 +113,7 @@
 		A2000000000000000000C0E5 /* CoverSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverSheet.swift; sourceTree = "<group>"; };
 		A2000000000000000000C0E6 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
 		FB00000000000000000000B7 /* Notices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notices.swift; sourceTree = "<group>"; };
+		FB00000000000000000000D5 /* DeskViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskViews.swift; sourceTree = "<group>"; };
 		FB00000000000000000000D2 /* AppLockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockView.swift; sourceTree = "<group>"; };
 		FB00000000000000000000D1 /* AppLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLock.swift; sourceTree = "<group>"; };
 		FB00000000000000000000D3 /* PlayedOutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayedOutView.swift; sourceTree = "<group>"; };
@@ -186,6 +188,7 @@
 				A2000000000000000000C0E5 /* CoverSheet.swift */,
 				A2000000000000000000C0E6 /* NotificationsView.swift */,
 				FB00000000000000000000B7 /* Notices.swift */,
+				FB00000000000000000000D5 /* DeskViews.swift */,
 				FB00000000000000000000D2 /* AppLockView.swift */,
 				FB00000000000000000000D1 /* AppLock.swift */,
 				FB00000000000000000000D3 /* PlayedOutView.swift */,
@@ -302,6 +305,7 @@
 				A1000000000000000000C0E5 /* CoverSheet.swift in Sources */,
 				A1000000000000000000C0E6 /* NotificationsView.swift in Sources */,
 				FA00000000000000000000B7 /* Notices.swift in Sources */,
+				FA00000000000000000000D5 /* DeskViews.swift in Sources */,
 				FA00000000000000000000D2 /* AppLockView.swift in Sources */,
 				FA00000000000000000000D1 /* AppLock.swift in Sources */,
 				FA00000000000000000000D3 /* PlayedOutView.swift in Sources */,

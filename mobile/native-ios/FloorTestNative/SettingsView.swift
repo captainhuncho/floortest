@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
     @State private var askingToDelete = false
     @State private var deleting = false
+    @State private var switchingDesk = false
     /// Kept tracks still to mark; nil hides the Played out row (no tool on this desk, or not the owner or an admin).
     @State private var playedOutCount: Int?
 
@@ -49,6 +50,19 @@ struct SettingsView: View {
         List {
             Section {
                 profileCard
+            }
+            // Switch desk (board #472): only for people on a team; everyone else never sees it.
+            if session.desks.count > 1 {
+                Section {
+                    Button { switchingDesk = true } label: {
+                        rowLabel(DeskWords.switchDesk, icon: "arrow.left.arrow.right",
+                                 sub: session.currentDesk.flatMap { session.onTeamDesk ? DeskWords.deskName($0.name) : nil } ?? DeskWords.ownDesk)
+                    }
+                    .listRowBackground(Color.boothCard)
+                    .sheet(isPresented: $switchingDesk) {
+                        SwitchDeskSheet { toast = SettingsToast(text: $0) }.environmentObject(session)
+                    }
+                }
             }
             Section {
                 ForEach(Row.allCases) { row in

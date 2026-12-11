@@ -173,6 +173,7 @@ enum QueueArtLoader {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let desk = DeskChoice.shared.header(for: url.path) { request.setValue(desk, forHTTPHeaderField: DeskChoice.header) }
         request.setValue("image/webp,image/*", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request, delegate: NoRedirects())
         guard let http = response as? HTTPURLResponse else { throw FloorTestError.unsupportedResponse }
