@@ -2686,6 +2686,8 @@ create policy person_notification_prefs on notification_prefs for all to ft_pers
     // person on the desk for the desk, never sent to anyone. author_id is set by the database from the session; a
     // teammate who left (or deleted their account) reads as "Former teammate". A Member can withdraw their own waiting
     // reply: held_replies gains 'withdrawn'. Additive: nothing is dropped or rewritten.
+    // Safety, 11 Dec: one policy per command, so a raw DELETE also needs the author or an owner/admin (the current-stay
+    // rule stays in deleteNote); a trigger refuses a note whose target is on another desk.
     id: "0170_team_notes",
     sql: `create table if not exists team_notes (
   id bigint generated always as identity primary key,
@@ -2707,7 +2709,12 @@ alter table team_notes enable row level security;
 grant select (id, account_id, author_id, collection_id, folder_id, library_track_id, body, created_at) on team_notes to ft_person;
 grant insert (account_id, collection_id, folder_id, library_track_id, body, created_at) on team_notes to ft_person;
 grant delete on team_notes to ft_person;
-create policy person_team_notes on team_notes for all to ft_person using (ft_desk(account_id)) with check (ft_desk(account_id) and author_id = ft_person_id());
+create policy person_team_notes_read on team_notes for select to ft_person using (ft_desk(account_id));
+create policy person_team_notes_add on team_notes for insert to ft_person with check (ft_desk(account_id) and author_id = ft_person_id());
+create policy person_team_notes_delete on team_notes for delete to ft_person using (ft_desk(account_id) and (author_id = ft_person_id() or ft_desk_admin(account_id)));
+create or replace function ft_team_note_target() returns trigger language plpgsql security definer set search_path = public as $$ begin if not exists (select 1 from collections c where c.id = new.collection_id and c.user_id = new.account_id union all select 1 from library_folders f where f.id = new.folder_id and f.user_id = new.account_id union all select 1 from library_tracks t where t.id = new.library_track_id and t.user_id = new.account_id) then raise exception 'team note target is not on this desk' using errcode = '23514'; end if; return new; end $$;
+revoke all on function ft_team_note_target() from public;
+create trigger team_notes_target before insert or update on team_notes for each row execute function ft_team_note_target();
 alter table held_replies drop constraint if exists held_replies_status_check;
 alter table held_replies add constraint held_replies_status_check check (status in ('waiting', 'sent', 'rejected', 'withdrawn'));`,
   },

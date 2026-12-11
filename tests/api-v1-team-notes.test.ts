@@ -217,3 +217,39 @@ test("the collection read carries the callout's note count", async () => {
   const res = await (await run(async () => coll.GET(req(tm, `/api/v1/collections/${d.callout}`, { desk: d.owner }), { params: Promise.resolve({ id: String(d.callout) }) } as never))).json();
   assert.equal(res.notes, 2);
 });
+
+test("database rules: a Member can't delete a teammate's note even with a raw delete; a note can't point at another desk's target; NUL is dropped", async () => {
+  const { asPerson, q, now } = await import("../src/lib/db");
+  const { addNote, notesOn } = await import("../src/lib/team-notes");
+  await teamsOn();
+  const owner = await account("team");
+  const a = await account();
+  const b = await account();
+  const other = await account();
+  await join(owner, a);
+  await join(owner, b);
+  const t = await targets(owner);
+  const theirs = await targets(other);
+  const deskA = { id: owner, role: "member" as const, actor_id: a };
+  const deskB = { id: owner, role: "member" as const, actor_id: b };
+  await addNote(deskA, { kind: "callout", id: t.callout }, "A's note");
+  const id = (await q.get<{ id: number }>("SELECT id FROM team_notes WHERE account_id = ? AND author_id = ?", owner, a))!.id;
+
+  // B, a Member, bypasses deleteNote: the policy still refuses.
+  await asPerson(b, () => q.run("DELETE FROM team_notes WHERE id = ?", id));
+  assert.ok(await q.get("SELECT 1 FROM team_notes WHERE id = ?", id), "a Member's raw delete removes nothing");
+  // The author may.
+  await asPerson(a, () => q.run("DELETE FROM team_notes WHERE id = ?", id));
+  assert.equal(await q.get("SELECT 1 FROM team_notes WHERE id = ?", id), undefined);
+
+  // A note on this desk naming another desk's callout is refused by the database.
+  await assert.rejects(
+    asPerson(b, () => q.run("INSERT INTO team_notes (account_id, collection_id, body, created_at) VALUES (?,?,?,?)", owner, theirs.callout, "x", now())),
+    /not on this desk/,
+  );
+
+  // A NUL in the text is dropped, so the note saves rather than failing.
+  assert.equal(await addNote(deskB, { kind: "project", id: t.project }, "mix\u0000 louder"), true);
+  assert.equal((await notesOn(deskB, { kind: "project", id: t.project }))[0].body, "mix louder");
+  assert.equal(await addNote(deskB, { kind: "project", id: t.project }, "\u0000"), false);
+});

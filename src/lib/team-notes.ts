@@ -71,7 +71,8 @@ export async function noteCounts(desk: Desk, kind: NoteTarget["kind"], ids: numb
 
 /** Adds a note as the person; the database sets the author from the session. Text is trimmed to the target's limit. */
 export async function addNote(desk: Desk, t: NoteTarget, body: string) {
-  const text = body.trim().slice(0, NOTE_MAX[t.kind]);
+  // Postgres refuses a NUL in text: drop it, so the caller gets "Write something first." or the note, never a 500.
+  const text = body.replace(/\u0000/g, "").trim().slice(0, NOTE_MAX[t.kind]);
   if (!text) return false;
   await asPerson(desk.actor_id, () => q.run(`INSERT INTO team_notes (account_id, ${COLUMN[t.kind]}, body, created_at) VALUES (?,?,?,?)`, desk.id, t.id, text, now()));
   return true;
