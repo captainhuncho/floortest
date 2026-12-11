@@ -166,6 +166,13 @@ final class WelcomeBackTests: XCTestCase {
         XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
     }
 
+    func testSignedFilesAreFetchedWithoutACache() {
+        let configuration = APIClient.fileSession.configuration
+        XCTAssertNil(configuration.urlCache, "a desk's track file never stays in a cache after a switch or a lost desk")
+        XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertFalse(APIClient.fileSession === URLSession.shared)
+    }
+
     func testJoinedAtReadsMillisecondsStringsAndISODates() throws {
         func decode(_ json: String) throws -> Me { try JSONDecoder().decode(Me.self, from: Data(json.utf8)) }
         XCTAssertEqual(try decode(#"{"joinedAt":1791028800000}"#).joinedAt, joined)
