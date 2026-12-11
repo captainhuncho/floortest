@@ -44,14 +44,15 @@ export function GoogleSignIn({ connectedAt, note, twoFactor = false }: { connect
         </Notice>
       )}
       {on && confirm && (
-        <form method="post" onSubmit={submit} className={`${WELL} grid gap-3 p-3.5 sm:grid-cols-[1fr_auto] sm:items-end sm:p-4`}>
+        // With two fields the buttons go on their own row, so the fields keep their width on tablets (768 px with the sidebar).
+        <form method="post" onSubmit={submit} className={`${WELL} grid gap-3 p-3.5 sm:items-end sm:p-4 ${twoFactor ? "" : "sm:grid-cols-[1fr_auto]"}`}>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <label className="flex flex-1 flex-col gap-1.5">
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className={FIELD}>Password</span>
               <input className="input" type="password" name="password" required autoComplete="current-password" />
             </label>
             {twoFactor && (
-              <label className="flex flex-1 flex-col gap-1.5">
+              <label className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <span className={FIELD}>Two-step code</span>
                 <input className="input" name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit or recovery code" required maxLength={40} />
               </label>
@@ -65,9 +66,9 @@ export function GoogleSignIn({ connectedAt, note, twoFactor = false }: { connect
               Cancel
             </button>
           </div>
-          <span className={`${HELP} sm:col-span-2`}>Signed up with Google? Set a password first with &ldquo;Forgot your password?&rdquo; on the log-in page.</span>
+          <span className={`${HELP} ${twoFactor ? "" : "sm:col-span-2"}`}>Signed up with Google? Set a password first with &ldquo;Forgot your password?&rdquo; on the log-in page.</span>
           {state?.error && (
-            <Notice tone="error" className="sm:col-span-2" next={twoFactor ? "Google is still connected. Check your password and use a fresh code, then try again." : "Google is still connected. Check your password and try again."}>
+            <Notice tone="error" className={twoFactor ? "" : "sm:col-span-2"} next={twoFactor ? "Google is still connected. Check your password and use a fresh code, then try again." : "Google is still connected. Check your password and try again."}>
               {state.error}
             </Notice>
           )}
