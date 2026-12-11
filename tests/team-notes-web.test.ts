@@ -170,3 +170,16 @@ test("website Notes sheet: with a teammate on the desk, the faint line is the te
   const list = (await inRequest(jar, "203.0.113.74", () => actions.teamNotesFor("callout", t.callout), { dropAfter: true })).answer as { solo: boolean };
   assert.equal(list.solo, false);
 });
+
+test("bell: a teammate added later gets no line for notes written before they joined", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { addNote } = await import("../src/lib/team-notes");
+  const { notificationsFor } = await import("../src/lib/notifications");
+  const owner = await account();
+  const t = await targets(owner);
+  await addNote(await deskAs(owner, owner, "owner"), { kind: "callout", id: t.callout }, "Before you joined");
+  const late = await account();
+  await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)", owner, late, now() + 1000);
+  const items = (await notificationsFor(await deskAs(owner, late, "member"))).items.filter((i) => i.id.startsWith("n"));
+  assert.equal(items.length, 0);
+});

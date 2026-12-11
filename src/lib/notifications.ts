@@ -215,16 +215,21 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
         notice: { id: `s${l.id}`, title: `${l.owner_name} shared ${l.collection_name} with you`, detail: "Private: listen while signed in", href: l.href, at: l.added_at, unread: l.added_at > seen, tone: "info" },
       });
   // Team notes (board #505, spec v2 §5a): a note a teammate left on a callout, a project or a project track. The title
-  // and where only, never the note's text or who wrote it; the text is read on its own screen. Not your own notes.
+  // and where only, never the note's text or who wrote it; the text is read on its own screen. Not your own notes, and
+  // for a teammate only notes written since they joined (Safety, 11 Dec: as the notes list counts authors).
   const [nOlder, nArgs] = olderSql(cursor, "n", "n.created_at", "n.id");
   const notes = await q.all<{ id: number; created_at: number; collection_id: number | null; folder_id: number | null; library_track_id: number | null; place: string | null; track_folder: number | null }>(
     `SELECT n.id, n.created_at, n.collection_id, n.folder_id, n.library_track_id, COALESCE(c.name, f.name, lt.title) AS place, lt.folder_id AS track_folder
      FROM team_notes n LEFT JOIN collections c ON c.id = n.collection_id LEFT JOIN library_folders f ON f.id = n.folder_id
      LEFT JOIN library_tracks lt ON lt.id = n.library_track_id
-     WHERE n.account_id = ? AND n.author_id IS DISTINCT FROM ? AND ${nOlder} ORDER BY n.created_at DESC, n.id DESC LIMIT ?`,
+     WHERE n.account_id = ? AND n.author_id IS DISTINCT FROM ? AND ${nOlder}
+       AND (? = n.account_id OR n.created_at >= (SELECT m.created_at FROM account_members m WHERE m.account_id = n.account_id AND m.user_id = ?))
+     ORDER BY n.created_at DESC, n.id DESC LIMIT ?`,
     user.id,
     user.actor_id ?? user.id,
     ...nArgs,
+    user.actor_id ?? user.id,
+    user.actor_id ?? user.id,
     take,
   );
   for (const n of notes)

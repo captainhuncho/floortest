@@ -18,8 +18,9 @@ const HOUR = 3_600_000;
 export async function teamNotesFor(kind: NoteTarget["kind"], id: number) {
   const u = await requireUser();
   const target = { kind, id: Number(id) };
-  if (!KINDS.includes(kind) || !Number.isSafeInteger(target.id) || !(await ownTarget(u, target))) return null;
+  // The limit first, as the app's routes do, so lookups count too.
   if (!(await allow("app_notes_read", rateKey(u), 600, HOUR))) return null;
+  if (!KINDS.includes(kind) || !Number.isSafeInteger(target.id) || !(await ownTarget(u, target))) return null;
   const [notes, solo] = await Promise.all([notesOn(u, target), notesSolo(u.id)]);
   return { notes, solo };
 }
@@ -27,9 +28,9 @@ export async function teamNotesFor(kind: NoteTarget["kind"], id: number) {
 export async function addTeamNote(kind: NoteTarget["kind"], id: number, body: string): Promise<string | null> {
   const u = await requireUser();
   const target = { kind, id: Number(id) };
-  if (!KINDS.includes(kind) || !Number.isSafeInteger(target.id) || !(await ownTarget(u, target))) return "Not found";
-  // One limit with the app's route (app_team_note), per person on the desk.
+  // One limit with the app's route (app_team_note), per person on the desk, checked first as the route does.
   if (!(await allow("app_team_note", rateKey(u), 120, HOUR))) return "Too many notes. Try again shortly.";
+  if (!KINDS.includes(kind) || !Number.isSafeInteger(target.id) || !(await ownTarget(u, target))) return "Not found";
   if (!(await addNote(u, target, typeof body === "string" ? body : ""))) return "Write something first.";
   done();
   return null;
