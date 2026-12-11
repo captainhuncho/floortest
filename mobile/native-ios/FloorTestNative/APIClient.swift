@@ -106,6 +106,10 @@ actor APIClient {
         return URLSession(configuration: configuration)
     }
 
+    /// Signed track files (Download, Prepare's crate) come through this one, never `URLSession.shared`, whose disk cache
+    /// could keep a desk's file on the phone after a desk switch or a lost desk.
+    static let fileSession = APIClient.uncachedSession()
+
     init(session: URLSession = APIClient.uncachedSession(), baseURL: URL? = nil) {
         self.session = session
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
