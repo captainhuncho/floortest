@@ -239,6 +239,34 @@ test("every app route says which kind it is: no route reads the sign-in without 
   }
 });
 
+test("person routes never act on a team desk, desk settings always do: a fixed list, and every settings route is on it", () => {
+  const root = path.join(process.cwd(), "src/app/api/v1");
+  const read = (route: string) => fs.readFileSync(path.join(root, route, "route.ts"), "utf8");
+  const deskRule = /\b(appDesk|deskSettingsUser)\(/;
+  // The person's own account: the X-FloorTest-Desk header must not change who these act on.
+  const person = [
+    "me/delete", "auth/logout", "terms", "desks", "sends", "sends/complete", "receivers/[handle]", "link-shared",
+    "settings/profile", "settings/notifications", "settings/emails", "settings/emails/[id]",
+  ];
+  // The desk's own settings (its link, pausing it, blocked senders, its page): owner or A&R / Admin, as on the website.
+  const desk = ["settings/receiving", "settings/receiving/unblock", "settings/pause", "settings/resume", "settings/link-page", "settings/link-image"];
+  const settings: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name === "route.ts") settings.push(path.relative(root, path.dirname(p)));
+    }
+  };
+  walk(path.join(root, "settings"));
+  const security = settings.filter((r) => r.startsWith("settings/security"));
+  assert.ok(security.length >= 7, "the security routes are found");
+  for (const route of [...person, ...security]) assert.ok(!deskRule.test(read(route)), `${route} is a person route: no appDesk or deskSettingsUser`);
+  for (const route of desk) assert.ok(deskRule.test(read(route)), `${route} is a desk setting: appDesk or deskSettingsUser`);
+  // A new settings route fails here until someone puts it in one list or the other.
+  for (const route of settings) assert.ok(person.includes(route) || desk.includes(route) || security.includes(route), `${route} is on neither list`);
+});
+
 test("the desk's link page: an admin changes the team's page, a member is refused, profile stays the person's", async () => {
   const { q } = await import("../src/lib/db");
   await teamsOn();
