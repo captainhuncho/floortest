@@ -446,8 +446,8 @@ export async function completeUpload(receiver: User, uploadId: string, analysis:
 async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: Analysis, opts: CompleteOpts) {
   const store = await storage();
   const sharing = await switchOn("sharing");
-  // A sender's track is shareable only while the Terms carry the sharing wording they agree to (held off, owner
-  // 11 Dec 2026). The receiver's own uploads stay shareable while the switch is on.
+  // A sender's track is shareable only while the Terms carry the sharing wording they agree to (with the "sharing"
+  // switch, owner 12 Dec 2026; the send form shows it). The receiver's own uploads stay shareable while the switch is on.
   const senderSharing = await sharingTermsWording();
   let fileKey = up.file_key;
   const discard = async () => {
