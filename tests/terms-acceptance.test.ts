@@ -37,6 +37,18 @@ async function oldTerms() {
   return { version: "1 January 2026", hash, body };
 }
 
+/** The owner's "terms_reaccept" switch (off by default): on, changed Terms are asked again. */
+async function reacceptSwitch(on: boolean) {
+  const { q, now } = await import("../src/lib/db");
+  const { setSwitch } = await import("../src/lib/switches");
+  n++;
+  const admin = (await q.get<{ id: number }>(
+    "INSERT INTO users (email, password_hash, name, handle, plan, kind, tz, created_at) VALUES (?, 'h', 'Admin', ?, 'free', 'label', 'UTC', ?) RETURNING id",
+    `reaccept-admin${n}@example.test`, `reacceptadmin${n}`, now(),
+  ))!.id;
+  await setSwitch("terms_reaccept", on, admin);
+}
+
 test("the current Terms are read from the Terms page itself and archived once, by the hash of their exact text", async () => {
   const { q } = await import("../src/lib/db");
   const { currentTerms, termsHash } = await import("../src/lib/terms-record");
@@ -59,11 +71,14 @@ test("an account must tick when nothing is recorded or the Terms text changed; t
   assert.equal(await needsTermsTick({ userId: id }), true, "nothing recorded yet");
   const old = await oldTerms();
   await q.run("INSERT INTO terms_acceptances (kind, user_id, email, version, hash, name, accepted_at) VALUES ('account',?,?,?,?,?,?)", id, "tick-account@example.test", old.version, old.hash, "Person", now());
-  assert.equal(await needsTermsTick({ userId: id }), true, "accepted older text: asked again");
+  assert.equal(await needsTermsTick({ userId: id }), false, "accepted older text: not asked while the re-accept switch is off (owner, 12 Dec)");
+  await reacceptSwitch(true);
+  assert.equal(await needsTermsTick({ userId: id }), true, "accepted older text, switch on: asked again");
   const { row, first } = await recordAcceptance({ userId: id, email: "tick-account@example.test" }, "Person One", await currentTerms());
   assert.equal(first, true);
   assert.equal(row.hash, (await currentTerms()).hash);
   assert.equal(await needsTermsTick({ userId: id }), false, "the current text is accepted");
+  await reacceptSwitch(false);
 });
 
 test("two people: one person's acceptance never counts for another, by account or by email", async () => {
@@ -375,7 +390,10 @@ test("a sender's form state: told only for a confirmed email, and whether the Te
   assert.equal(mine.termsUpdated, false, "a first send isn't an update");
   const old = await oldTerms();
   await q.run("INSERT INTO terms_acceptances (kind, email, version, hash, name, accepted_at) VALUES ('sender',?,?,?,?,?)", email, old.version, old.hash, "S", now());
-  assert.equal((await senderTermsState(email)).termsUpdated, true, "ticked older text: the form says Updated");
+  assert.equal((await senderTermsState(email)).termsNeeded, false, "ticked older text: not asked while the re-accept switch is off");
+  await reacceptSwitch(true);
+  assert.equal((await senderTermsState(email)).termsUpdated, true, "ticked older text, switch on: the form says Updated");
+  await reacceptSwitch(false);
 });
 
 test("names that would break a PDF are written as text", async () => {

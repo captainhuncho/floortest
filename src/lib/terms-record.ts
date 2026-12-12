@@ -1,6 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { now, q, type Queryable } from "./db";
+import { switchOn } from "./switches";
 
 /**
  * Terms acceptance records (Research brief, owner 15 Nov). The Terms people accept is the exact text the Terms page
@@ -119,12 +120,17 @@ export async function acceptanceOf(who: { userId: number } | { email: string }, 
 }
 
 /**
- * True when they must tick: they have never ticked this exact text. Compared by hash, so any change to the wording
- * asks again even if the date wasn't moved; text they ticked before, then other text, then this again, isn't asked.
+ * True when they must tick. Someone who never accepted any Terms always must, and accepts the text in force. Someone
+ * who accepted some version is asked again only while the "terms_reaccept" switch is on (owner, 12 Dec: changed Terms
+ * aren't pushed to people until he says), and then only if they never ticked this exact text: compared by hash, so
+ * any change to the wording counts even if the date wasn't moved, and text ticked before, then other text, then this
+ * again, isn't asked.
  */
 export async function needsTermsTick(who: { userId: number } | { email: string }, terms?: CurrentTerms) {
   const t = terms ?? (await currentTerms());
-  return !(await acceptanceOf(who, t.hash));
+  if (await acceptanceOf(who, t.hash)) return false;
+  if (!(await latestAcceptance(who))) return true;
+  return switchOn("terms_reaccept");
 }
 
 /**
