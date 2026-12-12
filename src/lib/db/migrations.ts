@@ -2680,5 +2680,48 @@ grant insert (kind, channel, updated_at) on notification_prefs to ft_person;
 grant update (channel, updated_at) on notification_prefs to ft_person;
 grant delete on notification_prefs to ft_person;
 create policy person_notification_prefs on notification_prefs for all to ft_person using (user_id = ft_person_id()) with check (user_id = ft_person_id());`,
+  },  {
+    // Replies and team notes (board #505, spec v2; Safety 11 Dec). Team notes on a whole callout (collections), a whole
+    // project (library_folders) or a project's own track (library_tracks): exactly one target per note. Written by a
+    // person on the desk for the desk, never sent to anyone. author_id is set by the database from the session; a
+    // teammate who left (or deleted their account) reads as "Former teammate". A Member can withdraw their own waiting
+    // reply: held_replies gains 'withdrawn'. Additive: nothing is dropped or rewritten.
+    // Safety, 11 Dec: one policy per command, so a raw DELETE also needs the author or an owner/admin (the current-stay
+    // rule stays in deleteNote); a trigger refuses a note whose target is on another desk.
+    id: "0170_team_notes",
+    sql: `create table if not exists team_notes (
+  id bigint generated always as identity primary key,
+  account_id bigint not null references users(id) on delete cascade,
+  author_id bigint default ft_person_id() references users(id) on delete set null,
+  collection_id bigint references collections(id) on delete cascade,
+  folder_id bigint references library_folders(id) on delete cascade,
+  library_track_id bigint references library_tracks(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 4000),
+  created_at bigint not null,
+  check (num_nonnulls(collection_id, folder_id, library_track_id) = 1)
+);
+create index if not exists team_notes_collection on team_notes(collection_id, created_at) where collection_id is not null;
+create index if not exists team_notes_folder on team_notes(folder_id, created_at) where folder_id is not null;
+create index if not exists team_notes_library_track on team_notes(library_track_id, created_at) where library_track_id is not null;
+create index if not exists fk_team_notes_account_id on team_notes(account_id);
+create index if not exists fk_team_notes_author_id on team_notes(author_id);
+alter table team_notes enable row level security;
+grant select (id, account_id, author_id, collection_id, folder_id, library_track_id, body, created_at) on team_notes to ft_person;
+grant insert (account_id, collection_id, folder_id, library_track_id, body, created_at) on team_notes to ft_person;
+grant delete on team_notes to ft_person;
+create policy person_team_notes_read on team_notes for select to ft_person using (ft_desk(account_id));
+create policy person_team_notes_add on team_notes for insert to ft_person with check (ft_desk(account_id) and author_id = ft_person_id());
+create policy person_team_notes_delete on team_notes for delete to ft_person using (ft_desk(account_id) and (author_id = ft_person_id() or ft_desk_admin(account_id)));
+create or replace function ft_team_note_target() returns trigger language plpgsql security definer set search_path = public as $$ begin if not exists (select 1 from collections c where c.id = new.collection_id and c.user_id = new.account_id union all select 1 from library_folders f where f.id = new.folder_id and f.user_id = new.account_id union all select 1 from library_tracks t where t.id = new.library_track_id and t.user_id = new.account_id) then raise exception 'team note target is not on this desk' using errcode = '23514'; end if; return new; end $$;
+revoke all on function ft_team_note_target() from public;
+create trigger team_notes_target before insert or update on team_notes for each row execute function ft_team_note_target();
+alter table held_replies drop constraint if exists held_replies_status_check;
+alter table held_replies add constraint held_replies_status_check check (status in ('waiting', 'sent', 'rejected', 'withdrawn'));`,
+  },  {
+    // A notification choice for team notes (board #505, spec v2 §5a; push lines "Both ok", owner via the hub, 10 Dec):
+    // shown in the bell, or off. Widens the kind check only; nothing is dropped or rewritten.
+    id: "0171_notice_kind_team_notes",
+    sql: `alter table notification_prefs drop constraint if exists notification_prefs_kind_check;
+alter table notification_prefs add constraint notification_prefs_kind_check check (kind in ('submissions','deletions','plays','downloads','opens','requests','shared','announcements','collection_alerts','team_notes'));`,
   },
 ];

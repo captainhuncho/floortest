@@ -13,6 +13,7 @@ import { addMusicTo, deleteMusic, moveMusic, renameMusic } from "../actions/musi
 import { GHOST, LIME } from "../kitButtons";
 import { ROUND } from "../collections/FolderRow";
 import { MoreIcon, Sheet } from "./ProjectsUI";
+import { NotesSheet } from "../NotesSheet";
 
 export type MusicItem = { id: number; title: string; artist: string; duration: number | null; peaks: number[] | null; added: string };
 
@@ -27,6 +28,7 @@ export function MusicList({ tracks, canEdit, folders, here, empty, numbered = fa
   const [editing, setEditing] = useState<number | null>(null);
   const [menu, setMenu] = useState<MusicItem | null>(null);
   const [moving, setMoving] = useState<MusicItem | null>(null);
+  const [noting, setNoting] = useState<MusicItem | null>(null);
   const [ask, confirmDialog] = useConfirm();
   const toast = useToast();
   const router = useRouter();
@@ -125,6 +127,10 @@ export function MusicList({ tracks, canEdit, folders, here, empty, numbered = fa
           <button role="menuitem" onClick={() => void addTo(menu, "prepare")}>
             Add to Prepare
           </button>
+          {/* Board #505: a project track has no sender, so its note is filed on the track alone (spec v3 §5). */}
+          <button role="menuitem" onClick={() => (setNoting(menu), setMenu(null))}>
+            Add a note
+          </button>
           {canEdit && (
             <>
               <button role="menuitem" onClick={() => (setEditing(menu.id), setMenu(null))}>
@@ -145,6 +151,7 @@ export function MusicList({ tracks, canEdit, folders, here, empty, numbered = fa
           </button>
         </Sheet>
       )}
+      {noting && <NotesSheet target={{ kind: "projectTrack", id: noting.id }} name={noting.title} onClose={() => setNoting(null)} />}
       {moving && (
         <Sheet title={`Move ${moving.title} to`} onClose={() => setMoving(null)}>
           {targets.map((f) => (

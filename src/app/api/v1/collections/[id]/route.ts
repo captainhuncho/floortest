@@ -8,11 +8,13 @@ import { asPerson, q } from "@/lib/db";
 import { collectionsFor } from "@/lib/desk";
 import { allow } from "@/lib/ratelimit";
 import { teamMarks, teamSize } from "@/lib/team";
+import { noteCounts } from "@/lib/team-notes";
 
 export const runtime = "nodejs";
 
 /**
- * One of your collections and its tracks, newest first. Audio plays from /api/v1/tracks/:id/audio. `team` says whether
+ * One of your collections and its tracks, newest first, and `notes`: how many team notes the callout has
+ * (/api/v1/collections/:id/notes). Audio plays from /api/v1/tracks/:id/audio. `team` says whether
  * the desk has a team (the website's Review Together gate); each track then carries `shortlistedBy` (a display name, or
  * "Former teammate", else null), `comments` (the team comment count) and `replyWaiting` (a reply on it waits for
  * approval: any for an approver, the person's own otherwise; `replied_at` marks one sent). On a desk without a team:
@@ -31,9 +33,11 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/collections/[
   // Ids come from the desk-scoped track query above, never from the request.
   const marks = team ? await asPerson(u.actor_id, () => teamMarks(rows.map((r) => r.id))) : undefined;
   const waiting = team ? await waitingOn(u, rows.map((r) => r.id)) : new Set<number>();
+  const notes = (await noteCounts(u, "callout", [c.id])).get(c.id) ?? 0;
   return json({
     collection: c,
     team,
+    notes,
     tracks: rows.map((r) => ({
       ...r,
       audio: `/api/v1/tracks/${r.id}/audio`,
