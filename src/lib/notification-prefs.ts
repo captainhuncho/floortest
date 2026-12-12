@@ -7,7 +7,7 @@ import { asPerson, now, q, type Queryable } from "./db";
  * settings already in place; plays and downloads only in the daily digest, owner "Yes, digest only"). off: neither.
  * Per person, so on a team desk each member has their own. No row means the kind's default.
  */
-export const NOTICE_KINDS = ["submissions", "deletions", "plays", "downloads", "opens", "requests", "security", "shared", "announcements", "collection_alerts"] as const;
+export const NOTICE_KINDS = ["submissions", "deletions", "plays", "downloads", "opens", "requests", "security", "shared", "announcements", "collection_alerts", "team_notes"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 export const CHANNELS = ["in_app", "email", "off"] as const;
 export type Channel = (typeof CHANNELS)[number];
@@ -29,6 +29,7 @@ export const KIND_CHANNELS: Record<NoticeKind, readonly Channel[]> = {
   shared: ["in_app", "off"],
   announcements: ["in_app", "off"],
   collection_alerts: ["in_app", "off"],
+  team_notes: ["in_app", "off"],
 };
 const FIXED: readonly NoticeKind[] = NOTICE_KINDS.filter((k) => KIND_CHANNELS[k].length === 1);
 
@@ -43,6 +44,7 @@ export const DEFAULT_CHOICES: Choices = {
   shared: "in_app",
   announcements: "in_app",
   collection_alerts: "in_app",
+  team_notes: "in_app",
 };
 
 const isKind = (k: string): k is NoticeKind => (NOTICE_KINDS as readonly string[]).includes(k);

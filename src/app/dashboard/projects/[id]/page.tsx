@@ -9,6 +9,7 @@ import { PlayAll } from "../../collections/PlayAll";
 import { MusicList } from "../MusicList";
 import { musicToPlayer } from "@/lib/player-track";
 import { ProjectTools } from "../ProjectsUI";
+import { noteCounts } from "@/lib/team-notes";
 
 export const metadata = { title: "Project — FloorTest" };
 
@@ -22,13 +23,15 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const id = Number((await params).id);
   const project = await getFolder(user, id);
   if (!project) notFound();
-  const [tracks, folders] = await Promise.all([listLibrary(user, id), listFolders(user)]);
+  const target = { kind: "project" as const, id };
+  const [tracks, folders, counts] = await Promise.all([listLibrary(user, id), listFolders(user), noteCounts(user, "project", [id])]);
   const canEdit = user.role !== "member";
   const items = tracks.map((t) => ({ id: t.id, title: t.title, artist: t.artist, duration: t.duration, peaks: t.peaks, added: fmtDay(t.created_at, user.tz) }));
   return (
     <FolderPage
       back={{ href: "/dashboard/projects", label: "Projects" }}
-      tools={canEdit && <ProjectTools p={{ id: project.id, name: project.name, count: project.count, duration: project.duration, art: project.art }} />}
+      // Everyone on the desk gets ··· for Notes (board #505); the rest of the menu is for the owner and A&R / Admins.
+      tools={<ProjectTools p={{ id: project.id, name: project.name, count: project.count, duration: project.duration, art: project.art }} canEdit={canEdit} notes={{ target, count: counts.get(id) ?? 0 }} />}
       covers={project.art ? [project.art] : []}
       empty={!project.count && !project.art}
       name={project.name}
