@@ -671,9 +671,9 @@ const HELD_MAX_TRIES_FOR_TEST = 3;
 test("hold and scan: a down scanner costs one wait per run, and the longest-untried upload goes first", async () => {
   const fake = await fakeScanner();
   try {
-    const { q, hold, scanHeldUploads } = await heldDesk("dn");
-    const k1 = await hold("d1");
-    const k2 = await hold("d2");
+    const { q, hold, titles, scanHeldUploads } = await heldDesk("dn");
+    await hold("d1");
+    await hold("d2");
     // d1 was tried a minute ago; d2 never: d2 goes first.
     await q.run("UPDATE uploads SET held_last_try = ? WHERE id = 'd1'", Date.now() - 60_000);
     fake.state.answer = "down";
@@ -694,7 +694,9 @@ test("hold and scan: a down scanner costs one wait per run, and the longest-untr
     await q.run("UPDATE uploads SET claimed_at = NULL");
     process.env.SCAN_DEADLINE_MS = "10000";
     assert.deepEqual(await scanHeldUploads(), { delivered: 2, refused: 0, gaveUp: 0, waiting: 0 });
-    assert.deepEqual(fake.state.scanned, [k1, k2]);
+    // The order they reached the desk, not the order requests reached the fake: a scan the down run gave up on can
+    // still arrive at the fake late, after settled() saw nothing open.
+    assert.deepEqual(await titles(), ["d1", "d2"]);
   } finally {
     fake.close();
     delete process.env.SCAN_URL;
