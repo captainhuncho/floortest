@@ -109,13 +109,22 @@ export async function latestAcceptance(who: { userId: number } | { email: string
 }
 
 /**
- * True when they must tick again: no acceptance yet, or the last one was for other text. Compared by hash, so any
- * change to the wording asks again even if the date wasn't moved.
+ * Their acceptance of this exact text, if they ever ticked it (owner, 12 Dec: any past tick of the Terms in force
+ * counts, even when they ticked other text after it). The newest such row.
+ */
+export async function acceptanceOf(who: { userId: number } | { email: string }, hash: string, db: Queryable = q) {
+  return "userId" in who
+    ? db.get<Acceptance>(`SELECT ${COLS} FROM terms_acceptances WHERE user_id = ? AND hash = ? ORDER BY accepted_at DESC, id DESC LIMIT 1`, who.userId, hash)
+    : db.get<Acceptance>(`SELECT ${COLS} FROM terms_acceptances WHERE kind = 'sender' AND email = ? AND hash = ? ORDER BY accepted_at DESC, id DESC LIMIT 1`, who.email, hash);
+}
+
+/**
+ * True when they must tick: they have never ticked this exact text. Compared by hash, so any change to the wording
+ * asks again even if the date wasn't moved; text they ticked before, then other text, then this again, isn't asked.
  */
 export async function needsTermsTick(who: { userId: number } | { email: string }, terms?: CurrentTerms) {
   const t = terms ?? (await currentTerms());
-  const last = await latestAcceptance(who);
-  return !last || last.hash !== t.hash;
+  return !(await acceptanceOf(who, t.hash));
 }
 
 /**
@@ -146,17 +155,10 @@ export async function recordAcceptance(who: { userId: number; email: string } | 
 async function recordLocked(who: { userId: number; email: string } | { email: string }, name: string, t: CurrentTerms, db: Queryable) {
   const account = "userId" in who;
   await db.get("SELECT pg_advisory_xact_lock(hashtext(?))", account ? `terms:user:${who.userId}` : `terms:sender:${who.email}`);
-  // Ticking the text they last accepted again adds nothing (no row, no copy): a resubmitted form can't grow the table
-  // or send copy after copy (Safety M3). A text accepted before and changed since is a new tick, so it gets its row.
-  const last = await latestAcceptance(account ? { userId: who.userId } : { email: who.email }, db);
-  if (last && last.hash === t.hash) return { row: last, first: false, added: false };
-  const prior = await db.get<{ id: number }>(
-    account
-      ? "SELECT id FROM terms_acceptances WHERE user_id = ? AND hash = ? LIMIT 1"
-      : "SELECT id FROM terms_acceptances WHERE kind = 'sender' AND email = ? AND hash = ? LIMIT 1",
-    account ? who.userId : who.email,
-    t.hash,
-  );
+  // Ticking text they have already accepted adds nothing (no row, no copy), even with other text ticked in between:
+  // a resubmitted form can't grow the table or send copy after copy (Safety M3), and that tick already proves it.
+  const prior = await acceptanceOf(account ? { userId: who.userId } : { email: who.email }, t.hash, db);
+  if (prior) return { row: prior, first: false, added: false };
   const row = (await db.get<Acceptance>(
     `INSERT INTO terms_acceptances (kind, user_id, email, version, hash, name, accepted_at) VALUES (?,?,?,?,?,?,?) RETURNING ${COLS}`,
     account ? "account" : "sender",
@@ -167,7 +169,7 @@ async function recordLocked(who: { userId: number; email: string } | { email: st
     name.slice(0, 200),
     now(),
   ))!;
-  return { row, first: !prior, added: true };
+  return { row, first: true, added: true };
 }
 
 /**
@@ -176,9 +178,8 @@ async function recordLocked(who: { userId: number; email: string } | { email: st
  */
 export async function senderTermsState(email: string) {
   const terms = await currentTerms();
-  const last = await latestAcceptance({ email });
-  const termsNeeded = !last || last.hash !== terms.hash;
-  return { termsNeeded, termsUpdated: termsNeeded && !!last, termsVersion: terms.version, termsHash: terms.hash };
+  const termsNeeded = await needsTermsTick({ email }, terms);
+  return { termsNeeded, termsUpdated: termsNeeded && !!(await latestAcceptance({ email })), termsVersion: terms.version, termsHash: terms.hash };
 }
 
 /** The archived text a stored acceptance points at (for the PDF and for disputes). */
