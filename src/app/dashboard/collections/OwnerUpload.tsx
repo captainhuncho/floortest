@@ -55,7 +55,8 @@ export function OwnerUpload({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [skipped, setSkipped] = useState("");
-  // After the panel closes itself: how many tracks are still being checked for viruses (they appear within 20 minutes).
+  // After the panel closes itself: how many tracks are still being checked for viruses. No time promise on screen
+  // (owner, 12 Dec) until the scan times are measured.
   const [heldAfter, setHeldAfter] = useState(0);
   // A dropped folder's name: the project made for these tracks when they're added (pageDrop "project").
   const [newProject, setNewProject] = useState<string | null>(null);
@@ -182,7 +183,7 @@ export function OwnerUpload({
   const outline = <DropOutline show={dragging} label={pageDrop === "project" ? "Drop a folder to make a project, or tracks to add" : "Drop tracks to add them here"} />;
   const heldNote = heldAfter > 0 && (
     <p role="status" className="mt-2 text-[12px] text-mute">
-      {heldAfter === 1 ? "Received. Checking for viruses; it appears here within 20 minutes." : `Received ${heldAfter} tracks. Checking for viruses; they appear here within 20 minutes.`}
+      {heldAfter === 1 ? "Received. Checking for viruses; it appears here when the check passes." : `Received ${heldAfter} tracks. Checking for viruses; they appear here when the check passes.`}
     </p>
   );
   if (!open && fromMenu) return (
