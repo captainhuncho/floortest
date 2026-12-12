@@ -13,6 +13,7 @@ import { GHOST_TALL, LIME } from "../kitButtons";
 import { MoveToFolder } from "../collections/Folders";
 import { FolderRow, MoreDots, ROUND, trackCount } from "../collections/FolderRow";
 import { useCoverChoice } from "../collections/CoverChoice";
+import { NotesSheet, notesLabel, type NotesData } from "../NotesSheet";
 
 export type ProjectView = { id: number; name: string; count: number; duration: number; /** Its own cover, when the owner chose one. */ art?: string | null };
 
@@ -121,7 +122,7 @@ export function NewProject() {
 }
 
 /** Rename and delete for one project, from its ··· button. */
-function ProjectOptions({ p, onClose, onRename, onMove, onCover, onRemoveCover, showOpen }: { p: ProjectView; onClose: () => void; onRename: () => void; /** Move to folder, on a card in the list. */ onMove?: () => void; /** Opens the image picker (it lives outside this menu). */ onCover: () => void; onRemoveCover: () => void; showOpen: boolean }) {
+function ProjectOptions({ p, canEdit = true, onClose, onRename, onMove, onCover, onRemoveCover, onNotes, notesCount = 0, showOpen }: { p: ProjectView; /** Owner or A&R / Admin; a Member sees Notes only. */ canEdit?: boolean; /** Opens the project's Notes (its page only). */ onNotes?: () => void; notesCount?: number; onClose: () => void; onRename: () => void; /** Move to folder, on a card in the list. */ onMove?: () => void; /** Opens the image picker (it lives outside this menu). */ onCover: () => void; onRemoveCover: () => void; showOpen: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [ask, confirmDialog] = useConfirm();
@@ -147,25 +148,36 @@ function ProjectOptions({ p, onClose, onRename, onMove, onCover, onRemoveCover, 
             Open project
           </Link>
         )}
-        <button role="menuitem" onClick={() => (onClose(), onRename())}>
-          Rename project
-        </button>
-        <button role="menuitem" onClick={() => (onCover(), onClose())}>
-          Change cover
-        </button>
-        {p.art && (
+        {onNotes && (
+          <button role="menuitem" onClick={() => (onClose(), onNotes())}>
+            {notesLabel(notesCount)}
+          </button>
+        )}
+        {canEdit && (
+          <button role="menuitem" onClick={() => (onClose(), onRename())}>
+            Rename project
+          </button>
+        )}
+        {canEdit && (
+          <button role="menuitem" onClick={() => (onCover(), onClose())}>
+            Change cover
+          </button>
+        )}
+        {canEdit && p.art && (
           <button role="menuitem" onClick={() => (onClose(), onRemoveCover())}>
             Remove cover
           </button>
         )}
-        {onMove && (
+        {canEdit && onMove && (
           <button role="menuitem" onClick={() => (onClose(), onMove())}>
             Move to folder
           </button>
         )}
-        <button role="menuitem" className="text-danger" onClick={remove}>
-          Delete project
-        </button>
+        {canEdit && (
+          <button role="menuitem" className="text-danger" onClick={remove}>
+            Delete project
+          </button>
+        )}
         <button role="menuitem" className="text-center! text-mute" onClick={onClose}>
           Cancel
         </button>
@@ -177,9 +189,10 @@ function ProjectOptions({ p, onClose, onRename, onMove, onCover, onRemoveCover, 
 }
 
 /** The ··· button and what it opens (rename in a sheet of its own); `showOpen` in the list (the page is already the project). */
-function ProjectMenu({ p, showOpen, onMove }: { p: ProjectView; showOpen: boolean; onMove?: () => void }) {
+function ProjectMenu({ p, showOpen, onMove, canEdit = true, notes }: { p: ProjectView; showOpen: boolean; onMove?: () => void; canEdit?: boolean; notes?: NotesData }) {
   const router = useRouter();
   const [menu, setMenu] = useState(false);
+  const [noting, setNoting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const cover = useCoverChoice("project", p.id, p.name);
   return (
@@ -188,7 +201,8 @@ function ProjectMenu({ p, showOpen, onMove }: { p: ProjectView; showOpen: boolea
         <MoreDots />
       </button>
       {cover.picker}
-      {menu && <ProjectOptions p={p} showOpen={showOpen} onClose={() => setMenu(false)} onRename={() => setRenaming(true)} onMove={onMove} onCover={cover.choose} onRemoveCover={cover.remove} />}
+      {menu && <ProjectOptions p={p} canEdit={canEdit} showOpen={showOpen} onClose={() => setMenu(false)} onRename={() => setRenaming(true)} onMove={onMove} onCover={cover.choose} onRemoveCover={cover.remove} onNotes={notes && (() => setNoting(true))} notesCount={notes?.count} />}
+      {noting && notes && <NotesSheet target={notes.target} name={p.name} onClose={() => setNoting(false)} />}
       {renaming && (
         <Sheet title={`Rename ${p.name}`} onClose={() => setRenaming(false)} role="dialog">
           <div className="hover:bg-transparent!">
@@ -232,6 +246,6 @@ export function ProjectTile({ p, canEdit, folders, folderId = null, tile = false
 }
 
 /** The tools on a project's page: ··· with rename and delete. */
-export function ProjectTools({ p }: { p: ProjectView }) {
-  return <ProjectMenu p={p} showOpen={false} />;
+export function ProjectTools({ p, canEdit = true, notes }: { p: ProjectView; canEdit?: boolean; notes?: NotesData }) {
+  return <ProjectMenu p={p} showOpen={false} canEdit={canEdit} notes={notes} />;
 }

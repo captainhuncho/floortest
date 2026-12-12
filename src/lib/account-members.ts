@@ -308,11 +308,16 @@ export async function heldReplies(desk: Pick<User, "id" | "role" | "actor_id">) 
   );
 }
 
-/** Takes one waiting reply for a decision (approve or turn down); only once. */
+/**
+ * Takes one waiting reply for a decision (approve or turn down); only once. Nobody decides their own reply (Safety,
+ * 10 Dec): a person who held a reply and later became the approver still can't send it themselves.
+ */
 export async function decideHeld(desk: Pick<User, "id" | "role" | "actor_id">, heldId: number, status: "sent" | "rejected") {
   if (!(await canApprove(desk))) throw new TeamError("Only the approver, the owner or an A&R / Admin can do that.");
   return q.get<{ id: number; sender_id: number; track_id: number | null; body: string; author_id: number | null }>(
-    "UPDATE held_replies SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND account_id = ? AND status = 'waiting' RETURNING id, sender_id, track_id, body, author_id",
-    status, desk.actor_id, now(), heldId, desk.id,
+    `UPDATE held_replies SET status = ?, decided_by = ?, decided_at = ?
+     WHERE id = ? AND account_id = ? AND status = 'waiting' AND author_id IS DISTINCT FROM ?
+     RETURNING id, sender_id, track_id, body, author_id`,
+    status, desk.actor_id, now(), heldId, desk.id, desk.actor_id,
   );
 }

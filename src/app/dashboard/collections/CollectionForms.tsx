@@ -15,6 +15,7 @@ import { CalloutState, FolderRow, MoreDots, ROUND, trackCount } from "./FolderRo
 import type { ShareCardTarget } from "./callout-card";
 import { DANGER, GHOST, GHOST_TALL, LIME } from "../kitButtons";
 import type { BriefItem } from "@/lib/brief";
+import { NotesSheet, notesLabel, type NotesData } from "../NotesSheet";
 
 type C = {
   id: number;
@@ -336,7 +337,7 @@ function OptionsSheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 /** The shared options for one collection. */
-function CollectionOptions({ c, receiving, canManage, canEdit, link, card, onEdit, onMove, onClose, showOpen }: { c: C; receiving: boolean; canManage: boolean; /** May run callouts: shows Edit collection. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; card?: ShareCardTarget; onEdit: () => void; /** Move to folder, where the list offers folders. */ onMove?: () => void; onClose: () => void; showOpen: boolean }) {
+function CollectionOptions({ c, receiving, canManage, canEdit, link, card, onEdit, onMove, onNotes, notesCount = 0, onClose, showOpen }: { c: C; receiving: boolean; canManage: boolean; /** May run callouts: shows Edit collection. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; card?: ShareCardTarget; onEdit: () => void; /** Move to folder, where the list offers folders. */ onMove?: () => void; /** Opens the callout's Notes (its page only). */ onNotes?: () => void; notesCount?: number; onClose: () => void; showOpen: boolean }) {
   const [pending, start] = useTransition();
   return (
     <OptionsSheet title={c.name} onClose={onClose}>
@@ -361,6 +362,11 @@ function CollectionOptions({ c, receiving, canManage, canEdit, link, card, onEdi
           Review {c.needsReview} new
         </Link>
       )}
+      {onNotes && (
+        <button role="menuitem" onClick={() => { onClose(); onNotes(); }}>
+          {notesLabel(notesCount)}
+        </button>
+      )}
       {canEdit && (
         <button role="menuitem" onClick={() => { onClose(); onEdit(); }}>
           Edit collection
@@ -382,8 +388,9 @@ function CollectionOptions({ c, receiving, canManage, canEdit, link, card, onEdi
 }
 
 /** The tools on a callout's page: its link while it's receiving, and ··· with every option. */
-export function CalloutTools({ c, receiving, closed, canManage = true, canEdit = true, link, card }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, while it sends tracks here. */ link?: string; card?: ShareCardTarget }) {
+export function CalloutTools({ c, receiving, closed, canManage = true, canEdit = true, link, card, notes }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, while it sends tracks here. */ link?: string; card?: ShareCardTarget; notes?: NotesData }) {
   const [menu, setMenu] = useState(false);
+  const [noting, setNoting] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [editing, setEditing] = useState(false);
   return (
@@ -406,7 +413,8 @@ export function CalloutTools({ c, receiving, closed, canManage = true, canEdit =
           </button>
         </OptionsSheet>
       )}
-      {menu && <CollectionOptions c={c} receiving={receiving} canManage={canManage} canEdit={canEdit} link={link} card={card} onEdit={() => setEditing(true)} onClose={() => setMenu(false)} showOpen={false} />}
+      {menu && <CollectionOptions c={c} receiving={receiving} canManage={canManage} canEdit={canEdit} link={link} card={card} onEdit={() => setEditing(true)} onNotes={notes && (() => setNoting(true))} notesCount={notes?.count} onClose={() => setMenu(false)} showOpen={false} />}
+      {noting && notes && <NotesSheet target={notes.target} name={c.name} onClose={() => setNoting(false)} />}
       {editing && <EditDialog c={c} receiving={receiving} closed={closed} onClose={() => setEditing(false)} />}
     </>
   );

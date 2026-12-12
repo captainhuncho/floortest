@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { unauthorized } from "@/lib/api-v1";
 import { appUploadStart } from "@/lib/app-project-upload";
 
@@ -12,7 +12,7 @@ export const runtime = "nodejs";
  * Owner on their own desk only (src/lib/app-project-upload.ts).
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/projects/[id]/uploads">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "owner");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   return appUploadStart(u, req, (await ctx.params).id);

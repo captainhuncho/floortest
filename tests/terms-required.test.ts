@@ -93,13 +93,23 @@ test("every desk door checks the Terms: pages, actions, API changes and reads, a
   // The app's Settings routes sign in through settingsUser (src/lib/app-settings.ts), which is appUserAgreed plus a rate limit.
   const settings = fs.readFileSync("src/lib/app-settings.ts", "utf8");
   const settingsUser = settings.slice(settings.indexOf("export async function settingsUser("), settings.indexOf("\nexport ", settings.indexOf("export async function settingsUser(") + 1));
-  assert.match(settingsUser, /= await appUserAgreed\(req\);/, "settingsUser checks the Terms");
+  assert.match(settingsUser, /await appPerson\(req\)/, "settingsUser checks the Terms");
   assert.ok(!/\bappUser\(/.test(settingsUser), "settingsUser never uses appUser");
   // The app's project writes (board #375, #382) go through projectWriter, which must check the Terms itself.
   const writes = fs.readFileSync("src/lib/app-project-writes.ts", "utf8");
   const projectWriter = writes.slice(writes.indexOf("export async function projectWriter("), writes.indexOf("\nexport ", writes.indexOf("export async function projectWriter(") + 1));
-  assert.match(projectWriter, /= await appUserAgreed\(req\);/, "projectWriter checks the Terms");
+  assert.match(projectWriter, /= await appDesk\(req, "member"\);/, "projectWriter checks the Terms");
   assert.ok(!/\bappUser\(/.test(projectWriter), "projectWriter never uses appUser");
+  // appDesk and appPerson (src/lib/app-desk.ts) both start from appUserAgreed, so they check the Terms too.
+  const desk = fs.readFileSync("src/lib/app-desk.ts", "utf8");
+  for (const fn of ["appPerson", "appDesk"]) {
+    const start = desk.indexOf(`export async function ${fn}(`);
+    const body = desk.slice(start, desk.indexOf("\n}\n", start));
+    assert.match(body, /(await|return) appUserAgreed\(req\)/, `${fn} checks the Terms`);
+    assert.ok(!/\bappUser\(/.test(body), `${fn} never uses appUser`);
+  }
+  const deskSettings = settings.slice(settings.indexOf("export async function deskSettingsUser("), settings.indexOf("\n}\n", settings.indexOf("export async function deskSettingsUser(")));
+  assert.match(deskSettings, /await appDesk\(req, /, "deskSettingsUser checks the Terms");
   for (const f of walk("src/app/api/v1")) {
     if (/\/auth\/|\/terms\//.test(f)) continue;
     // The app's waitlist (board #168) is for people with no account, so there's no one to agree to the Terms. Only this
@@ -115,7 +125,7 @@ test("every desk door checks the Terms: pages, actions, API changes and reads, a
     }
     const src = fs.readFileSync(f, "utf8");
     assert.ok(!/\bappUser\(/.test(src), `${f} uses appUser without the Terms check`);
-    assert.match(src, /appUserAgreed\(req\)|settingsUser\(req, |projectWriter\(req\)/, `${f} checks the Terms`);
+    assert.match(src, /appUserAgreed\(req\)|appDesk\(req, |appPerson\(req\)|[sS]ettingsUser\(req, |projectWriter\(req\)/, `${f} checks the Terms`);
   }
 });
 

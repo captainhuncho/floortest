@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { unauthorized } from "@/lib/api-v1";
 import { appUploadComplete } from "@/lib/app-project-upload";
 
@@ -13,7 +13,7 @@ export const maxDuration = 90;
  * { track: null, status: "scanning", message }. A retry answers the same track, never a second copy.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/projects/[id]/uploads/complete">) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "owner");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   return appUploadComplete(u, req, (await ctx.params).id);

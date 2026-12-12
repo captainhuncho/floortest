@@ -167,7 +167,7 @@ struct FTSwitchStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
+        Button { UISelectionFeedbackGenerator().selectionChanged(); configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 configuration.label.frame(maxWidth: .infinity, alignment: .leading)
                 track(on: configuration.isOn)
@@ -202,7 +202,7 @@ struct FTSwitchStyle: ToggleStyle {
 struct TickStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Button { configuration.isOn.toggle() } label: {
+            Button { UISelectionFeedbackGenerator().selectionChanged(); configuration.isOn.toggle() } label: {
                 Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
                     .font(.title2)
                     .foregroundStyle(configuration.isOn ? Color.bone : Color.mute)
@@ -226,7 +226,7 @@ struct SettingsSwitchStyle: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
+        Button { UISelectionFeedbackGenerator().selectionChanged(); configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 configuration.label
                 Spacer(minLength: 8)
@@ -314,5 +314,15 @@ struct SkeletonBar: View {
                 withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { dim = true }
             }
             .accessibilityHidden(true)
+    }
+}
+
+/// FloorTest's verified mark ("Cue Point"), the same artwork as the website's /icons/cue-point.svg (CuePoint.tsx).
+/// Used instead of a checkmark, at 16, 20 or 24 pt; scales with Dynamic Type.
+struct CuePointMark: View {
+    @ScaledMetric private var side: CGFloat
+    init(size: CGFloat = 16) { _side = ScaledMetric(wrappedValue: size) }
+    var body: some View {
+        Image("CuePoint").resizable().scaledToFit().frame(width: side, height: side)
     }
 }

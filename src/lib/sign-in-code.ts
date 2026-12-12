@@ -55,11 +55,8 @@ export async function liveSignInCode(userId: number, device: string): Promise<bo
   return !!(await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ? AND requester = ? AND expires_at > ? AND attempts < ?", userId, deviceHash(device), now(), CODE_TRIES));
 }
 
-/**
- * Checks and uses up this device's code. True only for the right, live, unused code within its CODE_TRIES tries. Pass
- * userId 0 for an email with no account: the same query runs (and matches nothing), so the time taken doesn't tell.
- */
-export async function spendSignInCode(userId: number, device: string, code: string): Promise<boolean> {
+/** Counts one try and compares it; deletes the code when right. `attempts` is the count after this try, or null. */
+async function spendTry(userId: number, device: string, code: string) {
   // Each try is counted before the code is compared, in one statement, so parallel guesses can't all slip in at once.
   // Run for a missing account too (it matches nothing), so the time taken doesn't tell the two apart.
   const row = await q.get<{ code_hash: string; attempts: number }>(
@@ -70,8 +67,29 @@ export async function spendSignInCode(userId: number, device: string, code: stri
     CODE_TRIES,
   );
   const ok = userId > 0 && !!row && code.length === 6 && crypto.timingSafeEqual(Buffer.from(codeHash(userId, code)), Buffer.from(row.code_hash));
-  if (!ok) return false;
+  if (!ok) return { ok: false, attempts: row ? Number(row.attempts) : null };
   // Used once: deleting it is what makes the code single-use.
   const used = await q.run("DELETE FROM sign_in_codes WHERE user_id = ? AND requester = ? AND code_hash = ?", userId, deviceHash(device), row.code_hash);
-  return used.changes > 0;
+  return { ok: used.changes > 0, attempts: Number(row.attempts) };
+}
+
+/**
+ * Checks and uses up this device's code. True only for the right, live, unused code within its CODE_TRIES tries. Pass
+ * userId 0 for an email with no account: the same query runs (and matches nothing), so the time taken doesn't tell.
+ */
+export async function spendSignInCode(userId: number, device: string, code: string): Promise<boolean> {
+  return (await spendTry(userId, device, code)).ok;
+}
+
+/**
+ * The same check, telling a spent code apart: "spent" only when this device's live code has had all CODE_TRIES tries
+ * (the try that reaches the limit, and every try after, even a right one). Missing, expired, used or wrong under the
+ * limit are all "failed", never told apart. Only for screens that may say "ask for a new code"; sign-in keeps one answer.
+ */
+export async function spendSignInCodeTelling(userId: number, device: string, code: string): Promise<"ok" | "failed" | "spent"> {
+  const t = await spendTry(userId, device, code);
+  if (t.ok) return "ok";
+  if (t.attempts !== null) return t.attempts >= CODE_TRIES ? "spent" : "failed";
+  const spent = await q.get("SELECT 1 FROM sign_in_codes WHERE user_id = ? AND requester = ? AND expires_at > ? AND attempts >= ?", userId, deviceHash(device), now(), CODE_TRIES);
+  return spent ? "spent" : "failed";
 }

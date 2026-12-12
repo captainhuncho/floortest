@@ -21,6 +21,16 @@ struct CollectionDetailView: View {
     @State private var query = ""
     @State private var shareLink: URL?
     @State private var sharing = false
+    @Environment(\.openInQueue) private var openInQueue
+    @State private var toast: SettingsToast?
+    @State private var saving: CollectionDetail.Track?
+    @State private var saved: (track: CollectionDetail.Track, file: URL)?
+    @State private var noting: CollectionDetail.Track?
+    @State private var moving: CollectionDetail.Track?
+    /// The desk has a team (#1004): the ··· menu adds Shortlist and Comment for the team.
+    @State private var team = false
+    @State private var commenting: CollectionDetail.Track?
+    @State private var shortlisting: Int?
 
     private var cover: String? { changedCover ?? summary.covers?.first }
 
@@ -69,10 +79,14 @@ struct CollectionDetailView: View {
                         .listRowBackground(Color.boothBlack)
                 } else {
                     ForEach(shown) { t in
-                        Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
-                            .buttonStyle(.plain)
-                            .listRowBackground(Color.boothBlack)
-                            .listRowSeparatorTint(Color.boothLine)
+                        HStack(spacing: 0) {
+                            Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
+                                .buttonStyle(.plain)
+                                .contextMenu { menu(t) }
+                            TrackMenuButton(title: t.title) { menu(t) }
+                        }
+                        .listRowBackground(Color.boothBlack)
+                        .listRowSeparatorTint(Color.boothLine)
                     }
                 }
             } else if failed {
@@ -102,8 +116,113 @@ struct CollectionDetailView: View {
         .sheet(isPresented: $sharing) {
             if let shareLink { ShareCardSheet(link: shareLink, collections: [summary], onShared: {}).environmentObject(session) }
         }
+        .sheet(isPresented: Binding(get: { saved != nil }, set: { if !$0 { saved = nil } })) {
+            if let saved {
+                ExportPicker(url: saved.file) { ok in
+                    let track = saved.track
+                    self.saved = nil
+                    // Files keeps its own copy; the temporary one goes, saved or cancelled.
+                    TempExport.cleanUp(saved.file)
+                    if ok { Task { try? await session.access { try await APIClient.shared.markDownloaded(trackID: track.id, token: $0) } } }
+                }
+            }
+        }
+        .sheet(item: $noting) { t in
+            NoteSheet(track: t) { toast = SettingsToast(text: TrackMenu.noteSaved) }.environmentObject(session)
+        }
+        .sheet(item: $commenting) { t in
+            TeamCommentsSheet(track: t) { Task { await load() } }.environmentObject(session)
+        }
+        .sheet(item: $moving) { t in
+            MoveToCalloutSheet(track: t, from: summary.id) { callout in
+                tracks?.removeAll { $0.id == t.id }
+                toast = SettingsToast(text: TrackMenu.moved(t.title, to: callout.name))
+            }
+            .environmentObject(session)
+        }
+        .settingsToast($toast)
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
+    }
+
+    /// The track's ··· menu (track-menus spec v2), in its groups: go to it, answer, use it, organise. Only the items
+    /// the app can do today; the server checks every one.
+    @ViewBuilder private func menu(_ t: CollectionDetail.Track) -> some View {
+        if TrackMenu.opensInQueue(decision: t.decision) {
+            Section {
+                Button { openInQueue(t.id) } label: { Label(TrackMenu.openInQueue, systemImage: "tray.full") }
+            }
+        }
+        Section {
+            Button { noting = t } label: { Label(TrackMenu.addNote, systemImage: "note.text") }
+        }
+        if team {
+            Section(TrackMenu.teamNote) {
+                Button { Task { await toggleShortlist(t) } } label: {
+                    if let name = t.shortlistedBy {
+                        Label(TrackMenu.shortlisted(by: name), systemImage: "star.fill")
+                    } else {
+                        Label(TrackMenu.shortlist, systemImage: "star")
+                    }
+                }
+                .disabled(shortlisting != nil)
+                Button { commenting = t } label: { Label(TrackMenu.commentForTeam, systemImage: "text.bubble") }
+            }
+        }
+        Section {
+            Button { Task { await download(t) } } label: { Label(TrackMenu.download, systemImage: "arrow.down.to.line") }
+                .disabled(saving != nil)
+            if let link = APIClient.shared.queueLink(trackID: t.id) {
+                Button {
+                    UIPasteboard.general.url = link
+                    toast = SettingsToast(text: TrackMenu.linkCopied)
+                } label: { Label(TrackMenu.copyLink, systemImage: "link") }
+            }
+        }
+        Section {
+            Button { moving = t } label: { Label(TrackMenu.moveToCallout, systemImage: "folder") }
+        }
+    }
+
+    /// Shortlist for the team, or take it off; the list re-reads so the label shows who shortlisted it.
+    private func toggleShortlist(_ t: CollectionDetail.Track) async {
+        guard shortlisting == nil else { return }
+        shortlisting = t.id
+        defer { shortlisting = nil }
+        do {
+            _ = try await session.access { try await APIClient.shared.toggleShortlist(trackID: t.id, token: $0) }
+            await load()
+        } catch FloorTestError.message(let m) {
+            toast = SettingsToast(text: m)
+        } catch {
+            toast = SettingsToast(text: TrackMenu.failed)
+        }
+    }
+
+    /// The original, fetched to the app's temporary space, then handed to Files. Marked Downloaded once Files saved it.
+    private func download(_ t: CollectionDetail.Track) async {
+        guard saving == nil else { return }
+        saving = t
+        defer { saving = nil }
+        var made: URL?
+        do {
+            let link = try await session.access { try await APIClient.shared.downloadLink(trackID: t.id, token: $0) }
+            guard let url = URL(string: link.url), url.scheme == "https" else { throw FloorTestError.unsupportedResponse }
+            let (tmp, response) = try await APIClient.fileSession.download(from: url)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw FloorTestError.unsupportedResponse
+            }
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            made = dir
+            let file = dir.appendingPathComponent(Crate.safeFileName(link.fileName, fallback: "Track \(t.id)"))
+            try FileManager.default.moveItem(at: tmp, to: file)
+            saved = (t, file)
+        } catch {
+            // A download or move that stopped partway leaves nothing behind.
+            if let made { try? FileManager.default.removeItem(at: made) }
+            toast = SettingsToast(text: TrackMenu.failed, isError: true)
+        }
     }
 
     private var shareable: Bool {
@@ -126,6 +245,7 @@ struct CollectionDetailView: View {
         do {
             let detail = try await session.access { try await APIClient.shared.collection(id: summary.id, token: $0) }
             tracks = detail.tracks
+            team = detail.team == true
             failed = false
         } catch {
             if tracks == nil { failed = true }
@@ -204,6 +324,8 @@ struct ProjectDetailView: View {
     @State private var playError: String?
     @State private var searching = false
     @State private var query = ""
+    @State private var toast: SettingsToast?
+    @State private var adding = false
 
     var body: some View {
         ScrollViewReader { scroller in
@@ -250,10 +372,14 @@ struct ProjectDetailView: View {
                         .listRowBackground(Color.boothBlack)
                 } else {
                     ForEach(shown) { t in
-                        Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
-                            .buttonStyle(.plain)
-                            .listRowBackground(Color.boothBlack)
-                            .listRowSeparatorTint(Color.boothLine)
+                        HStack(spacing: 0) {
+                            Button { Task { await start(tracks, at: tracks.firstIndex(of: t) ?? 0) } } label: { row(t, number: (tracks.firstIndex(of: t) ?? 0) + 1) }
+                                .buttonStyle(.plain)
+                                .contextMenu { menu(t) }
+                            TrackMenuButton(title: t.title) { menu(t) }
+                        }
+                        .listRowBackground(Color.boothBlack)
+                        .listRowSeparatorTint(Color.boothLine)
                     }
                 }
             } else if failed {
@@ -289,6 +415,7 @@ struct ProjectDetailView: View {
         // A project's art is only ever its own cover (the server builds none from tracks), so Remove shows with it.
         .modifier(CoverChanging(kind: .project, id: project.id, art: art, canRemove: art != nil,
                                 asking: $askingCover, busy: $coverBusy, onChange: { changedArt = .some($0) }))
+        .settingsToast($toast)
         .refreshable { await load() }
         .task { if tracks == nil { await load() } }
     }
@@ -305,6 +432,27 @@ struct ProjectDetailView: View {
                     ForEach(folders) { Text($0.name).tag(Int?.some($0.id)) }
                 }
             } label: { Label("Move to folder", systemImage: "folder") }
+        }
+    }
+
+    /// The track's ··· menu (track-menus spec v1): anyone on the desk may add a copy to the review queue or Prepare;
+    /// the track stays here. Rename, Move and Delete come with their app calls.
+    @ViewBuilder private func menu(_ t: ProjectTrack) -> some View {
+        Button { Task { await add(t, to: .review) } } label: { Label(TrackMenu.addToQueue, systemImage: "tray.and.arrow.down") }
+        Button { Task { await add(t, to: .prepare) } } label: { Label(TrackMenu.addToPrepare, systemImage: "square.stack") }
+    }
+
+    private func add(_ t: ProjectTrack, to target: ProjectTrackTarget) async {
+        guard !adding else { return }
+        adding = true
+        defer { adding = false }
+        do {
+            let r = try await session.access { try await APIClient.shared.addProjectTrack(t.id, to: target, token: $0) }
+            toast = SettingsToast(text: TrackMenu.added(t.title, to: target, already: r.already))
+        } catch FloorTestError.message(let words) {
+            toast = SettingsToast(text: words, isError: true)
+        } catch {
+            toast = SettingsToast(text: TrackMenu.failed, isError: true)
         }
     }
 
@@ -697,3 +845,259 @@ struct FolderSearchButton: ToolbarContent {
         }
     }
 }
+
+/// The ··· at the end of a track row: 44 pt, the app's small menu. Long-press on the row opens the same items.
+struct TrackMenuButton<Items: View>: View {
+    let title: String
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu { items() } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.mute)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(TrackMenu.more(title))
+    }
+}
+
+/// Add a note (track menus spec v2): a private note on the track for the desk, the website's note box. The text
+/// stays plain; it's never sent to the sender.
+struct NoteSheet: View {
+    let track: CollectionDetail.Track
+    let saved: () -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var working = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextEditor(text: Binding(get: { text }, set: { text = String($0.prefix(TrackMenu.noteLimit)) }))
+                        .font(.body)
+                        .foregroundStyle(Color.bone)
+                        .frame(minHeight: 120)
+                        .focused($focused)
+                        .disabled(working)
+                        .accessibilityLabel(TrackMenu.noteLabel)
+                } header: {
+                    Text(TrackMenu.noteLabel).textCase(nil)
+                } footer: {
+                    if let error { Text(error).foregroundStyle(Color.danger) }
+                }
+                .listRowBackground(Color.boothCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.boothBlack)
+            .navigationTitle(Text(verbatim: track.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(working ? TrackMenu.savingNote : TrackMenu.saveNote) { Task { await save() } }
+                        .disabled(working || TrackMenu.note(text).isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save() async {
+        let note = TrackMenu.note(text)
+        guard !note.isEmpty, !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await session.access { try await APIClient.shared.addNote(trackID: track.id, body: note, token: $0) }
+            saved()
+            dismiss()
+        } catch FloorTestError.message(let m) {
+            error = m
+        } catch {
+            self.error = TrackMenu.failed
+        }
+    }
+}
+
+/// Move to callout (track menus spec v2): the desk's other callouts; picking one moves the track there.
+struct MoveToCalloutSheet: View {
+    let track: CollectionDetail.Track
+    let from: Int
+    let moved: (CollectionSummary) -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var callouts: [CollectionSummary]?
+    @State private var failed = false
+    @State private var working: Int?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let callouts {
+                    Section {
+                        ForEach(callouts) { c in
+                            Button { Task { await move(to: c) } } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: c.name).font(.body).foregroundStyle(Color.bone)
+                                        Text(c.summary).font(.footnote).foregroundStyle(Color.mute)
+                                    }
+                                    Spacer(minLength: 0)
+                                    if working == c.id { ProgressView() }
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(working != nil)
+                        }
+                    } footer: {
+                        if let error { Text(error).foregroundStyle(Color.danger) }
+                    }
+                    .listRowBackground(Color.boothCard)
+                } else if failed {
+                    Section {
+                        Text(TrackMenu.failed).foregroundStyle(Color.bone).frame(minHeight: 44, alignment: .leading)
+                        Button("Try again") { Task { await load() } }.foregroundStyle(Color.bone).frame(minHeight: 44)
+                    }
+                    .listRowBackground(Color.boothCard)
+                } else {
+                    Section { ForEach(0..<3, id: \.self) { _ in SkeletonBar(height: 14).frame(minHeight: 44) } }
+                        .listRowBackground(Color.boothCard)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.boothBlack)
+            .navigationTitle(TrackMenu.moveToCallout)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working != nil) }
+            }
+            .task { if callouts == nil { await load() } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        do {
+            let all = try await session.access { try await APIClient.shared.collections(token: $0) }
+            callouts = TrackMenu.moveTargets(all, from: from)
+            failed = false
+        } catch {
+            failed = callouts == nil
+        }
+    }
+
+    private func move(to c: CollectionSummary) async {
+        guard working == nil else { return }
+        working = c.id
+        error = nil
+        defer { working = nil }
+        do {
+            _ = try await session.access { try await APIClient.shared.moveTrack(track.id, toCallout: c.id, token: $0) }
+            moved(c)
+            dismiss()
+        } catch FloorTestError.message(let m) {
+            error = m
+        } catch {
+            self.error = TrackMenu.failed
+        }
+    }
+}
+
+/// Comment for the team (track menus spec v2): the team's comments on the track, then a box to add one. Plain text
+/// only; never sent to the sender.
+struct TeamCommentsSheet: View {
+    let track: CollectionDetail.Track
+    let posted: () -> Void
+    @EnvironmentObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var comments: [TeamComment]?
+    @State private var failed = false
+    @State private var text = ""
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if let comments {
+                        ForEach(comments) { c in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: c.author).font(.footnote.weight(.semibold)).foregroundStyle(Color.mute)
+                                Text(verbatim: c.body).font(.body).foregroundStyle(Color.bone)
+                            }
+                            .frame(minHeight: 44, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                        }
+                    } else if failed {
+                        Text(TrackMenu.failed).foregroundStyle(Color.bone).frame(minHeight: 44, alignment: .leading)
+                    } else {
+                        ForEach(0..<2, id: \.self) { _ in SkeletonBar(height: 14).frame(minHeight: 44) }
+                    }
+                } footer: {
+                    Text(TrackMenu.teamNote).foregroundStyle(Color.mute)
+                }
+                .listRowBackground(Color.boothCard)
+                Section {
+                    TextField(TrackMenu.commentForTeam, text: Binding(get: { text }, set: { text = String($0.prefix(TrackMenu.commentLimit)) }),
+                              axis: .vertical)
+                        .lineLimit(1...6)
+                        .font(.body)
+                        .disabled(working)
+                    Button(working ? TrackMenu.posting : TrackMenu.comment) { Task { await post() } }
+                        .disabled(working || TrackMenu.comment(text).isEmpty)
+                        .frame(minHeight: 44)
+                } footer: {
+                    if let error { Text(error).foregroundStyle(Color.danger) }
+                }
+                .listRowBackground(Color.boothCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.boothBlack)
+            .navigationTitle(Text(verbatim: track.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .task { await load() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        do {
+            comments = try await session.access { try await APIClient.shared.teamComments(trackID: track.id, token: $0) }
+            failed = false
+        } catch {
+            failed = comments == nil
+        }
+    }
+
+    private func post() async {
+        let body = TrackMenu.comment(text)
+        guard !body.isEmpty, !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await session.access { try await APIClient.shared.addTeamComment(trackID: track.id, body: body, token: $0) }
+            text = ""
+            await load()
+            posted()
+        } catch FloorTestError.message(let m) {
+            error = m
+        } catch {
+            self.error = TrackMenu.failed
+        }
+    }
+}
+
