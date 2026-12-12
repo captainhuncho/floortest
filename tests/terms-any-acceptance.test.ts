@@ -60,6 +60,13 @@ const req = (token: string, body?: unknown) =>
   });
 const run = async (fn: () => Promise<Response>) => (await inRequest(new Map(), "203.0.113.62", fn)).answer as Response;
 
+test("terms_reaccept is off on a fresh database: no row, no migration, the code default", async () => {
+  const { q } = await import("../src/lib/db");
+  const { switchOn } = await import("../src/lib/switches");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM switches WHERE key = 'terms_reaccept'"), 0);
+  assert.equal(await switchOn("terms_reaccept"), false);
+});
+
 test("switch on: an account that ticked A, then B, isn't asked when A is served again; one that only ticked B is", async () => {
   const { q } = await import("../src/lib/db");
   const { needsTermsTick, recordAcceptance } = await import("../src/lib/terms-record");
