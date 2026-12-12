@@ -164,11 +164,12 @@ test("the owner sees what each person has done and removes one with a confirmati
   await expect(page.getByRole("button", { name: "Remove @lena" })).toHaveCount(0);
 });
 
-test("with sharing on, Privacy and Cookies carry the private-sharing wording, the Terms keep the earlier wording, and the share page links to Privacy", async ({ page }) => {
-  // The Terms are held on the earlier wording while the owner tests sharing (11 Dec 2026), so nobody re-accepts.
+test("with sharing on, Privacy, Cookies and the Terms carry the private-sharing wording, and the share page links to Privacy", async ({ page }) => {
+  // The Terms follow the sharing switch again (owner, 12 Dec 2026); earlier acceptances still count until the owner
+  // turns on terms_reaccept, so nobody who already accepted is asked again.
   await page.goto("/terms");
   await expect(page.getByRole("heading", { name: "Terms of Use" })).toBeVisible();
-  await expect(page.getByText(/^Private sharing\. If the receiver's collection allows private sharing/)).toHaveCount(0);
+  await expect(page.getByText(/^Private sharing\. If the receiver's collection allows private sharing/)).toBeVisible();
   await page.goto("/privacy");
   await expect(page.getByRole("heading", { name: "Team review" })).toBeVisible();
   await page.goto("/cookies");

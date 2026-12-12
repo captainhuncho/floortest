@@ -15,7 +15,7 @@ import { forgetGateLock } from "./site-gate";
 export const SWITCHES = {
   sharing: {
     label: "Collection share links",
-    description: "Receivers share collections privately with people they name (verified by email), and the Privacy and Cookie pages show the private-sharing wording. The Terms keep the earlier wording until the owner says (11 Dec), so nobody is asked to accept new Terms.",
+    description: "Receivers share collections privately with people they name (verified by email), and the Privacy, Cookie and Terms pages show the private-sharing wording. People who accepted earlier Terms aren't asked to accept again unless “Ask everyone to accept changed Terms” is on (12 Dec).",
     initial: false,
   },
   bot_check: {
@@ -75,6 +75,11 @@ export const SWITCHES = {
   music_links_paused: {
     label: "Pause all Projects links",
     description: "Incident switch: every Projects listen link answers that it isn't available, whatever the switch above says. Links aren't cancelled; turning this off brings them back.",
+    initial: false,
+  },
+  terms_reaccept: {
+    label: "Ask everyone to accept changed Terms",
+    description: "Off (owner, 12 Dec): anyone who has accepted any version of the Terms keeps using FloorTest when the Terms change; only people who never accepted are asked, and they accept the current text. On: everyone who hasn't accepted the current text is asked again at their next visit, send or app open, and gets the stamped copy when they tick.",
     initial: false,
   },
   uploads_paused: {

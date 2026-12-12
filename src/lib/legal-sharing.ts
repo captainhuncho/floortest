@@ -53,11 +53,12 @@ export const SHARING_LEGAL = {
 export const sharingWording = () => switchOn("sharing");
 
 /**
- * Whether the Terms show the private-sharing wording. Held off (owner, 11 Dec 2026): the "sharing" switch stays on
- * while the owner tests the features, but nobody is asked to accept new Terms until the owner says so. The Terms
- * version is the hash of the Terms text, so following the switch here would make everyone accept again at sign-in.
+ * Whether the Terms show the private-sharing wording: with the "sharing" switch again (owner, 12 Dec 2026, "update
+ * the terms on the website still just don't push it to people yet"). People who accepted earlier Terms aren't asked
+ * to accept this text until the owner turns on "terms_reaccept" (lib/terms-record needsTermsTick); people who never
+ * accepted accept it.
  */
-export const sharingTermsWording = async () => false;
+export const sharingTermsWording = () => switchOn("sharing");
 
 /** The Terms version shown on the Terms page and recorded when someone signs up. */
 export async function termsVersion() {
