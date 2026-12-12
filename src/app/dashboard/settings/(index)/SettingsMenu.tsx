@@ -190,7 +190,7 @@ function SignOut({ open, confirming, everywhere, twoFactor, onEverywhere, onClos
           {twoFactor && (
             <label className="flex flex-col gap-1.5">
               <span className={FIELD}>Two-step code</span>
-              <input name="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={40} placeholder="6-digit or recovery code" className="input text-[16px]! sm:text-[14px]!" />
+              <input name="code" required inputMode="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="one-time-code" maxLength={40} placeholder="6-digit or recovery code" className="input text-[16px]! sm:text-[14px]!" />
             </label>
           )}
           {error && (
@@ -255,7 +255,7 @@ function DeleteForGood({ open, twoFactor, onClose }: { open: boolean; twoFactor:
         {twoFactor && (
           <label className="flex flex-col gap-1.5">
             <span className={FIELD}>Two-step code</span>
-            <input name="code" required inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit or recovery code" className="input text-[16px]! sm:text-[14px]!" />
+            <input name="code" required inputMode="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="one-time-code" placeholder="6-digit or recovery code" className="input text-[16px]! sm:text-[14px]!" />
           </label>
         )}
         {state?.error && (

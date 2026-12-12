@@ -46,7 +46,7 @@ export function DeleteAccount({ twoFactor, sub = "Want a copy first? Ask for you
           {twoFactor && (
             <label className="flex flex-col gap-1.5">
               <span className={FIELD}>Two-step code</span>
-              <input name="code" required inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit or recovery code" className="input" />
+              <input name="code" required inputMode="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="one-time-code" placeholder="6-digit or recovery code" className="input" />
             </label>
           )}
           {state?.error && (

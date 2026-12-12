@@ -46,7 +46,7 @@ export function SecurityForm({ devices, context = [], twoFactor }: { devices: De
         {twoFactor && (
           <label className="flex flex-col gap-1.5">
             <span className={FIELD}>Two-step code</span>
-            <input name="code" required inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit or recovery code" className="input" />
+            <input name="code" required inputMode="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="one-time-code" placeholder="6-digit or recovery code" className="input" />
           </label>
         )}
         <div className="flex flex-col gap-3 sm:col-span-3">

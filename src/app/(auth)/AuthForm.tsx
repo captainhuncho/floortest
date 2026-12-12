@@ -221,6 +221,7 @@ export function AuthForm({
               defaultValue={f.defaultValue}
               placeholder={f.placeholder}
               autoComplete={f.autoComplete}
+              {...(f.autoComplete === "one-time-code" ? { autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
               aria-invalid={issue?.key === f.name || undefined} aria-describedby={describe(f)}
             />
           )}
