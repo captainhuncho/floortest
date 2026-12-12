@@ -3,11 +3,23 @@ import SwiftUI
 @main
 struct FloorTestNativeApp: App {
     @StateObject private var session = SessionStore()
+    /// Settings → Theme, kept on this iPhone; System leaves the look to the phone.
+    @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
                 .task { await session.restore() }
+                .preferredColorScheme(scheme)
+        }
+        // Face ID lock (board #498): the cover goes up before the app leaves the screen and stays until unlock.
+    }
+
+    private var scheme: ColorScheme? {
+        switch AppTheme.from(theme) {
+        case .night: .dark
+        case .day: .light
+        case .system: nil
         }
     }
 }
@@ -17,6 +29,7 @@ struct FloorTestNativeApp: App {
 struct RootView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var appLock = AppLockController.shared
 
     var body: some View {
         ZStack {
@@ -32,6 +45,11 @@ struct RootView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: session.screen)
+        // Until the lock's own window is up, nothing of the app shows on a locked open.
+        .overlay { if appLock.lock.covering { Color.boothBlack.ignoresSafeArea().accessibilityHidden(true) } }
+        .accessibilityHidden(appLock.lock.covering)
+        // A cold launch may report no scene phase change: put the covers up and ask for Face ID from here too.
+        .onAppear { appLock.kick() }
     }
 }
 
@@ -56,6 +74,13 @@ final class SessionStore: ObservableObject {
     @Published var humanCheckShown = false
     /// Set by a sign-in made in the app; Continue clears it.
     @Published var welcomeBack: WelcomeBack.Greeting?
+    /// Switch desk (board #472): the desks the person can work on (own first), the one open now, and the message
+    /// left when a team desk was lost. `deskEpoch` changes on every switch, so every screen reloads for the new desk.
+    @Published private(set) var desks: [Desk] = []
+    @Published private(set) var deskEpoch = 0
+    @Published var lostDesk: String?
+    var currentDesk: Desk? { desks.first { $0.id == DeskChoice.shared.current } }
+    var onTeamDesk: Bool { DeskChoice.shared.current != nil }
     /// A sign-in met the Terms first: the greeting is asked for once they're ticked.
     private var greetAfterTerms = false
     private var humanGate = HumanCheckGate()
@@ -72,6 +97,49 @@ final class SessionStore: ObservableObject {
         launched = true
         await core.refreshSaved()
         await sync()
+        if isSignedIn { await loadDesks() }
+    }
+
+    /// The desk list, and a check that the desk the app reopened on is still the person's (Safety, 10 Dec). One the
+    /// person can't open any more sends them home with the message. Offline keeps things as they are: every desk
+    /// request is checked by the server anyway.
+    func loadDesks() async { try? await refreshDesks() }
+
+    /// As loadDesks, but says when the list couldn't be read (the switcher shows it).
+    func refreshDesks() async throws {
+        let list = try await access { try await APIClient.shared.desks(token: $0) }
+        desks = list
+        if let open = DeskChoice.shared.current, !list.contains(where: { $0.id == open && $0.role != "owner" }) {
+            leaveDesk(named: nil)
+        }
+    }
+
+    /// Opens another desk: everything from the old one goes (pictures, playback), and every screen reloads.
+    func switchDesk(to desk: Desk) {
+        let own = desk.role == "owner"
+        guard (own ? nil : desk.id) != DeskChoice.shared.current else { return }
+        DeskChoice.shared.set(own ? nil : desk.id)
+        QueueArtLoader.clear()
+        deskEpoch += 1
+    }
+
+    /// The open team desk refused (409 deskGone) or left the list: home, with the message until it's dismissed.
+    /// What was being changed isn't applied anywhere; nothing retries on the person's own desk.
+    private func leaveDesk(named name: String?) {
+        let goneID = DeskChoice.shared.current
+        let gone = name ?? currentDesk?.name
+        DeskChoice.shared.set(nil)
+        QueueArtLoader.clear()
+        deskEpoch += 1
+        lostDesk = gone.map(DeskWords.lost) ?? DeskWords.backHome
+        desks.removeAll { $0.id == goneID && $0.role != "owner" }
+    }
+
+    /// Signed out or the account is gone: the next sign-in starts on its own desk.
+    private func forgetDesks() {
+        DeskChoice.shared.set(nil)
+        desks = []
+        lostDesk = nil
     }
 
     /// `humanToken` is passed only on the one retry after the check; it is used for this call and not kept.
@@ -115,6 +183,7 @@ final class SessionStore: ObservableObject {
 
     /// Welcome back once after a sign-in made here. When the Terms need ticking they come first, then the greeting.
     private func greet() async {
+        defer { Task { await loadDesks() } }
         do {
             welcomeBack = try await WelcomeBack.afterSignIn(core, .shared)
         } catch {
@@ -124,6 +193,8 @@ final class SessionStore: ObservableObject {
     }
 
     func access<T: Sendable>(_ operation: @Sendable (String) async throws -> T) async throws -> T {
+        // The desk the request was made on: a late refusal from a desk already left must not move the person again.
+        let deskAtStart = DeskChoice.shared.current
         do {
             let result = try await core.access(operation)
             await sync()
@@ -131,6 +202,9 @@ final class SessionStore: ObservableObject {
         } catch FloorTestError.termsNeeded {
             termsNeeded = true
             throw FloorTestError.termsNeeded
+        } catch FloorTestError.deskGone {
+            if let desk = deskAtStart, DeskChoice.shared.current == desk { leaveDesk(named: nil) }
+            throw FloorTestError.deskGone
         } catch {
             await sync()
             throw error
@@ -151,7 +225,31 @@ final class SessionStore: ObservableObject {
         return screen
     }
 
+    /// Settings → Sign-in and security: signs out every other device; this iPhone keeps the new tokens it gets back.
+    func signOutOtherDevices(password: String, code: String?) async throws -> Int {
+        do {
+            let ended = try await core.signOutOtherDevices(password: password, code: code)
+            await sync()
+            return ended
+        } catch {
+            await sync()
+            throw error
+        }
+    }
+
+    /// The account was deleted: the server ended every session, so this only forgets the sign-in here (no logout call).
+    func accountDeleted() async {
+        forgetDesks()
+        isSignedIn = false
+        termsNeeded = false
+        welcomeBack = nil
+        greetAfterTerms = false
+        await core.endLocally()
+        error = nil
+    }
+
     func signOut() async {
+        forgetDesks()
         isSignedIn = false
         QueueArtLoader.clear()
         termsNeeded = false
@@ -167,6 +265,7 @@ final class SessionStore: ObservableObject {
     private func sync() async {
         isSignedIn = await core.isSignedIn
         if !isSignedIn {
+            forgetDesks()
             QueueArtLoader.clear()
             termsNeeded = false
             welcomeBack = nil

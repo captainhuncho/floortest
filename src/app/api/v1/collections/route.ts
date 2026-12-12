@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { appCollectionCovers } from "@/lib/app-covers";
 import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { calloutAbilities, calloutView, CALLOUT_WRITES_PER_MINUTE, CALLOUTS_DENIED, tooManyCalloutChanges } from "@/lib/app-callouts";
@@ -15,7 +15,7 @@ export const runtime = "nodejs";
  * may change (canCreate, canStopAt, canShare) and the genres the website suggests.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   const [rows, covers, can] = await Promise.all([collectionsFor(u.id), appCollectionCovers(u), calloutAbilities(u)]);
@@ -28,11 +28,11 @@ export async function GET(req: Request) {
 
 /** POST { name, receiving? }: makes a callout, as the website's New callout does. Only those two keys are read. */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await calloutAbilities(u)).canCreate) return fail(CALLOUTS_DENIED, 403);
-  if (!(await allow("app_callout_write", String(u.actor_id), CALLOUT_WRITES_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
+  if (!(await allow("app_callout_write", rateKey(u), CALLOUT_WRITES_PER_MINUTE, 60_000))) return tooManyCalloutChanges();
   const b = await readJsonObject(req, V1_MAX_BODY);
   if (b === "too big") return fail("That's too much to send.", 413);
   const made = b && typeof b.name === "string" ? await createCallout(u, b.name, b.receiving === true) : null;

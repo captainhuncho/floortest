@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk } from "@/lib/app-desk";
 import { json, unauthorized } from "@/lib/api-v1";
 import { asPerson, q } from "@/lib/db";
 
@@ -19,7 +19,7 @@ const capMessage = (s: string) => Array.from(s).slice(0, MESSAGE_MAX).join("");
 
 /** Tracks waiting for a decision, oldest first (the Review Queue). Audio plays from /api/v1/tracks/:id/audio, artwork from `art`. */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   // Read as the person (migration 0097), as the website's Review Queue is: the database checks whose desk it is too.

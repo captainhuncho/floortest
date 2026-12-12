@@ -162,10 +162,19 @@ test("queue, collection and prepare answer with exactly these fields", async ({ 
 
   const cols = await (await request.get("/api/v1/collections", { headers: auth })).json();
   const col = await (await request.get(`/api/v1/collections/${cols.collections[0].id}`, { headers: auth })).json();
-  expect(keys(col)).toEqual(["collection", "tracks"]);
+  // Team marks (board #1004): `team` on the collection, and on each track who shortlisted it and how many comments it has.
+  // Team notes (board #505): `notes`, the callout's note count.
+  expect(keys(col)).toEqual(["collection", "notes", "team", "tracks"]);
+  expect(typeof col.team).toBe("boolean");
+  expect(typeof col.notes).toBe("number");
   expect(keys(col.collection)).toEqual(["id", "name"]);
   expect(col.tracks.length).toBeGreaterThan(0);
-  for (const t of col.tracks) expect(keys(t)).toEqual(ROW);
+  for (const t of col.tracks) expect(keys(t)).toEqual([...ROW, "comments", "replyWaiting", "shortlistedBy"].sort());
+  // #505: whether a reply on the track waits for approval; the seed holds none.
+  for (const t of col.tracks) expect(t.replyWaiting).toBe(false);
+  // demo@ works alone: the solo answer carries no teammate's name and no counts.
+  expect(col.team).toBe(false);
+  for (const t of col.tracks) expect([t.shortlistedBy, t.comments]).toEqual([null, 0]);
 
   const prep = await (await request.get("/api/v1/prepare", { headers: auth })).json();
   expect(keys(prep)).toEqual(["arts", "canClear", "canMark", "tracks"]);

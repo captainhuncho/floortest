@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appDesk, rateKey } from "@/lib/app-desk";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { parseCursor } from "@/lib/bell-cursor";
 import { BELL_PAGE_MAX, markBell, notificationsFor } from "@/lib/notifications";
@@ -39,10 +39,10 @@ function tooMany(windowMs: number) {
  * opaque "time.source.id" cursor). `next` is null on the last page. Live alerts come only on the first page.
  */
 export async function GET(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_notices_read", String(u.actor_id), READ_LIMIT, HOUR))) return tooMany(HOUR);
+  if (!(await allow("app_notices_read", rateKey(u), READ_LIMIT, HOUR))) return tooMany(HOUR);
   const params = new URL(req.url).searchParams;
   const before = parseCursor(params.get("before"));
   const limit = whole(params.get("limit"), BELL_PAGE_MAX);
@@ -57,10 +57,10 @@ export async function GET(req: Request) {
 
 /** Opening the screen marks everything read. Notifications never clear (owner, 8 Dec), so a `clear` field changes nothing. */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  if (!(await allow("app_notices_mark", String(u.actor_id), MARK_LIMIT, MINUTE))) return tooMany(MINUTE);
+  if (!(await allow("app_notices_mark", rateKey(u), MARK_LIMIT, MINUTE))) return tooMany(MINUTE);
   await body(req);
   await markBell(u);
   return json({ ok: true });

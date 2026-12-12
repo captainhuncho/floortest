@@ -1,4 +1,4 @@
-import { appUserAgreed } from "@/lib/app-auth";
+import { appPerson } from "@/lib/app-desk";
 import { canSendMusic, SEND_OFF } from "@/lib/app-send";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { userByHandle } from "@/lib/desk";
@@ -17,7 +17,7 @@ export const runtime = "nodejs";
  * within about 20 minutes, then the track arrives and the "Delivered" email goes out; nothing else to send.
  */
 export async function POST(req: Request) {
-  const u = await appUserAgreed(req);
+  const u = await appPerson(req);
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   // Checked again here, so an upload started while the switch was on can't be finished after it goes off.

@@ -50,6 +50,8 @@ enum FloorTestError: LocalizedError, Equatable {
     /// A 400 or 429, only for calls that ask for it (Notify me): the status, the server's words and, for a 429, how
     /// many seconds Retry-After says to wait.
     case refused(status: Int, message: String, retryAfter: Int?)
+    /// 409 { deskGone: true }: the person can't open the team desk the request named any more. Nothing was done there.
+    case deskGone
 
     var errorDescription: String? {
         switch self {
@@ -63,6 +65,7 @@ enum FloorTestError: LocalizedError, Equatable {
         case .needsTicketCode(let message, _): message
         case .needsVerify(let message): message
         case .refused(_, let message, _): message
+        case .deskGone: "You're no longer on that desk."
         }
     }
 }
@@ -74,6 +77,7 @@ private struct APIProblem: Decodable {
     let needsHuman: Bool?
     let ticket: String?
     let needsVerify: Bool?
+    let deskGone: Bool?
 }
 
 /// What GET /api/v1/terms says: whether a tick is needed, and the page with the full text.
@@ -102,9 +106,21 @@ actor APIClient {
         return URLSession(configuration: configuration)
     }
 
+    /// Signed track files (Download, Prepare's crate) come through this one, never `URLSession.shared`, whose disk cache
+    /// could keep a desk's file on the phone after a desk switch or a lost desk.
+    static let fileSession = APIClient.uncachedSession()
+
     init(session: URLSession = APIClient.uncachedSession(), baseURL: URL? = nil) {
         self.session = session
         self.baseURL = baseURL ?? URL(string: (Bundle.main.object(forInfoDictionaryKey: "FLOORTEST_API_BASE") as? String) ?? "https://floortest.app")!
+    }
+
+    /// The desks the person can work on (GET /api/v1/desks): their own first, then each team desk they hold an active
+    /// seat on. A person route: it never carries the desk header.
+    func desks(token: String) async throws -> [Desk] {
+        struct List: Decodable { let desks: [Desk] }
+        let list: List = try await send("/api/v1/desks", method: "GET", body: Optional<String>.none, token: token)
+        return list.desks
     }
 
     /// `deviceId` lets an unconfirmed email get a code for this install (403 needsVerify) instead of "Update the app".
@@ -332,6 +348,20 @@ actor APIClient {
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
 
+    /// A track's address in the website's Queue (track menus spec v2, "Copy link"). It carries no token: it opens only
+    /// for someone signed in on the desk that holds the track. Nil unless the server is https.
+    nonisolated func queueLink(trackID: Int) -> URL? {
+        guard baseURL.scheme == "https", let host = baseURL.host, trackID > 0 else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host
+        c.port = baseURL.port
+        c.path = "/dashboard/review"
+        c.queryItems = [URLQueryItem(name: "view", value: "queue"), URLQueryItem(name: "s", value: "all"),
+                        URLQueryItem(name: "t", value: String(trackID))]
+        return c.url
+    }
+
     /// An artwork image link: only a path on our own server over https, never another host. The path must start with
     /// a single "/" (no scheme, host, "//" or backslash); `size` is added (see `ArtSize.served`). Nil otherwise.
     nonisolated func artURL(_ path: String?, size: ArtSize = .thumb) -> URL? {
@@ -370,6 +400,9 @@ actor APIClient {
         case forgot = "/forgot"
         case terms = "/terms"
         case privacy = "/privacy"
+        /// Settings → Help (owner, 10 Dec).
+        case contact = "/contact"
+        case trust = "/trust"
         /// The home page's waitlist form.
         case waitlist = "/"
 
@@ -406,6 +439,25 @@ actor APIClient {
         let _: OK = try await send("/api/v1/tracks/\(trackID)/played-out", method: "POST", body: Note(note: note), token: token)
     }
 
+    /// "What did you play?" (GET /api/v1/played-out): kept tracks from the last 14 days still to mark, the titles held
+    /// back for evaluation only, and whether this week's Monday question is open. 403 when the desk can't mark.
+    func playedOutList(token: String) async throws -> PlayedOutList {
+        try await send("/api/v1/played-out", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// Marks the ticked tracks played out at once, with one optional place (POST /api/v1/played-out).
+    func markPlayedOut(_ ids: [Int], note: String, token: String) async throws -> PlayedOutResult {
+        struct Batch: Encodable { let trackIds: [Int]; let note: String }
+        return try await send("/api/v1/played-out", method: "POST", body: Batch(trackIds: ids, note: note), token: token)
+    }
+
+    /// "None this weekend" (POST /api/v1/played-out/none): closes this week's Monday question.
+    func playedOutNone(token: String) async throws {
+        struct Empty: Encodable {}
+        struct Answer: Decodable { let promptOpen: Bool }
+        let _: Answer = try await send("/api/v1/played-out/none", method: "POST", body: Empty(), token: token)
+    }
+
     /// Reply to the sender of a track (POST /api/v1/tracks/<id>/reply), by email, with the website's limits.
     func reply(trackID: Int, body text: String, token: String) async throws -> ReplyOutcome {
         struct Reply: Encodable { let body: String }
@@ -415,6 +467,50 @@ actor APIClient {
     /// A short-lived link to a track's original file (GET /api/v1/tracks/<id>/download). Nothing is marked yet.
     func downloadLink(trackID: Int, token: String) async throws -> DownloadLink {
         try await send("/api/v1/tracks/\(trackID)/download", method: "GET", body: Optional<String>.none, token: token)
+    }
+
+    /// A copy of one of the desk's own Projects tracks in the review queue or straight in Prepare
+    /// (POST /api/v1/projects/tracks/<id>/review or /prepare). The track stays in its project; `already` says the copy
+    /// was there before.
+    /// A private note on a received track for the desk (POST /api/v1/tracks/<id>/note), as the website's Save note.
+    func addNote(trackID: Int, body text: String, token: String) async throws {
+        struct Note: Encodable { let body: String }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/note", method: "POST", body: Note(body: text), token: token)
+    }
+
+    /// Moves a received track to another of the desk's callouts (POST /api/v1/tracks/<id>/move). `false` when it
+    /// was already there.
+    func moveTrack(_ trackID: Int, toCallout collectionID: Int, token: String) async throws -> Bool {
+        struct Move: Encodable { let collectionId: Int }
+        struct Moved: Decodable { let moved: Bool }
+        let r: Moved = try await send("/api/v1/tracks/\(trackID)/move", method: "POST", body: Move(collectionId: collectionID), token: token)
+        return r.moved
+    }
+
+    /// Shortlists the track for the team, or takes it off (POST /api/v1/tracks/<id>/shortlist). Answers the new state.
+    func toggleShortlist(trackID: Int, token: String) async throws -> Bool {
+        struct State: Decodable { let shortlisted: Bool }
+        let r: State = try await send("/api/v1/tracks/\(trackID)/shortlist", method: "POST", body: Optional<String>.none, token: token)
+        return r.shortlisted
+    }
+
+    /// The team's comments on a track, oldest first (GET /api/v1/tracks/<id>/comments).
+    func teamComments(trackID: Int, token: String) async throws -> [TeamComment] {
+        struct List: Decodable { let comments: [TeamComment] }
+        let list: List = try await send("/api/v1/tracks/\(trackID)/comments", method: "GET", body: Optional<String>.none, token: token)
+        return list.comments
+    }
+
+    /// Adds a comment for the team (POST /api/v1/tracks/<id>/comments `{ body }`; the server keeps 1000 characters).
+    func addTeamComment(trackID: Int, body text: String, token: String) async throws {
+        struct Comment: Encodable { let body: String }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/tracks/\(trackID)/comments", method: "POST", body: Comment(body: text), token: token)
+    }
+
+    func addProjectTrack(_ trackID: Int, to target: ProjectTrackTarget, token: String) async throws -> ProjectTrackAdded {
+        try await send("/api/v1/projects/tracks/\(trackID)/\(target.rawValue)", method: "POST", body: Optional<String>.none, token: token)
     }
 
     /// Called once the original is saved on the phone (POST /api/v1/tracks/<id>/downloaded): marks it Downloaded and
@@ -506,6 +602,7 @@ actor APIClient {
         request.timeoutInterval = ShareCardRequest.timeout
         request.setValue("image/png, application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let desk = DeskChoice.shared.header(for: parts.path) { request.setValue(desk, forHTTPHeaderField: DeskChoice.header) }
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: request) }
         catch is CancellationError { throw CancellationError() }
@@ -514,8 +611,10 @@ actor APIClient {
         guard let http = response as? HTTPURLResponse else { throw ShareCardRequest.failure(status: 0, reason: nil) }
         if http.statusCode == 401 { throw FloorTestError.signedOut }
         guard http.statusCode == 200, http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("image/png") == true else {
-            struct Problem: Decodable { let reason: String? }
-            let reason = (try? JSONDecoder().decode(Problem.self, from: data))?.reason
+            struct Problem: Decodable { let reason: String?; let deskGone: Bool? }
+            let problem = try? JSONDecoder().decode(Problem.self, from: data)
+            if http.statusCode == 409, problem?.deskGone == true { throw FloorTestError.deskGone }
+            let reason = problem?.reason
             throw ShareCardRequest.failure(status: http.statusCode, reason: reason, link: target == .link)
         }
         return data
@@ -626,8 +725,75 @@ actor APIClient {
         return list.emails
     }
 
+    // MARK: Sign-in and security, Phase A (board #470): devices and sign-in alerts, the person's own account only.
+
+    func securityOverview(token: String) async throws -> SecurityOverview {
+        try await send("/api/v1/settings/security", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// Signs out one other device by the id the overview gave. Ids are 32 hex characters; anything else never reaches
+    /// a URL. The server answers 404 for an unknown id or one already signed out.
+    func signOutDevice(id: String, token: String) async throws {
+        guard SecurityScreen.isDeviceID(id) else { throw FloorTestError.message(SecurityScreen.deviceGone) }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/settings/security/devices/\(id)/sign-out", method: "POST",
+                                   body: [String: String](), token: token, timeout: 15, typedRefusals: true)
+    }
+
+    /// Signs out every other device after the password (and two-step code) check. This phone's tokens end too, so
+    /// the answer carries new ones, which the caller keeps at once.
+    func signOutOtherDevices(password: String, code: String?, token: String) async throws -> SignedOutOthers {
+        try await send("/api/v1/settings/security/sign-out-others", method: "POST",
+                       body: StepUp(password: password, code: code), token: token, timeout: 15, typedRefusals: true)
+    }
+
+    /// Sign-in alerts on needs nothing more; off needs the password (and two-step code) check.
+    func setSigninAlerts(_ on: Bool, password: String?, code: String?, token: String) async throws {
+        struct Body: Encodable { let on: Bool; let password: String?; let code: String? }
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await send("/api/v1/settings/security/alerts", method: "POST",
+                                   body: Body(on: on, password: password, code: code), token: token, timeout: 15,
+                                   typedRefusals: true)
+    }
+
+    /// Deletes the signed-in person's own account (POST /api/v1/me/delete). A 403 { needsCode } means two-step is on:
+    /// ask for the code and send again. On success the server has already ended every session.
+    func deleteAccount(confirm: String, code: String?, token: String) async throws {
+        struct Body: Encodable { let confirm: String; let code: String? }
+        struct Done: Decodable { let deleted: Bool }
+        let done: Done = try await send("/api/v1/me/delete", method: "POST", body: Body(confirm: confirm, code: code), token: token, timeout: 20)
+        guard done.deleted else { throw FloorTestError.message(DeleteAccount.failed) }
+    }
+
     func settingsEmail(id: Int, token: String) async throws -> SettingsEmailDetail {
         try await send("/api/v1/settings/emails/\(id)", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    // MARK: Profile picture (settings-spec.md, PR 10)
+
+    /// Uploads the profile picture (POST /api/v1/settings/link-image, multipart `file`). The server checks the bytes,
+    /// size and type and re-encodes it; it answers the new picture's path on our own host.
+    func uploadProfilePicture(jpeg: Data, token: String) async throws -> String? {
+        struct Done: Decodable { let imageUrl: String? }
+        let form = ProfilePicture.multipart(jpeg: jpeg)
+        let done: Done = try await send("/api/v1/settings/link-image", method: "POST", body: Optional<String>.none,
+                                        token: token, timeout: 60, upload: (form.body, form.contentType))
+        return done.imageUrl
+    }
+
+    func removeProfilePicture(token: String) async throws {
+        struct Done: Decodable { let imageUrl: String? }
+        let _: Done = try await send("/api/v1/settings/link-image", method: "DELETE", body: Optional<String>.none, token: token, timeout: 15)
+    }
+
+    /// A picture path from the server as a full address, only ever on our own host over https: a path that doesn't start
+    /// with a single "/" (another host, "//", a scheme) gives nil, so nothing loads from elsewhere.
+    nonisolated func profilePictureURL(_ path: String?) -> URL? {
+        guard let path, path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\") else { return nil }
+        guard var c = URLComponents(string: path), c.scheme == nil, c.host == nil else { return nil }
+        c.scheme = "https"
+        c.host = baseURL.host ?? "floortest.app"
+        return c.url
     }
 
     private func send<Response: Decodable, Body: Encodable>(
@@ -648,6 +814,7 @@ actor APIClient {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if token != nil, let desk = DeskChoice.shared.header(for: path) { request.setValue(desk, forHTTPHeaderField: DeskChoice.header) }
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -661,6 +828,7 @@ actor APIClient {
         guard (200..<300).contains(http.statusCode) else {
             let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
+            if http.statusCode == 409, problem?.deskGone == true { throw FloorTestError.deskGone }
             let message = problem?.error ?? FloorTestError.noWords
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
@@ -694,6 +862,10 @@ actor SessionCore {
     private var refreshing: Task<AppTokens, Error>?
     /// Bumped on every sign-in and sign-out, so a refresh that finishes afterwards can't bring an old sign-in back.
     private var generation = 0
+    /// True while Sign out other devices runs. Its answer replaces this phone's tokens, so other refreshes wait for it
+    /// instead of sending the old refresh token (which the server has just ended).
+    private var rotations = 0
+    private var rotationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(api: APIClient, store: TokenStore) {
         self.api = api
@@ -773,7 +945,10 @@ actor SessionCore {
         }
     }
 
-    private func refreshOnce(from used: AppTokens) async throws -> AppTokens {
+    private func refreshOnce(from used: AppTokens, duringRotation: Bool = false) async throws -> AppTokens {
+        while rotations > 0 && !duringRotation {
+            await withCheckedContinuation { rotationWaiters.append($0) }
+        }
         guard let current = tokens else { throw FloorTestError.signedOut }
         if current.accessToken != used.accessToken { return current } // someone else already refreshed
         if let pending = refreshing { return try await pending.value }
@@ -795,6 +970,42 @@ actor SessionCore {
             throw error
         }
     }
+
+    /// Signs out every other device and keeps the new tokens the server sends back straight away: the old ones have
+    /// already ended, so they must never be used (or refreshed) again. Answers how many devices were signed out.
+    /// Other calls that need a refresh meanwhile wait for it, then use the new tokens.
+    func signOutOtherDevices(password: String, code: String?) async throws -> Int {
+        guard let current = tokens else { throw FloorTestError.signedOut }
+        rotations += 1
+        defer { endRotation() }
+        let answer: SignedOutOthers
+        do {
+            answer = try await api.signOutOtherDevices(password: password, code: code, token: current.accessToken)
+        } catch FloorTestError.signedOut {
+            let fresh = try await refreshOnce(from: current, duringRotation: true)
+            answer = try await api.signOutOtherDevices(password: password, code: code, token: fresh.accessToken)
+        }
+        // The server has already ended the old tokens, so the new ones are used at once even if the Keychain can't
+        // keep them; then only the next launch asks to sign in again.
+        let fresh = AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn)
+        generation += 1
+        refreshing = nil
+        tokens = fresh
+        try? store.save(fresh)
+        return answer.ended
+    }
+
+    private func endRotation() {
+        rotations -= 1
+        guard rotations == 0 else { return }
+        let waiting = rotationWaiters
+        rotationWaiters = []
+        waiting.forEach { $0.resume() }
+    }
+
+    /// Forgets the sign-in on this iPhone without a logout call, for when the server has already ended it (the
+    /// account was deleted).
+    func endLocally() { clearLocal() }
 
     private func clearLocal() {
         generation += 1
@@ -1486,6 +1697,93 @@ struct ReplyOutcome: Decodable, Equatable, Sendable {
 }
 
 /// A short-lived link to an original file, and the name to save it under.
+enum ProjectTrackTarget: String, Sendable { case review, prepare }
+
+struct ProjectTrackAdded: Decodable, Equatable, Sendable {
+    let trackId: Int
+    let already: Bool
+}
+
+/// The track ··· menus on callout and project pages (track-menus spec v1, owner approved 10 Dec). Only the items whose
+/// app call exists are offered; the rest come with their calls. The server checks every role.
+enum TrackMenu {
+    static let addToQueue = "Add to review queue"
+    static let addToPrepare = "Add to Prepare"
+    static let openInQueue = "Open in Queue"
+    static let download = "Download"
+    static let copyLink = "Copy link"
+    static let linkCopied = "Link copied. It opens this track for people on this desk."
+    static let failed = "Couldn't do that. Try again."
+    // Add a note: the website's note box words; the toast is the app's (owner approved with spec v2, 10 Dec).
+    static let addNote = "Add a note"
+    static let noteLabel = "Private note, never sent to the sender"
+    static let saveNote = "Save note"
+    static let savingNote = "Saving…"
+    static let noteSaved = "Note saved"
+    static let noteLimit = 4000
+    static let moveToCallout = "Move to callout"
+
+    static func moved(_ title: String, to callout: String) -> String { "Moved \(title) to \(callout)" }
+
+    // The team group (spec v2): only on a desk with a team.
+    static let teamNote = "Only you and the team see comments and the shortlist."
+    static let shortlist = "Shortlist"
+    static let commentForTeam = "Comment for the team"
+    static let comment = "Comment"
+    static let posting = "Posting…"
+    static let commentLimit = 1000
+
+    static func shortlisted(by name: String) -> String { "Shortlisted by \(name)" }
+
+    /// The comment as the server keeps it: trimmed, at most 1000 characters.
+    static func comment(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(commentLimit))
+    }
+
+    /// The note as the server keeps it: trimmed, at most 4000 characters. Empty means there's nothing to save.
+    static func note(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(noteLimit))
+    }
+
+    /// The callouts a track can move to: every other callout on the desk, in the list's order.
+    static func moveTargets(_ all: [CollectionSummary], from current: Int) -> [CollectionSummary] {
+        all.filter { $0.id != current }
+    }
+
+    static func more(_ title: String) -> String { "More for \(title)" }
+
+    /// The toast after an Add, in the website's words.
+    static func added(_ title: String, to target: ProjectTrackTarget, already: Bool) -> String {
+        switch target {
+        case .review: already ? "\(title) is already in your review queue" : "Added \(title) to your review queue"
+        case .prepare: "Added \(title) to Prepare"
+        }
+    }
+
+    /// Open in Queue only for a track still waiting there; a decided track has left the Queue.
+    static func opensInQueue(decision: String?) -> Bool { decision != "kept" && decision != "passed" }
+}
+
+/// Files exported from the app's temporary space (a crate, a downloaded track) each sit in their own folder there.
+/// Files keeps its own copy, so once the picker closes (saved or cancelled) that folder is deleted: no unreleased
+/// track stays on the phone.
+enum TempExport {
+    /// The folder directly under `temp` that holds `url`, or nil when `url` isn't inside `temp`.
+    static func folder(of url: URL, in temp: URL) -> URL? {
+        // Compared as built (both come from temporaryDirectory); standardizing can drop "/private" from one side only.
+        let base = temp.pathComponents
+        let parts = url.pathComponents
+        guard !parts.contains(".."), !parts.contains("."),
+              parts.count > base.count + 1, Array(parts.prefix(base.count)) == base else { return nil }
+        return temp.appendingPathComponent(parts[base.count], isDirectory: true)
+    }
+
+    static func cleanUp(_ url: URL, temp: URL = FileManager.default.temporaryDirectory) {
+        guard let dir = folder(of: url, in: temp) else { return }
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
+
 struct DownloadLink: Decodable, Equatable, Sendable {
     let url: String
     let fileName: String
@@ -2073,6 +2371,74 @@ struct SettingsEmailDetail: Decodable, Equatable, Sendable {
     let sentAt: Double
 }
 
+/// Profile picture (settings-spec.md, PR 10): the photo on the person's link. The app sends a square JPEG, at most
+/// 1600 px a side and under the server's 8 MB limit (src/lib/link-image.ts); the server checks it again.
+enum ProfilePicture {
+    static let maxSide = 1600
+    static let quality = 0.85
+    static let maxBytes = 8 * 1024 * 1024
+    static let tooBig = "Images must be under 8 MB."
+    static let unreadable = "We couldn't read that image. Try another JPG, PNG or WebP."
+
+    /// A multipart/form-data body with one `file` part, named profile.jpg.
+    static func multipart(jpeg: Data, boundary: String = "FloorTest-\(UUID().uuidString)") -> (body: Data, contentType: String) {
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"profile.jpg\"\r\n".utf8))
+        body.append(Data("Content-Type: image/jpeg\r\n\r\n".utf8))
+        body.append(jpeg)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return (body, "multipart/form-data; boundary=\(boundary)")
+    }
+
+    /// The centred square to crop from a picture of this size, in its own pixels.
+    static func squareCrop(width: Double, height: Double) -> (x: Double, y: Double, side: Double) {
+        let side = min(width, height)
+        return ((width - side) / 2, (height - side) / 2, side)
+    }
+
+    /// The side to draw the square at: never larger than it is, never above 1600.
+    static func outputSide(for side: Double) -> Double { min(side, Double(maxSide)) }
+}
+
+
+/// Delete account (settings-spec.md, PR 9). The person types the phrase exactly (capitals matter, spaces around it
+/// don't), as the server checks (src/lib/delete-phrase.ts). Restoring is only by signing in on the website within
+/// 14 days: an app sign-in answers "suspended" (src/lib/security.ts issues the restore ticket on a website sign-in).
+enum DeleteAccount {
+    static let phrase = "DELETE FLOORTEST"
+    static let firstTitle = "Delete account?"
+    static let firstMessage = "Your desk, link, collections, tracks and receipts will be switched off at once and deleted after 14 days. Sign in on the FloorTest website within 14 days to restore it."
+    static let secondTitle = "Are you sure?"
+    static let secondMessage = "Type DELETE FLOORTEST to confirm."
+    static let button = "Delete my account"
+    static let codePrompt = "Two-step is on. Enter the code from your authenticator app."
+    static let failed = "Nothing has been deleted. Check your connection and try again."
+    /// The connection dropped after sending: the server may have finished, so the app can't say nothing was deleted.
+    static let unconfirmed = "We couldn't confirm it went through. If you're signed out next time, it worked; sign in on the website within 14 days to restore."
+    /// App Store subscriptions carry on after the account goes (board #486, words the owner picked 10 Dec). The app
+    /// can't yet tell who bought one in the App Store, so everyone sees it.
+    static let subscriptionNote = "Deleting your account doesn't cancel a subscription bought through the App Store. Cancel it with Apple, or you'll keep being charged."
+    static let manageSubscriptions = "Manage subscriptions"
+    static let manageSubscriptionsHint = "Opens the App Store"
+    static let manageSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
+
+    /// The danger button only works once this is true.
+    static func matches(_ typed: String) -> Bool { typed.trimmingCharacters(in: .whitespaces) == phrase }
+
+    /// What the sheet shows after a failed try: fixed copy, or the server's own words when it says why (wrong code,
+    /// too many tries), which always end in nothing having been deleted.
+    static func failureMessage(_ error: Error) -> String {
+        if error is URLError { return unconfirmed }
+        switch error {
+        case FloorTestError.needsCode(let m): return m == FloorTestError.noWords ? codePrompt : m
+        case FloorTestError.message(let m) where m != FloorTestError.noWords:
+            return m.contains("Nothing has been deleted") ? m : "\(m) Nothing has been deleted."
+        default: return failed
+        }
+    }
+}
+
 enum Settings {
     static let pauseMessageMax = 280
     static let tooManyTries = "Too many tries. Try again shortly."
@@ -2112,3 +2478,318 @@ enum Settings {
         return didntSave
     }
 }
+
+// MARK: Sign-in and security, Phase A (board #470)
+
+/// GET /api/v1/settings/security. Dates are epoch milliseconds. Phase A uses the devices and sign-in alerts; the rest
+/// waits for Phase B.
+struct SecurityOverview: Decodable, Equatable, Sendable {
+    let email: String
+    let twoFactor: Bool
+    let signinAlerts: Bool
+    let devices: [SecurityDevice]
+}
+
+struct SecurityDevice: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    let device: String
+    let app: Bool
+    let current: Bool
+    let signedIn: Double
+    let lastUsed: Double?
+}
+
+/// The password check every protected change sends: the password, and the two-step code when two-step is on.
+struct StepUp: Encodable, Sendable {
+    let password: String
+    let code: String?
+}
+
+struct SignedOutOthers: Decodable, Sendable {
+    let ended: Int
+    let accessToken: String
+    let refreshToken: String
+    let expiresIn: Int
+}
+
+/// The screen's words and rules (spec v3, words approved by the owner, 10 Dec), kept out of the view so they can be
+/// tested.
+enum SecurityScreen {
+    static let title = "Sign-in and security"
+    static let rowSub = "Email, password and devices"
+    static let loadFailed = "Can't load your sign-in settings."
+    static let offline = "You're offline. Changes wait until you're back."
+    static let onlyHere = "Only signed in on this iPhone."
+    static let deviceGone = "That device wasn't found."
+    static let signOutOthers = "Sign out other devices"
+    static let signOutOthersTitle = "Sign out other devices?"
+    static let signOutOthersMessage =
+        "Every other phone and browser signed in to your account is signed out. This iPhone stays signed in."
+    static let confirmTitle = "First, confirm it's you."
+    static let alertsTitle = "Sign-in alerts"
+    static let alertsSub = "An email each time your account is signed in to, with the device and time."
+    static let alertsOffTitle = "Turn off sign-in alerts?"
+    static let alertsOffButton = "Turn off alerts"
+    /// Devices shown before "Show all {n}".
+    static let shownDevices = 5
+
+    static func isDeviceID(_ id: String) -> Bool {
+        id.count == 32 && id.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    /// This iPhone first, then the rest as the server listed them (most recent first).
+    static func ordered(_ devices: [SecurityDevice]) -> [SecurityDevice] {
+        devices.filter(\.current) + devices.filter { !$0.current }
+    }
+
+    /// "Signed in 3 Dec, last used 9 Dec", the last part only when it is another day; app sign-ins say so first.
+    static func detail(_ d: SecurityDevice, calendar: Calendar = .current, format: (Date) -> String = day) -> String {
+        let signed = Date(timeIntervalSince1970: d.signedIn / 1000)
+        var line = "Signed in \(format(signed))"
+        if let used = d.lastUsed.map({ Date(timeIntervalSince1970: $0 / 1000) }), !calendar.isDate(used, inSameDayAs: signed) {
+            line += ", last used \(format(used))"
+        }
+        return d.app && d.device != "FloorTest app" ? "FloorTest app, " + line.prefix(1).lowercased() + line.dropFirst() : line
+    }
+
+    static func day(_ date: Date) -> String {
+        let sameYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
+        return sameYear ? date.formatted(.dateTime.day().month(.abbreviated))
+                        : date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
+    static func signedOutOne(_ device: String) -> String { "Signed out \(device)" }
+
+    static func signedOutOthers(_ n: Int) -> String {
+        n == 0 ? "No other devices were signed in" : n == 1 ? "Signed out 1 other device" : "Signed out \(n) other devices"
+    }
+
+    /// The server's one answer to a wrong password or code (told apart by its words, not the 403).
+    static let stepUpRefused = "That password or code isn't right."
+    /// Sign out other devices sent, but the answer never came back (owner's words, 10 Dec, board #470).
+    static let unconfirmed = "We couldn't confirm it went through. If this iPhone asks you to sign in again, your other devices were signed out."
+    /// Anything unexpected: fixed words, never a system error's text (owner's words, 10 Dec, board #470).
+    static let somethingWrong = "Something went wrong. Try again."
+
+    /// What the confirm sheet shows for a refusal: the approved "Nothing changed" words for a wrong password or code,
+    /// otherwise the server's own words.
+    static func confirmFailure(_ serverWords: String, twoStep: Bool) -> String {
+        serverWords == stepUpRefused ? checkFailed(twoStep: twoStep) : serverWords
+    }
+
+    /// A wrong password or code: nothing changed.
+    static func checkFailed(twoStep: Bool) -> String {
+        twoStep ? "Nothing changed. Check your password and use a fresh code, then try again."
+                : "Nothing changed. Check your password and try again."
+    }
+
+    /// "Too many tries. Wait {n} minutes and try again." from Retry-After seconds (an hour when it's missing).
+    static func tooMany(retryAfter: Int?) -> String {
+        let minutes = max(1, Int((Double(retryAfter ?? 3600) / 60).rounded(.up)))
+        return "Too many tries. Wait \(minutes) minute\(minutes == 1 ? "" : "s") and try again."
+    }
+}
+
+// MARK: Switch desk (board #472, spec v3, owner "Words ok" 10 Dec)
+
+/// One desk the person can work on. Their own desk has role "owner".
+struct Desk: Decodable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let name: String
+    let role: String
+
+    /// "Owner", "A&R / Admin" or "Member", in the website's words.
+    var roleLabel: String {
+        switch role {
+        case "owner": "Owner"
+        case "admin": "A&R / Admin"
+        default: "Member"
+        }
+    }
+}
+
+/// Which desk the app works on: nil for the person's own. Only the desk's id is kept on the phone (to reopen on the
+/// last desk used); nothing from a team desk is stored. Every desk request names it in the header, and the server
+/// checks it fresh each time.
+final class DeskChoice: @unchecked Sendable {
+    static let shared = DeskChoice()
+    static let header = "x-floortest-desk"
+    static let key = "desk.current"
+    private let lock = NSLock()
+    private let defaults: UserDefaults
+    private var id: Int?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = defaults.integer(forKey: Self.key)
+        id = saved > 0 ? saved : nil
+    }
+
+    var current: Int? { lock.lock(); defer { lock.unlock() }; return id }
+
+    func set(_ desk: Int?) {
+        lock.lock(); defer { lock.unlock() }
+        id = desk
+        if let desk { defaults.set(desk, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
+    }
+
+    /// The header value for a request, or nil: never on the person's own desk, and never on person routes (sign-in,
+    /// Terms, the desk list), which act on the person whatever desk is open.
+    func header(for path: String) -> String? {
+        guard let id = current, !Self.personOnly(path) else { return nil }
+        return String(id)
+    }
+
+    static func personOnly(_ path: String) -> Bool {
+        path.hasPrefix("/api/v1/auth/") || path == "/api/v1/desks" || path == "/api/v1/terms"
+    }
+}
+
+/// The switcher's and the desk line's words (spec v3, approved).
+enum DeskWords {
+    static let switchDesk = "Switch desk"
+    static let switchButton = "Switch"
+    static let ownDesk = "Your own desk"
+    static let loading = "Loading your desks"
+    static let loadFailed = "Can't load your desks."
+    static let offline = "You're offline. Switch when you're back."
+    static let backHome = "Back on your own desk."
+
+    static func deskName(_ name: String) -> String { "\(name)'s desk" }
+    static func yours(_ name: String) -> String { "\(name) (yours)" }
+    static func nowOn(_ name: String) -> String { "Now on \(name)'s desk." }
+    static func cantOpen(current: String) -> String { "Can't open that desk right now. You're still on \(current)." }
+    static func lost(_ name: String) -> String { "You're no longer on \(name)'s desk. You're back on your own desk." }
+
+    /// The line on a team desk: "On {name}'s desk as a member" or "… as an A&R / Admin".
+    static func line(_ desk: Desk) -> String {
+        "On \(desk.name)'s desk as \(desk.role == "admin" ? "an A&R / Admin" : "a member")"
+    }
+}
+
+/// One team comment on a track. The words stay plain text.
+struct TeamComment: Decodable, Identifiable, Equatable, Sendable {
+    let id: Int
+    let body: String
+    let author: String
+}
+
+// MARK: Played out list (board #473, spec v2, owner approved words and screens 10 Dec)
+
+struct PlayedOutList: Decodable, Equatable, Sendable {
+    struct Sender: Decodable, Equatable, Sendable {
+        /// Groups tracks by sender within one answer (1, 2, 3...), never a stored id.
+        let key: Int
+        let name: String?
+    }
+
+    struct Track: Decodable, Equatable, Identifiable, Sendable {
+        let id: Int
+        let title: String
+        let artist: String
+        let bpm: Double?
+        /// Nil for a copy added from Projects: no outside sender, nobody to tell.
+        let sender: Sender?
+    }
+
+    /// The 14-day window, in ms.
+    let from: Double
+    let to: Double
+    let tracks: [Track]
+    let heldBack: [String]
+    let senders: Int
+    let promptOpen: Bool
+}
+
+struct PlayedOutResult: Decodable, Equatable, Sendable {
+    struct Failed: Decodable, Equatable, Sendable {
+        let id: Int
+        let reason: String
+    }
+
+    let done: [Int]
+    let failed: [Failed]
+}
+
+/// The screen's words (the website's own where it has them) and its counts.
+enum PlayedOut {
+    static let title = "What did you play?"
+    static let row = "Played out"
+    static let placeLabel = "Where (optional, the senders see it)"
+    static let placeHint = "Sample Club, Saturday"
+    static let placeLimit = 140
+    static let counterFrom = 120
+    static let tickWhatYouPlayed = "Tick what you played"
+    static let confirmTitle = "Mark as played out?"
+    static let confirmAction = "Mark played out"
+    static let sending = "Telling them…"
+    static let failed = "Couldn't tell the senders, so nothing changed. Try again."
+    static let empty = "Nothing to mark. Tracks you keep show here for 14 days, so you can tell their senders when you play them out."
+    static let loadFailed = "Can't load your kept tracks."
+    static let offline = "You're offline. Tell them when you're back."
+    static let tooMany = "Too many changes. Try again shortly."
+    static let noneThisWeekend = "None this weekend"
+    static let loading = "Loading your kept tracks"
+
+    static func rowSub(_ count: Int) -> String {
+        switch count {
+        case 0: "No kept tracks to mark"
+        case 1: "1 kept track still to mark"
+        default: "\(count) kept tracks still to mark"
+        }
+    }
+
+    static func window(from: Double, to: Double, calendar: Calendar = .current) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.setLocalizedDateFormatFromTemplate("d MMM")
+        let a = f.string(from: Date(timeIntervalSince1970: from / 1000))
+        let b = f.string(from: Date(timeIntervalSince1970: to / 1000))
+        return "Kept in the last 14 days · \(a) to \(b)"
+    }
+
+    /// "{artist} · {bpm} BPM", or the artist alone when there's no BPM.
+    static func line(_ t: PlayedOutList.Track) -> String {
+        guard let bpm = t.bpm, bpm > 0 else { return t.artist }
+        return "\(t.artist) · \(Int(bpm.rounded())) BPM"
+    }
+
+    static func heldBack(_ titles: [String]) -> String? {
+        switch titles.count {
+        case 0: return nil
+        case 1: return "Not listed: \(titles[0]). Its sender asked for evaluation only, so ask before playing it out."
+        default:
+            return "Not listed: \(titles.joined(separator: ", ")). Their senders asked for evaluation only, so ask before playing them out."
+        }
+    }
+
+    /// Senders who will actually get an email: two tracks from one sender count once; a track with no sender, none.
+    static func senders(_ tracks: [PlayedOutList.Track]) -> Int {
+        Set(tracks.compactMap { $0.sender?.key }).count
+    }
+
+    static func button(senders: Int) -> String {
+        senders == 1 ? "Tell 1 sender: Played out" : "Tell \(senders) senders: Played out"
+    }
+
+    static func confirmMessage(_ ticked: [PlayedOutList.Track]) -> String {
+        if ticked.count == 1 {
+            let name = ticked[0].sender?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return "We'll email \(name.isEmpty ? "the sender" : name) that you played their track. This can't be undone."
+        }
+        return "We'll email the senders of these \(ticked.count) tracks that you played them. This can't be undone."
+    }
+
+    static func done(senders: Int) -> String {
+        senders == 1 ? "1 sender will see Played out" : "\(senders) senders will see Played out"
+    }
+
+    static func partial(marked: Int, failed: Int) -> String {
+        "\(marked) marked. \(failed) couldn't be marked. Try those again."
+    }
+
+    /// The place, cut to the limit (the field also stops typing there).
+    static func place(_ text: String) -> String { String(text.prefix(placeLimit)) }
+}
+

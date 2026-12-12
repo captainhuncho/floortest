@@ -50,9 +50,16 @@ async function fakeScanner() {
     // Requests the fake is still handling. One the app gave up on (its time ran out) is still read here afterwards, with
     // whatever answer is set by then, so a test that changes the answer waits for this to reach 0 first (settled()).
     open: 0,
+    // Sockets that sent a request and haven't had their answer or been closed: a request the app aborted can still sit
+    // unread on one, so settled() waits for these too, not only for requests the fake has started handling.
+    pending: new Set<import("node:net").Socket>(),
   };
   const server = http.createServer((req, res) => {
     state.open++;
+    state.pending.add(req.socket);
+    const done = () => state.pending.delete(req.socket);
+    res.on("finish", done);
+    req.socket.on("close", done);
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => void handle().finally(() => state.open--));
@@ -65,6 +72,9 @@ async function fakeScanner() {
         return send(202, { waking: true });
       }
       if (state.answer === "down") return send(503, { error: "Scanner starting" });
+      // A request the app already gave up on (its time ran out and it aborted) can still be read here late, under load,
+      // after a test changed the answer: the app never sees that answer, so it isn't a scan of the next run.
+      if (req.socket.destroyed) return;
       state.scanned.push(String((JSON.parse(body || "{}") as { key?: string }).key ?? ""));
       if (state.onScan) await state.onScan();
       // The container couldn't read or check this one file.
@@ -85,7 +95,11 @@ async function fakeScanner() {
   return {
     state,
     settled: async () => {
-      for (let i = 0; state.open > 0 && i < 200; i++) await new Promise((r) => setTimeout(r, 10));
+      // Requests in hand, then a short quiet spell for one still on its way in (aborted by the app, read late).
+      for (let quiet = 0, i = 0; quiet < 5 && i < 400; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+        quiet = state.open === 0 && state.pending.size === 0 ? quiet + 1 : 0;
+      }
       assert.equal(state.open, 0, "the fake scanner still has requests open");
     },
     close: () => {
