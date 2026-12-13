@@ -9,6 +9,11 @@ test.beforeEach(async ({ page }) => {
   await page.context().clearCookies({ name: "ft_consent" });
 });
 
+test.afterEach(async ({ page }) => {
+  // Leave the context as the fixtures set it up: no choice saved by this test outlives it.
+  await page.context().clearCookies({ name: "ft_consent" });
+});
+
 test("Accept is saved by the server for a year; Cookie settings clears it and the banner asks again", async ({ page }) => {
   await page.goto("/privacy");
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/consent") && r.request().method() === "POST");
