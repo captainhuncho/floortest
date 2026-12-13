@@ -427,3 +427,63 @@ test("only the asking pages and their actions live under the email-link paths: a
   assert.deepEqual(sources("src/app/unsubscribe").sort(), ["src/app/unsubscribe/[token]/page.tsx"]);
   assert.deepEqual(sources("src/app/newsletter/unsubscribe").sort(), ["src/app/newsletter/unsubscribe/[token]/actions.ts", "src/app/newsletter/unsubscribe/[token]/page.tsx"]);
 });
+
+test("a cold read that fails is tried once more inside the same budget: both failing keeps the site locked, and the logs carry no error text", async () => {
+  const g = await gate();
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const [err, info] = [console.error, console.info];
+  const logged: string[] = [];
+  let tries = 0;
+  try {
+    console.error = console.info = (...a: unknown[]) => void logged.push(a.map(String).join(" "));
+    // The first try errors at once (the message names a host, as a driver error can); the second hangs.
+    q.get = (() => {
+      tries++;
+      return tries === 1 ? Promise.reject(new Error("connect failed: secret-host.example user=owner")) : new Promise(() => {});
+    }) as typeof q.get;
+    g.forgetGateLock();
+    const t = Date.now();
+    const lock = await g.gateLock();
+    assert.ok(lock, "still locked");
+    assert.equal(await g.hasGatePass("anything", lock), false, "fail closed");
+    assert.equal(tries, 2, "one retry, no more");
+    // The retry gets only what's left of the cold budget (slack for late timers on a busy machine).
+    assert.ok(Date.now() - t < g.LOCK_COLD_READ_TIMEOUT_MS + 4_000, "never past the cold budget");
+    assert.ok(logged.some((l) => /first try error after \d+ ms, second try timeout after \d+ ms/.test(l)), logged.join(" | "));
+    assert.ok(logged.some((l) => /keeping the site locked \(timeout after \d+ ms\)/.test(l)), logged.join(" | "));
+    assert.ok(!logged.some((l) => /secret-host|user=|SELECT|site_lock read timed out/.test(l)), "durations and phase names only");
+  } finally {
+    q.get = real;
+    [console.error, console.info] = [err, info];
+    g.forgetGateLock();
+  }
+});
+
+test("a cold read whose first try fails and second succeeds opens the site as the switch says", async () => {
+  const g = await gate();
+  await flip(false);
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const info = console.info;
+  let tries = 0;
+  try {
+    console.info = () => {};
+    q.get = ((...args: Parameters<typeof real>) => (++tries === 1 ? Promise.reject(new Error("blip")) : real(...args))) as typeof q.get;
+    g.forgetGateLock();
+    assert.equal(await g.gateLock(), null, "the switch is off: open");
+    assert.equal(tries, 2);
+  } finally {
+    q.get = real;
+    console.info = info;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
+test("the retry fits the cold budget: the first try's share leaves room for a second", async () => {
+  const g = await gate();
+  assert.ok(g.LOCK_FIRST_TRY_SHARE > 0 && g.LOCK_FIRST_TRY_SHARE < 1);
+  assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS * g.LOCK_FIRST_TRY_SHARE > g.LOCK_READ_TIMEOUT_MS, "the first try still waits longer than a warm read");
+  assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS * (1 - g.LOCK_FIRST_TRY_SHARE) >= g.LOCK_RETRY_MIN_MS, "room for the second try");
+});
