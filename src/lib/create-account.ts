@@ -9,7 +9,6 @@ import { normalEmail } from "@/lib/email-normal";
 import { isProtectedHandle } from "@/lib/identity";
 import { recordIncident } from "@/lib/incidents";
 import { claimPersonalInvite, resolveInvite } from "@/lib/invites";
-import { termsVersion } from "@/lib/legal-sharing";
 import { afterResponse, APP_URL, sendMail } from "@/lib/mail";
 import { maskEmail } from "@/lib/mask-email";
 import { RESERVED_HANDLES } from "@/lib/plans";
@@ -127,9 +126,10 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
     return { error: TAKEN };
   }
   // Read before the transaction: a second query inside it would wait on the transaction's own connection.
-  const terms = await termsVersion();
-  // The exact Terms text they tick, archived by its hash (Research brief, owner 15 Nov).
+  // The exact Terms text they tick, archived by its hash (Research brief, owner 15 Nov). One read for both the version
+  // and the text, so a switch flip in between can't store one with the other (Safety, 12 Dec).
   const accepted = await currentTerms();
+  const terms = accepted.version;
   // Taken last, just before the account is made, so junk attempts that fail any check above never use up the day's
   // unchecked slots; and handed back below unless the account is made (Safety review of #535).
   const slots = opts.unchecked ? await claimUncheckedSlots(ip) : [];
