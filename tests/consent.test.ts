@@ -28,3 +28,31 @@ test("only the ops host counts as ops (no cookie banner, nothing optional loads 
   assert.equal(isOpsHost(null, app, ops), false);
   assert.equal(isOpsHost("ops.floortest.app", app, "not a url"), false);
 });
+
+test("choose then withdraw on the same page: the server hears the choice first, then the withdrawal, never the reverse", async () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = { window: g.window, document: g.document, fetch: g.fetch };
+  const order: string[] = [];
+  let releasePost!: () => void;
+  g.window = { location: { protocol: "https:" }, dispatchEvent: () => true };
+  g.document = { cookie: "" };
+  g.fetch = (_url: string, init: { method: string; body?: string }) => {
+    order.push(`start ${init.method}${init.body ? ` ${JSON.parse(init.body).value}` : ""}`);
+    // The choice's request is slow; the withdrawal must still wait for it.
+    if (init.method === "POST") return new Promise<Response>((r) => (releasePost = () => { order.push("end POST"); r(new Response(null, { status: 204 })); }));
+    order.push("end DELETE");
+    return Promise.resolve(new Response(null, { status: 204 }));
+  };
+  try {
+    const { writeConsent, clearConsent } = await import("../src/lib/consent");
+    writeConsent("accepted");
+    clearConsent();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(order, ["start POST accepted"], "the withdrawal waits while the choice is still on its way");
+    releasePost();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(order, ["start POST accepted", "end POST", "start DELETE", "end DELETE"]);
+  } finally {
+    Object.assign(g, saved);
+  }
+});
