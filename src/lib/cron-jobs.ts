@@ -131,7 +131,8 @@ async function scan(started: number): Promise<JobOutcome> {
     const counts = await scanHeldUploads(undefined, { deliveries });
     // Run results are stored cut to 4000 characters (lib/cron recordRun): keep the record list short enough to stay
     // whole JSON, and say how many more there were.
-    const result = { ...counts, deliveries: deliveries.slice(0, MAX_LISTED), moreDeliveries: Math.max(0, deliveries.length - MAX_LISTED) };
+    const more = deliveries.length - MAX_LISTED;
+    const result = { ...counts, deliveries: deliveries.slice(0, MAX_LISTED), ...(more > 0 ? { moreDeliveries: more } : {}) };
     const busy = result.delivered + result.refused + result.gaveUp + result.waiting > 0;
     await recordRun("scan", started, true, result, { history: busy });
     return { ok: true, result };
