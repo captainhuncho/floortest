@@ -75,9 +75,13 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
 - **Evidence:** focused visit and SEO tests 31/31, typecheck, lint with 0 errors, permission checks and production build pass. Full local suite 1326/1327; the unrelated identity approval test passed in isolation. [GitHub Checks run #47375591440](https://github.com/captainhuncho/floortest/actions/runs/47375591440) passed the full suite and other gates. Vercel Preview for `73d67cc1` is READY at `https://floortest-ky3wbldyw-maxwelladjavon-5776s-projects.vercel.app`. The isolated local `e2e/ops-metrics-acquisition.spec.ts` passed with a seeded Ops admin, period navigation, Visits link and 390 px no-overflow check.
 - **Next step:** Preview lacks `ADMIN_EMAILS` and `OPS_URL`, so its `/ops-login` page is not a usable Ops test environment. Use the isolated local e2e harness for further authenticated Ops checks. Review the metric definition with the owner, then wait for a fresh owner release word before merging this Metrics change into `main`; inspect production Ops only after that release.
 
+## Scanner operations
+
+On 13 Dec the Forza scanner passed the installed authenticated health and EICAR checks. Both systemd timers were enabled and the first scheduled health check passed. Forza logged a clean verdict at 01:53:51 UTC for the production test upload. Receipt or Queue delivery was not independently verified. See the [scanner outage runbook](../scanner-vps/RUNBOOK.md#recover-from-a-scanner-outage).
+
 ## Ops scanner recovery
 
-The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. The branch is for review before release.
+The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. Live since 13 Dec (#1030, main e26b2c34).
 
 ## What is live
 
