@@ -13,7 +13,7 @@ import { runAdminDigest, runNudges } from "@/lib/jobs";
 import { runFirstTrackNudges } from "@/lib/onboarding";
 import { rerouteClosedLinks, sweepReopenAlerts } from "@/lib/reopen";
 import { runPlayedOutReminders } from "@/lib/played-out-prompt";
-import { scanHeldUploads } from "@/lib/held-uploads";
+import { scanHeldUploads, type ScanDelivery } from "@/lib/held-uploads";
 import { drainOutbox } from "@/lib/mail";
 import { sendDueReceipts } from "@/lib/send-receipts";
 import { q } from "@/lib/db";
@@ -124,7 +124,8 @@ async function digest(started: number): Promise<JobOutcome> {
 /** The held-uploads virus check: wakes the scanner once for the batch and delivers or refuses what's waiting. */
 async function scan(started: number): Promise<JobOutcome> {
   try {
-    const result = await scanHeldUploads();
+    const deliveries: ScanDelivery[] = [];
+    const result = { ...(await scanHeldUploads(undefined, { deliveries })), deliveries };
     const busy = result.delivered + result.refused + result.gaveUp + result.waiting > 0;
     await recordRun("scan", started, true, result, { history: busy });
     return { ok: true, result };
