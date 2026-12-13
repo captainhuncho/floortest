@@ -11,7 +11,7 @@ import { OPS_EMAIL, OPS_TOTP_SECRET } from "./ops-account";
 // Two-step refuses a step it has already seen, so a rerun (--repeat-each) waits for a fresh one. The last step used is
 // kept in the test copy's folder (fresh each run), as teams.spec.ts keeps its secret: each repeat loads this file anew.
 const STEP_FILE = path.join(".e2e", "ops-totp-step");
-async function freshCode() {
+export async function freshOpsCode() {
   // Read straight away, not check-then-read (CodeQL js/file-system-race): no file yet means no step used yet.
   let last = 0;
   try {
@@ -27,7 +27,7 @@ export async function opsLogIn(page: Page) {
   await page.goto("/ops-login");
   await page.getByLabel("Email").fill(OPS_EMAIL);
   await page.getByRole("textbox", { name: "Password" }).fill("floortest-demo");
-  await page.getByLabel("Two-step code").fill(await freshCode());
+  await page.getByLabel("Two-step code").fill(await freshOpsCode());
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(/\/admin/);
 }
