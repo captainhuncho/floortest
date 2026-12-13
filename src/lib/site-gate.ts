@@ -61,6 +61,14 @@ export const LOCK_LAST_GOOD_MS = 30_000;
  * that fails on time (a database that is down) is remembered as before, so an outage can't cause a stampede of reads.
  */
 export const LOCK_FROZEN_SLACK_MS = 2_000;
+/**
+ * A cold read (no recent good read behind it, where a failure locks the site) is tried twice inside its one budget:
+ * the first try gets this share of LOCK_COLD_READ_TIMEOUT_MS, the second whatever is left, and none starts with less
+ * than LOCK_RETRY_MIN_MS left. Both failing still locks the site; the total never passes the cold budget (13 Dec:
+ * a new server's single read ran past 12 s twice in a day while the switch was off).
+ */
+export const LOCK_FIRST_TRY_SHARE = 2 / 3;
+export const LOCK_RETRY_MIN_MS = 2_000;
 /** A generation no pass is ever made for: used when the switch can't be read, so the site stays locked for everyone. */
 const UNREADABLE = "unreadable";
 
@@ -97,6 +105,35 @@ async function readSwitch(): Promise<LockRead> {
   const row = await q.get<{ on: number; updated_at: number | string }>("SELECT on_ AS on, updated_at FROM switches WHERE key = ?", "site_lock");
   // No row: never flipped, so it is at its initial state (on) with the first generation.
   return row ? { on: !!Number(row.on), gen: String(row.updated_at) } : { on: true, gen: "" };
+}
+
+/** Why a try failed, without its message: a database error can name the host or the query (Safety, 13 Dec). */
+const failKind = (e: unknown) => (e instanceof Error && e.message === "site_lock read timed out" ? "timeout" : "error");
+
+/**
+ * The read with its budget: one try for a warm read, up to two for a cold one (LOCK_FIRST_TRY_SHARE). A try whose
+ * timer fired well after its time was frozen with the server: no second try, the caller's frozen check takes it.
+ * Logs durations and phase names only.
+ */
+async function readWithRetry(timeout: number): Promise<LockRead> {
+  const started = Date.now();
+  if (timeout !== LOCK_COLD_READ_TIMEOUT_MS) return readWithTimeout(timeout);
+  const first = Math.round(timeout * LOCK_FIRST_TRY_SHARE);
+  try {
+    return await readWithTimeout(first);
+  } catch (e) {
+    const spent = Date.now() - started;
+    const left = timeout - spent;
+    if (spent > first + LOCK_FROZEN_SLACK_MS || left < LOCK_RETRY_MIN_MS) throw e;
+    try {
+      const r = await readWithTimeout(left);
+      console.info(`[site-gate] site_lock read: first try ${failKind(e)} after ${spent} ms, second try ok after ${Date.now() - started - spent} ms`);
+      return r;
+    } catch (e2) {
+      console.info(`[site-gate] site_lock read: first try ${failKind(e)} after ${spent} ms, second try ${failKind(e2)} after ${Date.now() - started - spent} ms`);
+      throw e2;
+    }
+  }
 }
 
 async function readWithTimeout(timeout: number): Promise<LockRead> {
@@ -141,7 +178,7 @@ function freshRead(): Promise<LockRead> {
   const timeout = lockReadTimeout(started);
   // Only the read in charge writes the memory: one dropped as above, or by forgetGateLock(), settles quietly.
   const current = () => mine === mem.epoch && mem.inflight?.read === read;
-  const read: Promise<LockRead> = readWithTimeout(timeout).then(
+  const read: Promise<LockRead> = readWithRetry(timeout).then(
     (r) => {
       if (current()) {
         mem.cached = { read: r, at: Date.now(), ok: true };
@@ -157,7 +194,7 @@ function freshRead(): Promise<LockRead> {
         mem.frozen++;
         console.info(`[site-gate] a site_lock read was frozen with the server (${Date.now() - started} ms, timeout ${timeout} ms): not remembered as a failure (frozen reads: ${mem.frozen})`);
       } else if (current()) {
-        console.error(`[site-gate] couldn't read site_lock, ${recent ? "using the last good read" : "keeping the site locked"}`, e);
+        console.error(`[site-gate] couldn't read site_lock, ${recent ? "using the last good read" : "keeping the site locked"} (${failKind(e)} after ${Date.now() - started} ms)`);
         mem.cached = { read: r, at: Date.now(), ok: false };
       }
       return r;
