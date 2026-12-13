@@ -25,7 +25,7 @@ test("Sentry events, transactions and spans are scrubbed before sending", () => 
   };
   const out = JSON.stringify((sentryOptions.beforeSend as (e: unknown) => unknown)(event));
   assert.ok(!/secret/.test(out), out);
-  const span = (sentryOptions.beforeSendSpan as (s: unknown) => { description: string })({ description: "GET /confirm-email/c-secret", data: {} });
+  const span = (sentryOptions.beforeSendSpan as unknown as (s: unknown) => { description: string })({ description: "GET /confirm-email/c-secret", data: {} });
   assert.equal(span.description, "GET /confirm-email/[token]");
 });
 

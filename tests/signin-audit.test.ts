@@ -188,6 +188,6 @@ test("error reports never carry the proxy's read mark", async () => {
   const event = { request: { url: "https://floortest.app/dashboard", headers: { "X-Ft-Read": "mark", "user-agent": "x" } } };
   const out = (sentryOptions.beforeSend as (e: unknown) => { request: { headers: Record<string, string> } })(event);
   assert.deepEqual(out.request.headers, { "user-agent": "x" });
-  const span = (sentryOptions.beforeSendSpan as (s: unknown) => { data: Record<string, string> })({ data: { "http.request.header.x_ft_read": "mark", "http.method": "GET" } });
+  const span = (sentryOptions.beforeSendSpan as unknown as (s: unknown) => { data: Record<string, string> })({ data: { "http.request.header.x_ft_read": "mark", "http.method": "GET" } });
   assert.deepEqual(span.data, { "http.method": "GET" }, "nor do tracing spans");
 });
