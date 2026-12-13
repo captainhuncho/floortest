@@ -72,7 +72,8 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
     await expect(ops.getByText("No uploads waiting for the virus check.")).toBeVisible();
     await expect(ops.getByText(/Last scan batch · 1 saved/)).toBeVisible();
     await ops.getByText("Saved records", { exact: true }).first().click();
-    await expect(ops.getByText(/Track delivered · record #\d+ · desk #\d+/)).toBeVisible();
+    // Recent runs are newest first; earlier tests in this file can leave their own saved records further down.
+    await expect(ops.getByText(/Track delivered · record #\d+ · desk #\d+/).first()).toBeVisible();
   } finally {
     await ops.close();
   }
