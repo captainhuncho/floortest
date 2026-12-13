@@ -56,3 +56,45 @@ test("choose then withdraw on the same page: the server hears the choice first, 
     Object.assign(g, saved);
   }
 });
+
+test("a choice from an earlier page that lands after Cookie settings is cleared again; a new choice made here is kept", async (t) => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = { window: g.window, document: g.document, fetch: g.fetch };
+  const jar = new Map<string, string>();
+  const methods: string[] = [];
+  g.window = { location: { protocol: "https:" }, dispatchEvent: () => true };
+  g.document = {
+    get cookie() {
+      return [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    },
+    set cookie(line: string) {
+      const [pair, ...attrs] = line.split("; ");
+      const [k, v] = pair.split("=");
+      if (attrs.includes("Max-Age=0")) jar.delete(k);
+      else jar.set(k, v);
+    },
+  };
+  g.fetch = (_url: string, init: { method: string }) => {
+    methods.push(init.method);
+    return Promise.resolve(new Response(null, { status: 204 }));
+  };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { clearConsent, writeConsent, WITHDRAW_RECHECKS_MS } = await import("../src/lib/consent");
+    clearConsent();
+    jar.set("ft_consent", "accepted"); // the earlier page's answer arrives late
+    t.mock.timers.tick(WITHDRAW_RECHECKS_MS[0]);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(jar.get("ft_consent"), undefined, "the late choice is cleared again");
+    assert.equal(methods.filter((m) => m === "DELETE").length, 2, "and the server is told again");
+
+    clearConsent();
+    writeConsent("rejected"); // a fresh choice on this page after withdrawing
+    t.mock.timers.tick(WITHDRAW_RECHECKS_MS.at(-1)!);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(jar.get("ft_consent"), "rejected", "a choice made after the withdrawal stays");
+  } finally {
+    t.mock.timers.reset();
+    Object.assign(g, saved);
+  }
+});

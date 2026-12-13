@@ -42,9 +42,15 @@ export function writeConsent(consent: "accepted" | "rejected") {
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
   document.cookie = `${CONSENT_COOKIE}=${consent}; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax${secure}`;
   if (consent === "accepted") acceptedOnThisPage = true;
+  lastAction++;
   announce(consent);
   persist("POST", consent);
 }
+
+/** Counts choices and withdrawals on this page, so a re-check after a withdrawal knows if a new choice came since. */
+let lastAction = 0;
+/** How long after "Cookie settings" a choice that comes back by itself is cleared again (see clearConsent). */
+export const WITHDRAW_RECHECKS_MS = [1000, 3000, 10_000];
 
 /**
  * Asks the server to set (or clear) the same cookie: Safari caps a cookie the page writes itself at 7 days, but keeps
@@ -75,8 +81,21 @@ function send(method: "POST" | "DELETE", consent?: "accepted" | "rejected") {
 
 /** "Cookie settings": forget the choice so the banner asks again. */
 export function clearConsent() {
-  document.cookie = `${CONSENT_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`;
+  const at = ++lastAction;
+  forget();
   announce(null);
+  // A choice made on the page before can still be on its way to the server (keepalive outlives the page), and its
+  // answer would set the old choice again after this withdrawal. On this page the calls are queued, but not across
+  // pages: so for a few seconds, if the choice comes back without a new one being made here, it is cleared again.
+  for (const ms of WITHDRAW_RECHECKS_MS) {
+    setTimeout(() => {
+      if (lastAction === at && consentFromCookieHeader(document.cookie) !== null) forget();
+    }, ms);
+  }
+}
+
+function forget() {
+  document.cookie = `${CONSENT_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`;
   persist("DELETE");
 }
 
