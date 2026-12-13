@@ -28,3 +28,32 @@ test("Sentry events, transactions and spans are scrubbed before sending", () => 
   const span = (sentryOptions.beforeSendSpan as (s: unknown) => { description: string })({ description: "GET /confirm-email/c-secret", data: {} });
   assert.equal(span.description, "GET /confirm-email/[token]");
 });
+
+test("tracing keeps the classic format, so whole traces pass through the event scrub", () => {
+  assert.equal(sentryOptions.traceLifecycle, "static");
+  assert.equal(typeof sentryOptions.beforeSendTransaction, "function");
+});
+
+test("a span with a private link, a query or headers comes out scrubbed, in either span format", () => {
+  const scrub = sentryOptions.beforeSendSpan as unknown as (s: unknown) => Record<string, unknown>;
+  const fields = () => ({
+    "url.full": "https://floortest.app/reset/r-secret?code=c-secret",
+    "http.target": "/api/c/inv-secret/tracks?sig=s-secret",
+    "url.query": "code=q-secret",
+    "http.request.header.cookie": "session=k-secret",
+    "http.request.header.authorization": "Bearer b-secret",
+    "http.response.header.set_cookie": "x=y-secret",
+    "http.method": "GET",
+  });
+  const classic = scrub({ description: "GET /receipt/d-secret", data: fields() });
+  const streamed = scrub({ name: "GET /join/n-secret", attributes: fields() });
+  for (const out of [classic, streamed]) {
+    const text = JSON.stringify(out);
+    assert.ok(!/secret/.test(text), text);
+    assert.match(text, /"GET"/, "ordinary fields stay");
+  }
+  assert.equal((classic.data as Record<string, string>)["url.full"], "https://floortest.app/reset/[token]?[query]");
+  assert.equal((streamed.attributes as Record<string, string>)["http.target"], "/api/c/[token]/tracks?[query]");
+  const signed = scrub({ data: { "url.full": "https://x.r2.cloudflarestorage.com/a.wav?X-Amz-Signature=abc" } });
+  assert.equal((signed.data as Record<string, string>)["url.full"], "https://x.r2.cloudflarestorage.com/a.wav?[signed]");
+});

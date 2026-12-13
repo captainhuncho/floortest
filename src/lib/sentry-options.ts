@@ -1,3 +1,4 @@
+import { withStaticSpan } from "@sentry/nextjs";
 import { redactUrl } from "./redact-url";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Sentry's event shapes differ between browser and server SDKs. */
@@ -18,12 +19,26 @@ const scrubEvent = <E,>(event: E): E => {
   for (const sp of e.spans ?? []) scrubSpan(sp);
   return event;
 };
+/** Span fields that hold an address: private links lose their key, and any query string is dropped (it can carry codes). */
+const URL_FIELDS = ["url", "http.url", "url.full", "url.path", "http.target", "http.route", "next.route"];
+const QUERY_FIELDS = ["url.query", "http.query", "query_string"];
+const withoutQuery = (s: string) => redactUrl(s).replace(/\?[^#\s"')]*/, (q) => (q === "?[signed]" ? q : "?[query]"));
+// A span's fields are `data` in the classic format and `attributes` in the streamed one: both are scrubbed, so a
+// change of format in the SDK can't let a private link through again.
+const scrubFields = (fields: Record<string, any> | undefined) => {
+  if (!fields) return;
+  for (const k of Object.keys(fields)) {
+    // Request and response headers (cookies, sign-in, the proxy's read mark) never leave in a span.
+    if (/^http\.(request|response)\.header\./i.test(k) || /x[-_]ft[-_]read/i.test(k) || QUERY_FIELDS.includes(k)) delete fields[k];
+    else if (URL_FIELDS.includes(k) && typeof fields[k] === "string") fields[k] = withoutQuery(fields[k]);
+    else if (typeof fields[k] === "string") fields[k] = redactUrl(fields[k]);
+  }
+};
 const scrubSpan = <S,>(span: S): S => {
   const sp = span as any;
-  if (typeof sp.description === "string") sp.description = redactUrl(sp.description);
-  for (const k of ["url", "http.url", "url.full", "url.path", "http.target", "http.route"]) if (typeof sp.data?.[k] === "string") sp.data[k] = redactUrl(sp.data[k]);
-  // Tracing can copy request headers into span fields (e.g. http.request.header.x_ft_read): drop the read mark there too.
-  for (const k of Object.keys(sp.data ?? {})) if (/x[-_]ft[-_]read/i.test(k)) delete sp.data[k];
+  for (const k of ["description", "name"]) if (typeof sp[k] === "string") sp[k] = redactUrl(sp[k]);
+  scrubFields(sp.data);
+  scrubFields(sp.attributes);
   return span;
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -42,7 +57,10 @@ export const sentryOptions = {
   sendDefaultPii: false,
   // Trace every request on staging; a fifth of live traffic, to stay well inside Sentry's free quota.
   beforeSend: scrubEvent,
+  // Classic (transaction) tracing, so every trace passes through scrubEvent as a whole before it is sent. The SDK's
+  // default, streamed spans, skips beforeSendTransaction.
+  traceLifecycle: "static" as const,
   beforeSendTransaction: scrubEvent,
-  beforeSendSpan: scrubSpan,
+  beforeSendSpan: withStaticSpan(scrubSpan),
   tracesSampleRate: (process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.VERCEL_ENV) === "production" ? 0.2 : 1,
 };
