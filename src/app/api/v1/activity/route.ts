@@ -1,10 +1,14 @@
-import { appDesk } from "@/lib/app-desk";
-import { json, unauthorized } from "@/lib/api-v1";
-import { ACTIVITY_MAX_OFFSET, ACTIVITY_PAGE, FIELDS, ms, only, pickKey, pickOffset, VIEW_KEYS } from "@/lib/app-contacts";
+import { appDesk, rateKey } from "@/lib/app-desk";
+import { fail, json, unauthorized } from "@/lib/api-v1";
+import { allow } from "@/lib/ratelimit";
+import { READS_PER_MINUTE, ACTIVITY_MAX_OFFSET, ACTIVITY_PAGE, FIELDS, ms, only, pickKey, pickOffset, VIEW_KEYS } from "@/lib/app-contacts";
 import { deskEvents, EVENT_LABELS, pickView } from "@/lib/activity-log";
 import { AUDIT_LABELS, recentAudit } from "@/lib/audit";
 
 export const runtime = "nodejs";
+
+/** Account-log entries whose detail is only a sender's display name: safe to show a teammate. */
+const SENDER_NAME_DETAIL = new Set(["blocked", "unblocked", "noted", "replied", "reply_held", "reply_limited"]);
 
 /**
  * The app's Activity log (board #560): ?view=mine|all|decisions|sent|arrivals&offset= → { entries, more, teammate }.
@@ -15,6 +19,7 @@ export async function GET(req: Request) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  if (!(await allow("app_contacts_read", rateKey(u), READS_PER_MINUTE, 60_000))) return fail("Too many requests. Try again shortly.", 429);
   const sp = new URL(req.url).searchParams;
   const key = pickKey(VIEW_KEYS, sp.get("view"), "mine");
   if (key instanceof Response) return key;
@@ -30,7 +35,9 @@ export async function GET(req: Request) {
     view[0] === "you"
       ? (await recentAudit(u.id, ACTIVITY_PAGE + 1, { teammate, offset })).map((r) => only(FIELDS.entry, {
           what: AUDIT_LABELS[r.action] ?? r.action,
-          title: r.detail || null,
+          // A teammate sees an account-level entry's detail only when it names a track or a sender; the rest (team,
+          // settings) can carry addresses and handles, so it shows as the action alone.
+          title: r.detail && (!teammate || r.track_id || SENDER_NAME_DETAIL.has(r.action)) ? r.detail : null,
           trackId: r.detail ? r.track_id : null,
           contactId: null,
           who: by(r.actor_id, r.actor_name),

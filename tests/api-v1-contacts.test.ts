@@ -249,7 +249,9 @@ test("Activity: a teammate never sees the holder's sign-ins; the holder does; ot
   await logEvent({ user_id: team, sender_id: sender, track_id: null, type: "submitted", detail: "" });
   const { audit } = await import("../src/lib/audit");
   await audit(team, "signed_in", "Safari on Mac");
-  await audit(team, "kept", "Activity Sender Track");
+  const { q } = await import("../src/lib/db");
+  const trackId = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", sender))!.id;
+  await audit(team, "kept", "Activity Sender Track", trackId);
   const holder = await signedIn(team);
   const mate = await signedIn(member);
   const whats = async (token: string, view: string, desk?: number) =>
@@ -282,7 +284,9 @@ test("a teammate's Activity hides every one of the holder's personal sign-in ent
   await join(team, member);
   const { audit, PERSONAL_ACTIONS, recentAudit } = await import("../src/lib/audit");
   for (const action of PERSONAL_ACTIONS) await audit(team, action, `personal-${action}`);
-  await audit(team, "kept", "desk-work");
+  const sender = await contact(team, "Desk Work");
+  const { q } = await import("../src/lib/db");
+  await audit(team, "kept", "desk-work", (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", sender))!.id);
   const site = await recentAudit(team, 500, { teammate: true });
   assert.ok(site.some((r) => r.detail === "desk-work"));
   assert.deepEqual(site.filter((r) => r.detail.startsWith("personal-")), [], "the website's teammate view");
@@ -375,4 +379,55 @@ test("Activity says You for the viewer's own entries, names teammates, and names
   assert.equal(holderSees.who.kind, "teammate", "the holder sees the teammate by name");
   const mine = (await view(mate, "mine", team)).find((e) => e.title === "Blocked Name")!;
   assert.deepEqual(mine.who, { kind: "you", name: "You" });
+});
+
+test("a teammate's Activity shows team and settings entries without their detail: no address ever reaches them", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  const { audit } = await import("../src/lib/audit");
+  await audit(team, "team_invited", "guest@invite.test (member)");
+  await audit(team, "settings_updated", "email changed to new@holder.test");
+  const sender = await contact(team, "Named Sender");
+  const owner = await signedIn(team);
+  await routes.block(owner, String(sender));
+  const mate = await signedIn(member);
+  const body = JSON.stringify(await (await routes.activity(mate, "?view=mine", team)).json());
+  assert.ok(!body.includes("invite.test") && !body.includes("holder.test"), "no address");
+  const titles = ((await (await routes.activity(mate, "?view=mine", team)).json()).entries as { title: string | null }[]).map((e) => e.title ?? "");
+  assert.ok(titles.every((t) => !t.includes("@")), "no @ in any title");
+  assert.ok(titles.includes("Named Sender"), "a sender's display name still shows");
+  const holderBody = JSON.stringify(await (await routes.activity(owner, "?view=mine")).json());
+  assert.ok(holderBody.includes("guest@invite.test"), "the holder still sees their own detail");
+});
+
+test("replies and notes stop at the app's hourly limit with 429; an empty reply spends nothing", async () => {
+  const owner = await account();
+  const s = await contact(owner, "Rate Limited");
+  const token = await signedIn(owner);
+  for (let i = 0; i < 5; i++) assert.equal((await (await routes.reply(token, String(s), undefined, "   ")).json()).status, "refused");
+  const statuses: string[] = [];
+  for (let i = 0; i < 30; i++) statuses.push((await (await routes.reply(token, String(s), undefined, `Reply number ${i}`)).json()).status);
+  assert.equal(statuses.filter((x) => x === "sent").length, 8, "the per-sender daily limit from sendReply");
+  assert.ok(statuses.slice(8).every((x) => x === "refused"));
+  assert.equal((await routes.reply(token, String(s), undefined, "One too many")).status, 429, "the app's hourly limit");
+  for (let i = 0; i < 60; i++) assert.equal((await routes.note(token, String(s), undefined, `Note ${i}`)).status, 200);
+  assert.equal((await routes.note(token, String(s), undefined, "Note too many")).status, 429);
+});
+
+test("a desk header naming a desk the person isn't on gets 409 or 400, never their own desk's contacts", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const stranger = await account();
+  await contact(stranger, "Own Desk Sender");
+  const token = await signedIn(stranger);
+  for (const call of [() => routes.list(token, "", team), () => routes.messages(token, "", team), () => routes.activity(token, "", team)]) {
+    const r = await call();
+    assert.equal(r.status, 409);
+    assert.ok(!(await r.text()).includes("Own Desk Sender"));
+  }
+  const bad = await run(async () => (await import("../src/app/api/v1/contacts/route")).GET(new Request("http://localhost/api/v1/contacts", { headers: { authorization: `Bearer ${token}`, "x-floortest-desk": "abc" } })));
+  assert.equal(bad.status, 400);
+  assert.ok(!(await bad.text()).includes("Own Desk Sender"));
 });

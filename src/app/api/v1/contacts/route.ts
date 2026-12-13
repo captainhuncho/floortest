@@ -1,6 +1,7 @@
-import { appDesk } from "@/lib/app-desk";
-import { json, unauthorized } from "@/lib/api-v1";
-import { FIELDS, ms, only, PEOPLE_MAX_OFFSET, PEOPLE_PAGE, pickKey, pickOffset, pickSearch, SHOW_KEYS } from "@/lib/app-contacts";
+import { appDesk, rateKey } from "@/lib/app-desk";
+import { allow } from "@/lib/ratelimit";
+import { fail, json, unauthorized } from "@/lib/api-v1";
+import { FIELDS, ms, only, PEOPLE_MAX_OFFSET, PEOPLE_PAGE, pickKey, pickOffset, pickSearch, READS_PER_MINUTE, SHOW_KEYS } from "@/lib/app-contacts";
 import { contactRows } from "@/lib/contacts-list";
 
 export const runtime = "nodejs";
@@ -14,6 +15,7 @@ export async function GET(req: Request) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  if (!(await allow("app_contacts_read", rateKey(u), READS_PER_MINUTE, 60_000))) return fail("Too many requests. Try again shortly.", 429);
   const sp = new URL(req.url).searchParams;
   const show = pickKey(SHOW_KEYS, sp.get("show"), "everyone");
   if (show instanceof Response) return show;

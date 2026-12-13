@@ -1,6 +1,7 @@
-import { appDesk } from "@/lib/app-desk";
+import { appDesk, rateKey } from "@/lib/app-desk";
+import { allow } from "@/lib/ratelimit";
 import { fail, json, unauthorized } from "@/lib/api-v1";
-import { canBlock, CONTACT_TRACK_MAX_OFFSET, CONTACT_TRACK_PAGE, FIELDS, ms, only, pickId, pickOffset } from "@/lib/app-contacts";
+import { canBlock, CONTACT_TRACK_MAX_OFFSET, CONTACT_TRACK_PAGE, FIELDS, ms, only, pickId, pickOffset, READS_PER_MINUTE } from "@/lib/app-contacts";
 import { contactHistory } from "@/lib/contact";
 import { ownedSender } from "@/lib/desk";
 
@@ -16,6 +17,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  if (!(await allow("app_contacts_read", rateKey(u), READS_PER_MINUTE, 60_000))) return fail("Too many requests. Try again shortly.", 429);
   const id = pickId((await ctx.params).id);
   const s = id ? await ownedSender(u, id) : undefined;
   if (!s) return fail("Not found", 404);

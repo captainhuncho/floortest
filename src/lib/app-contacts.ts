@@ -23,6 +23,8 @@ export const ACTIVITY_MAX_OFFSET = 1000;
 export const PREVIEW_CHARS = 280;
 /** The longest search the list takes. */
 export const SEARCH_MAX = 100;
+/** Reads a person may make of these routes in a minute (an app that refreshes often stays well under it). */
+export const READS_PER_MINUTE = 120;
 /** A note's longest text, as on the website. */
 export const NOTE_MAX = 4000;
 
