@@ -62,10 +62,10 @@ test("one mailbox shares one scanner budget whatever its case or +tag, and the t
   assert.equal(senderScope(undefined, 7), "desk:7");
 });
 
-test("scanner budget: a sender over their daily budget is held, not scanned, and doesn't wake the scanner; everyone's budget the same; the next day's budget lets them through", async () => {
+test("scanner budget: a sender over their daily guard is held with an honest message, not scanned; others go through; the next day lets them through", async () => {
   const { q, USER_COLUMNS } = await import("../src/lib/db");
   const { storage } = await import("../src/lib/storage");
-  const { completeUpload, UploadHeld } = await import("../src/lib/intake");
+  const { completeUpload, UploadHeld, UPLOAD_HELD_BUDGET } = await import("../src/lib/intake");
   const { scanHeldUploads } = await import("../src/lib/held-uploads");
   const store = await storage();
   const t = Date.now();
@@ -84,56 +84,90 @@ test("scanner budget: a sender over their daily budget is held, not scanned, and
       if (!/outside a request scope/.test(e.message)) throw e;
     });
   };
-  const heldFor = (p: Promise<unknown>, reason: string) => assert.rejects(p, (e: unknown) => e instanceof UploadHeld && e.reason === reason);
+  const heldFor = (p: Promise<unknown>, reason: string, message?: string) =>
+    assert.rejects(p, (e: unknown) => e instanceof UploadHeld && e.reason === reason && (message === undefined || e.message === message));
   const tracks = async () => (await q.all<{ title: string }>("SELECT title FROM tracks ORDER BY id")).map((r) => r.title);
   const scans = (seen: string[]) => seen.filter((s) => s === "POST /scan").length;
   const incidents = (like: string) => q.all("SELECT 1 FROM incidents WHERE message LIKE ?", `%${like}%`);
-  // The scanner going idle between sends, as far as the budget knows: the next charge pays a full 10 minutes again.
+  // The scanner going idle between sends, as far as the budget knows.
   const idle = () => q.run("UPDATE scanner_budget SET awake_until = 0 WHERE scope = 'all'");
-  process.env.SCAN_BUDGET_SENDER_MINUTES = "15";
+  process.env.SCAN_BUDGET_SENDER_SCANS = "2";
+  // The old platform caps are gone: these settings no longer hold anyone.
+  process.env.SCAN_BUDGET_WAKES = "1";
+  process.env.SCAN_BUDGET_MINUTES = "1";
   const fake = await fakeScanner();
   try {
-    // 1. A send while it's awake costs up to 10 minutes; one right after costs almost nothing. Both delivered.
+    // 1. Two scans for one mailbox (case and +tag share it), each after the scanner went idle: both delivered.
     await upload("a1", "dj@sender.io");
+    await idle();
     await upload("a2", "DJ+two@sender.io");
     assert.deepEqual(await tracks(), ["a1", "a2"]);
 
-    // 2. Ten more minutes would take this mailbox past its 15: held, never scanned, one incident for the day.
-    await idle();
+    // 2. The third is over this sender's guard: held, never scanned, told it waits for tomorrow; one incident a day.
     fake.state.seen = [];
-    await heldFor(upload("a3", "dj+three@sender.io"), "budget");
+    await heldFor(upload("a3", "dj+three@sender.io"), "budget", UPLOAD_HELD_BUDGET);
     assert.equal(scans(fake.state.seen), 0, "the scanner isn't called for it");
+    assert.match(UPLOAD_HELD_BUDGET, /tomorrow/);
     assert.deepEqual(await tracks(), ["a1", "a2"], "nothing reaches the desk unscanned");
     await heldFor(upload("a4", "dj@sender.io"), "budget");
     assert.equal((await incidents("daily virus-check budget")).length, 1, "ops is told once per sender per day");
+    assert.equal((await incidents("scanner's daily budget is spent")).length, 0, "no platform-wide hold");
 
-    // 3. The batch neither wakes the scanner nor scans for them; another sender's held file still goes through.
+    // 3. Other senders go through, past the old platform caps, after idle spells; a scanner hold says up to 20 minutes.
+    await idle();
+    await upload("c1", "third@sender.io");
+    await idle();
+    await upload("c2", "fourth@sender.io");
     fake.state.awake = false;
     await heldFor(upload("b1", "other@sender.io"), "scanner");
     fake.state.seen = [];
     assert.deepEqual(await scanHeldUploads(), { delivered: 1, refused: 0, gaveUp: 0, waiting: 2 });
-    assert.equal(fake.state.seen.filter((s) => s === "POST /wake").length, 1);
-    assert.deepEqual(await tracks(), ["a1", "a2", "b1"]);
+    assert.equal(scans(fake.state.seen), 1, "the batch scans only the other sender's file");
+    assert.deepEqual(await tracks(), ["a1", "a2", "c1", "c2", "b1"]);
 
-    // 4. Everyone's budget spent: nothing is woken or scanned, held files wait, and an urgent incident is recorded.
-    process.env.SCAN_BUDGET_MINUTES = "20";
-    await idle();
-    fake.state.awake = false;
-    await heldFor(upload("c1", "third@sender.io"), "scanner");
-    fake.state.seen = [];
-    assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 3 });
-    assert.deepEqual(fake.state.seen, [], "no wake-up and no scan over the budget");
-    assert.equal((await incidents("scanner's daily budget is spent")).length, 1);
-
-    // 5. The next day's budget: every held file is scanned and delivered.
+    // 4. The next day: the held files are scanned and delivered.
     await q.run("UPDATE scanner_budget SET day = '2000-01-01'");
-    delete process.env.SCAN_BUDGET_MINUTES;
-    assert.deepEqual(await scanHeldUploads(), { delivered: 3, refused: 0, gaveUp: 0, waiting: 0 });
-    assert.deepEqual((await tracks()).sort(), ["a1", "a2", "a3", "a4", "b1", "c1"]);
+    assert.deepEqual(await scanHeldUploads(), { delivered: 2, refused: 0, gaveUp: 0, waiting: 0 });
+    assert.deepEqual((await tracks()).sort(), ["a1", "a2", "a3", "a4", "b1", "c1", "c2"]);
   } finally {
     fake.close();
     delete process.env.SCAN_URL;
-    delete process.env.SCAN_BUDGET_SENDER_MINUTES;
+    delete process.env.SCAN_BUDGET_SENDER_SCANS;
+    delete process.env.SCAN_BUDGET_WAKES;
     delete process.env.SCAN_BUDGET_MINUTES;
+  }
+});
+
+test("a busy day: 120 senders spread over the day keep the scanner up past the old 720-minute cap, none held; one sender stops at 100, a desk at 300; a refund hands back one scan", async () => {
+  const { q } = await import("../src/lib/db");
+  const { chargeScanner, refundScanner, senderScope } = await import("../src/lib/scan-budget");
+  process.env.SCAN_URL = "http://127.0.0.1:9";
+  try {
+    const day = Date.UTC(2031, 0, 1);
+    let at = day;
+    for (let i = 0; i < 120; i++) {
+      at += 11 * 60_000; // each after the scanner went idle: a fresh 10 minutes every time
+      assert.equal((await chargeScanner(senderScope(`s${i}@busy.io`, 1), at)).ok, true);
+    }
+    const all = await q.get<{ wakes: number; awake_ms: number }>("SELECT wakes, awake_ms FROM scanner_budget WHERE day = '2031-01-01' AND scope = 'all'");
+    assert.equal(Number(all!.wakes), 120);
+    assert.ok(Number(all!.awake_ms) > 720 * 60_000, "more scanner minutes than the old platform cap, none held");
+
+    const one = senderScope("heavy@busy.io", 1);
+    for (let i = 0; i < 100; i++) assert.equal((await chargeScanner(one, day + i)).ok, true);
+    assert.deepEqual(await chargeScanner(one, day + 200), { ok: false, scope: "sender" });
+    const desk = senderScope(null, 42);
+    for (let i = 0; i < 300; i++) assert.equal((await chargeScanner(desk, day + i)).ok, true);
+    assert.deepEqual(await chargeScanner(desk, day + 400), { ok: false, scope: "sender" });
+
+    const other = senderScope("refund@busy.io", 1);
+    for (let i = 0; i < 99; i++) await chargeScanner(other, day + i);
+    const last = await chargeScanner(other, day + 100);
+    assert.equal(last.ok, true);
+    assert.equal((await chargeScanner(other, day + 101)).ok, false, "100 used");
+    await refundScanner(last);
+    assert.equal((await chargeScanner(other, day + 102)).ok, true, "the scanner never answered: that scan is handed back");
+  } finally {
+    delete process.env.SCAN_URL;
   }
 });

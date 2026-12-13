@@ -184,7 +184,8 @@ export async function scanHeldUploads(
       continue;
     }
     if (!woken) {
-      const charge = await chargeScanner(senderScope(d.email, receiver.id));
+      // The wake-up alone isn't a scan for this sender: each file below is charged as its own scan.
+      const charge = await chargeScanner(senderScope(d.email, receiver.id), undefined, { scan: false });
       if (!charge.ok && charge.scope === "all") {
         out.waiting += due.length - i;
         break;

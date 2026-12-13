@@ -74,8 +74,9 @@ async function getObject(key: string) {
 }
 const quiet = { log: () => {}, error: () => {} };
 
-async function start(opts: { clamd?: string; clamdTimeoutMs?: number; yara?: { rules: string; timeoutMs?: number } | null } = {}) {
+async function start(opts: { clamd?: string; clamdTimeoutMs?: number; yara?: { rules: string; timeoutMs?: number } | null; now?: () => number } = {}) {
   const handler = createHandler({
+    now: opts.now,
     secret: SECRET,
     getObject,
     clamd: { socketPath: opts.clamd ?? clamdUp, timeoutMs: opts.clamdTimeoutMs },
@@ -90,11 +91,31 @@ async function start(opts: { clamd?: string; clamdTimeoutMs?: number; yara?: { r
 const scan = (base: string, key: string) =>
   fetch(`${base}/scan`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
 
-test("/status is open and says running, so the app never holds uploads for a sleeping scanner", async () => {
+test("/status with clamd down says not ready, with no version or stack detail; clamd is asked at most every 5 s", async () => {
+  let t = 0;
+  const later = join(dir, "later.sock");
+  const base = await start({ clamd: later, now: () => t });
+  const r = await fetch(`${base}/status`);
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.deepEqual(body, { container: "starting", clamd: "not ready" });
+  assert.doesNotMatch(JSON.stringify(body), /ClamAV|\d+\.\d+|Error|stack/i);
+
+  // clamd comes up: the cached answer stands until STATUS_CACHE_MS has passed, then it reads ready.
+  const up = fakeClamd(later);
+  after(() => up.close());
+  await new Promise((ok) => (up.listening ? ok(null) : up.once("listening", ok)));
+  t = 1_000;
+  assert.deepEqual(await (await fetch(`${base}/status`)).json(), { container: "starting", clamd: "not ready" });
+  t = 6_000;
+  assert.deepEqual(await (await fetch(`${base}/status`)).json(), { container: "running", clamd: "ready" });
+});
+
+test("/status is open and says running with clamd ready, so the app never holds uploads for a sleeping scanner", async () => {
   const base = await start();
   const r = await fetch(`${base}/status`);
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { container: "running" });
+  assert.deepEqual(await r.json(), { container: "running", clamd: "ready" });
   assert.equal(r.headers.get("server"), null, "no Server header from the service");
   assert.equal(r.headers.get("x-powered-by"), null);
 });
