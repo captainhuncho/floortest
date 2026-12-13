@@ -274,7 +274,11 @@ Cloudflare scanner's own R2 key. The `scanner/` code stays in the repository unt
 
 ### Rollback
 
-Any time after step 13: in Vercel Production, set `SCAN_URL` and `SCAN_SECRET` back to the Cloudflare values and
+**Falling back to Cloudflare after #1031** (the scan-budget change that removed the site-wide daily cap): use a Vercel
+deploy rollback to a build before #1031 (it restores the caps), never a scanner-address switch alone. Cloudflare is
+billed while it runs, and without the cap nothing limits how long uploads keep it awake.
+
+Before #1031, or with a build from before it, any time after step 13: in Vercel Production, set `SCAN_URL` and `SCAN_SECRET` back to the Cloudflare values and
 redeploy. Uploads held meanwhile are rescanned by the next batch. If the Cloudflare scanner was already shut down
 (step 14), start it again first, or remove `SCAN_URL` to turn scanning off (uploads then go through unscanned: the
 owner's call only).
