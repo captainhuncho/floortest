@@ -411,6 +411,10 @@ export async function runJobNow(job: string): Promise<OpsResult> {
   }
   if (!out) return no(`${JOBS[name].label} is already running`);
   await logAdmin(a.id, "ran job", JOBS[name].label, out.ok ? "done" : "failed");
+  if (name === "scan") {
+    revalidatePath("/admin/jobs");
+    if (out.ok) return ok("Scan retry finished. See the saved uploads and remaining holds on Jobs.");
+  }
   return out.ok ? ok(`${JOBS[name].label}: done`) : no(`${JOBS[name].label} ran but failed. See Incidents.`);
 }
 

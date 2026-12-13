@@ -75,6 +75,10 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
 - **Evidence:** focused visit and SEO tests 31/31, typecheck, lint with 0 errors, permission checks and production build pass. Full local suite 1326/1327; the unrelated identity approval test passed in isolation. [GitHub Checks run #47375591440](https://github.com/captainhuncho/floortest/actions/runs/47375591440) passed the full suite and other gates. Vercel Preview for `73d67cc1` is READY at `https://floortest-ky3wbldyw-maxwelladjavon-5776s-projects.vercel.app`. The isolated local `e2e/ops-metrics-acquisition.spec.ts` passed with a seeded Ops admin, period navigation, Visits link and 390 px no-overflow check.
 - **Next step:** Preview lacks `ADMIN_EMAILS` and `OPS_URL`, so its `/ops-login` page is not a usable Ops test environment. Use the isolated local e2e harness for further authenticated Ops checks. Review the metric definition with the owner, then wait for a fresh owner release word before merging this Metrics change into `main`; inspect production Ops only after that release.
 
+## Ops scanner recovery
+
+The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. The branch is for review before release.
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `728048f1`):** sending, review, collections, Prepare and downloads, plans by

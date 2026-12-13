@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cardState, heldLine, hours, lateAfter } from "../src/app/admin/jobs/state";
+import { cardState, heldLine, hours, lateAfter, scanRunSummary } from "../src/app/admin/jobs/state";
 
 const H = 3_600_000;
 const now = Date.UTC(2026, 11, 7, 12);
@@ -37,7 +37,12 @@ test("the held-uploads card says how many uploads wait and since when", () => {
 test("the Jobs page reads the latest runs and the held count, not the history alone", () => {
   const page = readFileSync(new URL("../src/app/admin/jobs/page.tsx", import.meta.url), "utf8");
   assert.match(page, /lastRuns\(\)/);
-  assert.match(page, /heldUploads\(\)/);
+  assert.match(page, /heldUploadReasons\(\)/);
   assert.match(page, /cardState\(j, last, now\)/);
   assert.doesNotMatch(page, /LATE_AFTER_MS/);
+});
+
+test("an Ops scan result distinguishes saved records from refusals, expiry and work deferred by that run", () => {
+  assert.equal(scanRunSummary({ delivered: 0, refused: 1, gaveUp: 2, waiting: 3 }), "0 saved · 1 refused · 2 expired · 3 deferred in this batch");
+  assert.equal(scanRunSummary({ error: "Held uploads check failed" }), null);
 });

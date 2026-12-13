@@ -25,3 +25,19 @@ export function heldLine(held: { count: number; oldest: number | null }, now: nu
   const age = mins < 120 ? `${mins} min` : `${Math.round(mins / 60)} h`;
   return `${held.count} upload${held.count === 1 ? "" : "s"} waiting, oldest ${age} ago.`;
 }
+
+export const holdReasonLabels: Readonly<Record<string, string>> = {
+  scanner: "Waiting for a scanner verdict",
+  file: "File could not be checked",
+  budget: "Sender’s daily scan limit reached",
+  budget_all: "Platform’s daily scan limit reached (held before 13 Dec)",
+};
+
+export function scanRunSummary(result: unknown) {
+  if (!result || typeof result !== "object" || !("delivered" in result) || typeof result.delivered !== "number") return null;
+  const { delivered } = result;
+  const refused = "refused" in result && typeof result.refused === "number" ? result.refused : 0;
+  const expired = "gaveUp" in result && typeof result.gaveUp === "number" ? result.gaveUp : 0;
+  const waiting = "waiting" in result && typeof result.waiting === "number" ? result.waiting : 0;
+  return `${delivered} saved · ${refused} refused · ${expired} expired · ${waiting} deferred in this batch`;
+}
