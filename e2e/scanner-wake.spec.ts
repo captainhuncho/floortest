@@ -62,6 +62,7 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   await send(page, "Held Over");
   await expect(page.getByRole("heading", { name: /“Held Over” is received\./ })).toBeVisible({ timeout: 30_000 });
   const ops = await browser.newPage({ baseURL });
+  await ops.context().addCookies([{ name: "ft_consent", value: "rejected", url: baseURL! }]);
   try {
     await opsLogIn(ops);
     await ops.goto("/admin/jobs");
@@ -76,6 +77,7 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
     await ops.close();
   }
   const receiver = await browser.newPage({ baseURL });
+  await receiver.context().addCookies([{ name: "ft_consent", value: "rejected", url: baseURL! }]);
   try {
     await logIn(receiver, "demo@floortest.test");
     await receiver.goto("/dashboard/review?view=queue");
