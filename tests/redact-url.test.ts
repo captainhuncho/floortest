@@ -70,3 +70,14 @@ test("codes in a query never reach monitoring; database placeholders stay", asyn
   const out = scrub({ data: { "url.fragment": "f1", list: ["/receipt/arr-secret?invite=q1"] } });
   assert.deepEqual(out.data, { list: ["/receipt/[token]?[query]"] });
 });
+
+test("strings nested inside tags, extra and breadcrumb data are scrubbed too", () => {
+  const event = {
+    tags: { where: { page: "/receipt/tag-secret" } },
+    extra: { attempt: [{ url: "/signup?invite=extra-secret" }] },
+    breadcrumbs: [{ category: "console", data: { arguments: ["failed", { href: "/join/crumb-secret?code=c" }] } }],
+  };
+  const out = JSON.stringify((sentryOptions.beforeSend as (e: unknown) => unknown)(event));
+  assert.ok(!/secret/.test(out), out);
+  assert.match(out, /\/receipt\/\[token\]/);
+});

@@ -12,13 +12,16 @@ export const scrubText = (s: string) =>
     .replace(/(?<=[\w/.\]%-])#[^\s]+/g, "");
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Sentry's event shapes differ between browser and server SDKs. */
+// Every string inside, however deep (console breadcrumbs carry their arguments as nested arrays and objects).
+const scrubValue = (v: any, depth: number): any => {
+  if (typeof v === "string") return scrubText(v);
+  if (depth > 8 || v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map((x) => scrubValue(x, depth + 1));
+  for (const k of Object.keys(v)) v[k] = scrubValue(v[k], depth + 1);
+  return v;
+};
 const scrubStrings = (fields: Record<string, any> | undefined) => {
-  if (!fields || typeof fields !== "object") return;
-  for (const k of Object.keys(fields)) {
-    const v = fields[k];
-    if (typeof v === "string") fields[k] = scrubText(v);
-    else if (Array.isArray(v)) fields[k] = v.map((x) => (typeof x === "string" ? scrubText(x) : x));
-  }
+  if (fields && typeof fields === "object") scrubValue(fields, 0);
 };
 
 const scrubEvent = <E,>(event: E): E => {
