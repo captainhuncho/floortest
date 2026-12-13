@@ -62,7 +62,8 @@ test("a choice from an earlier page that lands after Cookie settings is cleared 
   const saved = { window: g.window, document: g.document, fetch: g.fetch };
   const jar = new Map<string, string>();
   const methods: string[] = [];
-  g.window = { location: { protocol: "https:" }, dispatchEvent: () => true };
+  const events: unknown[] = [];
+  g.window = { location: { protocol: "https:" }, dispatchEvent: (e: CustomEvent) => events.push(e.detail) };
   g.document = {
     get cookie() {
       return [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
@@ -80,9 +81,12 @@ test("a choice from an earlier page that lands after Cookie settings is cleared 
   };
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    const { clearConsent, writeConsent, WITHDRAW_RECHECKS_MS } = await import("../src/lib/consent");
+    const { clearConsent, readConsent, writeConsent, WITHDRAW_RECHECKS_MS } = await import("../src/lib/consent");
     clearConsent();
     jar.set("ft_consent", "accepted"); // the earlier page's answer arrives late
+    // Before the re-check: nothing on this page may treat it as a choice (Sentry, visits and the source field read this).
+    assert.equal(readConsent(), null, "a late choice counts for nothing on this page");
+    assert.ok(!events.includes("accepted"), "and no change is announced, so nothing optional starts");
     t.mock.timers.tick(WITHDRAW_RECHECKS_MS[0]);
     await new Promise((r) => setImmediate(r));
     assert.equal(jar.get("ft_consent"), undefined, "the late choice is cleared again");
@@ -93,6 +97,8 @@ test("a choice from an earlier page that lands after Cookie settings is cleared 
     t.mock.timers.tick(WITHDRAW_RECHECKS_MS.at(-1)!);
     await new Promise((r) => setImmediate(r));
     assert.equal(jar.get("ft_consent"), "rejected", "a choice made after the withdrawal stays");
+    assert.equal(readConsent(), "rejected", "and counts again");
+    assert.deepEqual(events.filter((e) => e === "accepted"), [], "no Accept was ever announced");
   } finally {
     t.mock.timers.reset();
     Object.assign(g, saved);

@@ -29,6 +29,9 @@ let acceptedOnThisPage = false;
 export const acceptedEarlierOnThisPage = () => acceptedOnThisPage;
 
 export function readConsent(): Consent {
+  // After Cookie settings on this page, nothing counts as chosen until a new choice is made here: a choice from an
+  // earlier page that lands late must not start anything optional (see clearConsent).
+  if (withdrawnHere) return null;
   const consent = typeof document === "undefined" ? null : consentFromCookieHeader(document.cookie);
   if (consent === "accepted") acceptedOnThisPage = true;
   return consent;
@@ -43,12 +46,14 @@ export function writeConsent(consent: "accepted" | "rejected") {
   document.cookie = `${CONSENT_COOKIE}=${consent}; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax${secure}`;
   if (consent === "accepted") acceptedOnThisPage = true;
   lastAction++;
+  withdrawnHere = false;
   announce(consent);
   persist("POST", consent);
 }
 
 /** Counts choices and withdrawals on this page, so a re-check after a withdrawal knows if a new choice came since. */
 let lastAction = 0;
+let withdrawnHere = false;
 /** How long after "Cookie settings" a choice that comes back by itself is cleared again (see clearConsent). */
 export const WITHDRAW_RECHECKS_MS = [1000, 3000, 10_000];
 
@@ -82,6 +87,7 @@ function send(method: "POST" | "DELETE", consent?: "accepted" | "rejected") {
 /** "Cookie settings": forget the choice so the banner asks again. */
 export function clearConsent() {
   const at = ++lastAction;
+  withdrawnHere = true;
   forget();
   announce(null);
   // A choice made on the page before can still be on its way to the server (keepalive outlives the page), and its
