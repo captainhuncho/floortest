@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
 
-// With sharing on, a sender's track is stored shareable only if they accepted the exact Terms in force (owner, 12 Dec:
-// someone who accepted earlier Terms isn't asked again, so hasn't agreed to the sharing wording added since).
+// A sender's track is stored shareable only if the Terms carry the sharing wording and they accepted that exact text
+// (owner, 12 Dec: someone who accepted earlier Terms isn't asked again, so hasn't agreed to wording added since).
+// While the Terms are held on the earlier wording, no sender's track is shareable, whoever they are.
 process.env.DATA_DIR = testDataDir("ft-terms-sender-sharing-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
@@ -56,13 +57,13 @@ async function send(receiver: { id: number }, email: string) {
   return (await q.get<{ share_ok: number; share_terms: string | null }>("SELECT share_ok, share_terms FROM tracks WHERE id = ?", track.id))!;
 }
 
-test("sharing on: a sender who accepted only earlier Terms sends an unshareable track; one who accepted the current text, a shareable one", async () => {
+test("sharing on: agreement is to the exact current text; while the Terms hold the earlier wording, no sender's track is shareable", async () => {
   const { q, now } = await import("../src/lib/db");
   const { currentTerms, recordAcceptance, termsHash, senderTermsState } = await import("../src/lib/terms-record");
-  const { SHARING_TERMS_VERSION } = await import("../src/lib/legal");
+  const { agreesToCurrentTerms } = await import("../src/lib/terms-record");
   const receiver = await setup();
   const current = await currentTerms();
-  assert.match(current.body, /Private sharing\. If the receiver's collection allows private sharing/, "the Terms carry the sharing wording");
+  assert.doesNotMatch(current.body, /Private sharing\. If the receiver's collection allows private sharing/, "the Terms are held on the earlier wording");
 
   const body = `Terms of Use\nLast updated 1 January 2026\n\nOld\nEarlier wording.`;
   const old = { version: "1 January 2026", hash: termsHash(body), body };
@@ -74,12 +75,14 @@ test("sharing on: a sender who accepted only earlier Terms sends an unshareable 
   assert.equal(oldState.termsNeeded, false, "not asked again");
   assert.equal(oldState.sharingAgreed, false, "so the form doesn't say the track can be shared");
   assert.equal((await senderTermsState("new@send.io")).sharingAgreed, true);
-  assert.equal((await senderTermsState("first@send.io")).sharingAgreed, true, "someone ticking now accepts the sharing text");
+  assert.equal((await senderTermsState("first@send.io")).sharingAgreed, true, "someone ticking now accepts the current text");
+  assert.equal(await agreesToCurrentTerms({ email: "old@send.io" }), false);
+  assert.equal(await agreesToCurrentTerms({ email: "new@send.io" }), true);
 
   const fromOld = await send(receiver, "old@send.io");
   assert.equal(fromOld.share_ok, 0, "earlier acceptor: not shareable");
   assert.equal(fromOld.share_terms, null, "and no sharing agreement is recorded");
   const fromNew = await send(receiver, "new@send.io");
-  assert.equal(fromNew.share_ok, 1);
-  assert.equal(fromNew.share_terms, SHARING_TERMS_VERSION);
+  assert.equal(fromNew.share_ok, 0, "current acceptor too: the Terms don't carry the sharing wording yet");
+  assert.equal(fromNew.share_terms, null);
 });

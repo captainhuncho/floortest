@@ -5,8 +5,8 @@ import { SHARED_RESPONSIBILITY, SHARING_LEGAL, sharingTermsWording } from "@/lib
 export const metadata = { title: "Terms of Use — FloorTest", description: "Read FloorTest’s Terms of Use for sending and receiving unreleased music, account rules, rights, acceptable use and copyright complaints.", alternates: { canonical: "/terms" } };
 
 export default async function Terms() {
-  // Private sharing and team review: the new wording replaces the 1 Oct colleague wording while the "sharing" switch is
-  // on. Earlier acceptances still count until the owner turns on "terms_reaccept" (12 Dec 2026); see sharingTermsWording.
+  // Private sharing and team review: the new wording replaces the 1 Oct colleague wording. Held off until the owner says
+  // the wording is final (11-13 Dec 2026), so the Terms text doesn't change; see sharingTermsWording.
   const sharing = await sharingTermsWording();
   const S = SHARING_LEGAL.terms;
   return (
