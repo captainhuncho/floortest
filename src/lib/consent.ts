@@ -10,8 +10,6 @@ export const COOKIE_SETTINGS_HASH = "#cookie-settings";
 const CONSENT_DAYS = 365;
 /** A year, in seconds: how long the choice is kept. */
 export const CONSENT_MAX_AGE = CONSENT_DAYS * 86_400;
-/** The route that sets the same cookie from the server, so Safari keeps it the full year (board #562). */
-export const CONSENT_ROUTE = "/api/consent";
 const CONSENT_EVENT = "ft:consent";
 
 export function parseConsent(value: string | null | undefined): Consent {
@@ -62,7 +60,8 @@ function persist(method: "POST" | "DELETE", consent?: "accepted" | "rejected") {
 
 function send(method: "POST" | "DELETE", consent?: "accepted" | "rejected") {
   try {
-    return fetch(CONSENT_ROUTE, {
+    // Our own route (src/app/api/consent), which sets the same cookie from the server.
+    return fetch("/api/consent", {
       method,
       credentials: "same-origin",
       keepalive: true,
