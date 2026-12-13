@@ -1,0 +1,54 @@
+import { appDesk } from "@/lib/app-desk";
+import { json, unauthorized } from "@/lib/api-v1";
+import { ACTIVITY_MAX_OFFSET, ACTIVITY_PAGE, FIELDS, ms, only, pickKey, pickOffset, VIEW_KEYS } from "@/lib/app-contacts";
+import { deskEvents, EVENT_LABELS, pickView } from "@/lib/activity-log";
+import { AUDIT_LABELS, recentAudit } from "@/lib/audit";
+
+export const runtime = "nodejs";
+
+/**
+ * The app's Activity log (board #560): ?view=mine|all|decisions|sent|arrivals&offset= → { entries, more, teammate }.
+ * "mine" is the website's account log through recentAudit, whose own teammate filter keeps the holder's sign-ins and
+ * settings from teammates; the other views are the desk's events, never notes. People are named by display name only.
+ */
+export async function GET(req: Request) {
+  const u = await appDesk(req, "member");
+  if (u instanceof Response) return u;
+  if (!u) return unauthorized();
+  const sp = new URL(req.url).searchParams;
+  const key = pickKey(VIEW_KEYS, sp.get("view"), "mine");
+  if (key instanceof Response) return key;
+  const offset = pickOffset(sp.get("offset"), ACTIVITY_MAX_OFFSET);
+  if (offset instanceof Response) return offset;
+  const teammate = u.actor_id !== u.id;
+  // Nobody beside it was the account itself: "You" to the holder, the account's name to a teammate (as the website).
+  const holder = teammate ? { kind: "teammate", name: u.name } : { kind: "you", name: "You" };
+  const by = (name: string | null) => only(FIELDS.who, name ? { kind: "teammate", name } : holder);
+  const view = pickView(key);
+  const entries =
+    view[0] === "you"
+      ? (await recentAudit(u.id, ACTIVITY_PAGE + 1, { teammate, offset })).map((r) => only(FIELDS.entry, {
+          what: AUDIT_LABELS[r.action] ?? r.action,
+          title: r.detail || null,
+          trackId: r.detail ? r.track_id : null,
+          contactId: null,
+          who: by(r.actor_name),
+          at: ms(r.created_at),
+          deleted: false,
+        }))
+      : (await deskEvents(u.id, view[2], { limit: ACTIVITY_PAGE + 1, offset })).map((e) => only(FIELDS.entry, {
+          what: EVENT_LABELS[e.type],
+          title: e.track_title && e.type !== "note" && e.type !== "reply" ? e.track_title : null,
+          trackId: e.track_title ? e.track_id : null,
+          contactId: e.type === "blocked" || e.type === "unblocked" ? e.sender_id : null,
+          who:
+            e.type === "submitted"
+              ? only(FIELDS.who, { kind: "sender", name: e.sender_name })
+              : e.type === "expired"
+                ? only(FIELDS.who, { kind: "auto", name: "Automatic" })
+                : by(e.actor_name),
+          at: ms(e.created_at),
+          deleted: Boolean(e.track_deleted),
+        }));
+  return json(only(FIELDS.activity, { entries: entries.slice(0, ACTIVITY_PAGE), more: entries.length > ACTIVITY_PAGE, teammate }));
+}

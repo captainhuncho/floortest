@@ -1,0 +1,25 @@
+import { appDesk, rateKey } from "@/lib/app-desk";
+import { body, fail, json, unauthorized } from "@/lib/api-v1";
+import { pickId } from "@/lib/app-contacts";
+import { ownedSender } from "@/lib/desk";
+import { sendReply } from "@/lib/prepare-actions";
+import { allow } from "@/lib/ratelimit";
+
+export const runtime = "nodejs";
+
+/**
+ * Reply to a contact from their page, with no track (board #560): { body } → { status, message }. Every limit, the
+ * repeat guard (a double tap sends once) and the approval hold live in sendReply, as on the website. Plain text.
+ */
+export async function POST(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]/reply">) {
+  const u = await appDesk(req, "member");
+  if (u instanceof Response) return u;
+  if (!u) return unauthorized();
+  const id = pickId((await ctx.params).id);
+  const s = id ? await ownedSender(u, id) : undefined;
+  if (!s) return fail("Not found", 404);
+  if (!(await allow("app_reply", rateKey(u), 30, 3_600_000))) return fail("Too many replies. Try again later.", 429);
+  if (s.blocked_at) return json({ status: "refused", message: `Not sent: you blocked ${s.name}.` });
+  const text = (await body(req)).body;
+  return json(await sendReply(u, s.id, null, typeof text === "string" ? text : ""));
+}

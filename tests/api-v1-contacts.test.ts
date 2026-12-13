@@ -1,0 +1,275 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { testDataDir } from "./test-db";
+import { inRequest } from "./request-scope";
+
+// The app's Contacts and Activity routes (board #560): every read and change is scoped to the desk appDesk checked,
+// another desk's contact is the same 404 as one that doesn't exist, a Member can't block, input is read strictly,
+// answers carry only the listed fields, and a teammate never sees the holder's own sign-ins in Activity.
+process.env.DATA_DIR = testDataDir("ft-api-v1-contacts-");
+process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
+delete process.env.DATABASE_URL;
+delete process.env.S3_BUCKET;
+delete process.env.SCAN_URL;
+delete process.env.RESEND_API_KEY;
+delete process.env.VERCEL_ENV;
+delete process.env.ADMIN_EMAILS;
+
+let serial = 0;
+async function account(plan = "pro") {
+  const { q, now } = await import("../src/lib/db");
+  const t = now();
+  const n = ++serial;
+  return Number((await q.get<{ id: number }>(
+    "INSERT INTO users (email, password_hash, name, handle, plan, kind, tz, created_at, email_verified_at) VALUES (?, 'h', ?, ?, ?, 'dj', 'UTC', ?, ?) RETURNING id",
+    `contacts${n}@example.test`, `Desk ${n}`, `contactsacct${n}`, plan, t, t,
+  ))!.id);
+}
+
+async function teamsOn() {
+  const { q, now } = await import("../src/lib/db");
+  await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('teams', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now());
+}
+
+async function join(team: number, person: number, role: "member" | "admin" = "member") {
+  const { q, now } = await import("../src/lib/db");
+  await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, ?, ?)", team, person, role, now());
+}
+
+/** A sender on `desk` with one track carrying a message; returns the sender's id. */
+async function contact(desk: number, name: string, message = "Hello from the booth") {
+  const { q, now } = await import("../src/lib/db");
+  const t = now();
+  const sender = (await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, ?, ?) RETURNING id", desk, `${name.toLowerCase().replace(/\W/g, "")}-${desk}-${++serial}@send.io`, name, t))!.id;
+  await q.run(
+    "INSERT INTO tracks (user_id, sender_id, token, title, artist, original_name, mime, size, created_at, file_key, message) VALUES (?, ?, ?, ?, 'A', 't.wav', 'audio/wav', 1, ?, ?, ?)",
+    desk, sender, `tok-${desk}-${Math.random()}`, `${name} Track`, t, `audio/${desk}-${Math.random()}.wav`, message,
+  );
+  return sender;
+}
+
+const req = (token: string, route: string, { desk, body, method }: { desk?: number; body?: unknown; method?: string } = {}) =>
+  new Request(`http://localhost${route}`, {
+    method: method ?? (body === undefined ? "GET" : "POST"),
+    headers: { authorization: `Bearer ${token}`, ...(desk !== undefined ? { "x-floortest-desk": String(desk) } : {}), "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+const run = async (fn: () => Promise<Response>) => (await inRequest(new Map(), "203.0.113.72", fn, { dropAfter: true })).answer as Response;
+const params = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
+
+async function signedIn(id: number) {
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const terms = await import("../src/app/api/v1/terms/route");
+  const { accessToken } = await issueAppSession(id, "test");
+  const state = await (await run(async () => terms.GET(req(accessToken, "/api/v1/terms")))).json();
+  await run(async () => terms.POST(req(accessToken, "/api/v1/terms", { body: { tick: true, hash: state.hash } })));
+  return accessToken;
+}
+
+const routes = {
+  list: async (token: string, query = "", desk?: number) => run(async () => (await import("../src/app/api/v1/contacts/route")).GET(req(token, `/api/v1/contacts${query}`, { desk }))),
+  messages: async (token: string, query = "", desk?: number) =>
+    run(async () => (await import("../src/app/api/v1/contacts/messages/route")).GET(req(token, `/api/v1/contacts/messages${query}`, { desk }))),
+  one: async (token: string, id: string, desk?: number, query = "") =>
+    run(async () => (await import("../src/app/api/v1/contacts/[id]/route")).GET(req(token, `/api/v1/contacts/${id}${query}`, { desk }), params(id))),
+  reply: async (token: string, id: string, desk?: number, text = "Thanks, playing it Friday.") =>
+    run(async () => (await import("../src/app/api/v1/contacts/[id]/reply/route")).POST(req(token, `/api/v1/contacts/${id}/reply`, { desk, body: { body: text } }), params(id))),
+  note: async (token: string, id: string, desk?: number, text = "Good for the warm-up.") =>
+    run(async () => (await import("../src/app/api/v1/contacts/[id]/notes/route")).POST(req(token, `/api/v1/contacts/${id}/notes`, { desk, body: { body: text } }), params(id))),
+  block: async (token: string, id: string, desk?: number) =>
+    run(async () => (await import("../src/app/api/v1/contacts/[id]/block/route")).POST(req(token, `/api/v1/contacts/${id}/block`, { desk, body: {} }), params(id))),
+  unblock: async (token: string, id: string, desk?: number) =>
+    run(async () => (await import("../src/app/api/v1/contacts/[id]/block/route")).DELETE(req(token, `/api/v1/contacts/${id}/block`, { desk, method: "DELETE" }), params(id))),
+  activity: async (token: string, query = "", desk?: number) => run(async () => (await import("../src/app/api/v1/activity/route")).GET(req(token, `/api/v1/activity${query}`, { desk }))),
+};
+
+const answer = async (r: Response) => ({ status: r.status, body: await r.text() });
+
+test("another desk's contact is the same 404 as one that doesn't exist, for reading, replying, notes and blocking", async () => {
+  const mine = await account();
+  const other = await account();
+  const theirs = await contact(other, "Their Sender");
+  const token = await signedIn(mine);
+  for (const call of [routes.one, routes.reply, routes.note, routes.block, routes.unblock] as const) {
+    const a = await answer(await call(token, String(theirs)));
+    const b = await answer(await call(token, "999999"));
+    const c = await answer(await call(token, "1e3"));
+    assert.equal(a.status, 404, call.name);
+    assert.deepEqual(a, b, "another desk's contact and a missing one answer alike");
+    assert.deepEqual(a, c, "a malformed id is not found either");
+  }
+  // Nothing changed on the other desk.
+  const { q } = await import("../src/lib/db");
+  const s = await q.get<{ blocked_at: number | null }>("SELECT blocked_at FROM senders WHERE id = ?", theirs);
+  assert.equal(s!.blocked_at, null);
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM events WHERE sender_id = ? AND type IN ('note', 'reply')", theirs))!.n, 0);
+  // Lists never carry another desk's people or messages.
+  const list = JSON.stringify(await (await routes.list(token)).json());
+  const msgs = JSON.stringify(await (await routes.messages(token)).json());
+  assert.ok(!list.includes("Their Sender") && !msgs.includes("Their Sender"));
+});
+
+test("on a team desk a Member reads contacts but can't block: 403 on the desk's contact, 404 on another desk's", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const other = await account("team");
+  const member = await account();
+  await join(team, member);
+  const ours = await contact(team, "Desk Sender");
+  const theirs = await contact(other, "Elsewhere Sender");
+  const token = await signedIn(member);
+  const page = await routes.one(token, String(ours), team);
+  assert.equal(page.status, 200);
+  assert.equal((await page.json()).canBlock, false);
+  assert.equal((await routes.block(token, String(ours), team)).status, 403);
+  assert.equal((await routes.unblock(token, String(ours), team)).status, 403);
+  assert.equal((await routes.block(token, String(theirs), team)).status, 404, "desk scope comes before the role");
+  const { q } = await import("../src/lib/db");
+  assert.equal((await q.get<{ blocked_at: number | null }>("SELECT blocked_at FROM senders WHERE id = ?", ours))!.blocked_at, null);
+});
+
+test("the owner blocks and unblocks; each change is logged once, and a repeat changes nothing", async () => {
+  const owner = await account();
+  const s = await contact(owner, "Block Me");
+  const token = await signedIn(owner);
+  assert.deepEqual(await (await routes.block(token, String(s))).json(), { blocked: true });
+  assert.deepEqual(await (await routes.block(token, String(s))).json(), { blocked: true });
+  const page = await (await routes.one(token, String(s))).json();
+  assert.equal(page.contact.blocked, true);
+  assert.equal(typeof page.contact.blockedAt, "number");
+  assert.deepEqual(await (await routes.unblock(token, String(s))).json(), { blocked: false });
+  const { q } = await import("../src/lib/db");
+  const log = await q.all<{ action: string }>("SELECT action FROM account_log WHERE user_id = ? AND action IN ('blocked', 'unblocked') ORDER BY id", owner);
+  assert.deepEqual(log.map((l) => l.action), ["blocked", "unblocked"]);
+});
+
+test("every answer carries only the listed fields", async () => {
+  const { FIELDS } = await import("../src/lib/app-contacts");
+  const owner = await account();
+  const s = await contact(owner, "Field Check");
+  const token = await signedIn(owner);
+  await routes.note(token, String(s));
+  const keys = (o: object) => Object.keys(o).sort();
+  const same = (o: object, list: readonly string[], where: string) => assert.deepEqual(keys(o), [...list].sort(), where);
+
+  const list = await (await routes.list(token)).json();
+  same(list, FIELDS.list, "list");
+  same(list.readout, FIELDS.readout, "readout");
+  assert.ok(list.people.length > 0);
+  for (const p of list.people) same(p, FIELDS.person, "person");
+
+  const msgs = await (await routes.messages(token)).json();
+  same(msgs, FIELDS.messages, "messages");
+  assert.ok(msgs.messages.length > 0);
+  for (const m of msgs.messages) {
+    same(m, FIELDS.message, "message");
+    if (m.track) same(m.track, FIELDS.messageTrack, "message track");
+  }
+
+  const page = await (await routes.one(token, String(s))).json();
+  same(page, FIELDS.contactPage, "contact page");
+  same(page.contact, FIELDS.contact, "contact");
+  same(page.readout, FIELDS.contactReadout, "contact readout");
+  assert.ok(page.conversation.length >= 2, "their message and the note");
+  for (const l of page.conversation) same(l, FIELDS.line, "conversation line");
+  for (const t of page.tracks) same(t, FIELDS.contactTrack, "track");
+
+  for (const view of ["mine", "all", "decisions", "sent", "arrivals"]) {
+    const a = await (await routes.activity(token, `?view=${view}`)).json();
+    same(a, FIELDS.activity, `activity ${view}`);
+    for (const e of a.entries) {
+      same(e, FIELDS.entry, `entry ${view}`);
+      same(e.who, FIELDS.who, `who ${view}`);
+    }
+  }
+  // Nothing that looks like an address, device, token or file key, anywhere.
+  const all = JSON.stringify([list, msgs, page]);
+  assert.ok(!/ip_|user_agent|token|file_key|password|report/i.test(all));
+});
+
+test("input is read strictly: unknown filters and bad pages are 400, a long search is cut, ids must be plain digits", async () => {
+  const owner = await account();
+  await contact(owner, "Strict Input");
+  const token = await signedIn(owner);
+  assert.equal((await routes.list(token, "?show=all")).status, 400, "the app's names only");
+  assert.equal((await routes.list(token, "?show=blocked")).status, 200);
+  assert.equal((await routes.list(token, "?offset=-1")).status, 400);
+  assert.equal((await routes.list(token, "?offset=abc")).status, 400);
+  assert.equal((await routes.list(token, "?offset=999999")).status, 400);
+  assert.equal((await routes.list(token, `?q=${"x".repeat(500)}`)).status, 200);
+  assert.equal((await routes.list(token, `?q=${encodeURIComponent("' OR 1=1 --")}`)).status, 200);
+  assert.equal((await (await routes.list(token, `?q=${encodeURIComponent("' OR 1=1 --")}`)).json()).people.length, 0, "nothing extra");
+  assert.equal((await routes.messages(token, "?from=everyone")).status, 400);
+  assert.equal((await routes.activity(token, "?view=you")).status, 400);
+  assert.equal((await routes.activity(token, "?offset=5000")).status, 400);
+  assert.equal((await routes.one(token, "01")).status, 404);
+});
+
+test("a message preview is cut to 280 characters between whole characters, never inside an emoji", async () => {
+  const { preview, PREVIEW_CHARS } = await import("../src/lib/app-contacts");
+  const family = "👨‍👩‍👧";
+  const text = "a".repeat(PREVIEW_CHARS - 1) + family + "tail";
+  const cut = preview(text);
+  assert.ok(cut.endsWith(`${family}…`), "the whole emoji stays");
+  assert.equal(preview("short"), "short");
+});
+
+test("a double-tapped note is saved once", async () => {
+  const owner = await account();
+  const s = await contact(owner, "Note Twice");
+  const token = await signedIn(owner);
+  assert.deepEqual(await (await routes.note(token, String(s), undefined, "Same words")).json(), { status: "saved" });
+  assert.deepEqual(await (await routes.note(token, String(s), undefined, "Same words")).json(), { status: "repeat" });
+  assert.equal((await routes.note(token, String(s), undefined, "   ")).status, 400);
+  const { q } = await import("../src/lib/db");
+  assert.equal((await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM events WHERE sender_id = ? AND type = 'note'", s))!.n, 1);
+});
+
+test("a reply to a blocked contact is refused; a double-tapped reply goes once", async () => {
+  const owner = await account();
+  const s = await contact(owner, "Reply Twice");
+  const token = await signedIn(owner);
+  const first = await (await routes.reply(token, String(s))).json();
+  assert.equal(first.status, "sent");
+  assert.equal((await (await routes.reply(token, String(s))).json()).status, "repeat");
+  await routes.block(token, String(s));
+  assert.equal((await (await routes.reply(token, String(s), undefined, "Another one")).json()).status, "refused");
+});
+
+test("Activity: a teammate never sees the holder's sign-ins; the holder does; other views carry no account-log entries", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  const sender = await contact(team, "Activity Sender");
+  const { logEvent } = await import("../src/lib/db");
+  await logEvent({ user_id: team, sender_id: sender, track_id: null, type: "submitted", detail: "" });
+  const { audit } = await import("../src/lib/audit");
+  await audit(team, "signed_in", "Safari on Mac");
+  await audit(team, "kept", "Activity Sender Track");
+  const holder = await signedIn(team);
+  const mate = await signedIn(member);
+  const whats = async (token: string, view: string, desk?: number) =>
+    ((await (await routes.activity(token, `?view=${view}`, desk)).json()).entries as { what: string; title: string | null }[]).map((e) => `${e.what}|${e.title}`);
+  const holderSees = await whats(holder, "mine");
+  assert.ok(holderSees.some((w) => w.includes("Safari on Mac")), "the holder sees their own sign-in");
+  const mateSees = await whats(mate, "mine", team);
+  assert.ok(!mateSees.some((w) => w.includes("Safari on Mac")), "a teammate never does");
+  assert.ok(mateSees.some((w) => w.includes("Activity Sender Track")), "but sees the desk's work");
+  const a = await (await routes.activity(mate, "?view=all", team)).json();
+  assert.equal(a.teammate, true);
+  assert.ok(!JSON.stringify(a).includes("Safari on Mac"));
+  const arrivals = (await (await routes.activity(mate, "?view=arrivals", team)).json()).entries as { who: { kind: string; name: string } }[];
+  assert.ok(arrivals.length > 0 && arrivals.every((e) => e.who.kind === "sender" && !e.who.name.includes("@")), "a sender by display name only");
+});
+
+test("the Contacts and Activity routes never notify or push", () => {
+  const root = path.join(process.cwd(), "src/app/api/v1");
+  const files = ["contacts/route.ts", "contacts/messages/route.ts", "contacts/[id]/route.ts", "contacts/[id]/reply/route.ts", "contacts/[id]/notes/route.ts", "contacts/[id]/block/route.ts", "activity/route.ts"];
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    assert.ok(!/push|notify|apns|webpush/i.test(src.replace(/\/\*[\s\S]*?\*\//g, "")), `${f} sends nothing out`);
+  }
+});

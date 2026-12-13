@@ -101,13 +101,14 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
  * The account's log, newest first, each teammate's actions with their name. `teammate`: someone on the team looking at
  * the desk, who sees what was done on it but not the holder's personal entries.
  */
-export const recentAudit = (userId: number, limit = 50, { teammate = false } = {}) =>
+export const recentAudit = (userId: number, limit = 50, { teammate = false, offset = 0 } = {}) =>
   q.all<AuditRow>(
     `SELECT l.id, l.action, l.detail, l.track_id, l.created_at, a.name AS actor_name FROM account_log l LEFT JOIN users a ON a.id = l.actor_id AND l.actor_id <> l.user_id
-     WHERE l.user_id = ? ${teammate ? `AND l.action NOT IN (${PERSONAL_ACTIONS.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ?`,
+     WHERE l.user_id = ? ${teammate ? `AND l.action NOT IN (${PERSONAL_ACTIONS.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
     userId,
     ...(teammate ? PERSONAL_ACTIONS : []),
     limit,
+    offset,
   );
 
 export const trackLabel = (t: { artist: string; title: string }) => `${t.artist} – ${t.title}`;
