@@ -119,7 +119,7 @@ test("senders: switch off, any earlier tick counts; switch on, A-B-A isn't asked
   assert.equal((await senderTermsState("sender-new@example.test")).termsNeeded, true, "switch off: a new sender still ticks");
   await reaccept(true);
   assert.equal(await needsTermsTick({ email: "sender-both@example.test" }), false);
-  assert.deepEqual(await senderTermsState("sender-both@example.test"), { termsNeeded: false, termsUpdated: false, termsVersion: A.version, termsHash: A.hash });
+  assert.deepEqual(await senderTermsState("sender-both@example.test"), { termsNeeded: false, sharingAgreed: true, termsUpdated: false, termsVersion: A.version, termsHash: A.hash });
   const onlyB = await senderTermsState("sender-onlyb@example.test");
   assert.equal(onlyB.termsNeeded, true);
   assert.equal(onlyB.termsUpdated, true, "ticked other text: the form says Updated");
@@ -166,4 +166,22 @@ test("the app gets the same answer: switch off, only B isn't needed; switch on, 
   assert.equal(b.needed, true);
   assert.equal(b.changed, true);
   await reaccept(false);
+});
+
+test("the app's tick: the hash it was shown is recorded once; a stale hash is refused and records nothing", async () => {
+  const { q } = await import("../src/lib/db");
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const terms = await import("../src/app/api/v1/terms/route");
+  const { A, B } = await texts();
+  await serve(A);
+  const id = await user();
+  const { accessToken } = await issueAppSession(id, "test");
+  const post = async (hash: string) => run(async () => terms.POST(req(accessToken, { tick: true, hash })));
+  const stale = await post(B.hash);
+  assert.equal(stale.status, 409);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM terms_acceptances WHERE user_id = ?", id), 0, "nothing recorded for a stale hash");
+  assert.equal((await post(A.hash)).status, 200);
+  assert.equal((await post(A.hash)).status, 200, "a second tick still answers ok");
+  const rows = await q.all<{ hash: string; version: string }>("SELECT hash, version FROM terms_acceptances WHERE user_id = ?", id);
+  assert.deepEqual(rows, [{ hash: A.hash, version: A.version }], "one row, for the text shown");
 });

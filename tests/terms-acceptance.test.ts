@@ -74,8 +74,8 @@ test("an account must tick when nothing is recorded or the Terms text changed; t
   assert.equal(await needsTermsTick({ userId: id }), false, "accepted older text: not asked while the re-accept switch is off (owner, 12 Dec)");
   await reacceptSwitch(true);
   assert.equal(await needsTermsTick({ userId: id }), true, "accepted older text, switch on: asked again");
-  const { row, first } = await recordAcceptance({ userId: id, email: "tick-account@example.test" }, "Person One", await currentTerms());
-  assert.equal(first, true);
+  const { row, added } = await recordAcceptance({ userId: id, email: "tick-account@example.test" }, "Person One", await currentTerms());
+  assert.equal(added, true);
   assert.equal(row.hash, (await currentTerms()).hash);
   assert.equal(await needsTermsTick({ userId: id }), false, "the current text is accepted");
   await reacceptSwitch(false);

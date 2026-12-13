@@ -5,7 +5,7 @@ import { testDataDir } from "./test-db";
 // The Terms follow the "sharing" switch again (owner, 12 Dec 2026: "update the terms on the website still just don't
 // push it to people yet"): with it on, the Terms show the sharing wording and new people accept that text, but anyone
 // who accepted earlier Terms isn't asked again until the owner turns on "terms_reaccept".
-process.env.DATA_DIR = testDataDir("ft-terms-sharing-hold-");
+process.env.DATA_DIR = testDataDir("ft-terms-sharing-wording-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
 delete process.env.RESEND_API_KEY;

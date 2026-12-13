@@ -149,8 +149,8 @@ export const TERMS_NEEDED_ERROR = "Accept the Terms to continue.";
 
 /**
  * Records a tick for the current Terms. An account's row also keeps the person's email, so it still proves the
- * acceptance after the account is deleted (kept 6 years, lib/retention.ts). Returns the new row (and whether it is the
- * first for this text). Runs under a lock on the person, so a double submit or two sends at once record one tick and
+ * acceptance after the account is deleted (kept 6 years, lib/retention.ts). Returns the row (the earlier one when they
+ * already accepted this text) and whether it was added now. Runs under a lock on the person, so a double submit or two sends at once record one tick and
  * send one copy (Safety, 15 Nov). Pass `db` to run inside the caller's transaction (sign-up).
  */
 export async function recordAcceptance(who: { userId: number; email: string } | { email: string }, name: string, terms?: CurrentTerms, db?: Queryable) {
@@ -164,7 +164,7 @@ async function recordLocked(who: { userId: number; email: string } | { email: st
   // Ticking text they have already accepted adds nothing (no row, no copy), even with other text ticked in between:
   // a resubmitted form can't grow the table or send copy after copy (Safety M3), and that tick already proves it.
   const prior = await acceptanceOf(account ? { userId: who.userId } : { email: who.email }, t.hash, db);
-  if (prior) return { row: prior, first: false, added: false };
+  if (prior) return { row: prior, added: false };
   const row = (await db.get<Acceptance>(
     `INSERT INTO terms_acceptances (kind, user_id, email, version, hash, name, accepted_at) VALUES (?,?,?,?,?,?,?) RETURNING ${COLS}`,
     account ? "account" : "sender",
@@ -175,7 +175,7 @@ async function recordLocked(who: { userId: number; email: string } | { email: st
     name.slice(0, 200),
     now(),
   ))!;
-  return { row, first: true, added: true };
+  return { row, added: true };
 }
 
 /**
@@ -185,7 +185,20 @@ async function recordLocked(who: { userId: number; email: string } | { email: st
 export async function senderTermsState(email: string) {
   const terms = await currentTerms();
   const termsNeeded = await needsTermsTick({ email }, terms);
-  return { termsNeeded, termsUpdated: termsNeeded && !!(await latestAcceptance({ email })), termsVersion: terms.version, termsHash: terms.hash };
+  // Whether the send form may say the receiver can share their track: only to someone who accepted this exact text, or
+  // who ticks it now (owner, 12 Dec: an earlier acceptance doesn't agree to wording added since).
+  const sharingAgreed = termsNeeded || !!(await acceptanceOf({ email }, terms.hash));
+  return { termsNeeded, sharingAgreed, termsUpdated: termsNeeded && !!(await latestAcceptance({ email })), termsVersion: terms.version, termsHash: terms.hash };
+}
+
+/**
+ * Whether this sender (their account, or their email without one) accepted the exact Terms in force now. A track is
+ * stored as shareable only then (owner, 12 Dec: someone who accepted earlier Terms isn't asked again, so hasn't agreed
+ * to sharing wording added since). Read when the upload finishes, so a change of Terms during the upload counts.
+ */
+export async function agreesToCurrentTerms(who: { userId: number } | { email: string }, db: Queryable = q) {
+  const terms = await currentTermsOrNull();
+  return !!terms && !!(await acceptanceOf(who, terms.hash, db));
 }
 
 /** The archived text a stored acceptance points at (for the PDF and for disputes). */
