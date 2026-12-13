@@ -20,7 +20,8 @@ test("Accept is saved by the server for a year; Cookie settings clears it and th
   await page.getByRole("button", { name: "Accept" }).click();
   const res = await saved;
   expect(res.status()).toBe(204);
-  expect(res.headers()["set-cookie"]).toContain("ft_consent=accepted; Max-Age=31536000; Path=/; SameSite=Lax");
+  // Playwright leaves Set-Cookie out of headers(); allHeaders() has it.
+  expect((await res.allHeaders())["set-cookie"]).toContain("ft_consent=accepted; Max-Age=31536000; Path=/; SameSite=Lax");
   const cookie = (await page.context().cookies()).find((c) => c.name === "ft_consent");
   expect(cookie?.value).toBe("accepted");
   expect(cookie!.expires - Date.now() / 1000).toBeGreaterThan(360 * 86_400);

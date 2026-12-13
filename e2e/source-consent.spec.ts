@@ -19,7 +19,10 @@ for (const path of ["/", "/privacy"]) {
     await expect(banner).toBeVisible();
     expect(await stored(page)).toBeNull();
 
+    // The server saves the choice too (board #562): wait for that, so it can't land after the cookie is cleared below.
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/consent") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Not now" }).click();
+    await saved;
     expect(await stored(page)).toBeNull();
 
     await page.context().clearCookies({ name: "ft_consent" });
