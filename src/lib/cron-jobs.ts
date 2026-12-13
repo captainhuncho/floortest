@@ -121,11 +121,17 @@ async function digest(started: number): Promise<JobOutcome> {
   return { ok: !failed.length, result };
 }
 
+/** Saved records listed per scan run on Admin → Jobs (about 45 characters each). */
+const MAX_LISTED = 40;
+
 /** The held-uploads virus check: wakes the scanner once for the batch and delivers or refuses what's waiting. */
 async function scan(started: number): Promise<JobOutcome> {
   try {
     const deliveries: ScanDelivery[] = [];
-    const result = { ...(await scanHeldUploads(undefined, { deliveries })), deliveries };
+    const counts = await scanHeldUploads(undefined, { deliveries });
+    // Run results are stored cut to 4000 characters (lib/cron recordRun): keep the record list short enough to stay
+    // whole JSON, and say how many more there were.
+    const result = { ...counts, deliveries: deliveries.slice(0, MAX_LISTED), moreDeliveries: Math.max(0, deliveries.length - MAX_LISTED) };
     const busy = result.delivered + result.refused + result.gaveUp + result.waiting > 0;
     await recordRun("scan", started, true, result, { history: busy });
     return { ok: true, result };

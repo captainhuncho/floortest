@@ -57,7 +57,7 @@ export default async function Jobs() {
     await Promise.all(names.map(async (j) => [j, j === "purge" && !admin.access.super ? "Only the super admin can run the backup and clean-up." : await rerunRefusal(j, now)] as const)),
   ) as Record<JobName, string | null>;
   const runRow = (r: Run) => {
-    let result: { deliveries?: ScanDelivery[] } | null = null;
+    let result: { deliveries?: ScanDelivery[]; moreDeliveries?: number } | null = null;
     if (r.job === "scan") {
       try {
         result = JSON.parse(r.result);
@@ -91,6 +91,7 @@ export default async function Jobs() {
                     {kind === "track" ? "Track delivered" : kind === "stem" ? "Stem attached" : "Projects track added"} · record #{id} · desk #{deskId}
                   </li>
                 ))}
+                {!!result?.moreDeliveries && <li>and {result.moreDeliveries} more</li>}
               </ul>
             </details>
           )}

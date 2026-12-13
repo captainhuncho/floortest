@@ -30,7 +30,7 @@ export const holdReasonLabels: Readonly<Record<string, string>> = {
   scanner: "Waiting for a scanner verdict",
   file: "File could not be checked",
   budget: "Sender’s daily scan limit reached",
-  budget_all: "Platform’s daily scan limit reached",
+  budget_all: "Platform’s daily scan limit reached (held before 13 Dec)",
 };
 
 export function scanRunSummary(result: unknown) {
