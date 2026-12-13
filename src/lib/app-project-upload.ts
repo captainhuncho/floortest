@@ -110,6 +110,8 @@ export async function trackView(deskId: number, id: number) {
 const GONE = "This upload took too long and expired. Upload the track again.";
 /** The same words whatever held it: the app never learns the scanner's state. */
 const HELD = "Received. We're checking it for viruses. It shows in the project as soon as it passes.";
+/** Over the day's virus-check guard (src/lib/scan-budget.ts): it waits for tomorrow's check, and says so. */
+const HELD_BUDGET = "Received. You've uploaded a lot of files today, so this one waits for tomorrow's virus check. It shows in the project as soon as it passes.";
 
 /** Step 1, after the route's sign-in (appUserAgreed): see POST /api/v1/projects/:id/uploads. */
 export async function appUploadStart(u: User, req: Request, rawId: string) {
@@ -184,7 +186,7 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
     const inProject = started !== null && (await q.get("SELECT 1 FROM library_tracks WHERE id = ? AND user_id = ? AND folder_id IS NOT NULL", row.id, u.id));
     return json(started !== null && !inProject ? { track, projectGone: true } : { track });
   } catch (e) {
-    if (e instanceof UploadHeld) return json({ track: null, status: "scanning", message: HELD }, 202);
+    if (e instanceof UploadHeld) return json({ track: null, status: "scanning", message: e.reason === "budget" || e.reason === "budget_all" ? HELD_BUDGET : HELD }, 202);
     // A refusal (file didn't arrive, expired or being saved, not audio, flagged) hands the slot back.
     if (e instanceof IntakeError && e.status < 500) await handBack(slot);
     if (e instanceof IntakeError) return fail(e.status === 410 ? GONE : e.message, e.status);
