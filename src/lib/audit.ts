@@ -94,7 +94,7 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
   "signed_in", "signed_out", "password_reset", "password_changed", "signed_out_others", "two_factor_on", "two_factor_off",
   "google_connected", "google_disconnected", "signin_alerts_on", "signin_alerts_off", "plan_changed", "plan_requested",
   "plan_request_withdrawn", "identity_submitted", "notifications_updated", "digest_sent",
-  "app_token_reused", "app_team_desk", "deletion_requested", "account_restored",
+  "app_token_reused", "app_team_desk", "deletion_requested", "account_restored", "passkey_added", "passkey_removed",
 ];
 
 /**

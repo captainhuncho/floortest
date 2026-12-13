@@ -273,3 +273,55 @@ test("the Contacts and Activity routes never notify or push", () => {
     assert.ok(!/push|notify|apns|webpush/i.test(src.replace(/\/\*[\s\S]*?\*\//g, "")), `${f} sends nothing out`);
   }
 });
+
+test("a teammate's Activity hides every one of the holder's personal sign-in entries, on the app and the website", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  const { audit, PERSONAL_ACTIONS, recentAudit } = await import("../src/lib/audit");
+  for (const action of PERSONAL_ACTIONS) await audit(team, action, `personal-${action}`);
+  await audit(team, "kept", "desk-work");
+  const site = await recentAudit(team, 500, { teammate: true });
+  assert.ok(site.some((r) => r.detail === "desk-work"));
+  assert.deepEqual(site.filter((r) => r.detail.startsWith("personal-")), [], "the website's teammate view");
+  const mate = await signedIn(member);
+  const seen: string[] = [];
+  for (let offset = 0, more = true; more; offset += 50) {
+    const a = await (await routes.activity(mate, `?view=mine&offset=${offset}`, team)).json();
+    seen.push(...(a.entries as { title: string | null }[]).map((e) => e.title ?? ""));
+    more = a.more;
+  }
+  assert.ok(seen.includes("desk-work"));
+  assert.deepEqual(seen.filter((t) => t.startsWith("personal-")), [], "the app's teammate view");
+  const holder = (await recentAudit(team, 500)).filter((r) => r.detail.startsWith("personal-")).length;
+  assert.equal(holder, PERSONAL_ACTIONS.length, "the holder still sees all of them");
+});
+
+test("the website's Contacts and Activity reads keep their columns and stay on the desk", async () => {
+  const mine = await account();
+  const other = await account();
+  const s = await contact(mine, "Site Shape");
+  await contact(other, "Other Desk");
+  const { logEvent } = await import("../src/lib/db");
+  await logEvent({ user_id: mine, sender_id: s, track_id: null, type: "note", detail: "desk note" });
+  await logEvent({ user_id: mine, sender_id: s, track_id: null, type: "submitted", detail: "" });
+  const { contactRows, contactMessages, latestTrackBySender } = await import("../src/lib/contacts-list");
+  const { deskEvents } = await import("../src/lib/activity-log");
+  const desk = { id: mine, actor_id: mine };
+  const rows = await contactRows(desk, { limit: 100 });
+  assert.deepEqual(rows.map((r) => r.name), ["Site Shape"], "this desk's people only");
+  assert.deepEqual(Object.keys(rows[0]).sort(), [
+    "blocked_at", "downloaded", "email", "id", "kept", "last_at", "last_message", "last_message_kind", "name", "sent",
+    "total_engaged", "total_people", "total_sent", "verified_at",
+  ]);
+  const msgs = await contactMessages(desk, "all");
+  assert.ok(msgs.length > 0 && msgs.every((m) => m.name === "Site Shape"));
+  assert.deepEqual(Object.keys(msgs[0]).sort(), ["at", "collection", "kind", "name", "sender_id", "text", "title", "track_id"]);
+  const latest = await latestTrackBySender(desk, [s]);
+  assert.deepEqual(Object.keys(latest.get(s)!).sort(), ["collection", "created_at", "sender_id", "title"]);
+  const events = await deskEvents(mine, null, { limit: 50 });
+  assert.ok(events.length > 0 && events.every((e) => e.type !== "note"), "Everything leaves notes out, as before");
+  assert.deepEqual(Object.keys(events[0]).sort(), ["actor_name", "created_at", "detail", "id", "sender_id", "sender_name", "track_deleted", "track_id", "track_title", "type"]);
+  assert.equal((await deskEvents(other, null, { limit: 50 })).length, 0, "another desk's log is its own");
+});
