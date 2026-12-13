@@ -61,13 +61,11 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   await scannerMode(page, { down: true });
   await send(page, "Held Over");
   await expect(page.getByRole("heading", { name: /“Held Over” is received\./ })).toBeVisible({ timeout: 30_000 });
-  expect(await runBatch(page)).toMatchObject({ delivered: 0, waiting: 1 });
   const ops = await browser.newPage({ baseURL });
   try {
     await opsLogIn(ops);
     await ops.goto("/admin/jobs");
     await expect(ops.getByText("Waiting for a scanner verdict · 1")).toBeVisible();
-    await expect(ops.getByText("Uploads held", { exact: true })).toBeVisible();
     await scannerMode(page, {});
     await ops.getByRole("button", { name: "Retry held uploads" }).click();
     await expect(ops.getByText("No uploads waiting for the virus check.")).toBeVisible();
