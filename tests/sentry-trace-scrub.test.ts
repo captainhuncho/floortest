@@ -54,6 +54,39 @@ test("traces from the real SDK leave scrubbed: names, descriptions, attributes a
   assert.match(all, /"http\.method":"GET"/, "ordinary fields stay");
 });
 
+test("an error and a trace from a request with a cookie, an IP, a body and an invite code carry none of them", async () => {
+  sent.length = 0;
+  Sentry.withIsolationScope((scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: "https://floortest.app/signup?invite=INV-secret&t=t-secret",
+        method: "POST",
+        query_string: "invite=INV-secret",
+        headers: { cookie: "ft_receipt=ck-secret", "x-forwarded-for": "203.0.113.77", "user-agent": "UA-ok", referer: "https://floortest.app/join/ref-secret?code=rc-secret" },
+        cookies: { ft_receipt: "ck-secret" },
+        data: JSON.stringify({ email: "person-secret@example.com", note: "body-secret" }),
+      },
+      ipAddress: "203.0.113.77",
+    });
+    scope.setUser({ id: 7, email: "user-secret@example.com", ip_address: "203.0.113.77" });
+    Sentry.startSpan({ name: "POST /signup?invite=span-secret&code=c2-secret", op: "http.server", forceTransaction: true }, () => {
+      Sentry.captureException(new Error("could not open https://floortest.app/signup?invite=err-secret"));
+    });
+  });
+  await Sentry.flush(2000);
+  // The stack trace's code lines are this test's own source (which spells out the values); everything else must be clean.
+  const all = sent.join("\n").replace(/"(pre_context|post_context)":\[[^\]]*\]/g, "").replace(/"context_line":"(?:[^"\\]|\\.)*"/g, "");
+  assert.match(all, /"type":"event"/, "the error was sent");
+  assert.match(all, /"type":"transaction"/, "the trace was sent");
+  for (const bad of [/secret/, /203\.0\.113\.77/, /ft_receipt/]) assert.ok(!bad.test(all), `${bad}: ${all.match(new RegExp(`.{0,60}${bad.source}.{0,30}`, "g"))?.join("\n") ?? ""}`);
+  assert.match(all, /signup\?\[query\]/);
+  assert.match(all, /"id":7/, "the account id may stay");
+});
+
+test("the server sends no tracing headers to other services", () => {
+  assert.deepEqual(sentryOptions.tracePropagationTargets, []);
+});
+
 test("both places Sentry starts (server and browser) use these settings and the trace-summary scrub", async () => {
   const fs = await import("node:fs");
   const server = fs.readFileSync(new URL("../src/instrumentation.ts", import.meta.url), "utf8");
@@ -64,8 +97,10 @@ test("both places Sentry starts (server and browser) use these settings and the 
   assert.ok(!/traceLifecycle|beforeSend/.test(browser.replace(/sentryOptions/g, "")), "the browser overrides none of them");
 });
 
-test("no personal data by default, and every send hook is one that runs in this tracing mode", () => {
-  assert.equal(sentryOptions.sendDefaultPii, false);
+test("the SDK collects nothing about the person or the request, and every send hook runs in this tracing mode", () => {
+  const dc = sentryOptions.dataCollection;
+  assert.deepEqual([dc.userInfo, dc.cookies, dc.httpHeaders, dc.urlQueryParams, dc.databaseQueryData, dc.queues, dc.stackFrameVariables], [false, false, false, false, false, false, false]);
+  assert.deepEqual(dc.httpBodies, []);
   assert.equal(sentryOptions.traceLifecycle, "static");
   for (const hook of ["beforeSend", "beforeSendTransaction", "beforeSendSpan"] as const) assert.equal(typeof sentryOptions[hook], "function", hook);
 });

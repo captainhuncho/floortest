@@ -57,3 +57,16 @@ test("a span with a private link, a query or headers comes out scrubbed, in eith
   const signed = scrub({ data: { "url.full": "https://x.r2.cloudflarestorage.com/a.wav?X-Amz-Signature=abc" } });
   assert.equal((signed.data as Record<string, string>)["url.full"], "https://x.r2.cloudflarestorage.com/a.wav?[signed]");
 });
+
+test("codes in a query never reach monitoring; database placeholders stay", async () => {
+  const { scrubText } = await import("../src/lib/sentry-options");
+  assert.equal(scrubText("https://floortest.app/signup?invite=ABC&x=1"), "https://floortest.app/signup?[query]");
+  assert.equal(scrubText("GET /auth/callback?code=c1&state=s1"), "GET /auth/callback?[query]");
+  assert.equal(scrubText("/dashboard?t=tok)"), "/dashboard?[query]", "a query cut by a bracket or quote still goes");
+  assert.equal(scrubText("/x#access_token=a1 done"), "/x done");
+  assert.equal(scrubText("select id from users where email = ? and id = ?"), "select id from users where email = ? and id = ?");
+  assert.equal(scrubText("https://x.r2.cloudflarestorage.com/a.wav?X-Amz-Signature=s"), "https://x.r2.cloudflarestorage.com/a.wav?[signed]");
+  const scrub = sentryOptions.beforeSendSpan as unknown as (s: unknown) => Record<string, unknown>;
+  const out = scrub({ data: { "url.fragment": "f1", list: ["/receipt/arr-secret?invite=q1"] } });
+  assert.deepEqual(out.data, { list: ["/receipt/[token]?[query]"] });
+});
