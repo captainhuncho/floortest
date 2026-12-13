@@ -78,9 +78,13 @@ The owner approved the Ops Metrics release on 4 December. Isolated [PR #883](htt
 - **Evidence:** release [CI run #47378869621](https://github.com/captainhuncho/floortest/actions/runs/47378869621) passed, Vercel production is READY, production health passed, and the signed-in live Metrics screen displayed the new section. The isolated local `e2e/ops-metrics-acquisition.spec.ts` passed period navigation, the Visits link and a 390 px no-overflow check.
 - **Next measurement step:** compare new tagged search landing sessions against Search Console clicks and the qualified action counts after data accrues. Keep the three populations separate. Preview lacks `ADMIN_EMAILS` and `OPS_URL`, so use the local seeded-admin harness for future authenticated pre-release Ops checks.
 
+## Scanner operations
+
+On 13 Dec the Forza scanner passed the installed authenticated health and EICAR checks. Both systemd timers were enabled and the first scheduled health check passed. Forza logged a clean verdict at 01:53:51 UTC for the production test upload. Receipt or Queue delivery was not independently verified. See the [scanner outage runbook](../scanner-vps/RUNBOOK.md#recover-from-a-scanner-outage).
+
 ## Ops scanner recovery
 
-The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. The branch is for review before release.
+The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. Live since 13 Dec (#1030, main e26b2c34).
 
 ## What is live
 
