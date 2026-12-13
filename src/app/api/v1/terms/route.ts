@@ -3,7 +3,7 @@ import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { env } from "@/lib/env";
 import { afterResponse } from "@/lib/mail";
 import { allow } from "@/lib/ratelimit";
-import { currentTermsOrNull, latestAcceptance, recordAcceptance } from "@/lib/terms-record";
+import { currentTermsOrNull, latestAcceptance, needsTermsTick, recordAcceptance } from "@/lib/terms-record";
 import { termsPdfMail } from "@/lib/terms-mail";
 
 export const runtime = "nodejs";
@@ -20,8 +20,10 @@ export async function GET(req: Request) {
   if (!u) return unauthorized();
   const terms = await currentTermsOrNull();
   if (!terms) return fail(UNREADABLE, 503);
-  const last = await latestAcceptance({ userId: u.id });
-  return json({ needed: !last || last.hash !== terms.hash, changed: !!last && last.hash !== terms.hash, version: terms.version, hash: terms.hash, url: `${env.appUrl}/terms` });
+  // Same answer as the website: any past tick of this exact text counts (owner, 12 Dec).
+  const needed = await needsTermsTick({ userId: u.id }, terms);
+  const changed = needed && !!(await latestAcceptance({ userId: u.id }));
+  return json({ needed, changed, version: terms.version, hash: terms.hash, url: `${env.appUrl}/terms` });
 }
 
 /** The tick: { tick: true, hash } for the Terms the app showed. Emails the stamped copy, as the website does. */

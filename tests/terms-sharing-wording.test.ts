@@ -4,7 +4,7 @@ import { testDataDir } from "./test-db";
 
 // The Terms are held on the earlier wording while the owner tests sharing (owner, 11 Dec 2026): with the "sharing"
 // switch on, nobody is asked to accept new Terms, while Privacy and Cookies still follow the switch.
-process.env.DATA_DIR = testDataDir("ft-terms-sharing-hold-");
+process.env.DATA_DIR = testDataDir("ft-terms-sharing-wording-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
 delete process.env.RESEND_API_KEY;

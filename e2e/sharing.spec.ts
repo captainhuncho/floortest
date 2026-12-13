@@ -165,7 +165,7 @@ test("the owner sees what each person has done and removes one with a confirmati
 });
 
 test("with sharing on, Privacy and Cookies carry the private-sharing wording, the Terms keep the earlier wording, and the share page links to Privacy", async ({ page }) => {
-  // The Terms are held on the earlier wording while the owner tests sharing (11 Dec 2026), so nobody re-accepts.
+  // The Terms are held on the earlier wording until the owner says the sharing wording is final (11-13 Dec 2026).
   await page.goto("/terms");
   await expect(page.getByRole("heading", { name: "Terms of Use" })).toBeVisible();
   await expect(page.getByText(/^Private sharing\. If the receiver's collection allows private sharing/)).toHaveCount(0);
