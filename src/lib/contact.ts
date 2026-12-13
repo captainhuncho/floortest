@@ -8,9 +8,10 @@ export const MAX_TRACKS = 1000;
 /** The conversation shows this person's latest messages, replies and notes. */
 export const MAX_MESSAGES = 200;
 
+/** `id` names one message for the app to jump to: "t" and the track's id for a sender's message, "e" and the event's for a reply or note. */
 export type ContactMessage =
-  | { kind: "message"; at: number; text: string; track: string; trackId: number }
-  | { kind: "reply" | "note"; at: number; text: string; track: string | null; trackId: number | null };
+  | { id: string; kind: "message"; at: number; text: string; track: string; trackId: number }
+  | { id: string; kind: "reply" | "note"; at: number; text: string; track: string | null; trackId: number | null };
 export type ContactTrack = Pick<Track, "id" | "title" | "duration" | "decision" | "played_at" | "downloaded_at" | "deleted_at" | "created_at"> & {
   collection_name: string | null;
 };
@@ -40,12 +41,12 @@ export async function contactHistory(actor: number, desk: number, senderId: numb
       desk,
       shown,
     ),
-    q.all<{ kind: ContactMessage["kind"]; at: number; text: string; track: string | null; track_id: number | null }>(
-      `SELECT kind, at, text, track, track_id FROM (
-         SELECT 'message' AS kind, t.created_at AS at, t.message AS text, t.title AS track, t.id AS track_id FROM tracks t
+    q.all<{ id: string; kind: ContactMessage["kind"]; at: number; text: string; track: string | null; track_id: number | null }>(
+      `SELECT id, kind, at, text, track, track_id FROM (
+         SELECT 't' || t.id AS id, 'message' AS kind, t.created_at AS at, t.message AS text, t.title AS track, t.id AS track_id FROM tracks t
            WHERE t.sender_id = ? AND t.user_id = ? AND t.message != '' AND t.project_track_id IS NULL
          UNION ALL
-         SELECT e.type, e.created_at, e.detail, t.title, e.track_id FROM events e LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
+         SELECT 'e' || e.id, e.type, e.created_at, e.detail, t.title, e.track_id FROM events e LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
            WHERE e.sender_id = ? AND e.user_id = ? AND e.type IN ('reply', 'note') AND t.project_track_id IS NULL
        ) m ORDER BY at DESC LIMIT ?`,
       senderId,
@@ -58,7 +59,7 @@ export async function contactHistory(actor: number, desk: number, senderId: numb
   const thread = latest
     .slice(0, MAX_MESSAGES)
     .reverse()
-    .map((m) => ({ kind: m.kind, at: Number(m.at), text: m.text, track: m.track, trackId: m.track_id }) as ContactMessage);
+    .map((m) => ({ id: m.id, kind: m.kind, at: Number(m.at), text: m.text, track: m.track, trackId: m.track_id }) as ContactMessage);
   return {
     sent: stats!.sent,
     kept: stats!.kept,

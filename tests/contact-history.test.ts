@@ -62,7 +62,10 @@ test("the contacts pages read through the person scope", async () => {
   const fs = await import("node:fs");
   const read = (p: string) => fs.readFileSync(new URL(`../src/app/dashboard/${p}`, import.meta.url), "utf8");
   const list = read("contacts/page.tsx");
-  assert.equal((list.match(/asMe\(\(\) =>/g) ?? []).length, 3, "the three list reads");
-  assert.doesNotMatch(list, /await q\.(all|get|count)/, "no query outside the person scope");
+  // The list reads live in src/lib/contacts-list.ts (shared with the app's routes, board #560).
+  assert.doesNotMatch(list, /\bq\.(all|get|count|run)/, "the page runs no query itself");
+  const shared = fs.readFileSync(new URL("../src/lib/contacts-list.ts", import.meta.url), "utf8");
+  assert.equal((shared.match(/asPerson\(user\.actor_id, /g) ?? []).length, 3, "the three list reads, each as the person");
+  assert.equal((shared.match(/\bq\.(all|get|count|run)\b/g) ?? []).length, 3, "no query outside the person scope");
   assert.match(read("contacts/[id]/page.tsx"), /contactHistory\(user\.actor_id, /);
 });
