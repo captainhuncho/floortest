@@ -81,7 +81,7 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   try {
     await logIn(receiver, "demo@floortest.test");
     await receiver.goto("/dashboard/review?view=queue");
-    await expect(receiver.getByText("Held Over", { exact: true })).toBeVisible();
+    await expect(receiver.getByRole("button", { name: "Play Held Over", exact: true })).toBeVisible();
   } finally {
     await receiver.close();
   }
