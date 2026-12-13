@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, logIn, test, wav } from "./fixtures";
-import { opsLogIn } from "./ops-login";
+import { freshOpsCode, opsLogIn } from "./ops-login";
+import { OPS_EMAIL } from "./ops-account";
 
 /**
  * Hold and scan (owner, 26 Oct). The virus scanner sleeps when idle. A track sent while it sleeps is received and held,
@@ -85,7 +86,7 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   expect(((await queue.json()).tracks as { title: string }[]).some((t) => t.title === "Held Over")).toBe(true);
 });
 
-test("a super admin can hold and scan one test track on their own desk while the scanner stays healthy", async ({ page }) => {
+test("a super admin can hold and scan one test track on their own desk while the scanner stays healthy", async ({ page, request }) => {
   await opsLogIn(page);
   await page.goto("/admin/jobs");
   await scannerMode(page, {});
@@ -95,10 +96,27 @@ test("a super admin can hold and scan one test track on their own desk while the
   expect(await runBatch(page)).toMatchObject({ delivered: 0 });
   expect(await seen(page)).not.toContain("POST /scan");
 
+  const login = await request.post("/api/v1/auth/login", {
+    data: { email: OPS_EMAIL, password: "floortest-demo", code: await freshOpsCode(), humanToken: "XXXX.DUMMY.TOKEN.XXXX" },
+  });
+  expect(login.status()).toBe(200);
+  const headers = { Authorization: `Bearer ${(await login.json()).accessToken}` };
+  const title = "FloorTest scanner recovery check";
+  const queue = async () => {
+    const response = await request.get("/api/v1/queue", { headers });
+    expect(response.status()).toBe(200);
+    return (await response.json()).tracks as { id: number; title: string }[];
+  };
+  const before = new Set((await queue()).filter((track) => track.title === title).map((track) => track.id));
+
   await page.getByRole("button", { name: "Retry held uploads" }).click();
   await expect(page.getByText("No uploads waiting for the virus check.")).toBeVisible();
   await expect(page.getByText(/Last scan batch · 1 saved/)).toBeVisible();
   await page.getByText("Saved records", { exact: true }).first().click();
-  await expect(page.getByText(/Track delivered · record #\d+ · desk #\d+/).first()).toBeVisible();
+  const record = page.getByText(/Track delivered · record #\d+ · desk #\d+/).first();
+  await expect(record).toBeVisible();
+  const deliveredId = Number((await record.innerText()).match(/record #(\d+)/)?.[1]);
   expect((await seen(page)).filter((request) => request === "POST /scan")).toHaveLength(1);
+  expect(before.has(deliveredId)).toBe(false);
+  expect((await queue()).find((track) => track.id === deliveredId)?.title).toBe(title);
 });
