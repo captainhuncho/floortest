@@ -113,7 +113,9 @@ test("hold and scan: an asleep scanner holds the upload without waking; the batc
   const { q, USER_COLUMNS } = await import("../src/lib/db");
   const { storage } = await import("../src/lib/storage");
   const { completeUpload, HELD_TTL, UploadHeld } = await import("../src/lib/intake");
-  const { heldUploads, scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { heldUploadReasons, heldUploads, scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { RUN_JOB } = await import("../src/lib/cron-jobs");
+  const { lastRuns } = await import("../src/lib/cron");
   const store = await storage();
   const t = Date.now();
   const uid = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES ('r@x.io','h','Rae','rae','pro','UTC',?,?) RETURNING id", t, t))!.id;
@@ -144,10 +146,19 @@ test("hold and scan: an asleep scanner holds the upload without waking; the batc
     assert.deepEqual(fake.state.seen, ["GET /status", "GET /status"], "asked whether it's awake, never woke it or scanned");
     assert.equal((await tracks()).length, 0, "nothing reaches the desk unscanned");
     assert.equal((await heldUploads()).count, 2);
+    assert.deepEqual((await heldUploadReasons()).reasons.map(({ reason, count }) => ({ reason, count })), [{ reason: "scanner", count: 2 }]);
 
     // 2. The batch: one wake-up, both scanned clean, both delivered with the analysis kept from the request.
     fake.state.seen = [];
-    assert.deepEqual(await scanHeldUploads(), { delivered: 2, refused: 0, gaveUp: 0, waiting: 0 });
+    const run = await RUN_JOB.scan(Date.now());
+    assert.equal(run.ok, true);
+    const saved = await q.all<{ id: number }>("SELECT id FROM tracks ORDER BY id");
+    const deliveries = saved.map(({ id }) => ({ kind: "track", id, deskId: uid }));
+    assert.equal(deliveries.length, 2);
+    assert.deepEqual(run.result, { delivered: 2, refused: 0, gaveUp: 0, waiting: 0, deliveries });
+    assert.deepEqual((await lastRuns()).scan?.result, run.result);
+    const history = await q.get<{ result: string }>("SELECT result FROM job_runs WHERE job = 'scan' ORDER BY id DESC LIMIT 1");
+    assert.deepEqual(JSON.parse(history!.result), run.result);
     assert.equal(fake.state.seen.filter((s) => s === "POST /wake").length, 1, "one wake-up for the whole batch");
     assert.deepEqual((await tracks()).map((r) => [r.title, Number(r.duration)]), [["First", 61], ["Second", 61]]);
     assert.equal((await heldUploads()).count, 0);

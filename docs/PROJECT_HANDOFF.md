@@ -79,6 +79,10 @@ The owner requested a clearer Ops Metrics view for visits arriving from search. 
 
 On 13 Dec the Forza scanner passed the installed authenticated health and EICAR checks. Both systemd timers were enabled and the first scheduled health check passed. Forza logged a clean verdict at 01:53:51 UTC for the production test upload. Receipt or Queue delivery was not independently verified. See the [scanner outage runbook](../scanner-vps/RUNBOOK.md#recover-from-a-scanner-outage).
 
+## Ops scanner recovery
+
+The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. Live since 13 Dec (#1030, main e26b2c34).
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `728048f1`):** sending, review, collections, Prepare and downloads, plans by

@@ -77,6 +77,11 @@ export const SWITCHES = {
     description: "Incident switch: every Projects listen link answers that it isn't available, whatever the switch above says. Links aren't cancelled; turning this off brings them back.",
     initial: false,
   },
+  terms_reaccept: {
+    label: "Ask everyone to accept changed Terms",
+    description: "Off (owner, 12 Dec): anyone who has accepted any version of the Terms keeps using FloorTest when the Terms change; only people who never accepted are asked, and they accept the current text. On: everyone who hasn't accepted the current text is asked again at their next visit, send or app open, and gets the stamped copy when they tick.",
+    initial: false,
+  },
   uploads_paused: {
     label: "Pause all uploads",
     description: "Maintenance switch: every receiver's link stops taking new tracks, with a short notice to senders. Nothing is lost.",

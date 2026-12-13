@@ -8,6 +8,7 @@ import { emailTemplate, fillEmail } from "./email-copy";
 import { after } from "next/server";
 import { switchOn } from "./switches";
 import { sharingTermsWording } from "./legal-sharing";
+import { agreesToCurrentTerms } from "./terms-record";
 import crypto from "node:crypto";
 import { logEvent, now, q, USER_COLUMNS, type Collection, type Queryable, type Sender, type Track, type User } from "./db";
 import { noLinks, APP_URL, deliverLater, queueMail } from "./mail";
@@ -449,9 +450,6 @@ export async function completeUpload(receiver: User, uploadId: string, analysis:
 async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: Analysis, opts: CompleteOpts) {
   const store = await storage();
   const sharing = await switchOn("sharing");
-  // A sender's track is shareable only while the Terms carry the sharing wording they agree to (held off, owner
-  // 11 Dec 2026). The receiver's own uploads stay shareable while the switch is on.
-  const senderSharing = await sharingTermsWording();
   let fileKey = up.file_key;
   const discard = async () => {
     await discardFiles([fileKey, up.file_key], "upload discarded", { linkLive: true });
@@ -514,6 +512,11 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
   }
 
   const meta = JSON.parse(up.meta) as SubmissionMeta;
+  // A sender's track is shareable only while the Terms carry the sharing wording and this sender accepted that exact
+  // text (owner, 12 Dec 2026: an earlier acceptance isn't asked again, so it doesn't agree to sharing). The send form
+  // shows the sharing line only to them. The receiver's own uploads stay shareable while the switch is on.
+  const senderSharing =
+    !meta.ownerCollectionId && (await sharingTermsWording()) && (await agreesToCurrentTerms(meta.accountId ? { userId: meta.accountId } : { email: meta.email }));
   // The sender's "Delivered" email is written in the same transaction as their track (Codex review, phase B item 4):
   // its wording is loaded first, so the transaction only fills it in.
   const delivered = meta.ownerCollectionId ? null : await emailTemplate("delivered");

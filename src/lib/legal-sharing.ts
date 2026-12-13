@@ -53,9 +53,10 @@ export const SHARING_LEGAL = {
 export const sharingWording = () => switchOn("sharing");
 
 /**
- * Whether the Terms show the private-sharing wording. Held off (owner, 11 Dec 2026): the "sharing" switch stays on
- * while the owner tests the features, but nobody is asked to accept new Terms until the owner says so. The Terms
- * version is the hash of the Terms text, so following the switch here would make everyone accept again at sign-in.
+ * Whether the Terms show the private-sharing wording. Held off (owner, 11 Dec 2026) until the owner says this wording
+ * is final: the "sharing" switch stays on while he tests the features, and the Terms keep the earlier text. When it
+ * follows the switch, people who accepted earlier Terms still aren't asked again unless "terms_reaccept" is on
+ * (lib/terms-record needsTermsTick), and only senders who accepted the new text have shareable tracks.
  */
 export const sharingTermsWording = async () => false;
 

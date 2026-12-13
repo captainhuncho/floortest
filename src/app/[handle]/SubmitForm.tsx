@@ -129,7 +129,7 @@ export function SubmitForm({
   const [waiting, setWaiting] = useState<{ email: string; fd: FormData } | null>(null);
   const [checking, setChecking] = useState(false);
   // The Terms tick: needed until this browser's confirmed email shows the current Terms already accepted.
-  const [terms, setTerms] = useState<{ needed: boolean; updated: string | null; hash: string | null }>({ needed: true, updated: null, hash: null });
+  const [terms, setTerms] = useState<{ needed: boolean; updated: string | null; hash: string | null; sharingAgreed: boolean }>({ needed: true, updated: null, hash: null, sharingAgreed: false });
   const [termsTicked, setTermsTicked] = useState(false);
   const termsWaiting = !account && terms.needed && !termsTicked;
   // A remembered sender whose email this browser already confirmed: ask whether the current Terms are accepted. The
@@ -141,9 +141,9 @@ export function SubmitForm({
     const ctl = new AbortController();
     fetch(`/api/sender-code?email=${encodeURIComponent(rememberedEmail)}`, { signal: AbortSignal.any([ctl.signal, AbortSignal.timeout(8000)]) })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { confirmed?: boolean; termsNeeded?: boolean; termsUpdated?: boolean; termsVersion?: string; termsHash?: string } | null) => {
+      .then((d: { confirmed?: boolean; termsNeeded?: boolean; termsUpdated?: boolean; termsVersion?: string; termsHash?: string; sharingAgreed?: boolean } | null) => {
         if (!d?.confirmed || d.termsNeeded === undefined) return;
-        setTerms({ needed: d.termsNeeded, updated: d.termsNeeded && d.termsUpdated ? (d.termsVersion ?? null) : null, hash: d.termsHash ?? null });
+        setTerms({ needed: d.termsNeeded, updated: d.termsNeeded && d.termsUpdated ? (d.termsVersion ?? null) : null, hash: d.termsHash ?? null, sharingAgreed: !!d.sharingAgreed });
       })
       .catch(() => {});
     return () => ctl.abort();
@@ -733,7 +733,8 @@ export function SubmitForm({
           <p className="text-[12px] leading-[18px] text-dim">
             By sending you confirm you own or control {many ? "these tracks" : "this track"}, your answer about AI is accurate, and you&apos;re 18 or over. {receiverName} may listen to it and download it to evaluate it.{receiverAsksPlay ? " They can play it out only if you pick OK to play above, and" : " They"} can&apos;t release it anywhere without a signed agreement with you.
             {/* Draft wording (lawyer brief 11 Oct, 4.1); the version agreed to is stored on the track (SHARING_TERMS_VERSION). */}
-            {allowSharing
+            {/* Only to a sender who accepted the current Terms or ticks them now (owner, 12 Dec): the track is stored shareable only then. */}
+            {allowSharing && (account || terms.sharingAgreed)
               ? ` ${receiverName} can also share it privately, through FloorTest, with people they name, who must confirm their email first. Depending on what ${receiverName} allows, those people can listen, or listen and download. Nobody can publish or release it without a signed agreement with you.`
               : ""}{" "}
             <a href="/terms" target="_blank" className="underline underline-offset-4">Terms</a> ·{" "}
