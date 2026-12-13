@@ -8,6 +8,9 @@ import { scrubTraceContext, sentryOptions } from "../src/lib/sentry-options";
 const sent: string[] = [];
 const decode = (b: string | Uint8Array) => (typeof b === "string" ? b : new TextDecoder().decode(b));
 
+// The stack trace's code lines are this test's own source (which spells out the values); everything else must be clean.
+const withoutSource = (s: string) => s.replace(/"(pre_context|post_context)":\[[^\]]*\]/g, "").replace(/"context_line":"(?:[^"\\]|\\.)*"/g, "");
+
 const PRIVATE = [
   "/receipt/r-secret", "/reset/p-secret", "/invite/i-secret", "/join/j-secret", "/confirm-email/c-secret",
   "/verify-email/v-secret", "/c/k-secret", "/sent/s-secret", "/unsubscribe/u-secret", "/api/listen/a/l-secret",
@@ -19,6 +22,8 @@ test("traces from the real SDK leave scrubbed: names, descriptions, attributes a
     ...sentryOptions,
     dsn: "https://public@o0.ingest.sentry.io/0",
     enabled: true,
+    // A release turns on release-health sessions, as it is in production (Vercel's commit) and in CI.
+    release: "test-release",
     tracesSampleRate: 1,
     transport: () => Sentry.createTransport({ recordDroppedEvent: () => {} }, async (req) => {
       sent.push(decode(req.body));
@@ -69,13 +74,18 @@ test("an error and a trace from a request with a cookie, an IP, a body and an in
       ipAddress: "203.0.113.77",
     });
     scope.setUser({ id: 7, email: "user-secret@example.com", ip_address: "203.0.113.77" });
+    Sentry.startSession();
     Sentry.startSpan({ name: "POST /signup?invite=span-secret&code=c2-secret", op: "http.server", forceTransaction: true }, () => {
       Sentry.captureException(new Error("could not open https://floortest.app/signup?invite=err-secret"));
     });
   });
   await Sentry.flush(2000);
-  // The stack trace's code lines are this test's own source (which spells out the values); everything else must be clean.
-  const all = sent.join("\n").replace(/"(pre_context|post_context)":\[[^\]]*\]/g, "").replace(/"context_line":"(?:[^"\\]|\\.)*"/g, "");
+  const all = withoutSource(sent.join("\n"));
+  Sentry.endSession();
+  await Sentry.flush(2000);
+  const all2 = withoutSource(sent.join("\n"));
+  assert.match(all2, /"type":"session"/, "a session was sent, so its scrub is tested");
+  assert.ok(!/203\.0\.113\.77|user-secret/.test(all2), all2.match(/.{0,80}(203\.0\.113\.77|user-secret).{0,30}/g)?.join("\n") ?? "");
   assert.match(all, /"type":"event"/, "the error was sent");
   assert.match(all, /"type":"transaction"/, "the trace was sent");
   for (const bad of [/secret/, /203\.0\.113\.77/, /ft_receipt/]) assert.ok(!bad.test(all), `${bad}: ${all.match(new RegExp(`.{0,60}${bad.source}.{0,30}`, "g"))?.join("\n") ?? ""}`);

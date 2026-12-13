@@ -117,8 +117,27 @@ export const sentryOptions = {
  * The trace's summary (sent with every trace, and in the tracing header our own pages send to our own API) carries
  * the page's name: a private link loses its key there too. Call right after Sentry.init, on the server and in the browser.
  */
-export function scrubTraceContext(client: { on(hook: "createDsc", cb: (dsc: { transaction?: string }) => void): unknown } | undefined) {
+type HookClient = {
+  on(hook: "createDsc", cb: (dsc: { transaction?: string }) => void): unknown;
+  on(hook: "beforeEnvelope", cb: (envelope: unknown) => void): unknown;
+};
+export function scrubTraceContext(client: HookClient | undefined) {
   client?.on("createDsc", (dsc) => {
     if (typeof dsc.transaction === "string") dsc.transaction = scrubText(dsc.transaction);
   });
+  // Release-health sessions skip every send hook above and carry the person's IP address (and an email, when that is
+  // who they are): the last step before sending takes both out. Only an account number may stay as the session's owner.
+  client?.on("beforeEnvelope", (envelope) => scrubSessions(envelope));
 }
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- an envelope is [headers, [itemHeader, payload][]]. */
+export function scrubSessions(envelope: any) {
+  for (const item of Array.isArray(envelope?.[1]) ? envelope[1] : []) {
+    const [header, payload] = Array.isArray(item) ? item : [];
+    if (!header || !payload || typeof payload !== "object" || !/^sessions?$/.test(header.type)) continue;
+    if (payload.attrs) delete payload.attrs.ip_address;
+    if (payload.did !== undefined && !/^\d+$/.test(String(payload.did))) delete payload.did;
+    for (const agg of payload.aggregates ?? []) if (agg.did !== undefined && !/^\d+$/.test(String(agg.did))) delete agg.did;
+  }
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
