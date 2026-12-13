@@ -10,7 +10,10 @@ import { runYara } from "./yara.mjs";
 /**
  * The scan service's routes, the same contract as the Cloudflare scanner (scanner/server.mjs + scanner/cloudflare), so
  * src/lib/scan.ts doesn't change:
- *   GET  /status  open; { container: "running" }. Always on here, so the app never holds uploads for a sleeping scanner.
+ *   GET  /status  open; { container: "running", clamd: "ready" } when clamd answers PING, else { container: "starting",
+ *                 clamd: "not ready" } (both 200). Readiness only: no version, signature date or stack detail. The PING is
+ *                 cached for STATUS_CACHE_MS so this open route can't be used to hammer clamd. The app reads "running" as
+ *                 awake and anything else as "can't tell" (src/lib/scan.ts scannerAwake); its health check reads "down".
  *   GET  /health  secret; 200 { clamd: true } or 503 { clamd: false }
  *   POST /wake    secret; 202 { waking: true }. Nothing to wake on this server; kept so the held-uploads job works as is.
  *   POST /scan    secret; { key } -> 200 { clean: true } or { clean: false, signature }, 400 Bad key, 413 Too large,
@@ -25,8 +28,16 @@ import { runYara } from "./yara.mjs";
  * deps: secret, getObject(key) -> async iterable of bytes, clamd ({ socketPath } or { host, port }), yara (null when off,
  * else { bin, rules, timeoutMs }), maxScans (scans at once, default 3), log.
  */
-export function createHandler({ secret, getObject, clamd, yara = null, maxScans = 3, log = console }) {
+export const STATUS_CACHE_MS = 5_000;
+
+export function createHandler({ secret, getObject, clamd, yara = null, maxScans = 3, log = console, now = Date.now }) {
   let running = 0;
+  // One PING at a time, reused for STATUS_CACHE_MS.
+  let ready = { at: -Infinity, up: Promise.resolve(false) };
+  const clamdReady = () => {
+    if (now() - ready.at >= STATUS_CACHE_MS) ready = { at: now(), up: ping(clamd).catch(() => false) };
+    return ready.up;
+  };
   const wanted = Buffer.from(`Bearer ${secret}`);
   const authorised = (h = "") => {
     const given = Buffer.from(h);
@@ -52,7 +63,10 @@ export function createHandler({ secret, getObject, clamd, yara = null, maxScans 
   return async (req, res) => {
     try {
       const route = `${req.method} ${req.url}`;
-      if (route === "GET /status") return send(res, 200, { container: "running" });
+      if (route === "GET /status") {
+        const up = await clamdReady();
+        return send(res, 200, up ? { container: "running", clamd: "ready" } : { container: "starting", clamd: "not ready" });
+      }
       if (!["GET /health", "POST /wake", "POST /scan"].includes(route)) return send(res, 404, { error: "Not found" });
       if (!authorised(req.headers.authorization)) return send(res, 401, { error: "Unauthorized" });
       if (route === "POST /wake") return send(res, 202, { waking: true });
