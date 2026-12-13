@@ -21,5 +21,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/contacts/[id
   if (!(await allow("app_reply", rateKey(u), 30, 3_600_000))) return fail("Too many replies. Try again later.", 429);
   if (s.blocked_at) return json({ status: "refused", message: `Not sent: you blocked ${s.name}.` });
   const text = (await body(req)).body;
-  return json(await sendReply(u, s.id, null, typeof text === "string" ? text : ""));
+  const r = await sendReply(u, s.id, null, typeof text === "string" ? text : "");
+  // The app's word for a reply waiting on the approver (Design, 13 Dec); sent, repeat and refused keep theirs.
+  return json({ status: r.status === "held" ? "awaiting_approval" : r.status, message: r.message });
 }

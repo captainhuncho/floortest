@@ -36,7 +36,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]
       lastSent: h.lastSent ?? null,
     }),
     readout: only(FIELDS.contactReadout, { sent: h.sent, kept: h.kept, downloaded: h.downloaded }),
-    conversation: h.thread.map((m) => only(FIELDS.line, { kind: LINE_KIND[m.kind], text: m.text, at: m.at })),
+    conversation: h.thread.map((m) => only(FIELDS.line, { id: m.id, kind: LINE_KIND[m.kind], text: m.text, at: m.at })),
     tracks: page.map((t) => only(FIELDS.contactTrack, {
       id: t.id,
       title: t.title,

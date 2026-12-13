@@ -23,7 +23,7 @@ export type ContactRow = {
   total_engaged: number;
 };
 
-export type ContactMessageRow = { sender_id: number; name: string; at: number; text: string; kind: "message" | "reply"; track_id: number | null; title: string; collection: string | null };
+export type ContactMessageRow = { id: string; sender_id: number; name: string; at: number; text: string; kind: "message" | "reply"; track_id: number | null; title: string; collection: string | null };
 
 /** The most messages the Messages view shows. */
 export const MESSAGES_SHOWN = 200;
@@ -78,12 +78,12 @@ export async function latestTrackBySender(user: Desk, ids: number[]) {
 /** Messages both ways, newest first: from them, your replies, or all. */
 export async function contactMessages(user: Desk, from: "all" | "them" | "you") {
   return asPerson(user.actor_id, () => q.all<ContactMessageRow>(
-    `SELECT sender_id, name, at, text, kind, track_id, title, collection FROM (
-       SELECT t.sender_id, s.name, t.created_at AS at, t.message AS text, 'message' AS kind, t.id AS track_id, t.title, c.name AS collection
+    `SELECT id, sender_id, name, at, text, kind, track_id, title, collection FROM (
+       SELECT 't' || t.id AS id, t.sender_id, s.name, t.created_at AS at, t.message AS text, 'message' AS kind, t.id AS track_id, t.title, c.name AS collection
          FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
          WHERE t.user_id = ? AND t.message != ''
        UNION ALL
-       SELECT e.sender_id, s.name, e.created_at, e.detail, 'reply', t.id, COALESCE(t.title, ''), c.name
+       SELECT 'e' || e.id, e.sender_id, s.name, e.created_at, e.detail, 'reply', t.id, COALESCE(t.title, ''), c.name
          FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
          WHERE e.user_id = ? AND e.type = 'reply'
      ) m ${from === "them" ? "WHERE kind = 'message'" : from === "you" ? "WHERE kind = 'reply'" : ""} ORDER BY at DESC LIMIT ${MESSAGES_SHOWN}`,

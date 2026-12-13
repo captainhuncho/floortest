@@ -75,7 +75,8 @@ export const AUDIT_LABELS = {
 export type AuditAction = keyof typeof AUDIT_LABELS;
 
 /** `actor_name`: on a team desk, the teammate who did it (null when it was the account holder). */
-export type AuditRow = { id: number; action: AuditAction; detail: string; track_id: number | null; created_at: number; actor_name: string | null };
+/** `actor_id`: who did it (the account itself when null), for telling the viewer their own entries; never sent out. */
+export type AuditRow = { id: number; action: AuditAction; detail: string; track_id: number | null; created_at: number; actor_name: string | null; actor_id: number | null };
 
 /** Records one thing the account holder did. Never throws: the audit trail must not break the action. */
 export async function audit(userId: number, action: AuditAction, detail = "", trackId: number | null = null) {
@@ -103,7 +104,7 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
  */
 export const recentAudit = (userId: number, limit = 50, { teammate = false, offset = 0 } = {}) =>
   q.all<AuditRow>(
-    `SELECT l.id, l.action, l.detail, l.track_id, l.created_at, a.name AS actor_name FROM account_log l LEFT JOIN users a ON a.id = l.actor_id AND l.actor_id <> l.user_id
+    `SELECT l.id, l.action, l.detail, l.track_id, l.created_at, a.name AS actor_name, l.actor_id FROM account_log l LEFT JOIN users a ON a.id = l.actor_id AND l.actor_id <> l.user_id
      WHERE l.user_id = ? ${teammate ? `AND l.action NOT IN (${PERSONAL_ACTIONS.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
     userId,
     ...(teammate ? PERSONAL_ACTIONS : []),

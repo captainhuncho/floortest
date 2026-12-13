@@ -18,6 +18,7 @@ export async function GET(req: Request) {
   const rows = await contactMessages(u, from);
   return json(only(FIELDS.messages, {
     messages: rows.map((m) => only(FIELDS.message, {
+      id: m.id,
       contactId: m.sender_id,
       name: m.name,
       text: preview(m.text),

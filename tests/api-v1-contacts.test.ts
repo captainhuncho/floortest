@@ -212,7 +212,8 @@ test("a message preview is cut to 280 characters between whole characters, never
   const family = "👨‍👩‍👧";
   const text = "a".repeat(PREVIEW_CHARS - 1) + family + "tail";
   const cut = preview(text);
-  assert.ok(cut.endsWith(`${family}…`), "the whole emoji stays");
+  assert.ok(cut.endsWith(family), "the whole emoji stays, with no ellipsis added");
+  assert.equal([...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(cut)].length, PREVIEW_CHARS);
   assert.equal(preview("short"), "short");
 });
 
@@ -317,11 +318,61 @@ test("the website's Contacts and Activity reads keep their columns and stay on t
   ]);
   const msgs = await contactMessages(desk, "all");
   assert.ok(msgs.length > 0 && msgs.every((m) => m.name === "Site Shape"));
-  assert.deepEqual(Object.keys(msgs[0]).sort(), ["at", "collection", "kind", "name", "sender_id", "text", "title", "track_id"]);
+  assert.deepEqual(Object.keys(msgs[0]).sort(), ["at", "collection", "id", "kind", "name", "sender_id", "text", "title", "track_id"]);
   const latest = await latestTrackBySender(desk, [s]);
   assert.deepEqual(Object.keys(latest.get(s)!).sort(), ["collection", "created_at", "sender_id", "title"]);
   const events = await deskEvents(mine, null, { limit: 50 });
   assert.ok(events.length > 0 && events.every((e) => e.type !== "note"), "Everything leaves notes out, as before");
-  assert.deepEqual(Object.keys(events[0]).sort(), ["actor_name", "created_at", "detail", "id", "sender_id", "sender_name", "track_deleted", "track_id", "track_title", "type"]);
+  assert.deepEqual(Object.keys(events[0]).sort(), ["actor_id", "actor_name", "created_at", "detail", "id", "sender_id", "sender_name", "track_deleted", "track_id", "track_title", "type"]);
   assert.equal((await deskEvents(other, null, { limit: 50 })).length, 0, "another desk's log is its own");
+});
+
+test("a message has the same id in Messages and on the contact's page", async () => {
+  const owner = await account();
+  const s = await contact(owner, "Same Id");
+  const token = await signedIn(owner);
+  await routes.reply(token, String(s), undefined, "Thanks for this one.");
+  const listed = ((await (await routes.messages(token)).json()).messages as { id: string; contactId: number }[]).filter((m) => m.contactId === s);
+  const page = (await (await routes.one(token, String(s))).json()).conversation as { id: string; kind: string }[];
+  assert.equal(listed.length, 2, "their message and the reply");
+  for (const m of listed) assert.ok(page.some((l) => l.id === m.id), `${m.id} is on the page`);
+  assert.equal(new Set(page.map((l) => l.id)).size, page.length, "ids are unique");
+});
+
+test("a Member's reply waiting on the approver says awaiting_approval", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  const { q } = await import("../src/lib/db");
+  await q.run("UPDATE users SET reply_approval = 1, reply_approver_id = ? WHERE id = ?", team, team);
+  const s = await contact(team, "Held Reply");
+  const token = await signedIn(member);
+  assert.equal((await (await routes.reply(token, String(s), team)).json()).status, "awaiting_approval");
+});
+
+test("Activity says You for the viewer's own entries, names teammates, and names a blocked sender, never their email", async () => {
+  await teamsOn();
+  const team = await account("team");
+  const member = await account();
+  await join(team, member, "admin");
+  // Admin powers need two-step sign-in on the admin's own login (roleOn).
+  const { q, now } = await import("../src/lib/db");
+  await q.run("UPDATE users SET totp_enabled_at = ? WHERE id = ?", now(), member);
+  const s = await contact(team, "Blocked Name");
+  const holder = await signedIn(team);
+  const mate = await signedIn(member);
+  const blocked = await routes.block(mate, String(s), team);
+  assert.equal(blocked.status, 200, await blocked.clone().text());
+  type Entry = { what: string; title: string | null; contactId: number | null; who: { kind: string; name: string } };
+  const view = async (token: string, v: string, desk?: number) => (await (await routes.activity(token, `?view=${v}`, desk)).json()).entries as Entry[];
+  const mateArrivals = (await view(mate, "arrivals", team)).find((e) => e.what === "Blocked a sender")!;
+  assert.deepEqual(mateArrivals.who, { kind: "you", name: "You" }, "the teammate's own block");
+  assert.equal(mateArrivals.title, "Blocked Name");
+  assert.equal(mateArrivals.contactId, s);
+  assert.ok(!JSON.stringify(await view(mate, "arrivals", team)).includes("@send.io"), "no sender email");
+  const holderSees = (await view(holder, "arrivals")).find((e) => e.what === "Blocked a sender")!;
+  assert.equal(holderSees.who.kind, "teammate", "the holder sees the teammate by name");
+  const mine = (await view(mate, "mine", team)).find((e) => e.title === "Blocked Name")!;
+  assert.deepEqual(mine.who, { kind: "you", name: "You" });
 });

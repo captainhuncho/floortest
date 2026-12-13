@@ -35,7 +35,7 @@ export const EVENT_LABELS: Record<EventRow["type"], string> = {
   shared: "Shared with a colleague",
 };
 
-export type DeskEvent = Pick<EventRow, "id" | "sender_id" | "track_id" | "type" | "detail" | "created_at"> & {
+export type DeskEvent = Pick<EventRow, "id" | "sender_id" | "track_id" | "type" | "detail" | "created_at" | "actor_id"> & {
   track_title: string | null;
   track_deleted: boolean;
   sender_name: string;
@@ -45,7 +45,7 @@ export type DeskEvent = Pick<EventRow, "id" | "sender_id" | "track_id" | "type" 
 /** The desk's events for a view (never notes outside a view that names them), newest first. */
 export async function deskEvents(deskId: number, types: readonly EventRow["type"][] | null, { limit, offset = 0 }: { limit: number; offset?: number }) {
   return q.all<DeskEvent>(
-    `SELECT e.id, e.sender_id, e.track_id, e.type, e.detail, e.created_at, t.title AS track_title, (t.deleted_at IS NOT NULL) AS track_deleted,
+    `SELECT e.id, e.sender_id, e.track_id, e.type, e.detail, e.created_at, e.actor_id, t.title AS track_title, (t.deleted_at IS NOT NULL) AS track_deleted,
             CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name,
             (SELECT a.name FROM users a WHERE a.id = e.actor_id AND e.actor_id <> e.user_id) AS actor_name
        FROM events e

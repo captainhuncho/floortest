@@ -38,12 +38,12 @@ export const FIELDS = {
   readout: ["tracks", "people", "keptOrReplied"],
   person: ["id", "name", "email", "verified", "blocked", "tracks", "lastSentAt"],
   messages: ["messages"],
-  message: ["contactId", "name", "text", "at", "mine", "track"],
+  message: ["id", "contactId", "name", "text", "at", "mine", "track"],
   messageTrack: ["id", "title"],
   contactPage: ["contact", "readout", "conversation", "tracks", "moreTracks", "canBlock"],
   contact: ["id", "name", "email", "verified", "blocked", "blockedAt", "since", "firstSent", "lastSent"],
   contactReadout: ["sent", "kept", "downloaded"],
-  line: ["kind", "text", "at"],
+  line: ["id", "kind", "text", "at"],
   contactTrack: ["id", "title", "callout", "sentAt", "listened", "decision", "deleted"],
   activity: ["entries", "more", "teammate"],
   entry: ["what", "title", "trackId", "contactId", "who", "at", "deleted"],
@@ -81,10 +81,10 @@ export const pickId = (raw: string) => (/^[1-9]\d{0,11}$/.test(raw) ? Number(raw
 
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 
-/** Text for a list row: at most PREVIEW_CHARS characters, cut between whole characters (an emoji is never split). */
+/** Text for a list row: at most PREVIEW_CHARS characters, cut between whole characters (an emoji is never split). The app adds its own ellipsis. */
 export function preview(text: string) {
   const parts = Array.from(graphemes.segment(text), (g) => g.segment);
-  return parts.length <= PREVIEW_CHARS ? text : `${parts.slice(0, PREVIEW_CHARS).join("").trimEnd()}…`;
+  return parts.length <= PREVIEW_CHARS ? text : parts.slice(0, PREVIEW_CHARS).join("");
 }
 
 /** Epoch milliseconds, or null. */

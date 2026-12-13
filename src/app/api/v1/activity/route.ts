@@ -21,9 +21,10 @@ export async function GET(req: Request) {
   const offset = pickOffset(sp.get("offset"), ACTIVITY_MAX_OFFSET);
   if (offset instanceof Response) return offset;
   const teammate = u.actor_id !== u.id;
-  // Nobody beside it was the account itself: "You" to the holder, the account's name to a teammate (as the website).
-  const holder = teammate ? { kind: "teammate", name: u.name } : { kind: "you", name: "You" };
-  const by = (name: string | null) => only(FIELDS.who, name ? { kind: "teammate", name } : holder);
+  // The viewer's own entries read "You" (spec v2 §4); no actor id goes out. A null actor is the account itself: "You"
+  // to the holder, the account's name to a teammate.
+  const by = (actorId: number | null, name: string | null) =>
+    only(FIELDS.who, (actorId ?? u.id) === u.actor_id ? { kind: "you", name: "You" } : { kind: "teammate", name: name ?? u.name });
   const view = pickView(key);
   const entries =
     view[0] === "you"
@@ -32,13 +33,14 @@ export async function GET(req: Request) {
           title: r.detail || null,
           trackId: r.detail ? r.track_id : null,
           contactId: null,
-          who: by(r.actor_name),
+          who: by(r.actor_id, r.actor_name),
           at: ms(r.created_at),
           deleted: false,
         }))
       : (await deskEvents(u.id, view[2], { limit: ACTIVITY_PAGE + 1, offset })).map((e) => only(FIELDS.entry, {
           what: EVENT_LABELS[e.type],
-          title: e.track_title && e.type !== "note" && e.type !== "reply" ? e.track_title : null,
+          // Blocking names the sender by display name, never the email (Design, 13 Dec).
+          title: e.type === "blocked" || e.type === "unblocked" ? e.sender_name : e.track_title && e.type !== "note" && e.type !== "reply" ? e.track_title : null,
           trackId: e.track_title ? e.track_id : null,
           contactId: e.type === "blocked" || e.type === "unblocked" ? e.sender_id : null,
           who:
@@ -46,7 +48,7 @@ export async function GET(req: Request) {
               ? only(FIELDS.who, { kind: "sender", name: e.sender_name })
               : e.type === "expired"
                 ? only(FIELDS.who, { kind: "auto", name: "Automatic" })
-                : by(e.actor_name),
+                : by(e.actor_id ?? null, e.actor_name),
           at: ms(e.created_at),
           deleted: Boolean(e.track_deleted),
         }));
