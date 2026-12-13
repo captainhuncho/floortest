@@ -2,11 +2,11 @@ import { requireAdmin } from "@/lib/admin";
 import { now as clock, q } from "@/lib/db";
 import { JOBS, lastRuns, type JobName } from "@/lib/cron";
 import { rerunRefusal } from "@/lib/cron-jobs";
-import { heldUploads } from "@/lib/held-uploads";
+import { heldUploadReasons, type ScanDelivery } from "@/lib/held-uploads";
 import { runJobNow } from "../actions";
 import { ConfirmSubmit } from "../AdminUi";
 import { OpsForm } from "../OpsForm";
-import { cardState, heldLine, hours } from "./state";
+import { cardState, heldLine, holdReasonLabels, hours, scanRunSummary } from "./state";
 
 // Run now runs a job inside this page's request: as long as the cron routes allow.
 export const maxDuration = 300;
@@ -48,7 +48,7 @@ export default async function Jobs() {
   const [runs, latest, held] = await Promise.all([
     q.all<Run>("SELECT id, job, started_at, ms, ok, result FROM job_runs ORDER BY started_at DESC LIMIT 200"),
     lastRuns(),
-    heldUploads(),
+    heldUploadReasons(),
   ]);
   // Run now: why it isn't offered for a job right now (a daily job that already ran fine, or the backup for anyone but
   // the super admin), shown in words instead of a button that can't work.
@@ -56,25 +56,49 @@ export default async function Jobs() {
   const notNow = Object.fromEntries(
     await Promise.all(names.map(async (j) => [j, j === "purge" && !admin.access.super ? "Only the super admin can run the backup and clean-up." : await rerunRefusal(j, now)] as const)),
   ) as Record<JobName, string | null>;
-  const runRow = (r: Run) => (
-    <li key={r.id} className="flex items-start gap-3 border-t border-line py-3 first:border-t-0">
-      <span aria-hidden className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${r.ok ? "bg-lime text-ink" : "bg-danger/20 text-danger"}`}>
-        {r.ok ? "✓" : "✕"}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[14px]">
-          <b className="font-semibold">
-            {JOBS[r.job]?.label ?? r.job}
-            <span className="sr-only">{r.ok ? ", worked" : ", failed"}</span>
-          </b>
-          <span className="font-mono text-[12px] text-faint tnum">
-            {when(r.started_at)} · {(r.ms / 1000).toFixed(1)} s
-          </span>
-        </p>
-        <p className="mt-0.5 break-words text-[12.5px] text-mute">{summary(r.result) || (r.ok ? "Finished" : "Failed")}</p>
-      </div>
-    </li>
-  );
+  const runRow = (r: Run) => {
+    let result: { deliveries?: ScanDelivery[]; moreDeliveries?: number } | null = null;
+    if (r.job === "scan") {
+      try {
+        result = JSON.parse(r.result);
+      } catch {
+        // Older run history may contain plain text.
+      }
+    }
+    const deliveries = result?.deliveries;
+    return (
+      <li key={r.id} className="flex items-start gap-3 border-t border-line py-3 first:border-t-0">
+        <span aria-hidden className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${r.ok ? "bg-lime text-ink" : "bg-danger/20 text-danger"}`}>
+          {r.ok ? "✓" : "✕"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[14px]">
+            <b className="font-semibold">
+              {JOBS[r.job]?.label ?? r.job}
+              <span className="sr-only">{r.ok ? ", worked" : ", failed"}</span>
+            </b>
+            <span className="font-mono text-[12px] text-faint tnum">
+              {when(r.started_at)} · {(r.ms / 1000).toFixed(1)} s
+            </span>
+          </p>
+          <p className="mt-0.5 break-words text-[12.5px] text-mute">{scanRunSummary(result) ?? (summary(r.result) || (r.ok ? "Finished" : "Failed"))}</p>
+          {!!deliveries?.length && (
+            <details className="mt-2 text-[12.5px] text-mute">
+              <summary className="cursor-pointer">Saved records</summary>
+              <ul className="mt-1 space-y-1">
+                {deliveries.map(({ kind, id, deskId }) => (
+                  <li key={`${kind}-${id}`}>
+                    {kind === "track" ? "Track delivered" : kind === "stem" ? "Stem attached" : "Projects track added"} · record #{id} · desk #{deskId}
+                  </li>
+                ))}
+                {!!result?.moreDeliveries && <li>and {result.moreDeliveries} more</li>}
+              </ul>
+            </details>
+          )}
+        </div>
+      </li>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -93,7 +117,9 @@ export default async function Jobs() {
           // State and "Last run" come from the latest run, which empty runs also update; the dots stay the history.
           const last = latest[j];
           const { state, late, used, window } = cardState(j, last, now);
-          const pill = !last ? "bg-ink-4 text-mute" : !last.ok || late ? "bg-danger/15 text-danger" : "bg-lime text-ink";
+          const scanOutcome = j === "scan" ? scanRunSummary(last?.result) : null;
+          const heldAfterScan = j === "scan" && held.count > 0 && state === "OK";
+          const pill = heldAfterScan ? "bg-ink-4 text-bone" : !last ? "bg-ink-4 text-mute" : !last.ok || late ? "bg-danger/15 text-danger" : "bg-lime text-ink";
           return (
             <li key={j} className="admin-panel admin-rise p-5" style={{ "--i": i } as React.CSSProperties}>
               <div className="flex items-start gap-3">
@@ -107,7 +133,7 @@ export default async function Jobs() {
                   <p className="text-[15px] font-semibold leading-snug">{JOBS[j].label}</p>
                   <p className="text-[12.5px] text-faint">{JOBS[j].schedule}</p>
                 </div>
-                <span className={`shrink-0 rounded-full px-3 py-1 text-[12px] font-bold ${pill}`}>{state}</span>
+                <span className={`shrink-0 rounded-full px-3 py-1 text-[12px] font-bold ${pill}`}>{heldAfterScan ? "Uploads held" : state}</span>
               </div>
               {/* Pin 87's three-part bar: last run, time since, and the point where it counts as late. */}
               <div className="mt-5 grid grid-cols-3 gap-1.5" aria-hidden>
@@ -134,7 +160,20 @@ export default async function Jobs() {
                   <span className="text-faint">{hours(window)}</span>
                 </span>
               </div>
-              {j === "scan" && <p className="mt-4 text-[12.5px] text-mute">{heldLine(held, now)}</p>}
+              {j === "scan" && (
+                <div className="mt-4 space-y-2 text-[12.5px] text-mute">
+                  <p>{heldLine(held, now)}</p>
+                  {held.reasons.length > 0 && (
+                    <ul className="space-y-1">
+                      {held.reasons.map(({ reason, count }) => (
+                        <li key={reason}>{Object.hasOwn(holdReasonLabels, reason) ? holdReasonLabels[reason] : "Other hold reason"} · {count}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {scanOutcome && <p>Last scan batch · {scanOutcome}</p>}
+                  <a href="#runs-h" className="inline-block underline underline-offset-4">See saved records in Recent runs</a>
+                </div>
+              )}
               <p className="mt-4 flex items-center gap-1.5" aria-label={`Last ${Math.min(STRIP, mine.length)} runs: ${mine.slice(0, STRIP).filter((r) => r.ok).length} worked`}>
                 {mine.length ? (
                   mine
@@ -155,7 +194,7 @@ export default async function Jobs() {
                         Run now
                       </ConfirmSubmit>
                     ) : (
-                      <button className="btn-ghost btn-sm">Run now</button>
+                      <button className="btn-ghost btn-sm">{j === "scan" ? "Retry held uploads" : "Run now"}</button>
                     )}
                   </OpsForm>
                 )}

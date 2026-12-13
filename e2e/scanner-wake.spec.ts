@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, logIn, test, wav } from "./fixtures";
+import { opsLogIn } from "./ops-login";
 
 /**
  * Hold and scan (owner, 26 Oct). The virus scanner sleeps when idle. A track sent while it sleeps is received and held,
- * never refused and never on the desk unscanned; the every-5-minutes job wakes the scanner once for the batch and
+ * never refused and never on the desk unscanned; the every-15-minutes job wakes the scanner once for the batch and
  * delivers it. The scanner here is e2e/fake-scanner.mjs, the app waits 6 s for a waking scanner (SCAN_DEADLINE_MS in
  * playwright.config.ts) instead of 150 s, and the test runs the job itself.
  */
@@ -55,12 +56,31 @@ test("a sleeping scanner: the track is received and held without waking it, then
   expect((await seen(page)).filter((s) => s === "POST /wake")).toHaveLength(1);
 });
 
-test("a scanner that stays down: the track stays held through a batch, then arrives on the next one", async ({ page }) => {
+test("Ops sees why a track is held, retries it and confirms that it arrived at the receiving desk", async ({ page, browser, baseURL, request }) => {
   await logIn(page, sender());
   await scannerMode(page, { down: true });
   await send(page, "Held Over");
   await expect(page.getByRole("heading", { name: /“Held Over” is received\./ })).toBeVisible({ timeout: 30_000 });
-  expect(await runBatch(page)).toMatchObject({ delivered: 0, waiting: 1 });
-  await scannerMode(page, {});
-  expect(await runBatch(page)).toMatchObject({ delivered: 1, waiting: 0 });
+  const ops = await browser.newPage({ baseURL });
+  await ops.context().addCookies([{ name: "ft_consent", value: "rejected", url: baseURL! }]);
+  try {
+    await opsLogIn(ops);
+    await ops.goto("/admin/jobs");
+    await expect(ops.getByText("Waiting for a scanner verdict · 1")).toBeVisible();
+    await scannerMode(page, {});
+    await ops.getByRole("button", { name: "Retry held uploads" }).click();
+    await expect(ops.getByText("No uploads waiting for the virus check.")).toBeVisible();
+    await expect(ops.getByText(/Last scan batch · 1 saved/)).toBeVisible();
+    await ops.getByText("Saved records", { exact: true }).first().click();
+    // Recent runs are newest first; earlier tests in this file can leave their own saved records further down.
+    await expect(ops.getByText(/Track delivered · record #\d+ · desk #\d+/).first()).toBeVisible();
+  } finally {
+    await ops.close();
+  }
+  // The receiver's queue, through the app API: earlier tests (3 wrong passwords in guards) leave this connection needing
+  // the human check, which the test copy's Cloudflare test keys pass with this token (as in the isolation spec).
+  const r = await request.post("/api/v1/auth/login", { data: { email: "demo@floortest.test", password: "floortest-demo", humanToken: "XXXX.DUMMY.TOKEN.XXXX" } });
+  expect(r.status()).toBe(200);
+  const queue = await request.get("/api/v1/queue", { headers: { Authorization: `Bearer ${(await r.json()).accessToken}` } });
+  expect(((await queue.json()).tracks as { title: string }[]).some((t) => t.title === "Held Over")).toBe(true);
 });

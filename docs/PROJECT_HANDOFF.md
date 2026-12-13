@@ -78,6 +78,10 @@ The owner approved the Ops Metrics release on 4 December. Isolated [PR #883](htt
 - **Evidence:** release [CI run #47378869621](https://github.com/captainhuncho/floortest/actions/runs/47378869621) passed, Vercel production is READY, production health passed, and the signed-in live Metrics screen displayed the new section. The isolated local `e2e/ops-metrics-acquisition.spec.ts` passed period navigation, the Visits link and a 390 px no-overflow check.
 - **Next measurement step:** compare new tagged search landing sessions against Search Console clicks and the qualified action counts after data accrues. Keep the three populations separate. Preview lacks `ADMIN_EMAILS` and `OPS_URL`, so use the local seeded-admin harness for future authenticated pre-release Ops checks.
 
+## Ops scanner recovery
+
+The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. The branch is for review before release.
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `728048f1`):** sending, review, collections, Prepare and downloads, plans by

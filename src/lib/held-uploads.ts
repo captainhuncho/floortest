@@ -81,7 +81,12 @@ async function drop(up: Held, reason: string) {
   await q.run("DELETE FROM uploads WHERE id = ?", up.id);
 }
 
-export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BUDGET_MS } = {}) {
+export type ScanDelivery = { kind: "track" | "stem" | "project"; id: number; deskId: number };
+
+export async function scanHeldUploads(
+  at = now(),
+  { until = Date.now() + HELD_BUDGET_MS, deliveries }: { until?: number; deliveries?: ScanDelivery[] } = {},
+) {
   const out = { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 };
 
   // Held for a day for a reason other than the scanner being unavailable (a spent budget, a file it couldn't check), or
@@ -201,10 +206,21 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
       // A scan that runs into the end of the run counts as "no scanner": the file stays held, it isn't refused.
       const scanDeadlineMs = left() - HELD_FINISH_MS;
       const opts = { from: "batch" as const, scanDeadlineMs, onScanned };
-      if (d.kind === "stem") await completeStemUpload(d.token!, up.id, opts);
-      else if ("library" in d) await completeLibraryUpload(receiver, up.id, analysis ?? { duration: null, bpm: null, peaks: null }, opts);
-      else await completeUpload(receiver, up.id, analysis ?? { duration: null, bpm: null, peaks: null }, opts);
-      out.delivered++;
+      const audio = analysis ?? { duration: null, bpm: null, peaks: null };
+      const kind = d.kind === "stem" ? "stem" : "library" in d ? "project" : "track";
+      const saved =
+        d.kind === "stem"
+          ? await completeStemUpload(d.token!, up.id, opts)
+          : "library" in d
+            ? await completeLibraryUpload(receiver, up.id, audio, opts)
+            : await completeUpload(receiver, up.id, audio, opts);
+      if ("id" in saved) {
+        deliveries?.push({ kind, id: Number(saved.id), deskId: receiver.id });
+        out.delivered++;
+      } else {
+        // A stem for a deleted parent is acknowledged to the sender, but no stem was saved.
+        out.refused++;
+      }
     } catch (e) {
       if (e instanceof UploadHeld) {
         // This sender's budget is spent (their file waits for tomorrow), the scanner can't check this file (it's tried
@@ -228,9 +244,16 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
         out.refused++;
         continue;
       }
-      // A failure after the track was saved (its upload row is gone with it) still delivered the track.
-      if ("library" in d ? await libraryForUpload(receiver.id, up.id) : await trackForUpload(receiver.id, up.id)) {
+      // A failure after saving still counts when the destination record exists.
+      const saved =
+        d.kind === "stem"
+          ? await q.get<{ id: number }>("SELECT id FROM stems WHERE track_id = ? AND file_key = ?", d.meta.trackId ?? 0, up.file_key)
+          : "library" in d
+            ? await libraryForUpload(receiver.id, up.id)
+            : await trackForUpload(receiver.id, up.id);
+      if (saved) {
         console.error("[held-uploads] after-save step failed", e);
+        deliveries?.push({ kind: d.kind === "stem" ? "stem" : "library" in d ? "project" : "track", id: Number(saved.id), deskId: receiver.id });
         out.delivered++;
         continue;
       }
@@ -254,4 +277,16 @@ export async function scanHeldUploads(at = now(), { until = Date.now() + HELD_BU
 export async function heldUploads() {
   const row = await q.get<{ n: number; oldest: number | null }>("SELECT COUNT(*)::int AS n, MIN(held_at) AS oldest FROM uploads WHERE held_at IS NOT NULL");
   return { count: Number(row?.n ?? 0), oldest: row?.oldest == null ? null : Number(row.oldest) };
+}
+
+/** Reasons recorded by intake, including scanner holds created before held_reason existed. */
+export async function heldUploadReasons() {
+  const reasons = await q.all<{ reason: string; count: number; oldest: number }>(
+    "SELECT COALESCE(held_reason, 'scanner') AS reason, COUNT(*)::int AS count, MIN(held_at) AS oldest FROM uploads WHERE held_at IS NOT NULL GROUP BY 1 ORDER BY 1",
+  );
+  return {
+    reasons,
+    count: reasons.reduce((count, row) => count + row.count, 0),
+    oldest: reasons.length ? Math.min(...reasons.map((row) => row.oldest)) : null,
+  };
 }
