@@ -47,7 +47,7 @@ test("traces from the real SDK leave scrubbed: names, descriptions, attributes a
   const all = sent.join("\n");
   assert.ok(sent.length > 0, "the traces were sent");
   assert.match(all, /"type":"transaction"/, "classic traces, so the event scrub runs on each one");
-  assert.ok(!/secret/.test(all), all.match(/.{0,80}secret.{0,40}/g)?.join("\n"));
+  assert.ok(!/secret/.test(all), all.match(/.{0,80}secret.{0,40}/g)?.join("\n") ?? "");
   assert.match(all, /\/receipt\/\[token\]/);
   assert.match(all, /\?\[query\]/);
   assert.match(all, /\?\[signed\]/);
