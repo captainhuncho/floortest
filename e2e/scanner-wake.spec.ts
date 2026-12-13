@@ -56,13 +56,13 @@ test("a sleeping scanner: the track is received and held without waking it, then
   expect((await seen(page)).filter((s) => s === "POST /wake")).toHaveLength(1);
 });
 
-test("Ops sees why a track is held, retries it and confirms that it arrived at the receiving desk", async ({ page, browser }) => {
+test("Ops sees why a track is held, retries it and confirms that it arrived at the receiving desk", async ({ page, browser, baseURL }) => {
   await logIn(page, sender());
   await scannerMode(page, { down: true });
   await send(page, "Held Over");
   await expect(page.getByRole("heading", { name: /“Held Over” is received\./ })).toBeVisible({ timeout: 30_000 });
   expect(await runBatch(page)).toMatchObject({ delivered: 0, waiting: 1 });
-  const ops = await browser.newPage();
+  const ops = await browser.newPage({ baseURL });
   try {
     await opsLogIn(ops);
     await ops.goto("/admin/jobs");
@@ -77,7 +77,7 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   } finally {
     await ops.close();
   }
-  const receiver = await browser.newPage();
+  const receiver = await browser.newPage({ baseURL });
   try {
     await logIn(receiver, "demo@floortest.test");
     await receiver.goto("/dashboard/review?view=queue");
