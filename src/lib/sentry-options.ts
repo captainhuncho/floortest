@@ -64,3 +64,13 @@ export const sentryOptions = {
   beforeSendSpan: withStaticSpan(scrubSpan),
   tracesSampleRate: (process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.VERCEL_ENV) === "production" ? 0.2 : 1,
 };
+
+/**
+ * The trace's summary (sent with every trace, and in the tracing header our own pages send to our own API) carries
+ * the page's name: a private link loses its key there too. Call right after Sentry.init, on the server and in the browser.
+ */
+export function scrubTraceContext(client: { on(hook: "createDsc", cb: (dsc: { transaction?: string }) => void): unknown } | undefined) {
+  client?.on("createDsc", (dsc) => {
+    if (typeof dsc.transaction === "string") dsc.transaction = redactUrl(dsc.transaction);
+  });
+}

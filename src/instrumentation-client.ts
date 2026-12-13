@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
-import { sentryOptions } from "./lib/sentry-options";
+import { scrubTraceContext, sentryOptions } from "./lib/sentry-options";
 import { onConsentChange, onOpsSite, readConsent } from "./lib/consent";
 
 // Browser crashes (a page breaking on someone's phone) reach Sentry; the server can't see those.
@@ -15,11 +15,12 @@ let started = false;
 function startSentry() {
   if (started) return;
   started = true;
-  Sentry.init({
+  const client = Sentry.init({
     ...sentryOptions,
     tunnel: "/api/monitoring",
     tracePropagationTargets: [new RegExp(`^/(?!/)${notAudio}`), new RegExp(`^${window.location.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/${notAudio}`)],
   });
+  scrubTraceContext(client);
 }
 if (!onOpsSite()) {
   if (readConsent() === "accepted") startSentry();
