@@ -1,8 +1,6 @@
 # Virus scanner on our own server: runbook
 
-**Status: planned, not live.** These are the files and the steps to move the virus scanner from Cloudflare Containers
-(`scanner/`) to our own Ubuntu 24.04 server in London, running all day. Nothing changes for uploads until the cutover
-gate below passes and the owner says yes.
+**Operational evidence, 13 Dec 2026.** Forza at `scan.floortest.app` recorded a clean verdict for the production test upload at 01:53:51 UTC. The authenticated health and EICAR checks passed, and both timers were enabled. See [outage recovery](#recover-from-a-scanner-outage). The setup and cutover gates below apply to future setup or traffic changes.
 
 > **No live switch before ClamAV's written answer.** ClamAV's signatures are used here for a commercial service. The
 > switch of `SCAN_URL` (step 13) waits until the owner has ClamAV's written answer on commercial use, whatever the
@@ -318,6 +316,41 @@ sudo systemctl start floortest-scanner-check@eicar.service && journalctl -u floo
 4. Run the gate again (EICAR, a clean real track, hold and rescan with `YARA_TIMEOUT_MS=1` to force a timeout, Sam
    on the test link), then the owner's yes. A YARA-X error or timeout is "hold and rescan, never clean": 503, no tries used, like ClamAV being down.
    To turn it off at once: `YARA_ENABLED=0` and restart.
+
+## Recover from a scanner outage
+
+Start in FloorTest Ops → Incidents (look for “Virus check unavailable”) and Ops → Jobs → “Held uploads virus check.” Record the waiting count, oldest upload, latest job result and first error. Scanner holds stay sealed while the job retries. Keep scanning enabled and let the job recover existing uploads before asking senders to resend.
+
+### Check the scanner on Forza
+
+```sh
+curl -fsS --max-time 10 https://scan.floortest.app/status
+sudo systemctl status floortest-scanner.service clamav-daemon.service clamav-freshclam.service caddy.service --no-pager
+sudo journalctl -u floortest-scanner.service -u clamav-daemon.service -u clamav-freshclam.service -u caddy.service --since '30 minutes ago' --no-pager
+sudo systemctl start floortest-scanner-check@health.service floortest-scanner-check@eicar.service
+sudo journalctl -u floortest-scanner-check@health.service -u floortest-scanner-check@eicar.service -n 20 --no-pager
+systemctl list-timers --all 'floortest-scanner*' --no-pager
+```
+
+Public `/status` verifies HTTPS and the scanner HTTP listener. The authenticated health self-check verifies ClamAV readiness. The EICAR self-check confirms that ClamAV detects the standard harmless test fixture and accepts clean bytes. Expect the health timer every five minutes and EICAR daily.
+
+| Symptom | Action |
+| --- | --- |
+| Public status fails, local health passes | Check DNS for `scan.floortest.app` and Caddy’s service, TLS and upstream. If its configuration changed, validate it before reloading. |
+| Local health fails | Check the scanner and ClamAV logs for a crash, listener failure, socket access or signature database error. Correct the fault, restart the affected unit if needed, and rerun both self-checks. |
+| FloorTest gets 401 | Verify the active production deployment is using the intended `SCAN_URL` and that its `SCAN_SECRET` matches Forza’s settings. Keep credentials in their existing stores. A Vercel environment change takes effect on a new deployment. |
+| Scan returns 502 with `AccessDenied` | Check the scanner’s bucket-scoped read-only R2 key, endpoint and bucket. A key change on Forza requires restarting the scanner service. |
+| Scan returns 502 with `NoSuchKey` or `NotFound` | Check the affected upload’s object using the authorised R2 tools and inspect its held-upload record. Use the job’s file retry path. |
+| Scan returns 400 with “Bad key” | Compare the uploader’s key prefix with the scanner’s allowlist. Correct the mismatch and follow the normal release process. |
+| Scan returns 503 or times out | Check ClamAV readiness and the scanner log. For “Busy,” check concurrent scans and available CPU and memory before changing limits. Let the held-upload job retry. |
+| Scan returns `clean: false` | Follow the file refusal flow. The sender can export a fresh copy and send it again. |
+
+### Confirm delivery after recovery
+
+1. Confirm the public endpoint responds and both self-checks pass.
+2. Watch the next scheduled held-upload run and check that the waiting count and oldest age fall. If recovery is urgent, an operator can invoke `GET /api/cron/scan-held` with the existing cron credential, using the [held uploads procedure](../docs/operations.md). Allow for per-file backoff and the batch time limit.
+3. Send a clean WAV to a designated test desk. Match the send time to a `clean: true` verdict in the Forza scanner journal, then confirm that the sender receipt says **Delivered** or the track is in the receiving Queue. Record the UTC timestamp and remaining backlog in the incident.
+4. If Forza cannot be restored, use the [rollback procedure](#rollback) with the owner. Verify the fallback can read production R2 and scan the required upload folders before directing traffic to it.
 
 ## Day to day
 
