@@ -84,3 +84,21 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   const queue = await request.get("/api/v1/queue", { headers: { Authorization: `Bearer ${(await r.json()).accessToken}` } });
   expect(((await queue.json()).tracks as { title: string }[]).some((t) => t.title === "Held Over")).toBe(true);
 });
+
+test("a super admin can hold and scan one test track on their own desk while the scanner stays healthy", async ({ page }) => {
+  await opsLogIn(page);
+  await page.goto("/admin/jobs");
+  await scannerMode(page, {});
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Hold a test upload" }).click();
+  await expect(page.getByText("Test upload waiting for an Ops retry · 1")).toBeVisible();
+  expect(await runBatch(page)).toMatchObject({ delivered: 0 });
+  expect(await seen(page)).not.toContain("POST /scan");
+
+  await page.getByRole("button", { name: "Retry held uploads" }).click();
+  await expect(page.getByText("No uploads waiting for the virus check.")).toBeVisible();
+  await expect(page.getByText(/Last scan batch · 1 saved/)).toBeVisible();
+  await page.getByText("Saved records", { exact: true }).first().click();
+  await expect(page.getByText(/Track delivered · record #\d+ · desk #\d+/).first()).toBeVisible();
+  expect((await seen(page)).filter((request) => request === "POST /scan")).toHaveLength(1);
+});

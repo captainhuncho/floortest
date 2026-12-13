@@ -8,6 +8,10 @@ import { newsletterFooter, newsletterUnsubToken } from "@/lib/newsletter";
 import { EMAILS, emailKey, emailTemplate, emailText, fillEmail, SAMPLE_VARS, type EmailId } from "@/lib/email-copy";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { headers } from "next/headers";
+import { ipFrom } from "@/lib/ratelimit";
+import { IntakeError } from "@/lib/intake";
+import { queueOpsScannerTest } from "@/lib/ops-scanner-test";
 import { FEATURES, type Feature } from "@/lib/features";
 import { allPlans, FREE_PLAN } from "@/lib/plan-store";
 import { cleanTags, readJoined } from "@/lib/audience";
@@ -17,7 +21,7 @@ import { ADMIN_PLANS, BULK_MAX, bulkIds, SUSPEND_MAX } from "@/lib/admin-bulk";
 import type { InviteCreated, OpsResult } from "@/lib/ops-result";
 import { searchPeople, type PeopleAnswer } from "@/lib/ops-palette";
 import { JOBS, withJobLease, type JobName } from "@/lib/cron";
-import { RUN_JOB, rerunRefusal } from "@/lib/cron-jobs";
+import { RUN_JOB, rerunRefusal, runHeldScan } from "@/lib/cron-jobs";
 import { SITE_PAGES, type SitePage } from "@/lib/content";
 import { writeContent } from "@/lib/content-write";
 import { redirect } from "next/navigation";
@@ -403,7 +407,7 @@ export async function runJobNow(job: string): Promise<OpsResult> {
   const started = Date.now();
   let out;
   try {
-    out = await withJobLease(name, () => RUN_JOB[name](started));
+    out = await withJobLease(name, () => name === "scan" && a.access.super ? runHeldScan(started, a.id) : RUN_JOB[name](started));
   } catch (e) {
     const f = await safeFailure(e, `${JOBS[name].label} failed when run from ops`, { kind: "cron_failed", path: "/admin/jobs" });
     await logAdmin(a.id, "ran job", JOBS[name].label, `failed: ${f.ref}`);
@@ -416,6 +420,30 @@ export async function runJobNow(job: string): Promise<OpsResult> {
     if (out.ok) return ok("Scan retry finished. See the saved uploads and remaining holds on Jobs.");
   }
   return out.ok ? ok(`${JOBS[name].label}: done`) : no(`${JOBS[name].label} ran but failed. See Incidents.`);
+}
+
+/** Queue one generated scanner fixture for this super admin's own receiving desk. */
+export async function holdScannerTestUpload(): Promise<OpsResult> {
+  const a = await requireAdminAction("jobs");
+  if (!a.access.super) {
+    await logAdmin(a.id, "denied", "hold scanner test upload");
+    return no("Only the super admin can hold a scanner test upload.");
+  }
+  const ip = ipFrom(await headers());
+  try {
+    const queued = await withJobLease("scan", async () => {
+      await queueOpsScannerTest(a, ip);
+      return true;
+    });
+    if (!queued) return no("A scan batch is already running. Try again when it finishes.");
+  } catch (e) {
+    if (e instanceof IntakeError) return no(e.message);
+    const failure = await safeFailure(e, "Scanner test upload could not be held", { path: "/admin/jobs" });
+    return no(failure.message);
+  }
+  await logAdmin(a.id, "held scanner test upload", String(a.id));
+  revalidatePath("/admin/jobs");
+  return ok("Test upload held on your desk. Retry held uploads to run the scanner.");
 }
 
 /** Blocks a sender email on one receiver's link (the same as the receiver blocking them). `answer`: as removeTrackAsAdmin. */

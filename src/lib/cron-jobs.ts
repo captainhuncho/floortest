@@ -125,10 +125,10 @@ async function digest(started: number): Promise<JobOutcome> {
 const MAX_LISTED = 40;
 
 /** The held-uploads virus check: wakes the scanner once for the batch and delivers or refuses what's waiting. */
-async function scan(started: number): Promise<JobOutcome> {
+export async function runHeldScan(started: number, testDeskId?: number): Promise<JobOutcome> {
   try {
     const deliveries: ScanDelivery[] = [];
-    const counts = await scanHeldUploads(undefined, { deliveries });
+    const counts = await scanHeldUploads(undefined, { deliveries, testDeskId });
     // Run results are stored cut to 4000 characters (lib/cron recordRun): keep the record list short enough to stay
     // whole JSON, and say how many more there were.
     const more = deliveries.length - MAX_LISTED;
@@ -164,7 +164,7 @@ async function mail(started: number): Promise<JobOutcome> {
   }
 }
 
-export const RUN_JOB: Record<JobName, (started: number) => Promise<JobOutcome>> = { purge, digest, scan, mail };
+export const RUN_JOB: Record<JobName, (started: number) => Promise<JobOutcome>> = { purge, digest, scan: runHeldScan, mail };
 
 /** A cron route: the scheduler's secret, then the job under its lease ("skipped" when a copy is already running). */
 export async function runCronRequest(req: Request, job: JobName) {

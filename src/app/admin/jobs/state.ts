@@ -28,6 +28,7 @@ export function heldLine(held: { count: number; oldest: number | null }, now: nu
 
 export const holdReasonLabels: Readonly<Record<string, string>> = {
   scanner: "Waiting for a scanner verdict",
+  ops_test: "Test upload waiting for an Ops retry",
   file: "File could not be checked",
   budget: "Sender’s daily scan limit reached",
   budget_all: "Platform’s daily scan limit reached (held before 13 Dec)",
