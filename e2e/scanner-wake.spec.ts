@@ -56,7 +56,7 @@ test("a sleeping scanner: the track is received and held without waking it, then
   expect((await seen(page)).filter((s) => s === "POST /wake")).toHaveLength(1);
 });
 
-test("Ops sees why a track is held, retries it and confirms that it arrived at the receiving desk", async ({ page, browser, baseURL }) => {
+test("Ops sees why a track is held, retries it and confirms that it arrived at the receiving desk", async ({ page, browser, baseURL, request }) => {
   await logIn(page, sender());
   await scannerMode(page, { down: true });
   await send(page, "Held Over");
@@ -77,13 +77,10 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   } finally {
     await ops.close();
   }
-  const receiver = await browser.newPage({ baseURL });
-  await receiver.context().addCookies([{ name: "ft_consent", value: "rejected", url: baseURL! }]);
-  try {
-    await logIn(receiver, "demo@floortest.test");
-    await receiver.goto("/dashboard/review?view=queue");
-    await expect(receiver.getByRole("button", { name: "Play Held Over", exact: true })).toBeVisible();
-  } finally {
-    await receiver.close();
-  }
+  // The receiver's queue, through the app API: earlier tests (3 wrong passwords in guards) leave this connection needing
+  // the human check, which the test copy's Cloudflare test keys pass with this token (as in the isolation spec).
+  const r = await request.post("/api/v1/auth/login", { data: { email: "demo@floortest.test", password: "floortest-demo", humanToken: "XXXX.DUMMY.TOKEN.XXXX" } });
+  expect(r.status()).toBe(200);
+  const queue = await request.get("/api/v1/queue", { headers: { Authorization: `Bearer ${(await r.json()).accessToken}` } });
+  expect(((await queue.json()).tracks as { title: string }[]).some((t) => t.title === "Held Over")).toBe(true);
 });
