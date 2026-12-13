@@ -9,5 +9,7 @@ export function createHandler(deps: {
   yara?: YaraOptions | null;
   maxScans?: number;
   log?: Pick<Console, "log" | "error">;
+  now?: () => number;
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+export const STATUS_CACHE_MS: number;
 export function validKey(key: unknown): boolean;
