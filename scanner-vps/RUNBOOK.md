@@ -1,10 +1,13 @@
 # Virus scanner on our own server: runbook
 
+**Status: live since 12 Dec 2026** (the owner's cutover, after the gate below passed; the Cloudflare scanner is kept for
+rollback). These are the files and the steps that moved the virus scanner from Cloudflare Containers (`scanner/`) to
+our own Ubuntu 24.04 server, running all day. A code change here reaches the server only when the owner deploys it.
+
 **Operational evidence, 13 Dec 2026.** Forza at `scan.floortest.app` recorded a clean verdict for the production test upload at 01:53:51 UTC. The authenticated health and EICAR checks passed, and both timers were enabled. See [outage recovery](#recover-from-a-scanner-outage). The setup and cutover gates below apply to future setup or traffic changes.
 
-> **No live switch before ClamAV's written answer.** ClamAV's signatures are used here for a commercial service. The
-> switch of `SCAN_URL` (step 13) waits until the owner has ClamAV's written answer on commercial use, whatever the
-> tests show.
+> **ClamAV for commercial use (owner, 11 Dec 2026):** "We can use ClamAV until we are told not to use it." ClamAV's
+> written answer is no longer a gate for the switch (step 13). If ClamAV says no, the owner decides what replaces it.
 
 Every step is the owner's: the server, SSH, DNS, Cloudflare, Vercel and every secret. Secrets go straight into the
 server's settings file over SSH; never into a chat, an issue, a commit or this repository. Hostnames and addresses below
@@ -14,8 +17,10 @@ are placeholders (`scan.example.com`, `<server>`).
 
 - **Scan service** (`server.mjs`, `app.mjs`, `clamd.mjs`): Node, listening on `127.0.0.1:8080` only. Same contract as
   the Cloudflare scanner, so the app (`src/lib/scan.ts`) doesn't change:
-  - `GET /status` (open) → `{ "container": "running" }`. Always on, so the app never holds uploads for a sleeping
-    scanner.
+  - `GET /status` (open) → `{ "container": "running", "clamd": "ready" }` when clamd answers, otherwise
+    `{ "container": "starting", "clamd": "not ready" }` (both 200). It reports readiness only: no version, signature date
+    or stack detail. clamd is asked at most every 5 seconds. The app reads "running" as awake; anything else counts as
+    "can't tell", and its health check reports the scanner down.
   - `GET /health` (secret) → 200 `{ "clamd": true }` or 503 `{ "clamd": false }`.
   - `POST /wake` (secret) → 202 `{ "waking": true }`. Nothing to wake here; kept so the held-uploads job works as is.
   - `POST /scan` (secret) `{ "key": "audio/…" }` → `{ "clean": true }` or `{ "clean": false, "signature": "…" }`;
@@ -51,6 +56,9 @@ are placeholders (`scan.example.com`, `<server>`).
 - **Self-checks** (systemd timers): `/health` every 5 minutes, the EICAR test daily, each optionally pinging a
   heartbeat monitor so a failed or missed run alerts.
 - **Firewall**: ufw lets in SSH and 443 only.
+- **SSH**: keys only, no root login. Check with `sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|pubkeyauthentication|permitrootlogin) '`:
+  expect `no`, `no`, `yes`, `no` (Forza checked by the owner, 11 Dec 2026). If any differs, set it in
+  `/etc/ssh/sshd_config.d/`, run `sudo sshd -t`, then `sudo systemctl reload ssh`, keeping the current session open.
 
 Files: `systemd/` (units and drop-ins), `setup/clamav-settings.sh`, `setup/firewall.sh`, `Caddyfile`, `.env.example`,
 `yara/audio-tricks.yar`. Tests: `tests/scanner-vps.test.ts` (run with `npm test`).
@@ -213,7 +221,7 @@ From the Mac (`S` is the secret, read without echoing it; nothing is saved to th
 
 ```sh
 H=https://<the real scanner hostname>
-curl -s "$H/status"                                            # {"container":"running"}
+curl -s "$H/status"                                            # {"container":"running","clamd":"ready"}
 curl -s -o /dev/null -w '%{http_code}\n' "$H/health"           # 401: no secret, refused
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "$H/scan"     # 401
 curl -sI "$H/status" | grep -i -E '^(server|x-powered-by):'    # nothing: the stack stays hidden
@@ -244,7 +252,7 @@ All five, in this order. Any "no" stops here.
    receiver sees nothing. Start clamd again (`sudo systemctl start clamav-daemon.socket clamav-daemon`): within 15
    minutes the batch scans it and it reaches the desk.
 4. **Sam tests on the test link**: sending, receiving, a held upload, nothing unscanned on a desk, on phone and desktop.
-5. **The owner's yes**, and **ClamAV's written answer on commercial use** in hand.
+5. **The owner's yes.** ClamAV's written answer on commercial use is no longer needed (owner, 11 Dec 2026).
 
 **Test link.** Preview uploads go to the preview bucket, which the production key can't read. For the gate only: create
 a second key like step 1 but limited to the preview bucket, put it and the preview bucket in
@@ -268,7 +276,11 @@ Cloudflare scanner's own R2 key. The `scanner/` code stays in the repository unt
 
 ### Rollback
 
-Any time after step 13: in Vercel Production, set `SCAN_URL` and `SCAN_SECRET` back to the Cloudflare values and
+**Falling back to Cloudflare after #1031** (the scan-budget change that removed the site-wide daily cap): use a Vercel
+deploy rollback to a build before #1031 (it restores the caps), never a scanner-address switch alone. Cloudflare is
+billed while it runs, and without the cap nothing limits how long uploads keep it awake.
+
+Before #1031, or with a build from before it, any time after step 13: in Vercel Production, set `SCAN_URL` and `SCAN_SECRET` back to the Cloudflare values and
 redeploy. Uploads held meanwhile are rescanned by the next batch. If the Cloudflare scanner was already shut down
 (step 14), start it again first, or remove `SCAN_URL` to turn scanning off (uploads then go through unscanned: the
 owner's call only).
@@ -332,7 +344,7 @@ sudo journalctl -u floortest-scanner-check@health.service -u floortest-scanner-c
 systemctl list-timers --all 'floortest-scanner*' --no-pager
 ```
 
-Public `/status` verifies HTTPS and the scanner HTTP listener. The authenticated health self-check verifies ClamAV readiness. The EICAR self-check confirms that ClamAV detects the standard harmless test fixture and accepts clean bytes. Expect the health timer every five minutes and EICAR daily.
+Public `/status` verifies HTTPS, the scanner HTTP listener and whether clamd answers (`"clamd": "ready"`, or `"container": "starting", "clamd": "not ready"` when it doesn't; readiness only, no versions), once the #1032 `app.mjs` is deployed on Forza. The authenticated health self-check verifies ClamAV readiness. The EICAR self-check confirms that ClamAV detects the standard harmless test fixture and accepts clean bytes. Expect the health timer every five minutes and EICAR daily.
 
 | Symptom | Action |
 | --- | --- |
@@ -350,7 +362,7 @@ Public `/status` verifies HTTPS and the scanner HTTP listener. The authenticated
 1. Confirm the public endpoint responds and both self-checks pass.
 2. Watch the next scheduled held-upload run and check that the waiting count and oldest age fall. If recovery is urgent, an operator can invoke `GET /api/cron/scan-held` with the existing cron credential, using the [held uploads procedure](../docs/operations.md). Allow for per-file backoff and the batch time limit.
 3. Send a clean WAV to a designated test desk. Match the send time to a `clean: true` verdict in the Forza scanner journal, then confirm that the sender receipt says **Delivered** or the track is in the receiving Queue. Record the UTC timestamp and remaining backlog in the incident.
-4. If Forza cannot be restored, use the [rollback procedure](#rollback) with the owner. Verify the fallback can read production R2 and scan the required upload folders before directing traffic to it.
+4. If Forza cannot be restored, use the [rollback procedure](#rollback) with the owner: after #1031, that means a Vercel deploy rollback to a build before #1031, never a scanner-address switch alone. Verify the fallback can read production R2 and scan the required upload folders before directing traffic to it.
 
 ## Day to day
 
