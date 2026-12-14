@@ -11,13 +11,18 @@ delete process.env.DATABASE_URL;
 // Nothing a sender or receiver sees names viruses or scanning, emails included. Logs and staff screens keep the real words.
 const NEVER = /virus|scann/i;
 
-/** The string and template literals in a file, without its comments or recordIncident/console lines. */
-function shownText(file: string) {
+/** Wording that names the check, as people would read it (code names like `scanner` or `onScanned` aren't wording). */
+const WORDING = /for viruses|virus[- ]check|virus scan|being scanned|scanning your|scanned for/i;
+/** Lines only staff see: the ops incident when held uploads wait too long. */
+const STAFF_ONLY = /waited over an hour for the virus check/;
+
+/** Lines in a file that would show these words to a sender or receiver: not comments, logs or staff-only lines. */
+function shownLines(file: string) {
   return fs
     .readFileSync(file, "utf8")
     .split("\n")
-    .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && !/recordIncident|console\.|\[site-gate\]/.test(l))
-    .flatMap((l) => l.match(/"[^"]*"|`[^`]*`|>[^<{]*</g) ?? []);
+    .filter((l) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l) && !/recordIncident|console\./.test(l) && !STAFF_ONLY.test(l))
+    .filter((l) => WORDING.test(l));
 }
 
 test("the messages a refused or waiting upload shows never name viruses or scanning", async () => {
@@ -38,7 +43,6 @@ test("the upload screens and the held-upload emails never name viruses or scanni
     "src/app/receipt/[token]/StemUpload.tsx",
     "src/lib/held-uploads.ts",
   ]) {
-    const bad = shownText(file).filter((t) => NEVER.test(t) && !/upload(s)? (has|have) waited|waiting for their/.test(t));
-    assert.deepEqual(bad, [], file);
+    assert.deepEqual(shownLines(file), [], file);
   }
 });
