@@ -40,7 +40,7 @@ export const UPLOAD_TTL = 2 * HOUR;
  */
 export const UPLOAD_HELD =
   "Preparing… It reaches the desk once it's added, and your receipt follows by email.";
-/** A sender over their daily virus-check guard (src/lib/scan-budget.ts): it waits for tomorrow's, and says so. */
+/** A sender over their daily virus-check guard (src/lib/scan-budget.ts): it waits for tomorrow's; the message names no day or time (owner, 13 Dec). */
 export const UPLOAD_HELD_BUDGET =
   "Preparing… You've sent a lot of files today, so this one is added later. It reaches the desk once it's added, and your receipt follows by email.";
 /**

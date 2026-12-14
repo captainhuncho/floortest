@@ -103,7 +103,7 @@ test("scanner budget: a sender over their daily guard is held with an honest mes
     await upload("a2", "DJ+two@sender.io");
     assert.deepEqual(await tracks(), ["a1", "a2"]);
 
-    // 2. The third is over this sender's guard: held, never scanned, told it waits for tomorrow; one incident a day.
+    // 2. The third is over this sender's guard: held, never scanned, told it is added later (no time promise); one incident a day.
     fake.state.seen = [];
     await heldFor(upload("a3", "dj+three@sender.io"), "budget", UPLOAD_HELD_BUDGET);
     assert.equal(scans(fake.state.seen), 0, "the scanner isn't called for it");
