@@ -89,7 +89,7 @@ export function StemUpload({ token, receiver, existing, max }: { token: string; 
             <li key={i} className="flex min-h-10 items-center justify-between gap-3 border-t border-line py-1.5">
               <span className="min-w-0 truncate">{it.name}</span>
               <span className={`text-right ${it.status === "error" ? "text-danger" : it.status === "done" ? "text-bone" : "text-mute"}`}>
-                {it.status === "done" ? (it.held ? "Received, checking for viruses (up to 20 minutes)" : "✓ Sent") : it.status === "error" ? it.error : it.status === "uploading" ? `${Math.round(it.progress * 100)}%` : it.status === "checking" ? "Checking" : "Waiting"}
+                {it.status === "done" ? (it.held ? "Preparing…" : "Added") : it.status === "error" ? it.error : it.status === "uploading" ? `Adding · ${Math.round(it.progress * 100)}%` : it.status === "checking" ? "Preparing…" : "Waiting"}
               </span>
             </li>
           ))}

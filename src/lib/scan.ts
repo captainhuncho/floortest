@@ -204,6 +204,6 @@ export async function scannerHealth(): Promise<"ok" | "asleep" | "down" | "off">
 }
 
 /** What senders are told (never the signature: that's for ops). */
-export const SCAN_REFUSED = "This file couldn't be accepted: our virus check flagged it. Export the track again and send the new file.";
+export const SCAN_REFUSED = "Not added: this file couldn't be accepted. Try another file.";
 /** A file the scanner kept failing to check (src/lib/intake.ts HELD_MAX_TRIES): refused rather than held for a day. */
-export const SCAN_FAILED = "We couldn't run the virus check on this file, so it wasn't sent. Export the track again and send the new file.";
+export const SCAN_FAILED = "Not added: this file couldn't be accepted. Export the track again and send the new file.";

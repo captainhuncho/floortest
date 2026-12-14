@@ -372,12 +372,12 @@ export function SubmitForm({
         </h2>
         {allHeld ? (
           <p className="max-w-[400px] text-[13px] leading-5 text-mute">
-            We&apos;re checking {many ? "them" : "it"} for viruses, which can take up to 20 minutes. {many ? "They reach" : "It reaches"} {receiverName}&apos;s desk as soon as {many ? "they pass" : "it passes"}, and we&apos;ll email {many ? "receipts" : "a receipt"} to <span className="text-bone">{account?.email ?? sender.email}</span>. Nothing else to do.
+            Preparing… {many ? "They reach" : "It reaches"} {receiverName}&apos;s desk once {many ? "they&apos;re" : "it&apos;s"} added, and we&apos;ll email {many ? "receipts" : "a receipt"} to <span className="text-bone">{account?.email ?? sender.email}</span>. Nothing else to do.
           </p>
         ) : (
           <p className="max-w-[400px] text-[13px] leading-5 text-mute">
             {many ? "Your receipts are on their way to" : "Your receipt is on its way to"} <span className="text-bone">{sentTo}</span>. {many ? "They update" : "It updates"} as {first} listens.
-            {heldCount > 0 && ` ${heldCount} ${heldCount === 1 ? "is" : "are"} still being checked for viruses (up to 20 minutes); ${heldCount === 1 ? "its receipt follows" : "their receipts follow"} by email.`}
+            {heldCount > 0 && ` Preparing… ${heldCount === 1 ? "one more; its receipt follows" : `${heldCount} more; their receipts follow`} by email.`}
           </p>
         )}
         <ul className="flex w-full flex-col gap-2" aria-label={many ? "Receipts" : undefined}>
@@ -756,7 +756,7 @@ function uploadMilestone(items: Item[]) {
   if (!current) return done ? `Track ${done} sent` : "";
   const which = n > 1 ? `track ${done + 1} of ${n}` : "your track";
   if (current.retry) return `Signal dropped. Trying ${which} again, ${current.retry.attempt} of ${current.retry.of}`;
-  if (current.checking) return `Uploaded. Checking ${which} for viruses, this can take up to a minute`;
+  if (current.checking) return `Preparing… ${which}`;
   const quarter = Math.floor(current.progress * 4) * 25;
   if (quarter > 0) return `Uploading ${which}: ${quarter} percent`;
   return `${done ? `Track ${done} sent. ` : ""}Uploading ${which}`;
