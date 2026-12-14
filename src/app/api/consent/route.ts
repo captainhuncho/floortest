@@ -35,7 +35,8 @@ function withCookies(req: Request, consent: Consent, seq: number) {
 
 /** The action's number, if it is one we can use: positive, whole, and not far ahead of now. */
 function seqOf(body: Record<string, unknown>) {
-  const seq = parseSeq(body.seq);
+  // A number, not text that reads as one: the banner always sends a number.
+  const seq = typeof body.seq === "number" ? parseSeq(body.seq) : null;
   return seq && seq <= (Date.now() + SEQ_AHEAD_MS) * 1000 ? seq : null;
 }
 
