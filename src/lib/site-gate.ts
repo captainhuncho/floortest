@@ -62,6 +62,15 @@ export const LOCK_LAST_GOOD_MS = 30_000;
  */
 export const LOCK_FROZEN_SLACK_MS = 2_000;
 /**
+ * While a read waits, a heartbeat ticks every LOCK_HEARTBEAT_MS. A gap between ticks over LOCK_FREEZE_GAP_MS means the
+ * server was paused during the read, whatever its timer says: on 14 Dec a read paused part-way fired only 0.6 s late on
+ * wake, inside LOCK_FROZEN_SLACK_MS, so it was remembered as a failure and the waking request met the lock.
+ */
+export const LOCK_HEARTBEAT_MS = 250;
+export const LOCK_FREEZE_GAP_MS = 1_000;
+/** The error a read rejects with when its server was paused while it waited (see LOCK_FREEZE_GAP_MS). */
+class FrozenRead extends Error {}
+/**
  * A cold read (no recent good read behind it, where a failure locks the site) is tried twice inside its one budget:
  * the first try gets this share of LOCK_COLD_READ_TIMEOUT_MS, the second whatever is left, and none starts with less
  * than LOCK_RETRY_MIN_MS left. Both failing still locks the site; the total never passes the cold budget (13 Dec:
@@ -124,7 +133,7 @@ async function readWithRetry(timeout: number): Promise<LockRead> {
   } catch (e) {
     const spent = Date.now() - started;
     const left = timeout - spent;
-    if (spent > first + LOCK_FROZEN_SLACK_MS || left < LOCK_RETRY_MIN_MS) throw e;
+    if (e instanceof FrozenRead || spent > first + LOCK_FROZEN_SLACK_MS || left < LOCK_RETRY_MIN_MS) throw e;
     try {
       const r = await readWithTimeout(left);
       console.info(`[site-gate] site_lock read: first try ${failKind(e)} after ${spent} ms, second try ok after ${Date.now() - started - spent} ms`);
@@ -138,19 +147,35 @@ async function readWithRetry(timeout: number): Promise<LockRead> {
 
 async function readWithTimeout(timeout: number): Promise<LockRead> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let beat: ReturnType<typeof setInterval> | undefined;
+  let last = Date.now();
+  let widest = 0;
+  const gap = () => Math.max(widest, Date.now() - last);
   try {
     return await Promise.race([
       readSwitch(),
-      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("site_lock read timed out")), timeout))),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(gap() > LOCK_FREEZE_GAP_MS ? new FrozenRead("site_lock read timed out") : new Error("site_lock read timed out")), timeout);
+        beat = setInterval(() => {
+          widest = gap();
+          last = Date.now();
+        }, LOCK_HEARTBEAT_MS);
+      }),
     ]);
+  } catch (e) {
+    // A read that failed for another reason while the server was paused is treated the same way.
+    throw e instanceof FrozenRead || gap() <= LOCK_FREEZE_GAP_MS ? e : new FrozenRead(e instanceof Error ? e.message : "site_lock read failed");
   } finally {
     clearTimeout(timer);
+    clearInterval(beat);
   }
 }
 
 /** How long the next read of the switch may take: longer when a failure would lock the site (no recent good read). */
 export function lockReadTimeout(now = Date.now()) {
-  return mem.lastGood && now - mem.lastGood.at < LOCK_LAST_GOOD_MS ? LOCK_READ_TIMEOUT_MS : LOCK_COLD_READ_TIMEOUT_MS;
+  // The normal wait only when the last good read will still count if this one fails at its timeout; a refresh that
+  // could outlive it gets the cold budget, since its failure would lock the site.
+  return mem.lastGood && now - mem.lastGood.at < LOCK_LAST_GOOD_MS - LOCK_READ_TIMEOUT_MS ? LOCK_READ_TIMEOUT_MS : LOCK_COLD_READ_TIMEOUT_MS;
 }
 
 function lockState(): Promise<LockRead> {
@@ -189,7 +214,7 @@ function freshRead(): Promise<LockRead> {
     (e) => {
       const recent = mem.lastGood && Date.now() - mem.lastGood.at < LOCK_LAST_GOOD_MS ? mem.lastGood.read : null;
       const r = recent ?? { on: true, gen: UNREADABLE };
-      if (current() && Date.now() - started > timeout + LOCK_FROZEN_SLACK_MS) {
+      if (current() && (e instanceof FrozenRead || Date.now() - started > timeout + LOCK_FROZEN_SLACK_MS)) {
         // Frozen with the server: this caller still gets the fail-closed answer above, but nothing is remembered.
         mem.frozen++;
         console.info(`[site-gate] a site_lock read was frozen with the server (${Date.now() - started} ms, timeout ${timeout} ms): not remembered as a failure (frozen reads: ${mem.frozen})`);
