@@ -3,8 +3,8 @@ import * as Sentry from "@sentry/nextjs";
 import { redactUrl } from "./lib/redact-url";
 
 export async function register() {
-  const { sentryOptions } = await import("./lib/sentry-options");
-  Sentry.init(sentryOptions);
+  const { sentryOptions, scrubTraceContext } = await import("./lib/sentry-options");
+  scrubTraceContext(Sentry.init(sentryOptions));
 }
 
 /** Every unhandled server error goes to Sentry (stack traces, grouping) and the admin incident feed. */
