@@ -542,3 +542,64 @@ test("a read paused part-way, whose timer fires only a little late on wake, isn'
     await flip(true);
   }
 });
+
+test("the read's heartbeat is cleared on every exit: success, error and timeout leave no timer running", async (t) => {
+  const g = await gate();
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const quietError = console.error;
+  const quietInfo = console.info;
+  try {
+    console.error = () => {};
+    console.info = () => {};
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+    const live = new Set<unknown>();
+    const mockedSet = globalThis.setInterval;
+    const mockedClear = globalThis.clearInterval;
+    globalThis.setInterval = ((...a: Parameters<typeof setInterval>) => {
+      const id = mockedSet(...a);
+      live.add(id);
+      return id;
+    }) as typeof setInterval;
+    globalThis.clearInterval = ((id: Parameters<typeof clearInterval>[0]) => {
+      live.delete(id);
+      return mockedClear(id);
+    }) as typeof clearInterval;
+    const settle = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    try {
+      // Success.
+      q.get = (async () => ({ on: 0, updated_at: 1 })) as unknown as typeof q.get;
+      g.forgetGateLock();
+      await g.gateLock();
+      assert.equal(live.size, 0, "cleared after a good read");
+      // Error.
+      q.get = (async () => {
+        throw new Error("database down");
+      }) as typeof q.get;
+      g.forgetGateLock();
+      await g.gateLock();
+      assert.equal(live.size, 0, "cleared after a failed read");
+      // Timeout: the database never answers; both tries of the cold budget run out.
+      q.get = (() => new Promise(() => {})) as unknown as typeof q.get;
+      g.forgetGateLock();
+      const locked = g.gateLock();
+      for (let spent = 0; spent <= g.LOCK_COLD_READ_TIMEOUT_MS; spent += g.LOCK_HEARTBEAT_MS) {
+        t.mock.timers.tick(g.LOCK_HEARTBEAT_MS);
+        await settle();
+      }
+      assert.ok(await locked, "a read that times out keeps the site locked");
+      assert.equal(live.size, 0, "cleared after a timed-out read");
+    } finally {
+      globalThis.setInterval = mockedSet;
+      globalThis.clearInterval = mockedClear;
+    }
+  } finally {
+    t.mock.timers.reset();
+    q.get = real;
+    console.error = quietError;
+    console.info = quietInfo;
+    g.forgetGateLock();
+  }
+});
