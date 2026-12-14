@@ -16,12 +16,30 @@ export function parseConsent(value: string | null | undefined): Consent {
   return value === "accepted" || value === "rejected" ? value : null;
 }
 
-export function consentFromCookieHeader(header: string): Consent {
+function cookieValue(header: string, cookie: string) {
   for (const part of header.split(";")) {
     const [name, ...rest] = part.trim().split("=");
-    if (name === CONSENT_COOKIE) return parseConsent(rest.join("="));
+    if (name === cookie) return rest.join("=");
   }
   return null;
+}
+
+/**
+ * What the cookies say: the choice, the number of the action that wrote it (`accepted.<seq>`; 0 for a choice saved
+ * before numbers existed) and the floor, the number of the last "Not now" or "Cookie settings" (CONSENT_FLOOR_COOKIE).
+ */
+export function cookieState(header: string) {
+  const [value, n] = (cookieValue(header, CONSENT_COOKIE) ?? "").split(".");
+  return { consent: parseConsent(value), seq: parseSeq(n) ?? 0, floor: parseSeq(cookieValue(header, CONSENT_FLOOR_COOKIE)) ?? 0 };
+}
+
+/**
+ * The choice in force. A choice older than the floor counts as none: an Accept whose answer landed after a later
+ * "Not now" or "Cookie settings" starts nothing, in any tab, even after the tab that withdrew has closed.
+ */
+export function consentFromCookieHeader(header: string): Consent {
+  const { consent, seq, floor } = cookieState(header);
+  return seq < floor ? null : consent;
 }
 
 // Once analytics or Sentry may have started on this page, a later "Not now" has to reload to stop them.
@@ -30,14 +48,15 @@ export const acceptedEarlierOnThisPage = () => acceptedOnThisPage;
 
 /**
  * The visitor's last action wins, whatever order the server's answers land in (Safety, 14 Dec). Every choice and every
- * "Cookie settings" carries a sequence number (microseconds since 1970, always rising on a page). The cookie's number
- * rides beside it in CONSENT_SEQ_COOKIE, and this tab keeps the number and kind of its own last action in
- * sessionStorage (it survives the reload "Not now" does, and moving between pages). A cookie older than that last
- * action never counts: an "accepted" that lands after a later "Not now" or "Cookie settings" starts nothing, and the
- * later action is written again. The server ignores a write older than the cookie it already holds. Both are strictly
+ * "Cookie settings" carries a sequence number (microseconds since 1970, always rising on a page), kept in the choice
+ * itself (`accepted.<seq>`). "Not now" and "Cookie settings" also raise the floor (CONSENT_FLOOR_COOKIE), which Accept
+ * never writes, so an Accept answered late can't lower it: anything older than the floor counts as no choice (see
+ * consentFromCookieHeader). This tab also keeps the number and kind of its own last action in sessionStorage (it
+ * survives the reload "Not now" does), so it shows its own last action and writes it back over a late answer. The
+ * server sets both cookies for the year and ignores a write older than what the browser holds. Both are strictly
  * necessary and first-party; neither identifies anyone.
  */
-export const CONSENT_SEQ_COOKIE = "ft_consent_seq";
+export const CONSENT_FLOOR_COOKIE = "ft_consent_floor";
 const LAST_ACTION_KEY = "ft_consent_last";
 type Action = "accepted" | "rejected" | "withdrawn";
 type LastAction = { seq: number; action: Action };
@@ -46,14 +65,6 @@ type LastAction = { seq: number; action: Action };
 export function parseSeq(value: unknown): number | null {
   const n = typeof value === "string" ? Number(value) : value;
   return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null;
-}
-
-export function seqFromCookieHeader(header: string): number | null {
-  for (const part of header.split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === CONSENT_SEQ_COOKIE) return parseSeq(rest.join("="));
-  }
-  return null;
 }
 
 let issued = 0;
@@ -84,12 +95,17 @@ function remember(last: LastAction) {
   }
 }
 
+/** The cookies an action sets, as `name=value; Max-Age=…` pairs: the page and the server write the same ones. */
+export function consentCookies(consent: Consent, seq: number): [string, string, number][] {
+  const out: [string, string, number][] = [[CONSENT_COOKIE, consent ? `${consent}.${seq}` : "", consent ? CONSENT_MAX_AGE : 0]];
+  // Accept never touches the floor, so its answer landing late can't lower it.
+  if (consent !== "accepted") out.push([CONSENT_FLOOR_COOKIE, String(seq), CONSENT_MAX_AGE]);
+  return out;
+}
+
 function setPageCookies(consent: Consent, seq: number) {
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = consent
-    ? `${CONSENT_COOKIE}=${consent}; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax${secure}`
-    : `${CONSENT_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
-  document.cookie = `${CONSENT_SEQ_COOKIE}=${seq}; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax${secure}`;
+  for (const [name, value, maxAge] of consentCookies(consent, seq)) document.cookie = `${name}=${value}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`;
 }
 
 /** Wait at most this long for the server; the page's own copy already holds the choice either way. */
@@ -136,13 +152,19 @@ function repair(last: LastAction) {
   send(consent, last.seq);
 }
 
+/** Whether the cookies hold exactly this action. */
+function holds(state: ReturnType<typeof cookieState>, last: LastAction) {
+  return last.action === "withdrawn" ? state.consent === null && state.floor === last.seq : state.consent === last.action && state.seq === last.seq;
+}
+
 export function readConsent(): Consent {
   if (typeof document === "undefined") return null;
-  const cookie = consentFromCookieHeader(document.cookie);
+  const state = cookieState(document.cookie);
+  let consent = consentFromCookieHeader(document.cookie);
   const last = lastAction();
-  let consent = cookie;
-  if (last && (seqFromCookieHeader(document.cookie) ?? 0) < last.seq) {
-    // The cookie is older than this tab's own last action: that action counts, and is written again.
+  // This tab's own last action, unless another tab has acted since (a higher number in the cookies): it counts, and
+  // is written back over a late answer that replaced it.
+  if (last && last.seq >= Math.max(state.seq, state.floor) && !holds(state, last)) {
     consent = last.action === "withdrawn" ? null : last.action;
     const needs = last;
     queueMicrotask(() => repair(needs));

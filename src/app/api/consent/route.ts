@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-v1";
-import { type Consent, CONSENT_COOKIE, CONSENT_MAX_AGE, CONSENT_SEQ_COOKIE, parseConsent, parseSeq, seqFromCookieHeader } from "@/lib/consent";
+import { type Consent, consentCookies, cookieState, parseConsent, parseSeq } from "@/lib/consent";
 import { allow, requestIp } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -10,8 +10,9 @@ export const runtime = "nodejs";
  * for 7 days at most, so the banner came back every week; a cookie the server sets lasts the year it says. The banner
  * still writes its own copy first, so the choice takes effect at once; this makes it last.
  * POST { value: "accepted" | "rejected", seq } sets it; DELETE { seq } ("Cookie settings") clears it. Our own pages only.
- * `seq` is the banner's sequence number for that action (src/lib/consent.ts): a write older than the one this browser
- * already holds is ignored, so the visitor's last action wins whatever order the requests arrive in (Safety, 14 Dec).
+ * `seq` is the banner's sequence number for that action (src/lib/consent.ts): a write older than what this browser
+ * already holds is ignored, and Accept never lowers the floor that "Not now" and "Cookie settings" raise, so the
+ * visitor's last action wins whatever order the answers land in (Safety, 14 Dec).
  */
 const MAX_BODY = 96;
 /** A sequence number may run ahead of the server's clock by this much (clock skew), no more. */
@@ -28,8 +29,7 @@ function ownPage(req: Request) {
 function withCookies(req: Request, consent: Consent, seq: number) {
   const res = new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   const flags = `Path=/; SameSite=Lax${new URL(req.url).protocol === "https:" || req.headers.get("x-forwarded-proto") === "https" ? "; Secure" : ""}`;
-  res.headers.append("Set-Cookie", `${CONSENT_COOKIE}=${consent ?? ""}; Max-Age=${consent ? CONSENT_MAX_AGE : 0}; ${flags}`);
-  res.headers.append("Set-Cookie", `${CONSENT_SEQ_COOKIE}=${seq}; Max-Age=${CONSENT_MAX_AGE}; ${flags}`);
+  for (const [name, value, maxAge] of consentCookies(consent, seq)) res.headers.append("Set-Cookie", `${name}=${value}; Max-Age=${maxAge}; ${flags}`);
   return res;
 }
 
@@ -41,8 +41,8 @@ function seqOf(body: Record<string, unknown>) {
 
 /** Applies the action unless this browser already holds a newer one; either way the answer is the same 204. */
 function apply(req: Request, consent: Consent, seq: number) {
-  const held = seqFromCookieHeader(req.headers.get("cookie") ?? "") ?? 0;
-  if (seq < held) return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  const held = cookieState(req.headers.get("cookie") ?? "");
+  if (seq < Math.max(held.seq, held.floor)) return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   return withCookies(req, consent, seq);
 }
 

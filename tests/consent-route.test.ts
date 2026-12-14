@@ -29,11 +29,14 @@ test("Accept and Not now are each set by the server for a year, first-party, Lax
     const n = next();
     const r = await call("POST", { value, seq: n });
     assert.equal(r.status, 204);
-    assert.deepEqual(cookies(r), [`ft_consent=${value}; Max-Age=31536000; Path=/; SameSite=Lax; Secure`, `ft_consent_seq=${n}; Max-Age=31536000; Path=/; SameSite=Lax; Secure`]);
+    const expected = [`ft_consent=${value}.${n}; Max-Age=31536000; Path=/; SameSite=Lax; Secure`];
+    // Not now raises the floor; Accept never touches it, so an Accept answered late can't lower it.
+    if (value === "rejected") expected.push(`ft_consent_floor=${n}; Max-Age=31536000; Path=/; SameSite=Lax; Secure`);
+    assert.deepEqual(cookies(r), expected);
     assert.equal(r.headers.get("cache-control"), "no-store");
   }
   const local = await call("POST", { value: "accepted", seq: next() }, { "sec-fetch-site": "same-origin" }, "http://localhost:3000/api/consent");
-  assert.equal(cookies(local)[0], "ft_consent=accepted; Max-Age=31536000; Path=/; SameSite=Lax", "no Secure on plain http locally");
+  assert.match(cookies(local)[0], /^ft_consent=accepted\.\d+; Max-Age=31536000; Path=\/; SameSite=Lax$/, "no Secure on plain http locally");
 });
 
 test("anything but the two choices is refused and sets nothing", async () => {
@@ -62,7 +65,7 @@ test("Cookie settings clears the choice from the server too, so the banner asks 
   const n = next();
   const r = await call("DELETE", { seq: n });
   assert.equal(r.status, 204);
-  assert.deepEqual(cookies(r), ["ft_consent=; Max-Age=0; Path=/; SameSite=Lax; Secure", `ft_consent_seq=${n}; Max-Age=31536000; Path=/; SameSite=Lax; Secure`]);
+  assert.deepEqual(cookies(r), ["ft_consent=; Max-Age=0; Path=/; SameSite=Lax; Secure", `ft_consent_floor=${n}; Max-Age=31536000; Path=/; SameSite=Lax; Secure`]);
   assert.equal((await call("DELETE", undefined)).status, 400, "a withdrawal needs its number too");
   const { consentFromCookieHeader } = await import("../src/lib/consent");
   assert.equal(consentFromCookieHeader("ft_consent="), null, "an empty cookie is no choice: nothing optional loads");
@@ -81,7 +84,7 @@ test("the route is rate limited like any other", async () => {
 test("a write older than the one the browser holds is ignored: the visitor's last action wins whatever order requests land in", async () => {
   const accept = next();
   const reject = next();
-  const holding = { "sec-fetch-site": "same-origin", cookie: `ft_consent=rejected; ft_consent_seq=${reject}` };
+  const holding = { "sec-fetch-site": "same-origin", cookie: `ft_consent=rejected.${reject}; ft_consent_floor=${reject}` };
   const late = await call("POST", { value: "accepted", seq: accept }, holding);
   assert.equal(late.status, 204, "the same answer either way");
   assert.deepEqual(cookies(late), [], "an Accept older than the Not now already held sets nothing");
@@ -89,6 +92,7 @@ test("a write older than the one the browser holds is ignored: the visitor's las
   assert.deepEqual(cookies(lateClear), [], "an older Cookie settings sets nothing either");
   const same = await call("POST", { value: "rejected", seq: reject }, holding);
   assert.equal(cookies(same).length, 2, "the action the page already wrote itself is applied (its own copy carries the same number)");
-  const newer = await call("POST", { value: "accepted", seq: next() }, holding);
-  assert.equal(cookies(newer)[0].split(";")[0], "ft_consent=accepted", "a newer choice is applied");
+  const n = next();
+  const newer = await call("POST", { value: "accepted", seq: n }, holding);
+  assert.deepEqual(cookies(newer).map((c) => c.split(";")[0]), [`ft_consent=accepted.${n}`], "a newer choice is applied, and leaves the floor alone");
 });

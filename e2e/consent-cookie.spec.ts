@@ -7,13 +7,13 @@ import { expect, test } from "./fixtures";
 test.beforeEach(async ({ page }) => {
   // The fixtures save "Not now" so the banner stays out of the way; this test needs the banner.
   await page.context().clearCookies({ name: "ft_consent" });
-  await page.context().clearCookies({ name: "ft_consent_seq" });
+  await page.context().clearCookies({ name: "ft_consent_floor" });
 });
 
 test.afterEach(async ({ page }) => {
   // Leave the context as the fixtures set it up: no choice saved by this test outlives it.
   await page.context().clearCookies({ name: "ft_consent" });
-  await page.context().clearCookies({ name: "ft_consent_seq" });
+  await page.context().clearCookies({ name: "ft_consent_floor" });
 });
 
 test("Accept is saved by the server for a year; Cookie settings clears it and the banner asks again", async ({ page }) => {
@@ -23,9 +23,9 @@ test("Accept is saved by the server for a year; Cookie settings clears it and th
   const res = await saved;
   expect(res.status()).toBe(204);
   // Playwright leaves Set-Cookie out of headers(); allHeaders() has it.
-  expect((await res.allHeaders())["set-cookie"]).toContain("ft_consent=accepted; Max-Age=31536000; Path=/; SameSite=Lax");
+  expect((await res.allHeaders())["set-cookie"]).toMatch(/ft_consent=accepted\.\d+; Max-Age=31536000; Path=\/; SameSite=Lax/);
   const cookie = (await page.context().cookies()).find((c) => c.name === "ft_consent");
-  expect(cookie?.value).toBe("accepted");
+  expect(cookie?.value).toMatch(/^accepted\.\d+$/);
   expect(cookie!.expires - Date.now() / 1000).toBeGreaterThan(360 * 86_400);
 
   await page.reload();
@@ -63,8 +63,8 @@ test("Accept, Cookie settings, then Not now before the Accept is answered: it en
   await page.goto("/privacy?utm_source=e2e&utm_medium=test");
   await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
   // The late Accept set "accepted" with an older number; the page wrote "Not now" back over it.
-  await expect.poll(async () => (await page.context().cookies()).find((c) => c.name === "ft_consent")?.value).toBe("rejected");
+  await expect.poll(async () => (await page.context().cookies()).find((c) => c.name === "ft_consent")?.value).toMatch(/^rejected\.\d+$/);
   await page.reload();
   await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
-  expect((await page.context().cookies()).find((c) => c.name === "ft_consent")?.value).toBe("rejected");
+  expect((await page.context().cookies()).find((c) => c.name === "ft_consent")?.value).toMatch(/^rejected\.\d+$/);
 });
