@@ -200,13 +200,14 @@ test("requests arriving together share one read; a failed read is remembered bri
     g.forgetGateLock();
     r0 = g.lockReads();
     const failed = await Promise.all(Array.from({ length: 10 }, () => g.gateLock()));
-    assert.equal(g.lockReads() - r0, 1, "a failing read is shared too");
+    // A cold read that fails is tried once more inside its budget (13 Dec): two queries, still shared by all ten.
+    assert.equal(g.lockReads() - r0, 2, "a failing read is shared too, retry included");
     assert.ok(failed.every((l) => l && g.passFor(l) === null), "nobody gets a pass");
     await g.gateLock();
-    assert.equal(g.lockReads() - r0, 1, "the failure is remembered: no new query right away");
+    assert.equal(g.lockReads() - r0, 2, "the failure is remembered: no new query right away");
     await new Promise((r) => setTimeout(r, g.LOCK_FAIL_CACHE_MS + 100));
     await g.gateLock();
-    assert.equal(g.lockReads() - r0, 2, "and tried again after it runs out");
+    assert.equal(g.lockReads() - r0, 4, "and tried again (with its retry) after it runs out");
   } finally {
     undo();
     g.forgetGateLock();

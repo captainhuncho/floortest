@@ -2,7 +2,8 @@ import { EmptyState } from "@/components/Feedback";
 import { trackUse } from "@/lib/usage";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { q, type EventRow } from "@/lib/db";
+import { type EventRow } from "@/lib/db";
+import { ACTIVITY_VIEWS, deskEvents, EVENT_LABELS, pickView, type ActivityView } from "@/lib/activity-log";
 import { AUDIT_LABELS, recentAudit, type AuditAction } from "@/lib/audit";
 import { prefsForView } from "@/lib/notify";
 import { CARD, Icon, PageHead, SEG, segTab, type IconName } from "@/components/Kit";
@@ -10,34 +11,7 @@ import { SetLog, type LogEntry } from "./SetLog";
 
 export const metadata = { title: "Activity — FloorTest" };
 
-/** The filters keep their keys (and so their URLs); only the words changed. */
-const FILTERS = [
-  ["you", "Your actions", null],
-  ["all", "Everything", null],
-  ["decisions", "Decisions", ["kept", "passed"]],
-  ["signals", "Sent to senders", ["played", "downloaded", "reply"]],
-  ["intake", "Arrivals", ["submitted", "deleted", "expired", "blocked", "unblocked"]],
-] as const;
-
-type Key = (typeof FILTERS)[number][0];
-
-/** Desk events in the log's words: the action alone, since the WHO column says who did it. */
-const EVENT: Record<EventRow["type"], string> = {
-  submitted: "Arrived",
-  played: "Listened to",
-  downloaded: "Downloaded",
-  kept: "Kept",
-  passed: "Not for me",
-  note: "Private note",
-  reply: "Replied",
-  deleted: "Deleted",
-  expired: "Auto-deleted",
-  moved: "Moved",
-  blocked: "Blocked a sender",
-  unblocked: "Unblocked a sender",
-  played_out: "Played out",
-  shared: "Shared with a colleague",
-};
+type Key = ActivityView;
 
 /** Each desk event's icon; a keep is good news (green), a reply our own words (lime). */
 const EVENT_ICON: Record<EventRow["type"], { icon: IconName; tone?: LogEntry["tone"] }> = {
@@ -110,7 +84,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   await trackUse(user.id, "activity");
   const f = (await searchParams).f;
-  const filter = FILTERS.find(([k]) => k === f) ?? FILTERS[0];
+  const filter = pickView(f);
   const key = filter[0];
   const types = filter[2];
   const teammate = user.actor_id !== user.id;
@@ -121,14 +95,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
     key === "you" ? recentAudit(user.id, 300, { teammate }) : [],
     key === "you"
       ? []
-      : q.all<EventRow & { track_title: string | null; sender_name: string; actor_name: string | null }>(
-          `SELECT e.*, t.title AS track_title, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, (SELECT a.name FROM users a WHERE a.id = e.actor_id AND e.actor_id <> e.user_id) AS actor_name FROM events e
-       LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id
-       WHERE e.user_id = ? ${types ? `AND e.type IN (${types.map(() => "?").join(",")})` : "AND e.type != 'note'"}
-       ORDER BY e.created_at DESC LIMIT 200`,
-          user.id,
-          ...(types ?? []),
-        ),
+      : deskEvents(user.id, types, { limit: 200 }),
   ]);
   const trackHref = (id: number | null) => (id ? `/dashboard/review?view=queue&s=all&t=${id}` : null);
 
@@ -146,7 +113,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
       : events.map((e) => ({
           key: `e${e.id}`,
           at: Number(e.created_at),
-          what: EVENT[e.type],
+          what: EVENT_LABELS[e.type],
           object: e.track_title && e.type !== "note" && e.type !== "reply" ? `“${e.track_title}”` : null,
           href: e.track_title ? trackHref(e.track_id) : null,
           note: e.type === "moved" || e.type === "submitted" ? [e.type === "submitted" ? null : e.sender_name, e.detail].filter(Boolean).join(" · ") || null : e.sender_name,
@@ -179,7 +146,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
         {/* Five filters outgrow a phone: the track scrolls sideways inside the gutter, never the page. */}
         <nav aria-label="Filter" className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
           <div className={SEG}>
-            {FILTERS.map(([k, label]) => (
+            {ACTIVITY_VIEWS.map(([k, label]) => (
               <Link
                 key={k}
                 href={k === "you" ? "/dashboard/activity" : `/dashboard/activity?f=${k}`}
