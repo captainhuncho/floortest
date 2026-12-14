@@ -49,7 +49,7 @@ test("an Accept answered after Cookie settings and Not now: this tab stays rejec
     if (body.includes('"accepted"')) acceptSeq = JSON.parse(body).seq;
   });
   const late = () =>
-    page.context().addCookies([{ name: "ft_consent", value: `accepted.${acceptSeq}`, url: page.url(), sameSite: "Lax", expires: Date.now() / 1000 + 86_400 }]);
+    page.context().addCookies([{ name: "ft_consent", value: `accepted.${acceptSeq}`, domain: new URL(page.url()).hostname, path: "/", sameSite: "Lax", expires: Date.now() / 1000 + 86_400 }]);
   const consent = async () => (await page.context().cookies()).find((c) => c.name === "ft_consent")?.value;
 
   await page.goto("/privacy");
@@ -71,6 +71,7 @@ test("an Accept answered after Cookie settings and Not now: this tab stays rejec
   await late();
   const fresh = await page.context().newPage();
   await fresh.goto("/privacy");
-  await expect(fresh.getByRole("button", { name: "Accept" }), "older than Not now: no choice, the banner asks again").toBeVisible();
+  const seen = await fresh.evaluate(() => document.cookie);
+  await expect(fresh.getByRole("button", { name: "Accept" }), `older than Not now: no choice, the banner asks again (${seen})`).toBeVisible();
   await fresh.close();
 });
