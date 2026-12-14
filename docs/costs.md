@@ -2,6 +2,10 @@
 
 What FloorTest costs to run each month, today and after public launch. Estimates from each service's list price on 13 Oct 2026; the real bill is in each dashboard. Update this file when a service, plan or price changes.
 
+## Current Vercel usage and build control (14 Dec 2026)
+
+The owner's Vercel CSV for 14 Nov–13 Dec shows $72.45 of FloorTest usage in addition to the Pro subscription. Build CPU was $43.53 and Function Storage $23.60. These actual charges supersede the October estimate below. Routine pull-request branches now run GitHub Checks, including `npm run build`, without an automatic Vercel deployment. `vercel.json` permits automatic Git deployments only for `mobile-next` (owner preview) and `main` (production). This limits new branch deployments after the rule reaches those branches; older branches must incorporate the rule, or a project-wide ignored-build setting must be applied separately, before their pushes stop generating previews. Watch Build CPU and Function Storage in the next invoice; storage and production usage will not disappear from this change alone.
+
 ## Two sizes
 
 | | Beta (Oct–Dec 2026) | Launch (first 3 months public) |

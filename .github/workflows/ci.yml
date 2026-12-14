@@ -39,5 +39,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run check:perms
+      - name: Production build without Vercel
+        run: npm run build
       - name: Audit production dependencies
         run: npm run audit:prod
