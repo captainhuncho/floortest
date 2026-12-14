@@ -68,8 +68,11 @@ export function parseSeq(value: unknown): number | null {
 }
 
 let issued = 0;
+/** Above now, everything this page issued, this tab's last action, and the cookies' choice and floor (a floor written
+ *  by a clock running ahead must not make a later real choice read as none). */
 function nextSeq() {
-  issued = Math.max(Date.now() * 1000, issued + 1, (lastAction()?.seq ?? 0) + 1);
+  const held = typeof document === "undefined" ? { seq: 0, floor: 0 } : cookieState(document.cookie);
+  issued = Math.max(Date.now() * 1000, issued + 1, (lastAction()?.seq ?? 0) + 1, held.seq + 1, held.floor + 1);
   return issued;
 }
 
@@ -109,7 +112,7 @@ function setPageCookies(consent: Consent, seq: number) {
 }
 
 /** Wait at most this long for the server; the page's own copy already holds the choice either way. */
-export const CONSENT_REQUEST_TIMEOUT_MS = 10_000;
+export const CONSENT_REQUEST_TIMEOUT_MS = 5_000;
 
 /**
  * Asks the server to set (or clear) the same cookies: Safari caps a cookie the page writes itself at 7 days, but keeps

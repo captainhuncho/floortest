@@ -152,3 +152,23 @@ test("a saved choice reads with or without its number; a number below the floor 
   assert.equal(consentFromCookieHeader("ft_consent=accepted; ft_consent_floor=5"), null, "an old Accept below any floor is none");
   assert.equal(consentFromCookieHeader("ft_consent=accepted.x"), "accepted", "an unreadable number counts as 0");
 });
+
+test("a new choice always numbers above the floor and the choice it finds, even when they came from a clock running ahead", async () => {
+  const t = tab();
+  try {
+    const { writeConsent, readConsent } = await import("../src/lib/consent");
+    const ahead = (Date.now() + 30 * 60_000) * 1000;
+    t.land(`ft_consent_floor=${ahead}; Path=/`, `ft_consent=rejected.${ahead}; Path=/`);
+    writeConsent("accepted");
+    assert.ok(t.sent.at(-1)!.body.seq > ahead);
+    assert.equal(readConsent(), "accepted", "the real Accept counts at once, not after the clock catches up");
+  } finally {
+    t.restore();
+  }
+});
+
+test("a choice saved before numbers existed: Not now stays Not now, and nothing reads as accepted by default", async () => {
+  const { consentFromCookieHeader } = await import("../src/lib/consent");
+  assert.equal(consentFromCookieHeader("ft_consent=rejected"), "rejected");
+  assert.equal(consentFromCookieHeader(""), null, "no choice: nothing optional loads");
+});
