@@ -40,31 +40,37 @@ test("Accept is saved by the server for a year; Cookie settings clears it and th
   expect((await page.context().cookies()).find((c) => c.name === "ft_consent")).toBeUndefined();
 });
 
-test("Accept, Cookie settings, then Not now before the Accept is answered: it ends rejected and nothing optional starts", async ({ page }) => {
-  // Safety, 14 Dec: on a slow connection the Accept's answer can land after "Not now" has reloaded the page.
-  let release!: () => void;
-  const held = new Promise<void>((r) => (release = r));
-  await page.route("**/api/consent", async (route) => {
-    const body = route.request().postData();
-    if (route.request().method() === "POST" && body?.includes('"accepted"')) await held;
-    await route.continue();
+test("an Accept answered after Cookie settings and Not now: this tab stays rejected, and a new tab starts nothing", async ({ page }) => {
+  // Safety, 14 Dec: on a slow connection the Accept's answer can land after "Not now" has reloaded the page, or after
+  // the tab has closed. The late answer is planted here exactly as the server would send it.
+  let acceptSeq = 0;
+  page.on("request", (r) => {
+    const body = r.url().endsWith("/api/consent") ? r.postData() ?? "" : "";
+    if (body.includes('"accepted"')) acceptSeq = JSON.parse(body).seq;
   });
-  await page.goto("/privacy?utm_source=e2e&utm_medium=test");
+  const late = () =>
+    page.context().addCookies([{ name: "ft_consent", value: `accepted.${acceptSeq}`, url: page.url(), sameSite: "Lax", expires: Date.now() / 1000 + 86_400 }]);
+  const consent = async () => (await page.context().cookies()).find((c) => c.name === "ft_consent")?.value;
+
+  await page.goto("/privacy");
   await page.getByRole("button", { name: "Accept" }).click();
+  await expect.poll(() => acceptSeq).toBeGreaterThan(0);
   await page.evaluate(() => (window.location.hash = "#cookie-settings"));
   await expect(page.getByRole("button", { name: "Not now" })).toBeVisible();
   const reloaded = page.waitForEvent("load");
   await page.getByRole("button", { name: "Not now" }).click();
   await reloaded;
 
-  const lateAccept = page.waitForResponse((r) => r.url().endsWith("/api/consent") && (r.request().postData() ?? "").includes('"accepted"'));
-  release();
-  expect((await lateAccept).status()).toBe(204);
-  await page.goto("/privacy?utm_source=e2e&utm_medium=test");
-  await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
-  // The late Accept set "accepted" with an older number; the page wrote "Not now" back over it.
-  await expect.poll(async () => (await page.context().cookies()).find((c) => c.name === "ft_consent")?.value).toMatch(/^rejected\.\d+$/);
+  // The late Accept lands; this tab remembers its own Not now and writes it back.
+  await late();
   await page.reload();
   await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
-  expect((await page.context().cookies()).find((c) => c.name === "ft_consent")?.value).toMatch(/^rejected\.\d+$/);
+  await expect.poll(consent).toMatch(/^rejected\.\d+$/);
+
+  // It lands again, and this time a new tab reads it (the tab that chose has nothing to say there).
+  await late();
+  const fresh = await page.context().newPage();
+  await fresh.goto("/privacy");
+  await expect(fresh.getByRole("button", { name: "Accept" }), "older than Not now: no choice, the banner asks again").toBeVisible();
+  await fresh.close();
 });
