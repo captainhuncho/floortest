@@ -42,7 +42,7 @@ export const UPLOAD_HELD =
   "Preparing… It reaches the desk once it's added, and your receipt follows by email.";
 /** A sender over their daily virus-check guard (src/lib/scan-budget.ts): it waits for tomorrow's, and says so. */
 export const UPLOAD_HELD_BUDGET =
-  "Preparing… You've sent a lot of files today, so this one is added tomorrow. It reaches the desk once it's added, and your receipt follows by email.";
+  "Preparing… You've sent a lot of files today, so this one is added later. It reaches the desk once it's added, and your receipt follows by email.";
 /**
  * Why it's held: "scanner" (asleep, down or too slow: the rest of a batch waits too), "file" (the scanner is up but
  * couldn't check this file: tried again, up to HELD_MAX_TRIES), or "budget" / "budget_all" (this sender's or everyone's

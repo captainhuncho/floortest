@@ -26,7 +26,7 @@ test("the messages a refused or waiting upload shows never name viruses or scann
   assert.equal(SCAN_REFUSED, "Not added: this file couldn't be accepted. Try another file.");
   for (const m of [SCAN_FAILED, UPLOAD_HELD, UPLOAD_HELD_BUDGET]) assert.doesNotMatch(m, NEVER, m);
   assert.match(UPLOAD_HELD, /^Preparing…/);
-  assert.doesNotMatch(UPLOAD_HELD, /minute|hour/, "no time promise");
+  for (const m of [UPLOAD_HELD, UPLOAD_HELD_BUDGET]) assert.doesNotMatch(m, /minute|hour|tomorrow/i, "no time promise");
 });
 
 test("the upload screens and the held-upload emails never name viruses or scanning", () => {

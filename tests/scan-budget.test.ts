@@ -107,7 +107,8 @@ test("scanner budget: a sender over their daily guard is held with an honest mes
     fake.state.seen = [];
     await heldFor(upload("a3", "dj+three@sender.io"), "budget", UPLOAD_HELD_BUDGET);
     assert.equal(scans(fake.state.seen), 0, "the scanner isn't called for it");
-    assert.match(UPLOAD_HELD_BUDGET, /tomorrow/);
+    assert.match(UPLOAD_HELD_BUDGET, /a lot of files today/);
+    assert.doesNotMatch(UPLOAD_HELD_BUDGET, /tomorrow|minute|hour/, "no time promise (owner, 13 Dec)");
     assert.deepEqual(await tracks(), ["a1", "a2"], "nothing reaches the desk unscanned");
     await heldFor(upload("a4", "dj@sender.io"), "budget");
     assert.equal((await incidents("daily virus-check budget")).length, 1, "ops is told once per sender per day");
