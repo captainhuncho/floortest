@@ -28,11 +28,125 @@ export function consentFromCookieHeader(header: string): Consent {
 let acceptedOnThisPage = false;
 export const acceptedEarlierOnThisPage = () => acceptedOnThisPage;
 
+/**
+ * The visitor's last action wins, whatever order the server's answers land in (Safety, 14 Dec). Every choice and every
+ * "Cookie settings" carries a sequence number (microseconds since 1970, always rising on a page). The cookie's number
+ * rides beside it in CONSENT_SEQ_COOKIE, and this tab keeps the number and kind of its own last action in
+ * sessionStorage (it survives the reload "Not now" does, and moving between pages). A cookie older than that last
+ * action never counts: an "accepted" that lands after a later "Not now" or "Cookie settings" starts nothing, and the
+ * later action is written again. The server ignores a write older than the cookie it already holds. Both are strictly
+ * necessary and first-party; neither identifies anyone.
+ */
+export const CONSENT_SEQ_COOKIE = "ft_consent_seq";
+const LAST_ACTION_KEY = "ft_consent_last";
+type Action = "accepted" | "rejected" | "withdrawn";
+type LastAction = { seq: number; action: Action };
+
+/** A sequence number is a positive whole number; anything else is no number at all. */
+export function parseSeq(value: unknown): number | null {
+  const n = typeof value === "string" ? Number(value) : value;
+  return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+export function seqFromCookieHeader(header: string): number | null {
+  for (const part of header.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === CONSENT_SEQ_COOKIE) return parseSeq(rest.join("="));
+  }
+  return null;
+}
+
+let issued = 0;
+function nextSeq() {
+  issued = Math.max(Date.now() * 1000, issued + 1, (lastAction()?.seq ?? 0) + 1);
+  return issued;
+}
+
+function lastAction(): LastAction | null {
+  try {
+    const raw = sessionStorage.getItem(LAST_ACTION_KEY);
+    const [seq, action] = (raw ?? "").split(":");
+    const n = parseSeq(seq);
+    return n && (action === "accepted" || action === "rejected" || action === "withdrawn") ? { seq: n, action } : null;
+  } catch {
+    return memoryLast;
+  }
+}
+
+/** Where storage is blocked (some private modes), the page keeps its own last action in memory instead. */
+let memoryLast: LastAction | null = null;
+function remember(last: LastAction) {
+  memoryLast = last;
+  try {
+    sessionStorage.setItem(LAST_ACTION_KEY, `${last.seq}:${last.action}`);
+  } catch {
+    // Memory only.
+  }
+}
+
+function setPageCookies(consent: Consent, seq: number) {
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = consent
+    ? `${CONSENT_COOKIE}=${consent}; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax${secure}`
+    : `${CONSENT_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
+  document.cookie = `${CONSENT_SEQ_COOKIE}=${seq}; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax${secure}`;
+}
+
+/** Wait at most this long for the server; the page's own copy already holds the choice either way. */
+export const CONSENT_REQUEST_TIMEOUT_MS = 10_000;
+
+/**
+ * Asks the server to set (or clear) the same cookies: Safari caps a cookie the page writes itself at 7 days, but keeps
+ * one the server sets for its full year. Sent at once, never queued behind an earlier one, so a reload straight after
+ * can't stop it (`keepalive` carries a request already started past the reload). If it fails, the page's copy holds.
+ */
+function send(consent: Consent, seq: number) {
+  try {
+    // Our own route (src/app/api/consent), which sets the same cookies from the server.
+    void fetch("/api/consent", {
+      method: consent ? "POST" : "DELETE",
+      credentials: "same-origin",
+      keepalive: true,
+      signal: AbortSignal.timeout(CONSENT_REQUEST_TIMEOUT_MS),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(consent ? { value: consent, seq } : { seq }),
+    }).catch(() => {});
+  } catch {
+    // The page's copy holds the choice.
+  }
+}
+
+function act(action: Action) {
+  const seq = nextSeq();
+  const consent: Consent = action === "withdrawn" ? null : action;
+  remember({ seq, action });
+  setPageCookies(consent, seq);
+  if (consent === "accepted") acceptedOnThisPage = true;
+  announce(consent);
+  send(consent, seq);
+}
+
+/** Writes this tab's last action again over a cookie that came back older (an answer that landed late). */
+let repairedSeq = 0;
+function repair(last: LastAction) {
+  if (repairedSeq === last.seq) return;
+  repairedSeq = last.seq;
+  const consent: Consent = last.action === "withdrawn" ? null : last.action;
+  setPageCookies(consent, last.seq);
+  send(consent, last.seq);
+}
+
 export function readConsent(): Consent {
-  // After Cookie settings on this page, nothing counts as chosen until a new choice is made here: a choice from an
-  // earlier page that lands late must not start anything optional (see clearConsent).
-  if (withdrawnHere) return null;
-  const consent = typeof document === "undefined" ? null : consentFromCookieHeader(document.cookie);
+  if (typeof document === "undefined") return null;
+  const cookie = consentFromCookieHeader(document.cookie);
+  const last = lastAction();
+  let consent = cookie;
+  if (last && (seqFromCookieHeader(document.cookie) ?? 0) < last.seq) {
+    // The cookie is older than this tab's own last action: that action counts, and is written again.
+    consent = last.action === "withdrawn" ? null : last.action;
+    const needs = last;
+    queueMicrotask(() => repair(needs));
+  }
   if (consent === "accepted") acceptedOnThisPage = true;
   return consent;
 }
@@ -42,67 +156,12 @@ function announce(consent: Consent) {
 }
 
 export function writeConsent(consent: "accepted" | "rejected") {
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${CONSENT_COOKIE}=${consent}; Max-Age=${CONSENT_MAX_AGE}; Path=/; SameSite=Lax${secure}`;
-  if (consent === "accepted") acceptedOnThisPage = true;
-  lastAction++;
-  withdrawnHere = false;
-  announce(consent);
-  persist("POST", consent);
-}
-
-/** Counts choices and withdrawals on this page, so a re-check after a withdrawal knows if a new choice came since. */
-let lastAction = 0;
-let withdrawnHere = false;
-/** How long after "Cookie settings" a choice that comes back by itself is cleared again (see clearConsent). */
-export const WITHDRAW_RECHECKS_MS = [1000, 3000, 10_000];
-
-/**
- * Asks the server to set (or clear) the same cookie: Safari caps a cookie the page writes itself at 7 days, but keeps
- * one the server sets for its full year. `keepalive` lets it finish when "Not now" reloads the page. If it fails, the
- * page's own copy still holds the choice, as before.
- */
-let persisting: Promise<unknown> = Promise.resolve();
-
-function persist(method: "POST" | "DELETE", consent?: "accepted" | "rejected") {
-  // One after another, so "Cookie settings" then a new choice can't arrive at the server in the wrong order.
-  persisting = persisting.then(() => send(method, consent));
-}
-
-function send(method: "POST" | "DELETE", consent?: "accepted" | "rejected") {
-  try {
-    // Our own route (src/app/api/consent), which sets the same cookie from the server.
-    return fetch("/api/consent", {
-      method,
-      credentials: "same-origin",
-      keepalive: true,
-      headers: consent ? { "content-type": "application/json" } : undefined,
-      body: consent ? JSON.stringify({ value: consent }) : undefined,
-    }).catch(() => {});
-  } catch {
-    return Promise.resolve();
-  }
+  act(consent);
 }
 
 /** "Cookie settings": forget the choice so the banner asks again. */
 export function clearConsent() {
-  const at = ++lastAction;
-  withdrawnHere = true;
-  forget();
-  announce(null);
-  // A choice made on the page before can still be on its way to the server (keepalive outlives the page), and its
-  // answer would set the old choice again after this withdrawal. On this page the calls are queued, but not across
-  // pages: so for a few seconds, if the choice comes back without a new one being made here, it is cleared again.
-  for (const ms of WITHDRAW_RECHECKS_MS) {
-    setTimeout(() => {
-      if (lastAction === at && consentFromCookieHeader(document.cookie) !== null) forget();
-    }, ms);
-  }
-}
-
-function forget() {
-  document.cookie = `${CONSENT_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`;
-  persist("DELETE");
+  act("withdrawn");
 }
 
 export function onConsentChange(listener: (consent: Consent) => void) {
