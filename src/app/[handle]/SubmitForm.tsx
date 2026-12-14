@@ -372,7 +372,7 @@ export function SubmitForm({
         </h2>
         {allHeld ? (
           <p className="max-w-[400px] text-[13px] leading-5 text-mute">
-            Preparing… {many ? "They reach" : "It reaches"} {receiverName}&apos;s desk once {many ? "they&apos;re" : "it&apos;s"} added, and we&apos;ll email {many ? "receipts" : "a receipt"} to <span className="text-bone">{account?.email ?? sender.email}</span>. Nothing else to do.
+            Preparing… {many ? "They reach" : "It reaches"} {receiverName}&apos;s desk once {many ? "they’re" : "it’s"} added, and we&apos;ll email {many ? "receipts" : "a receipt"} to <span className="text-bone">{account?.email ?? sender.email}</span>. Nothing else to do.
           </p>
         ) : (
           <p className="max-w-[400px] text-[13px] leading-5 text-mute">
