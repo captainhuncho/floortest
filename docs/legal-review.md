@@ -1,5 +1,9 @@
 # Brief for the lawyer (updated 13 Oct 2026)
 
+## GA4 activation question (6 December 2026)
+
+The owner has created a Google Analytics 4 property for FloorTest and linked it to Search Console. The website has **no GA4 tag** yet. The current Cookie Policy says the website analytics provider counts visits “without cookies,” and the Privacy Policy says it “sets no cookies and doesn't identify you.” A standard GA4 web tag would use analytics cookies and send opted-in page activity to Google. Please review the exact Cookie Policy, Privacy Policy and banner wording needed before activation, including the provider, cookie names/purposes/lifetimes, recipients/transfers, withdrawal, and whether consent must be separate from crash reporting. The proposed technical boundary is no Google request before Accept or after Not now, public pages only, and no private links, receipts, account or Ops URLs in GA4. Do not activate until approved wording is live and the boundary is verified.
+
 > **13 Oct 2026: start here.** Sent as `legal/FloorTest-Labs-update-2026-10-13.docx`. A lot moved between 11 and 13 Oct, so the newest changes are in one place: [What changed 11–13 Oct](#what-changed-1113-oct-2026-please-review), questions 30–39. The legal pages now show the new floortest.app addresses instead of info@imullar.com; nothing else in your wording changed.
 
 > **11 Oct 2026: sharing brief.** Controlled collection sharing (phase 4) and the live Review Together feature have their own brief: [legal/sharing-brief-2026-10-11.md](legal/sharing-brief-2026-10-11.md) (sent as `legal/FloorTest-Labs-sharing-brief-2026-10-11.docx`). It replaces questions 11–15 and section 4 below (the 1 Oct colleague-sharing model, never switched on).

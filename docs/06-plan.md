@@ -4,6 +4,8 @@
 
 ## SEO foundation (4 December 2026)
 
+- **GA4 setup, 6 December:** a separate FloorTest Analytics account and property, web stream for `https://floortest.app`, and Search Console domain link are created. Measurement ID `G-6NM7ZMB40D`; enhanced measurement is off. No Google tag has been installed, so GA4 has no site traffic yet. Before activation, obtain lawyer-approved Cookie and Privacy Policy changes: both currently promise cookieless analytics, whereas standard GA4 uses analytics cookies. Then implement an Accept-only tag limited to public pages, verify zero Google requests before Accept or after Not now, protect private URLs and data, and review the GA4 data settings. Search Console remains the source for Google Search impressions, queries and clicks; GA4 will measure opted-in site activity only.
+
 Active sequence and acceptance checks: [seo/WORK_LOOP.md](seo/WORK_LOOP.md). The [guideline audit](seo/GUIDELINES-AUDIT-2026-12-04.md) identified ten public pages with generic inherited descriptions and no self-canonical. These repairs and one grounded receiver workflow page shipped in SEO-only PR #882 on 4 December. Production verification passed; Google indexing and performance follow-up remain open.
 
 Two four-week growth tracks are drafted for owner and team review: [search and AI discovery](seo/SEARCH-AI-DISCOVERY-DRAFT.md) and the [founding receiver push](rollout/founding-receiver-four-week-draft.md). Search and AI work has started with a dated visibility baseline and one evidence-led content improvement; the receiver push remains a proposal. External outreach, public release and any account-setting change still follow their existing gates.
