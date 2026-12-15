@@ -1,5 +1,7 @@
 # Receiver features
 
+The public `/receive-new-music` guide has a proposed labelled DJ example (6 December 2026): set a callout brief, share the receiving link, review an account-free send, keep decisions private and prepare kept tracks for a set. The example is illustrative, not a customer story. It remains a PR draft until the Desk releases it.
+
 The features listed under Features (receiver) in [01 · Product requirements](../01-product.md), one section each. Keep each section true to what is live and update it in the same commit as the feature.
 
 ## Sign-up / sign-in
