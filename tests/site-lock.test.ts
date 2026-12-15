@@ -487,3 +487,119 @@ test("the retry fits the cold budget: the first try's share leaves room for a se
   assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS * g.LOCK_FIRST_TRY_SHARE > g.LOCK_READ_TIMEOUT_MS, "the first try still waits longer than a warm read");
   assert.ok(g.LOCK_COLD_READ_TIMEOUT_MS * (1 - g.LOCK_FIRST_TRY_SHARE) >= g.LOCK_RETRY_MIN_MS, "room for the second try");
 });
+
+test("a refresh that could outlive the last good read gets the cold budget, since its failure would lock the site", async () => {
+  const g = await gate();
+  await g.gateLock();
+  const realNow = Date.now;
+  try {
+    const at = realNow();
+    Date.now = () => at + (g.LOCK_LAST_GOOD_MS - g.LOCK_READ_TIMEOUT_MS) - 100;
+    assert.equal(g.lockReadTimeout(), g.LOCK_READ_TIMEOUT_MS, "the good read still covers a failure at the normal timeout");
+    Date.now = () => at + (g.LOCK_LAST_GOOD_MS - g.LOCK_READ_TIMEOUT_MS) + 100;
+    assert.equal(g.lockReadTimeout(), g.LOCK_COLD_READ_TIMEOUT_MS, "it wouldn't: the longer wait, with its second try");
+  } finally {
+    Date.now = realNow;
+    g.forgetGateLock();
+  }
+});
+
+test("a read paused part-way, whose timer fires only a little late on wake, isn't remembered as a failure", async (t) => {
+  // 14 Dec, 00:09:03Z: a refresh started on one request, the server was paused, and on wake its 6 s timer fired 0.6 s
+  // late, inside LOCK_FROZEN_SLACK_MS: it was remembered as a failure, and the waking request met the lock. The
+  // heartbeat sees the pause, so the failure isn't remembered and the next request reads the switch itself.
+  const g = await gate();
+  await flip(false);
+  assert.equal(await g.gateLock(), null, "a good read: open");
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const quietError = console.error;
+  const quietInfo = console.info;
+  const errors: string[] = [];
+  try {
+    console.error = (...a: unknown[]) => void errors.push(a.map(String).join(" "));
+    console.info = () => {};
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+    q.get = (() => new Promise(() => {})) as unknown as typeof q.get; // the database never answers while paused
+    const frozenBefore = g.lockFrozenReads();
+    const start = Date.now();
+    t.mock.timers.setTime(start + g.LOCK_CACHE_MS + 1); // the cached read is stale: a refresh starts behind it
+    assert.equal(await g.gateLock(), null, "answered from the last good read while the refresh runs");
+    t.mock.timers.tick(g.LOCK_HEARTBEAT_MS * 2); // awake for half a second
+    // Paused: the clock jumps with no timer running, to 0.6 s past the refresh's timeout.
+    t.mock.timers.setTime(start + g.LOCK_CACHE_MS + 1 + g.LOCK_READ_TIMEOUT_MS + 600);
+    t.mock.timers.tick(1);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(g.lockFrozenReads() - frozenBefore, 1, "seen as paused, though its timer was only 0.6 s late");
+    assert.ok(!errors.some((l) => /couldn't read site_lock/.test(l)), "not logged or remembered as a failed read");
+  } finally {
+    t.mock.timers.reset();
+    q.get = real;
+    console.error = quietError;
+    console.info = quietInfo;
+    g.forgetGateLock();
+    await flip(true);
+  }
+});
+
+test("the read's heartbeat is cleared on every exit: success, error and timeout leave no timer running", async (t) => {
+  const g = await gate();
+  const { q } = await import("../src/lib/db");
+  const real = q.get;
+  const quietError = console.error;
+  const quietInfo = console.info;
+  try {
+    console.error = () => {};
+    console.info = () => {};
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+    const live = new Set<unknown>();
+    const mockedSet = globalThis.setInterval;
+    const mockedClear = globalThis.clearInterval;
+    globalThis.setInterval = ((...a: Parameters<typeof setInterval>) => {
+      const id = mockedSet(...a);
+      live.add(id);
+      return id;
+    }) as typeof setInterval;
+    globalThis.clearInterval = ((id: Parameters<typeof clearInterval>[0]) => {
+      live.delete(id);
+      return mockedClear(id);
+    }) as typeof clearInterval;
+    const settle = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    try {
+      // Success.
+      q.get = (async () => ({ on: 0, updated_at: 1 })) as unknown as typeof q.get;
+      g.forgetGateLock();
+      await g.gateLock();
+      assert.equal(live.size, 0, "cleared after a good read");
+      // Error.
+      q.get = (async () => {
+        throw new Error("database down");
+      }) as typeof q.get;
+      g.forgetGateLock();
+      await g.gateLock();
+      assert.equal(live.size, 0, "cleared after a failed read");
+      // Timeout: the database never answers; both tries of the cold budget run out.
+      q.get = (() => new Promise(() => {})) as unknown as typeof q.get;
+      g.forgetGateLock();
+      const locked = g.gateLock();
+      for (let spent = 0; spent <= g.LOCK_COLD_READ_TIMEOUT_MS; spent += g.LOCK_HEARTBEAT_MS) {
+        t.mock.timers.tick(g.LOCK_HEARTBEAT_MS);
+        await settle();
+      }
+      assert.ok(await locked, "a read that times out keeps the site locked");
+      assert.equal(live.size, 0, "cleared after a timed-out read");
+    } finally {
+      globalThis.setInterval = mockedSet;
+      globalThis.clearInterval = mockedClear;
+    }
+  } finally {
+    t.mock.timers.reset();
+    q.get = real;
+    console.error = quietError;
+    console.info = quietInfo;
+    g.forgetGateLock();
+  }
+});
