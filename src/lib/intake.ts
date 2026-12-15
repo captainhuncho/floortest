@@ -48,7 +48,7 @@ export const UPLOAD_HELD_BUDGET =
  * couldn't check this file: tried again, up to HELD_MAX_TRIES), or "budget" / "budget_all" (this sender's or everyone's
  * daily scanner budget is spent, src/lib/scan-budget.ts: it waits for the next day's).
  */
-export type HoldReason = "scanner" | "file" | "budget" | "budget_all";
+export type HoldReason = "ops_test" | "scanner" | "file" | "budget" | "budget_all";
 export class UploadHeld extends Error {
   /**
    * `answered`: a scanner hold where the scanner did answer for this file, without a verdict (backed off; the batch goes
@@ -98,7 +98,7 @@ export const HELD_MISSES_ALERT = 5;
  * `answered`: the scanner answered for this file without a verdict; counted in held_misses for the batch's backoff.
  */
 export async function holdUpload(uploadId: string, reason: HoldReason, analysis: Analysis | null = null, { asleep = false, answered = false } = {}) {
-  const heldAt = reason === "scanner" ? "COALESCE(held_at, ?)" : "CASE WHEN held_at IS NULL OR COALESCE(held_reason, 'scanner') = 'scanner' THEN ? ELSE held_at END";
+  const heldAt = reason === "scanner" || reason === "ops_test" ? "COALESCE(held_at, ?)" : "CASE WHEN held_at IS NULL OR COALESCE(held_reason, 'scanner') = 'scanner' THEN ? ELSE held_at END";
   const heldReason = reason === "scanner" && asleep ? "CASE WHEN held_reason IS NOT NULL AND held_reason <> 'scanner' THEN held_reason ELSE ? END" : "?";
   const row = await q.get<{ receiver_id: number; held_misses: number | null }>(
     `UPDATE uploads SET held_at = ${heldAt}, held_reason = ${heldReason}, held_analysis = COALESCE(?, held_analysis), held_tries = held_tries + ?,
@@ -350,7 +350,7 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
   return { uploadId: id, target };
 }
 
-type Upload = { id: string; receiver_id: number; file_key: string; ext: string; size: number; meta: string; created_at: number; held_at: number | null; held_tries: number };
+type Upload = { id: string; receiver_id: number; file_key: string; ext: string; size: number; meta: string; created_at: number; held_at: number | null; held_tries: number; held_reason: HoldReason | null };
 
 /** Another completion is working on this upload right now (the sender's retry, or the held-uploads batch). */
 export const BEING_SAVED = "This file is already being saved.";
@@ -414,7 +414,7 @@ export async function trackForUpload(receiverId: number, uploadId: string) {
 }
 
 /** `onScanned`: called once the scanner has given a real answer for the file (a verdict, or that it can't check it). */
-export type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number; onScanned?: () => void };
+export type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number; onScanned?: () => void; holdForOpsTest?: boolean };
 
 /** A real answer from the scanner about this file: a verdict, or that it can't check it. */
 export const scannerAnswered = (scan: ScanResult) => scan.verdict === "clean" || scan.verdict === "infected" || (scan.verdict === "unavailable" && scan.file === true);
@@ -477,6 +477,12 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
     await discard();
     throw new IntakeError(check.reason, 415);
   }
+  // The Ops fixture follows the same validated, sealed intake as any other upload. Its first completion only queues it.
+  const opsTest = up.held_reason === "ops_test";
+  if (opts.holdForOpsTest || (opsTest && opts.from !== "batch")) {
+    await holdUpload(up.id, "ops_test", analysis);
+    throw new UploadHeld("ops_test");
+  }
   // Virus check on our own scanner (off until SCAN_URL is set); nothing flagged or unchecked reaches the desk. A sleeping
   // scanner isn't woken for one file: the upload is held and the next batch (every 15 minutes) checks it.
   const from = opts.from ?? "request";
@@ -494,6 +500,13 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
     await discard();
     await recordIncident("upload_rejected", "Virus check flagged an upload", `${scan.signature} · receiver #${receiver.id}`, "upload");
     throw new IntakeError(SCAN_REFUSED, 422);
+  }
+  if (opsTest && scan.verdict !== "clean") {
+    // An intentional hold stays manual until a verdict. Never accept the scanner-off verdict, including on preview.
+    await holdUpload(up.id, "ops_test", analysis, { answered: scan.verdict === "unavailable" && scan.answered === true });
+    if (scan.verdict === "off" || (scan.verdict === "unavailable" && scan.answered !== true))
+      await refundScanner(charge).catch((e) => console.error("[intake] couldn't refund a test scan", e));
+    throw new UploadHeld("ops_test");
   }
   if (scan.verdict === "unavailable") {
     // A file the running scanner couldn't check counts a try; after HELD_MAX_TRIES it's refused, not held for a day.

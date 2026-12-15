@@ -3,7 +3,7 @@ import { now as clock, q } from "@/lib/db";
 import { JOBS, lastRuns, type JobName } from "@/lib/cron";
 import { rerunRefusal } from "@/lib/cron-jobs";
 import { heldUploadReasons, type ScanDelivery } from "@/lib/held-uploads";
-import { runJobNow } from "../actions";
+import { holdScannerTestUpload, runJobNow } from "../actions";
 import { ConfirmSubmit } from "../AdminUi";
 import { OpsForm } from "../OpsForm";
 import { cardState, heldLine, holdReasonLabels, hours, scanRunSummary } from "./state";
@@ -196,6 +196,16 @@ export default async function Jobs() {
                     ) : (
                       <button className="btn-ghost btn-sm">{j === "scan" ? "Retry held uploads" : "Run now"}</button>
                     )}
+                  </OpsForm>
+                )}
+                {j === "scan" && admin.access.super && (
+                  <OpsForm action={holdScannerTestUpload} className="mt-3">
+                    <ConfirmSubmit
+                      message="Hold one generated audio track for your own desk? It will wait for you to retry from Jobs."
+                      className="btn-ghost btn-sm"
+                    >
+                      Hold a test upload
+                    </ConfirmSubmit>
                   </OpsForm>
                 )}
               </div>

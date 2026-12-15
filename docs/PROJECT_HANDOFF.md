@@ -83,6 +83,8 @@ On 13 Dec the Forza scanner passed the installed authenticated health and EICAR 
 
 The scanner recovery change adds hold reasons, the existing leased retry and destination record IDs to **Platform → Jobs → Held uploads virus check**. See [Operations](operations.md) for operator steps. Live since 13 Dec (#1030, main e26b2c34).
 
+A follow-up adds **Hold a test upload** to Jobs for the super admin. It generates one fixture on the signed-in admin’s receiving desk and waits for that admin’s manual retry. The fixture needs a clean scanner verdict before it reaches the Queue.
+
 ## What is live
 
 - **Website (`floortest.app`, `main` at `728048f1`):** sending, review, collections, Prepare and downloads, plans by

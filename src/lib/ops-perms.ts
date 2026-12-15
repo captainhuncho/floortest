@@ -177,6 +177,7 @@ export const ACTION_NEEDS: Record<string, Need> = {
   blockSenderAsAdmin: "moderation",
   keepTrack: "moderation",
   runJobNow: "jobs",
+  holdScannerTestUpload: "jobs",
   resendEmail: "emails.act",
   setContactHandled: "inbox.act",
   // Approving their own request adds the mark, so it also needs "verification.direct" or "verification.approve"

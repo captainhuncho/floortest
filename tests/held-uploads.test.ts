@@ -952,3 +952,62 @@ test("an upload past the 30 days but under a live claim survives the batch and t
   await q.run("UPDATE uploads SET claimed_at = NULL WHERE id = 'lc1'");
   assert.equal((await scanHeldUploads(t, { until: Date.now() })).gaveUp, 1);
 });
+
+test("Ops fixture waits for its desk's manual retry and needs a clean verdict", async () => {
+  const { q, uid, titles } = await heldDesk("opsscanfixture");
+  const { USER_COLUMNS } = await import("../src/lib/db");
+  const { queueOpsScannerTest, SCANNER_TEST_TITLE } = await import("../src/lib/ops-scanner-test");
+  const { completeUpload, UploadHeld } = await import("../src/lib/intake");
+  const { runHeldScan, RUN_JOB } = await import("../src/lib/cron-jobs");
+  const { heldUploadReasons } = await import("../src/lib/held-uploads");
+  const receiver = (await q.get<import("../src/lib/db").User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, uid))!;
+  const row = () => q.get<{ id: string; file_key: string }>("SELECT id, file_key FROM uploads WHERE receiver_id = ? AND held_reason = 'ops_test'", uid);
+  const fake = await fakeScanner();
+  fake.state.awake = true;
+  process.env.SCAN_DEADLINE_MS = "3000";
+  try {
+    await queueOpsScannerTest(receiver, "fixture");
+    const held = (await row())!;
+    assert.ok(held);
+    assert.deepEqual((await heldUploadReasons()).reasons.map(({ reason, count }) => ({ reason, count })), [{ reason: "ops_test", count: 1 }]);
+    await assert.rejects(queueOpsScannerTest(receiver, "fixture"), /already has a test upload/);
+    await assert.rejects(
+      completeUpload(receiver, held.id, { duration: 1, bpm: null, peaks: null }),
+      (e: unknown) => e instanceof UploadHeld && e.reason === "ops_test",
+    );
+
+    await RUN_JOB.scan(Date.now());
+    await runHeldScan(Date.now(), uid + 1);
+    assert.deepEqual(await titles(), []);
+    assert.deepEqual(fake.state.seen, [], "queueing, scheduled scans and another desk's retry leave this file alone");
+
+    const url = process.env.SCAN_URL;
+    delete process.env.SCAN_URL;
+    try {
+      await runHeldScan(Date.now(), uid);
+      assert.deepEqual(await titles(), [], "a disabled scanner cannot deliver the held fixture");
+      assert.ok(await row());
+    } finally {
+      process.env.SCAN_URL = url;
+    }
+
+    fake.state.onScan = async () => assert.deepEqual(await titles(), [], "the desk stays empty until a clean verdict");
+    const clean = await runHeldScan(Date.now(), uid);
+    const saved = (await q.get<{ id: number; title: string }>("SELECT id, title FROM tracks WHERE user_id = ?", uid))!;
+    assert.equal(saved.title, SCANNER_TEST_TITLE);
+    assert.deepEqual(clean.result, { delivered: 1, refused: 0, gaveUp: 0, waiting: 0, deliveries: [{ kind: "track", id: saved.id, deskId: uid }] });
+    assert.deepEqual(fake.state.scanned, [held.file_key]);
+    assert.equal(await row(), undefined);
+
+    await queueOpsScannerTest(receiver, "fixture");
+    fake.state.onScan = null;
+    fake.state.answer = "infected";
+    const refused = await runHeldScan(Date.now(), uid);
+    assert.deepEqual(refused.result, { delivered: 0, refused: 1, gaveUp: 0, waiting: 0, deliveries: [] });
+    assert.deepEqual(await titles(), [SCANNER_TEST_TITLE]);
+    assert.equal(await row(), undefined);
+  } finally {
+    fake.close();
+    process.env.SCAN_DEADLINE_MS = "400";
+  }
+});

@@ -85,7 +85,7 @@ export type ScanDelivery = { kind: "track" | "stem" | "project"; id: number; des
 
 export async function scanHeldUploads(
   at = now(),
-  { until = Date.now() + HELD_BUDGET_MS, deliveries }: { until?: number; deliveries?: ScanDelivery[] } = {},
+  { until = Date.now() + HELD_BUDGET_MS, deliveries, testDeskId = null }: { until?: number; deliveries?: ScanDelivery[]; testDeskId?: number | null } = {},
 ) {
   const out = { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 };
 
@@ -118,7 +118,7 @@ export async function scanHeldUploads(
 
   // Stuck: every run "succeeds" with the same uploads waiting (6 Dec: 9 Projects uploads for hours, found only by
   // asking). Tell the admins once, not every run.
-  const stuck = await q.get<{ n: number; oldest: number | null }>("SELECT COUNT(*)::int AS n, MIN(held_at) AS oldest FROM uploads WHERE held_at < ?", at - HELD_STUCK_MS);
+  const stuck = await q.get<{ n: number; oldest: number | null }>("SELECT COUNT(*)::int AS n, MIN(held_at) AS oldest FROM uploads WHERE held_at < ? AND held_reason IS DISTINCT FROM 'ops_test'", at - HELD_STUCK_MS);
   if (Number(stuck?.n ?? 0) > 0) {
     // A spent daily budget holds uploads until tomorrow on purpose: said in the alert, so the admins can tell which it is.
     const spent = await q.all<{ scope: string }>("SELECT scope FROM scanner_budget WHERE day = ? AND spent_at IS NOT NULL", new Date(at).toISOString().slice(0, 10));
@@ -144,10 +144,12 @@ export async function scanHeldUploads(
   // out (past the expiry pass's limit of HELD_BATCH a run) is left for a later expiry pass, never scanned.
   const due = await q.all<Held>(
     `SELECT id, receiver_id, file_key, meta, held_analysis, held_at FROM uploads WHERE ${HELD_LIVE} AND (claimed_at IS NULL OR claimed_at < ?)
+       AND (held_reason IS DISTINCT FROM 'ops_test' OR receiver_id = ?)
        AND (COALESCE(held_misses, 0) = 0 OR held_last_try IS NULL OR held_last_try < ? - LEAST(? * POWER(2, LEAST(held_misses, 6) - 1), ?))
      ORDER BY held_last_try NULLS FIRST, held_at LIMIT ?`,
     ...heldCutoffs(at),
     at - CLAIM_MS,
+    testDeskId,
     at,
     HELD_BACKOFF_MS,
     HELD_BACKOFF_MAX_MS,
@@ -225,7 +227,7 @@ export async function scanHeldUploads(
       if (e instanceof UploadHeld) {
         // This sender's budget is spent (their file waits for tomorrow), the scanner can't check this file (it's tried
         // again next run), or it answered for this file without a verdict (backed off): the rest of the batch goes on.
-        if (e.reason === "budget" || e.reason === "file" || (e.reason === "scanner" && e.answered && !e.stop)) {
+        if (e.reason === "ops_test" || e.reason === "budget" || e.reason === "file" || (e.reason === "scanner" && e.answered && !e.stop)) {
           out.waiting++;
           continue;
         }
@@ -275,7 +277,7 @@ export async function scanHeldUploads(
 
 /** How many uploads are waiting for their virus check, and since when: for ops and the health report. */
 export async function heldUploads() {
-  const row = await q.get<{ n: number; oldest: number | null }>("SELECT COUNT(*)::int AS n, MIN(held_at) AS oldest FROM uploads WHERE held_at IS NOT NULL");
+  const row = await q.get<{ n: number; oldest: number | null }>("SELECT COUNT(*)::int AS n, MIN(held_at) AS oldest FROM uploads WHERE held_at IS NOT NULL AND held_reason IS DISTINCT FROM 'ops_test'");
   return { count: Number(row?.n ?? 0), oldest: row?.oldest == null ? null : Number(row.oldest) };
 }
 
