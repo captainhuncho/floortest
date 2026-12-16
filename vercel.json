@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": false
   },
+  "installCommand": "npm ci --ignore-scripts",
   "buildCommand": "npm run vercel-build",
   "regions": ["lhr1"],
   "crons": [

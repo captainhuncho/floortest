@@ -32,6 +32,7 @@ test("Vercel builds nothing from Git: the workflow is the only deploy path", () 
   const vercel = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
   assert.equal(vercel.git?.deploymentEnabled, false);
   assert.equal(vercel.buildCommand, "npm run vercel-build", "the build that runs the migrations");
+  assert.equal(vercel.installCommand, "npm ci --ignore-scripts", "no install script runs with the pulled values");
 });
 
 test("deploys run only on pushes to main and mobile-next, never for pull requests", () => {
