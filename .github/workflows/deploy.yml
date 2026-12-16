@@ -1,0 +1,74 @@
+# Deploy (owner, 16 Dec, board #574): GitHub builds the app and uploads the finished build to Vercel, so Vercel
+# never builds and its build minutes stop costing money. Only `main` (production) and `mobile-next` (the owner's
+# test link) deploy; every other branch gets only the Checks workflow. vercel.json turns off every Vercel Git
+# build, so this workflow is the one deploy path and migrations run once per deploy.
+#
+# Security (public repo, deploy secrets):
+# - Runs on `push` only. Never `pull_request` or `pull_request_target`: a fork's pull request can't reach the token.
+# - The token, org id and project id live in the GitHub environments `production` (main only) and `preview`
+#   (mobile-next only), set by the owner. Least privilege: `contents: read`, nothing else.
+# - `vercel pull` writes the environment, database URL included, to .vercel/ on the runner. Nothing uploads or
+#   caches .vercel/, no step prints it, and no step uses `set -x`. The runner is thrown away after the job.
+# - Actions are pinned to full commit SHAs; the Vercel CLI is pinned to an exact version.
+#
+# Migrations: `vercel build` runs `npm run vercel-build` (pinned in vercel.json), which runs `db:migrate` against the
+# DATABASE_URL pulled for this environment: the preview database for mobile-next, production for main. Migrations
+# run in one transaction behind a database lock, so a cancelled run rolls back and a repeat is a no-op.
+# If GitHub Actions is stuck, the manual fallback from the Mac is in docs/operations.md ("Deploying").
+name: Deploy
+on:
+  push:
+    branches: [main, mobile-next]
+permissions: {}
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    environment: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_CLI: vercel@69.2.0
+      TARGET: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+      PROD_FLAG: ${{ github.ref_name == 'main' && '--prod' || '' }}
+      BRANCH_FLAG: ${{ github.ref_name == 'mobile-next' && '--git-branch=mobile-next' || '' }}
+      # The owner's one test link. It follows mobile-next only when this workflow moves it (owner, 29 Oct and 1 Nov).
+      TEST_LINK: floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Pull settings and environment
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment="$TARGET" $BRANCH_FLAG --token="$VERCEL_TOKEN" > /dev/null
+      - name: Check the database address is there (never printed)
+        run: |
+          if ! grep -Eq '^DATABASE_URL="?postgres' ".vercel/.env.$TARGET.local"; then
+            echo "DATABASE_URL was not pulled for $TARGET. If it is a Sensitive variable, Vercel will not hand it to a build outside Vercel: see docs/operations.md (Deploying)."
+            exit 1
+          fi
+      - name: Build (runs the migrations)
+        run: npx --yes "$VERCEL_CLI" build $PROD_FLAG --token="$VERCEL_TOKEN"
+      - name: Upload the finished build
+        id: upload
+        run: |
+          url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt $PROD_FLAG --token="$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed $GITHUB_SHA to $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Point the test link at this build
+        if: github.ref_name == 'mobile-next'
+        env:
+          DEPLOY_URL: ${{ steps.upload.outputs.url }}
+        run: npx --yes "$VERCEL_CLI" alias set "$DEPLOY_URL" "$TEST_LINK" --token="$VERCEL_TOKEN"
