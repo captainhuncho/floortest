@@ -14,7 +14,8 @@ on:
   workflow_dispatch: {}
 permissions: {}
 concurrency:
-  group: checks-${{ github.ref }}
+  # Called from Deploy, github.workflow is "Deploy", so a manual Checks run can't cancel a deploy's checks.
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   checks:
