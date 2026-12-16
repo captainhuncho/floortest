@@ -24,7 +24,14 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # The same checks as pull requests (typecheck, lint, tests, permissions, build, audit), on this exact commit,
+  # with no secrets passed. A red commit never reaches the test link or production.
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
   deploy:
+    needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
