@@ -284,6 +284,43 @@ enum ContactsWords {
     }
 }
 
+extension ContactsWords {
+    /// A mailto: address for exactly one plain email: nil when it could carry anything else (cc, bcc, a body).
+    static func mailto(_ email: String) -> URL? {
+        let bad = CharacterSet(charactersIn: "?&,;:/<>\"'%#").union(.whitespacesAndNewlines).union(.controlCharacters)
+        guard email.split(separator: "@", omittingEmptySubsequences: false).count == 2,
+              email.unicodeScalars.allSatisfy({ !bad.contains($0) }) else { return nil }
+        var c = URLComponents()
+        c.scheme = "mailto"
+        c.path = email
+        return c.url
+    }
+
+    /// Text from senders as shown: direction overrides, isolates and zero-width marks removed, so a name or message
+    /// can't reorder what is around it.
+    static func display(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { s in
+            !((0x202A...0x202E).contains(s.value) || (0x2066...0x2069).contains(s.value) || (0x200B...0x200F).contains(s.value) || s.value == 0xFEFF)
+        }))
+    }
+
+    /// A message as plain text: never Markdown; only https: and mailto: addresses become links.
+    static func linked(_ raw: String) -> AttributedString {
+        let text = display(raw)
+        var out = AttributedString(text)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return out }
+        let ns = text as NSString
+        for match in detector.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            guard let url = match.url, tappable(url),
+                  let range = Range(match.range, in: text),
+                  let lower = AttributedString.Index(range.lowerBound, within: out),
+                  let upper = AttributedString.Index(range.upperBound, within: out) else { continue }
+            out[lower..<upper].link = url
+        }
+        return out
+    }
+}
+
 enum ActivityWords {
     static let title = "Activity"
     static let subtitle = "Everything done on your desk, newest first."
@@ -364,16 +401,24 @@ enum ContactDates {
 // MARK: - The per-desk copy on this phone
 
 /// The last loaded lists, kept on this phone so Contacts and Activity show something offline (spec v2 §5). One folder
-/// per desk, readable only while the phone is unlocked and never in a backup (Safety). Everything goes on any desk
-/// change and on sign-out: `DeskChoice.set` wipes it, and every one of those paths (switch desk, a lost desk, sign out,
-/// a sign-in that ended) runs through it.
+/// per desk, readable only while the phone is unlocked, never in a backup, and at most a week old (Safety). Everything
+/// goes on any desk change, on sign-out and on sign-in: `DeskChoice.set` and the sign-in paths call `wipe`.
+///
+/// A load takes a `Ticket` before it asks the server and saves with it. Every wipe ends all tickets, so a load that
+/// finishes after a switch, a sign-out or a new sign-in is never written back.
 final class DeskCache: @unchecked Sendable {
     static let shared = DeskCache()
+    static let maxAge: TimeInterval = 7 * 86_400
 
-    /// What is kept: the value and when it was loaded.
     struct Saved<Value> {
         let value: Value
         let at: Date
+    }
+
+    /// The desk and the wipe count when a load started.
+    struct Ticket: Equatable, Sendable {
+        let desk: Int?
+        fileprivate let epoch: Int
     }
 
     private struct Box<Value: Codable>: Codable {
@@ -381,7 +426,9 @@ final class DeskCache: @unchecked Sendable {
         let value: Value
     }
 
+    /// Guards `epoch` and the files. Nothing else is locked while it is held (no other lock is ever taken inside it).
     private let lock = NSLock()
+    private var epoch = 0
     let root: URL
 
     init(root: URL? = nil) {
@@ -389,22 +436,29 @@ final class DeskCache: @unchecked Sendable {
             .appending(path: "DeskCache", directoryHint: .isDirectory)
     }
 
-    /// The folder name for a desk: the person's own desk, or a team desk by id.
     static func folder(_ desk: Int?) -> String { desk.map { "desk-\($0)" } ?? "own" }
 
-    /// Keeps `value` under `key` for `desk`, only while that desk is still the one open (a load that finished after a
-    /// switch is dropped). A failure to write is ignored: the copy is only a convenience.
-    func save<Value: Codable>(_ value: Value, key: String, desk: Int?, now: Date = Date(), current: () -> Int? = { DeskChoice.shared.current }) {
+    /// Taken when a load starts: the desk open now (read before this cache's lock) and the wipe count.
+    func ticket(desk: Int? = DeskChoice.shared.current) -> Ticket {
         lock.lock(); defer { lock.unlock() }
-        guard current() == desk, let data = try? JSONEncoder().encode(Box(at: now, value: value)) else { return }
-        var dir = root.appending(path: Self.folder(desk), directoryHint: .isDirectory)
+        return Ticket(desk: desk, epoch: epoch)
+    }
+
+    /// Keeps `value` under `key` for the ticket's desk, unless anything was wiped since the ticket was taken. A
+    /// failure to write is ignored: the copy is only a convenience.
+    func save<Value: Codable>(_ value: Value, key: String, ticket: Ticket, now: Date = Date()) {
+        guard let data = try? JSONEncoder().encode(Box(at: now, value: value)) else { return }
+        lock.lock(); defer { lock.unlock() }
+        guard ticket.epoch == epoch else { return }
+        let dir = root.appending(path: Self.folder(ticket.desk), directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
-            try? dir.setResourceValues(values)
             var rootDir = root
             try? rootDir.setResourceValues(values)
+            var deskDir = dir
+            try? deskDir.setResourceValues(values)
             #if os(iOS)
             try data.write(to: dir.appending(path: Self.file(key)), options: [.atomic, .completeFileProtection])
             #else
@@ -415,29 +469,66 @@ final class DeskCache: @unchecked Sendable {
         }
     }
 
-    func load<Value: Codable>(_ type: Value.Type, key: String, desk: Int?) -> Saved<Value>? {
+    /// The copy for the ticket's desk, if there is one from this sign-in and it is under a week old.
+    func load<Value: Codable>(_ type: Value.Type, key: String, ticket: Ticket, now: Date = Date()) -> Saved<Value>? {
         lock.lock(); defer { lock.unlock() }
-        let url = root.appending(path: Self.folder(desk), directoryHint: .isDirectory).appending(path: Self.file(key))
+        guard ticket.epoch == epoch else { return nil }
+        let url = root.appending(path: Self.folder(ticket.desk), directoryHint: .isDirectory).appending(path: Self.file(key))
         guard let data = try? Data(contentsOf: url), let box = try? JSONDecoder().decode(Box<Value>.self, from: data) else { return nil }
+        guard now.timeIntervalSince(box.at) < Self.maxAge else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
         return Saved(value: box.value, at: box.at)
     }
 
-    /// Every desk's copy goes.
+    /// One copy goes (the server refused it: gone, or no longer this person's to see).
+    func remove(key: String, desk: Int?) {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: root.appending(path: Self.folder(desk), directoryHint: .isDirectory).appending(path: Self.file(key)))
+    }
+
+    /// Every desk's copy goes, and every load in flight is refused when it saves.
     func wipe() {
         lock.lock(); defer { lock.unlock() }
+        epoch += 1
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// Every file kept now, for tests and checks.
     func files() -> [URL] {
         lock.lock(); defer { lock.unlock() }
         guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
         return e.compactMap { $0 as? URL }.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
     }
 
-    /// Keys are our own fixed names plus numbers; anything else becomes "_" so a key can never leave the folder.
     private static func file(_ key: String) -> String {
         String(key.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }) + ".json"
+    }
+}
+
+/// What a failed load does (Safety): only a network failure shows the kept copy; a cancelled load does nothing; the
+/// server refusing the page (gone, not this person's, another desk) drops the copy and the page.
+enum LoadFailure: Equatable, Sendable {
+    case offline, cancelled, refused, failed
+
+    static func of(_ error: Error) -> LoadFailure {
+        if error is CancellationError { return .cancelled }
+        if let url = error as? URLError {
+            switch url.code {
+            case .cancelled: return .cancelled
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
+                 .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff, .callIsActive:
+                return .offline
+            default: return .failed
+            }
+        }
+        if let f = error as? FloorTestError {
+            switch f {
+            case .message, .deskGone, .signedOut, .termsNeeded: return .refused
+            default: return .failed
+            }
+        }
+        return .failed
     }
 }
 

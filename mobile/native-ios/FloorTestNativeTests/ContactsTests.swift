@@ -136,24 +136,93 @@ final class ContactsTests: XCTestCase {
         XCTAssertEqual(ActivityWords.secondLine(days[0].entries[0], calendar: utc), "Automatic · 09:00")
     }
 
+    // MARK: Safety's rules
+
+    func testMailtoTakesOnePlainAddressOnly() {
+        XCTAssertEqual(ContactsWords.mailto("ama@example.test")?.absoluteString, "mailto:ama@example.test")
+        XCTAssertNil(ContactsWords.mailto("ama@example.test?cc=x@evil.test"))
+        XCTAssertNil(ContactsWords.mailto("ama@example.test&body=hi"))
+        XCTAssertNil(ContactsWords.mailto("a@b.test,c@d.test"))
+        XCTAssertNil(ContactsWords.mailto("ama @example.test"))
+        XCTAssertNil(ContactsWords.mailto("ama@example.test\nbcc:x"))
+        XCTAssertNil(ContactsWords.mailto("no-at-sign"))
+    }
+
+    func testDirectionAndZeroWidthMarksAreRemoved() {
+        XCTAssertEqual(ContactsWords.display("Ama\u{202E}txt.exe"), "Amatxt.exe")
+        XCTAssertEqual(ContactsWords.display("a\u{2066}b\u{2069}c\u{200B}d\u{FEFF}"), "abcd")
+        XCTAssertEqual(ContactsWords.display("Kofi Mensah"), "Kofi Mensah")
+    }
+
+    func testMessagesStayPlainAndOnlySafeLinksTap() {
+        func links(_ text: String) -> [URL] { ContactsWords.linked(text).runs.compactMap(\.link) }
+        XCTAssertEqual(links("see https://example.test/ext").map(\.absoluteString), ["https://example.test/ext"])
+        XCTAssertTrue(links("javascript:alert(1)").isEmpty)
+        XCTAssertTrue(links("http://example.test/plain").isEmpty)
+        let md = ContactsWords.linked("[tap](javascript:alert(1)) **bold**")
+        XCTAssertEqual(String(md.characters), "[tap](javascript:alert(1)) **bold**", "Markdown shows as typed")
+        XCTAssertTrue(md.runs.allSatisfy { $0.link == nil })
+    }
+
+    func testOnlyANetworkFailureShowsTheKeptCopy() {
+        XCTAssertEqual(LoadFailure.of(URLError(.notConnectedToInternet)), .offline)
+        XCTAssertEqual(LoadFailure.of(URLError(.timedOut)), .offline)
+        XCTAssertEqual(LoadFailure.of(URLError(.cancelled)), .cancelled)
+        XCTAssertEqual(LoadFailure.of(CancellationError()), .cancelled)
+        XCTAssertEqual(LoadFailure.of(FloorTestError.message("Not found")), .refused)
+        XCTAssertEqual(LoadFailure.of(FloorTestError.deskGone), .refused)
+        XCTAssertEqual(LoadFailure.of(FloorTestError.termsNeeded), .refused)
+        XCTAssertEqual(LoadFailure.of(FloorTestError.unsupportedResponse), .failed)
+        XCTAssertEqual(LoadFailure.of(URLError(.badServerResponse)), .failed)
+    }
+
     // MARK: The copy on this phone
 
     func testTheCopyIsKeptPerDeskAndReadBack() {
         let cache = DeskCache(root: root)
-        cache.save(["a"], key: "people-everyone", desk: 7, current: { 7 })
-        XCTAssertEqual(cache.load([String].self, key: "people-everyone", desk: 7)?.value, ["a"])
-        XCTAssertNil(cache.load([String].self, key: "people-everyone", desk: nil))
+        cache.save(["a"], key: "people-everyone", ticket: cache.ticket(desk: 7))
+        XCTAssertEqual(cache.load([String].self, key: "people-everyone", ticket: cache.ticket(desk: 7))?.value, ["a"])
+        XCTAssertNil(cache.load([String].self, key: "people-everyone", ticket: cache.ticket(desk: nil)))
     }
 
-    func testALoadThatFinishesAfterASwitchIsNotKept() {
+    func testALoadThatFinishesAfterAWipeIsNotKept() {
         let cache = DeskCache(root: root)
-        cache.save(["old"], key: "people-everyone", desk: 7, current: { nil })
+        let ticket = cache.ticket(desk: nil)
+        cache.wipe() // sign out, sign in or a switch while the load was out
+        cache.save(["old"], key: "people-everyone", ticket: ticket)
         XCTAssertTrue(cache.files().isEmpty)
+    }
+
+    func testAnOldTicketCannotReadANewSignInsCopy() {
+        let cache = DeskCache(root: root)
+        let old = cache.ticket(desk: nil)
+        cache.wipe()
+        cache.save(["b"], key: "people-everyone", ticket: cache.ticket(desk: nil))
+        XCTAssertNil(cache.load([String].self, key: "people-everyone", ticket: old))
+    }
+
+    func testACopyOlderThanAWeekIsDropped() {
+        let cache = DeskCache(root: root)
+        let t = cache.ticket(desk: nil)
+        let then = Date(timeIntervalSince1970: 1_000_000)
+        cache.save(["a"], key: "k", ticket: t, now: then)
+        XCTAssertNotNil(cache.load([String].self, key: "k", ticket: t, now: then.addingTimeInterval(6 * 86_400)))
+        XCTAssertNil(cache.load([String].self, key: "k", ticket: t, now: then.addingTimeInterval(8 * 86_400)))
+        XCTAssertTrue(cache.files().isEmpty)
+    }
+
+    func testARefusedPageIsRemoved() {
+        let cache = DeskCache(root: root)
+        let t = cache.ticket(desk: 7)
+        cache.save(["a"], key: "contact-3", ticket: t)
+        cache.save(["b"], key: "contact-4", ticket: t)
+        cache.remove(key: "contact-3", desk: 7)
+        XCTAssertEqual(cache.files().map(\.lastPathComponent), ["contact-4.json"])
     }
 
     func testAKeyCannotLeaveItsFolder() {
         let cache = DeskCache(root: root)
-        cache.save(1, key: "../../escape", desk: nil, current: { nil })
+        cache.save(1, key: "../../escape", ticket: cache.ticket(desk: nil))
         XCTAssertEqual(cache.files().map(\.lastPathComponent), ["______escape.json"])
         let inside = root.resolvingSymlinksInPath().path
         XCTAssertTrue(cache.files().allSatisfy { $0.resolvingSymlinksInPath().path.hasPrefix(inside) })
@@ -161,9 +230,27 @@ final class ContactsTests: XCTestCase {
 
     func testTheFolderIsKeptOutOfBackups() throws {
         let cache = DeskCache(root: root)
-        cache.save(1, key: "k", desk: 7, current: { 7 })
+        cache.save(1, key: "k", ticket: cache.ticket(desk: 7))
         let values = try root.resourceValues(forKeys: [.isExcludedFromBackupKey])
         XCTAssertEqual(values.isExcludedFromBackup, true)
+    }
+
+    /// Saving and switching desks at the same time never lock each other out (Safety H1).
+    func testSavingWhileSwitchingDesksNeverDeadlocks() {
+        let defaults = UserDefaults(suiteName: "ContactsTests-\(UUID().uuidString)")!
+        let cache = DeskCache(root: root)
+        let choice = DeskChoice(defaults: defaults, cache: cache)
+        let done = expectation(description: "both loops finish")
+        done.expectedFulfillmentCount = 2
+        DispatchQueue.global().async {
+            for i in 0..<400 { choice.set(i % 2 == 0 ? 7 : nil) }
+            done.fulfill()
+        }
+        DispatchQueue.global().async {
+            for _ in 0..<400 { cache.save(["x"], key: "people-everyone", ticket: cache.ticket(desk: choice.current)) }
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 20)
     }
 
     /// The Hub's check (board #560): each way a desk ends here (switch desk, a lost desk, sign out, a sign-in that
@@ -173,22 +260,18 @@ final class ContactsTests: XCTestCase {
         let cache = DeskCache(root: root)
         let choice = DeskChoice(defaults: defaults, cache: cache)
         func fill(_ desk: Int?) {
-            cache.save(["x"], key: "people-everyone", desk: desk, current: { desk })
-            cache.save(["y"], key: "activity-mine", desk: desk, current: { desk })
+            cache.save(["x"], key: "people-everyone", ticket: cache.ticket(desk: desk))
+            cache.save(["y"], key: "activity-mine", ticket: cache.ticket(desk: desk))
             XCTAssertFalse(cache.files().isEmpty)
         }
-        // Switch desk: own desk to a team desk, and back.
         fill(nil); choice.set(7)
         XCTAssertTrue(cache.files().isEmpty, "switch to a team desk")
         fill(7); choice.set(nil)
         XCTAssertTrue(cache.files().isEmpty, "switch back to the own desk")
-        // A lost desk (409 deskGone or gone from the list): home.
         choice.set(7); fill(7); choice.set(nil)
         XCTAssertTrue(cache.files().isEmpty, "lost desk")
-        // Sign out on the own desk, where the desk doesn't change.
         fill(nil); choice.set(nil)
         XCTAssertTrue(cache.files().isEmpty, "sign out")
-        // A sign-in that ended while a team desk was open.
         choice.set(7); fill(7); choice.set(nil)
         XCTAssertTrue(cache.files().isEmpty, "sign-in ended")
     }

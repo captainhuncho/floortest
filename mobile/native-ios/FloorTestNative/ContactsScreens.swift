@@ -18,6 +18,8 @@ struct ContactsView: View {
     @State private var offlineAt: Date?
     @State private var loadingMore = false
     @State private var copied = false
+    /// Bumped by every load: an answer for an older load (another filter, search, view or desk) is dropped.
+    @State private var gen = 0
 
     var body: some View {
         List {
@@ -126,39 +128,53 @@ struct ContactsView: View {
     }
 
     @ViewBuilder private func emailMenu(name: String, email: String) -> some View {
-        if let url = URL(string: "mailto:\(email)") {
+        if let url = ContactsWords.mailto(email) {
             Link(destination: url) { Label(ContactsWords.emailName(name), systemImage: "envelope") }
         }
         Button { Clipboard.copyEmail(email); copied = true } label: { Label(email, systemImage: "doc.on.doc") }
     }
 
     private func load() async {
-        let desk = DeskChoice.shared.current
-        let cacheable = trimmedSearch.isEmpty
+        gen += 1
+        let mine = gen
+        let ticket = DeskCache.shared.ticket()
+        let p = pane, f = filter, mf = messagesFilter, q = trimmedSearch
+        let key = p == .people ? DeskCacheKey.people(f) : DeskCacheKey.messages(mf)
         do {
-            switch pane {
+            switch p {
             case .people:
-                let f = filter, q = trimmedSearch
                 let list = try await session.access { try await APIClient.shared.contacts(filter: f, search: q, offset: 0, token: $0) }
+                guard mine == gen else { return }
                 people = list
-                if cacheable { DeskCache.shared.save(list, key: DeskCacheKey.people(f), desk: desk) }
+                if q.isEmpty { DeskCache.shared.save(list, key: key, ticket: ticket) }
             case .messages:
-                let f = messagesFilter
-                let list = try await session.access { try await APIClient.shared.contactMessages(filter: f, token: $0) }
+                let list = try await session.access { try await APIClient.shared.contactMessages(filter: mf, token: $0) }
+                guard mine == gen else { return }
                 messages = list
-                DeskCache.shared.save(list, key: DeskCacheKey.messages(f), desk: desk)
+                DeskCache.shared.save(list, key: key, ticket: ticket)
             }
             failed = false
             offlineAt = nil
         } catch {
-            if pane == .people, cacheable, let saved = DeskCache.shared.load(ContactsList.self, key: DeskCacheKey.people(filter), desk: desk) {
-                people = saved.value; offlineAt = saved.at
-            } else if pane == .messages, let saved = DeskCache.shared.load(ContactMessages.self, key: DeskCacheKey.messages(messagesFilter), desk: desk) {
-                messages = saved.value; offlineAt = saved.at
-            } else {
-                if pane == .people { people = nil } else { messages = nil }
-                failed = true
+            guard mine == gen else { return }
+            switch LoadFailure.of(error) {
+            case .cancelled:
+                return
+            case .offline:
+                if p == .people, q.isEmpty, let saved = DeskCache.shared.load(ContactsList.self, key: key, ticket: ticket) {
+                    people = saved.value; offlineAt = saved.at; failed = false; return
+                }
+                if p == .messages, let saved = DeskCache.shared.load(ContactMessages.self, key: key, ticket: ticket) {
+                    messages = saved.value; offlineAt = saved.at; failed = false; return
+                }
+            case .refused:
+                DeskCache.shared.remove(key: key, desk: ticket.desk)
+            case .failed:
+                break
             }
+            if p == .people { people = nil } else { messages = nil }
+            offlineAt = nil
+            failed = true
         }
     }
 
@@ -166,8 +182,9 @@ struct ContactsView: View {
         guard let current = people, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
-        let f = filter, q = trimmedSearch, offset = current.people.count
+        let mine = gen, f = filter, q = trimmedSearch, offset = current.people.count, desk = DeskChoice.shared.current
         guard let next = try? await session.access({ try await APIClient.shared.contacts(filter: f, search: q, offset: offset, token: $0) }) else { return }
+        guard mine == gen, pane == .people, f == filter, q == trimmedSearch, desk == DeskChoice.shared.current else { return }
         people = ContactsList(readout: next.readout, people: current.people + next.people, more: next.more)
     }
 }
@@ -179,7 +196,7 @@ private struct PersonRow: View {
             Initials(name: person.name)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(verbatim: person.name).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
+                    Text(verbatim: ContactsWords.display(person.name)).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(2)
                     if person.verified { Text(ContactsWords.verified).font(.footnote).foregroundStyle(Color.faint) }
                     if person.blocked { Text(ContactsWords.blocked).font(.footnote).foregroundStyle(Color.danger) }
                 }
@@ -197,13 +214,13 @@ private struct MessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(verbatim: message.name).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
+                Text(verbatim: ContactsWords.display(message.name)).font(.body.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(2)
                 Spacer(minLength: 8)
                 Text(ContactDates.ago(message.at)).font(.footnote).foregroundStyle(Color.faint)
             }
             if message.mine { Text(ContactsWords.byEmail).font(.footnote).foregroundStyle(Color.faint) }
-            Text(verbatim: message.text).font(.subheadline).foregroundStyle(Color.mute).lineLimit(2)
-            if let t = message.track { Text(verbatim: t.title).font(.footnote).foregroundStyle(Color.faint).lineLimit(1) }
+            Text(verbatim: ContactsWords.display(message.text)).font(.subheadline).foregroundStyle(Color.mute).lineLimit(2)
+            if let t = message.track { Text(verbatim: ContactsWords.display(t.title)).font(.footnote).foregroundStyle(Color.faint).lineLimit(1) }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -236,6 +253,7 @@ struct ContactDetailView: View {
     @State private var asking: Bool?
     @State private var working = false
     @State private var notice: String?
+    @State private var gen = 0
 
     var body: some View {
         List {
@@ -247,7 +265,7 @@ struct ContactDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.boothBlack)
-        .navigationTitle(Text(verbatim: page?.contact.name ?? name))
+        .navigationTitle(Text(verbatim: ContactsWords.display(page?.contact.name ?? name)))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: session.deskEpoch) { await load() }
@@ -275,7 +293,7 @@ struct ContactDetailView: View {
                 Text(verbatim: c.email).font(.body).foregroundStyle(Color.bone)
             }
             .accessibilityHint("Copies the email")
-            if let url = URL(string: "mailto:\(c.email)") {
+            if let url = ContactsWords.mailto(c.email) {
                 Link(ContactsWords.emailName(c.name), destination: url)
             }
             HStack(spacing: 8) {
@@ -343,29 +361,45 @@ struct ContactDetailView: View {
     }
 
     private func load() async {
-        let desk = DeskChoice.shared.current
-        let id = id
+        gen += 1
+        let mine = gen
+        let ticket = DeskCache.shared.ticket()
+        let id = id, key = DeskCacheKey.contact(id)
         do {
             let fresh = try await session.access { try await APIClient.shared.contact(id, token: $0) }
+            guard mine == gen else { return }
             page = fresh
             failed = false
             offlineAt = nil
-            DeskCache.shared.save(fresh, key: DeskCacheKey.contact(id), desk: desk)
+            DeskCache.shared.save(fresh, key: key, ticket: ticket)
         } catch {
-            if let saved = DeskCache.shared.load(ContactPage.self, key: DeskCacheKey.contact(id), desk: desk) {
-                page = saved.value; offlineAt = saved.at
-            } else if page == nil {
-                failed = true
+            guard mine == gen else { return }
+            switch LoadFailure.of(error) {
+            case .cancelled:
+                return
+            case .offline:
+                if let saved = DeskCache.shared.load(ContactPage.self, key: key, ticket: ticket) {
+                    page = saved.value; offlineAt = saved.at; return
+                }
+                if page != nil { return }
+            case .refused:
+                // Gone, or no longer this person's to see: nothing of it stays on screen or on the phone.
+                DeskCache.shared.remove(key: key, desk: ticket.desk)
+                page = nil
+            case .failed:
+                if page != nil { return }
             }
+            failed = true
         }
     }
 
     private func loadMoreTracks() async {
         guard let current = page else { return }
-        let id = id, offset = current.tracks.count
+        let id = id, offset = current.tracks.count, mine = gen, desk = DeskChoice.shared.current
         working = true
         defer { working = false }
         guard let next = try? await session.access({ try await APIClient.shared.contact(id, tracksOffset: offset, token: $0) }) else { return }
+        guard mine == gen, desk == DeskChoice.shared.current else { return }
         page = ContactPage(contact: next.contact, readout: next.readout, conversation: next.conversation,
                            tracks: current.tracks + next.tracks, moreTracks: next.moreTracks, canBlock: next.canBlock)
     }
@@ -375,12 +409,25 @@ struct ContactDetailView: View {
         working = true
         defer { working = false }
         do {
-            _ = try await session.access { try await APIClient.shared.setBlocked(id, blocked, token: $0) }
+            let isBlocked = try await session.access { try await APIClient.shared.setBlocked(id, blocked, token: $0) }
+            // Shown at once and kept, so a reload that fails offline can't bring back the old state.
+            if let p = page {
+                let c = p.contact
+                let updated = ContactPage(
+                    contact: .init(id: c.id, name: c.name, email: c.email, verified: c.verified, blocked: isBlocked,
+                                   blockedAt: isBlocked ? Date().timeIntervalSince1970 * 1000 : nil, since: c.since,
+                                   firstSent: c.firstSent, lastSent: c.lastSent),
+                    readout: p.readout, conversation: p.conversation, tracks: p.tracks, moreTracks: p.moreTracks, canBlock: p.canBlock)
+                page = updated
+                offlineAt = nil
+                DeskCache.shared.save(updated, key: DeskCacheKey.contact(id), ticket: DeskCache.shared.ticket())
+            }
+            notice = nil
             await load()
         } catch FloorTestError.message(let m) {
             notice = m
         } catch {
-            notice = ContactsWords.loadFailed
+            notice = TrackMenu.failed
         }
     }
 
@@ -426,7 +473,7 @@ private struct ConversationLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(verbatim: author).font(.footnote.weight(.semibold)).foregroundStyle(line.kind == "them" ? Color.bone : Color.faint)
+                Text(verbatim: ContactsWords.display(author)).font(.footnote.weight(.semibold)).foregroundStyle(line.kind == "them" ? Color.bone : Color.faint)
                 Spacer()
                 Text(ContactDates.ago(line.at)).font(.footnote).foregroundStyle(Color.faint)
             }
@@ -452,18 +499,10 @@ struct PlainMessage: View {
         Text(Self.attributed(text)).font(.subheadline).foregroundStyle(Color.bone).tint(Color.bone)
     }
 
+    /// Links are underlined so they read as links in the bone tint.
     static func attributed(_ text: String) -> AttributedString {
-        var out = AttributedString(text)
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return out }
-        let ns = text as NSString
-        for match in detector.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            guard let url = match.url, ContactsWords.tappable(url),
-                  let range = Range(match.range, in: text),
-                  let lower = AttributedString.Index(range.lowerBound, within: out),
-                  let upper = AttributedString.Index(range.upperBound, within: out) else { continue }
-            out[lower..<upper].link = url
-            out[lower..<upper].underlineStyle = .single
-        }
+        var out = ContactsWords.linked(text)
+        for run in out.runs where run.link != nil { out[run.range].underlineStyle = .single }
         return out
     }
 }
@@ -473,7 +512,7 @@ private struct TrackRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(verbatim: track.title).font(.body).foregroundStyle(track.deleted ? Color.faint : Color.bone).lineLimit(1)
+                Text(verbatim: ContactsWords.display(track.title)).font(.body).foregroundStyle(track.deleted ? Color.faint : Color.bone).lineLimit(2)
                 Spacer(minLength: 8)
                 Text(track.deleted ? ContactsWords.deleted : ContactsWords.decision(track.decision))
                     .font(.footnote).foregroundStyle(Color.mute)
@@ -552,6 +591,7 @@ struct ActivityView: View {
     @State private var failed = false
     @State private var offlineAt: Date?
     @State private var loadingMore = false
+    @State private var gen = 0
 
     var body: some View {
         List {
@@ -613,13 +653,13 @@ struct ActivityView: View {
 
     @ViewBuilder private func entryRow(_ e: ActivityLog.Entry) -> some View {
         let label = VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: ActivityWords.firstLine(e)).font(.body).foregroundStyle(e.deleted ? Color.faint : Color.bone).lineLimit(2)
-            Text(verbatim: ActivityWords.secondLine(e)).font(.footnote).foregroundStyle(Color.faint)
+            Text(verbatim: ContactsWords.display(ActivityWords.firstLine(e))).font(.body).foregroundStyle(e.deleted ? Color.faint : Color.bone).lineLimit(2)
+            Text(verbatim: ContactsWords.display(ActivityWords.secondLine(e))).font(.footnote).foregroundStyle(Color.faint)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         if let contact = e.contactId, offlineAt == nil {
-            NavigationLink { ContactDetailView(id: contact, name: e.title ?? "") } label: { label }
+            NavigationLink { ContactDetailView(id: contact, name: "") } label: { label }
         } else {
             label
         }
@@ -634,21 +674,34 @@ struct ActivityView: View {
     }
 
     private func load() async {
-        let desk = DeskChoice.shared.current
-        let c = choice
+        gen += 1
+        let mine = gen
+        let ticket = DeskCache.shared.ticket()
+        let c = choice, key = DeskCacheKey.activity(c)
         do {
             let fresh = try await session.access { try await APIClient.shared.activity(c, offset: 0, token: $0) }
+            guard mine == gen else { return }
             log = fresh
             failed = false
             offlineAt = nil
-            DeskCache.shared.save(fresh, key: DeskCacheKey.activity(c), desk: desk)
+            DeskCache.shared.save(fresh, key: key, ticket: ticket)
         } catch {
-            if let saved = DeskCache.shared.load(ActivityLog.self, key: DeskCacheKey.activity(c), desk: desk) {
-                log = saved.value; offlineAt = saved.at
-            } else {
-                log = nil
-                failed = true
+            guard mine == gen else { return }
+            switch LoadFailure.of(error) {
+            case .cancelled:
+                return
+            case .offline:
+                if let saved = DeskCache.shared.load(ActivityLog.self, key: key, ticket: ticket) {
+                    log = saved.value; offlineAt = saved.at; failed = false; return
+                }
+            case .refused:
+                DeskCache.shared.remove(key: key, desk: ticket.desk)
+            case .failed:
+                break
             }
+            log = nil
+            offlineAt = nil
+            failed = true
         }
     }
 
@@ -656,8 +709,9 @@ struct ActivityView: View {
         guard let current = log, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
-        let c = choice, offset = current.entries.count
+        let mine = gen, c = choice, offset = current.entries.count, desk = DeskChoice.shared.current
         guard let next = try? await session.access({ try await APIClient.shared.activity(c, offset: offset, token: $0) }) else { return }
+        guard mine == gen, c == choice, desk == DeskChoice.shared.current else { return }
         log = ActivityLog(entries: current.entries + next.entries, more: next.more, teammate: next.teammate)
     }
 }

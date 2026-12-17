@@ -2690,10 +2690,12 @@ final class DeskChoice: @unchecked Sendable {
     var current: Int? { lock.lock(); defer { lock.unlock() }; return id }
 
     func set(_ desk: Int?) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         id = desk
         if let desk { defaults.set(desk, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
-        // Every desk change and every sign-out comes through here: the copies kept on this phone go (Safety, board #560).
+        lock.unlock()
+        // Every desk change and every sign-out comes through here: the copies kept on this phone go (Safety, board
+        // #560). Outside this lock: the cache never takes it while holding its own, and neither does this.
         cache.wipe()
     }
 

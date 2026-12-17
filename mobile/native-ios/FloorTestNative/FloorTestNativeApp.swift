@@ -150,6 +150,8 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.signIn(email: email, password: password, code: code, humanToken: humanToken, deviceId: InstallID.current())
+            // A new sign-in starts with nothing kept from any earlier one (Safety, board #560).
+            DeskCache.shared.wipe()
             needsCode = false
             await greet()
         } catch FloorTestError.needsCode(let message) {
@@ -174,6 +176,7 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.adopt(tokens)
+            DeskCache.shared.wipe()
             needsCode = false
             confirmSent = nil
             await greet()
