@@ -53,40 +53,74 @@ extension PendingSend {
     }
 }
 
-/// How long ago something started, without trusting the phone's clock alone (Safety, 17 Dec): on the same boot the time
-/// since start comes from the uptime, which can't be moved; after a restart from the wall clock, and a clock moved
-/// back counts as too old.
+/// How long ago something started, without trusting the phone's clock alone (Safety, 17 Dec). On the same boot the time
+/// comes from the monotonic clock, which counts sleep and can't be moved; the boot is told apart by its own id, which
+/// changes at every restart. After a restart it comes from the wall clock, and a clock moved back counts as too old.
 enum SendClock {
     struct Stamp: Codable, Equatable, Sendable {
         let wall: Date
-        let uptime: TimeInterval
-        let boot: TimeInterval
+        /// Seconds on the monotonic clock (counts sleep, starts again at every restart).
+        let monotonic: TimeInterval
+        /// This boot's id; empty when it couldn't be read.
+        let boot: String
     }
 
     struct Now: Sendable {
         let wall: Date
-        let uptime: TimeInterval
-        let boot: TimeInterval
+        let monotonic: TimeInterval
+        let boot: String
     }
 
-    static func now() -> Now { Now(wall: Date(), uptime: ProcessInfo.processInfo.systemUptime, boot: bootTime()) }
+    static func now() -> Now { Now(wall: Date(), monotonic: monotonicNow(), boot: bootID()) }
 
-    static func stamp(_ n: Now = now()) -> Stamp { Stamp(wall: n.wall, uptime: n.uptime, boot: n.boot) }
+    static func stamp(_ n: Now = now()) -> Stamp { Stamp(wall: n.wall, monotonic: n.monotonic, boot: n.boot) }
 
     /// Seconds since `stamp`, or nil when it can't be trusted (a clock moved back after a restart).
     static func elapsed(since stamp: Stamp, now n: Now = now()) -> TimeInterval? {
-        if abs(n.boot - stamp.boot) < 2, n.uptime >= stamp.uptime { return n.uptime - stamp.uptime }
+        if !stamp.boot.isEmpty, n.boot == stamp.boot {
+            return n.monotonic >= stamp.monotonic ? n.monotonic - stamp.monotonic : nil
+        }
         let wall = n.wall.timeIntervalSince(stamp.wall)
         return wall >= 0 ? wall : nil
     }
 
-    /// When this iPhone last started, in seconds since 1970 (kern.boottime).
-    static func bootTime() -> TimeInterval {
-        var boot = timeval()
-        var size = MemoryLayout<timeval>.stride
-        var name: [Int32] = [CTL_KERN, KERN_BOOTTIME]
-        guard sysctl(&name, 2, &boot, &size, nil, 0) == 0 else { return 0 }
-        return TimeInterval(boot.tv_sec) + TimeInterval(boot.tv_usec) / 1_000_000
+    static func monotonicNow() -> TimeInterval { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000 }
+
+    /// The id of this boot (kern.bootsessionuuid), new at every restart; empty if it can't be read.
+    static func bootID() -> String {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 0 else { return "" }
+        var bytes = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return "" }
+        return String(decoding: bytes.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+}
+
+/// The decisions the background upload makes, kept apart from URLSession so they can be tested (Safety, 17 Dec).
+enum SendUploadRules {
+    /// How long after the background session reconnects before a missing upload counts as ended: iOS replays the
+    /// uploads that finished while the app was closed only after the session is made again.
+    static let replayWait: TimeInterval = 5
+
+    /// Cancel an upload task unless it belongs to the send in progress (checked when the task list arrives, so a
+    /// new send started meanwhile is never cancelled by an older cancel).
+    static func cancels(task: String?, live: String?) -> Bool { live == nil || task != live }
+
+    /// A record still "uploading" with no upload task for it ended without the last step (the app was swiped away),
+    /// but only once iOS has had the chance to replay finished uploads.
+    static func isOrphan(phase: PendingSend.Phase, running: Bool, replayed: Bool) -> Bool {
+        phase == .uploading && !running && replayed
+    }
+
+    /// Whether iOS has replayed: its "all events delivered" call came, or the session has been up long enough.
+    static func replayed(eventsDelivered: Bool, sessionAge: TimeInterval) -> Bool {
+        eventsDelivered || sessionAge >= replayWait
+    }
+
+    /// A record left "uploaded" with no ask running (the ask got no time, or the app ended mid-ask) is "not
+    /// confirmed", so the Send screen asks again instead of waiting forever.
+    static func settled(_ phase: PendingSend.Phase, asking: Bool) -> PendingSend.Phase {
+        phase == .uploaded && !asking ? .open : phase
     }
 }
 

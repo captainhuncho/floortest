@@ -359,7 +359,7 @@ struct SendView: View {
         case .uploading, .uploaded:
             return
         case .sent:
-            finish(.sent(receipt: ""))
+            finish(.sent(receipt: nil))
         case .held:
             finish(.held(SendEntry.heldFallback))
         case .refused:

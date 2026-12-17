@@ -312,3 +312,41 @@ final class SessionCoreTests: XCTestCase {
         return data
     }
 }
+
+/// A Keychain stand-in that fails to read, and counts clears.
+final class FailingTokenStore: TokenStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private let failure: Error
+    private var clears = 0
+    init(_ failure: Error) { self.failure = failure }
+    func save(_ tokens: AppTokens) throws {}
+    func load() throws -> AppTokens? { throw failure }
+    func clear() { lock.withLock { clears += 1 } }
+    var cleared: Int { lock.withLock { clears } }
+}
+
+/// Safety (17 Dec): a background wake before the first unlock must never sign the person out.
+final class LoadSavedTests: XCTestCase {
+    func testALockedKeychainKeepsTheSignIn() async {
+        let store = FailingTokenStore(TokenStoreUnavailable(status: -25308))
+        let core = SessionCore(api: .shared, store: store)
+        let found = await core.loadSaved()
+        XCTAssertFalse(found)
+        XCTAssertEqual(store.cleared, 0)
+    }
+
+    func testABrokenSignInIsClearedAtLaunch() async {
+        let store = FailingTokenStore(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "bad")))
+        let core = SessionCore(api: .shared, store: store)
+        _ = await core.loadSaved()
+        XCTAssertEqual(store.cleared, 1)
+    }
+
+    func testAWakeNeverClearsEvenABrokenSignIn() async {
+        let store = FailingTokenStore(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "bad")))
+        let core = SessionCore(api: .shared, store: store)
+        let found = await core.loadSaved(clearBroken: false)
+        XCTAssertFalse(found)
+        XCTAssertEqual(store.cleared, 0)
+    }
+}

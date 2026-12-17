@@ -878,6 +878,12 @@ protocol TokenStore: Sendable {
     func clear()
 }
 
+/// The saved sign-in couldn't be read just now (the Keychain is locked before the first unlock): it isn't broken, so
+/// it's kept.
+struct TokenStoreUnavailable: Error, Equatable {
+    let status: Int32
+}
+
 /// The phone's sign-in. Only one refresh is ever in flight: the server treats a refresh token sent twice as stolen
 /// and ends the whole sign-in, so callers that hit a 401 together all wait on the same refresh.
 actor SessionCore {
@@ -907,11 +913,20 @@ actor SessionCore {
 
     /// The launch's first step, from the Keychain only (no network), so the app knows straight away whether to open
     /// the Floor or the start screen. True when a saved sign-in was picked up.
+    /// A saved sign-in that can't be read right now is kept; one that's broken is cleared, unless `clearBroken` is
+    /// false (a background wake never clears it).
     @discardableResult
-    func loadSaved() -> Bool {
+    func loadSaved(clearBroken: Bool = true) -> Bool {
         guard tokens == nil else { return true }
         let saved: AppTokens?
-        do { saved = try store.load() } catch { store.clear(); return false }
+        do {
+            saved = try store.load()
+        } catch is TokenStoreUnavailable {
+            return false
+        } catch {
+            if clearBroken { store.clear() }
+            return false
+        }
         guard let saved else { return false }
         tokens = saved
         return true
@@ -1877,7 +1892,8 @@ struct WordlessAnswer: LocalizedError, Equatable, Sendable {
 }
 
 enum SendOutcome: Equatable, Sendable {
-    case sent(receipt: String)
+    /// The receipt's token; nil when the answer came on a background wake, which keeps no receipt on the phone.
+    case sent(receipt: String?)
     case held(String)
 }
 

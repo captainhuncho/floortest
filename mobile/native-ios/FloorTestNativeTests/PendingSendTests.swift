@@ -21,10 +21,10 @@ final class PendingSendStoreTests: XCTestCase {
     }
 
     private func now(_ stamp: SendClock.Stamp, plus seconds: TimeInterval) -> SendClock.Now {
-        SendClock.Now(wall: stamp.wall.addingTimeInterval(seconds), uptime: stamp.uptime + seconds, boot: stamp.boot)
+        SendClock.Now(wall: stamp.wall.addingTimeInterval(seconds), monotonic: stamp.monotonic + seconds, boot: stamp.boot)
     }
 
-    private let stamp = SendClock.Stamp(wall: Date(timeIntervalSince1970: 1_000_000), uptime: 5_000, boot: 900_000)
+    private let stamp = SendClock.Stamp(wall: Date(timeIntervalSince1970: 1_000_000), monotonic: 5_000, boot: "boot-a")
 
     private func begin(mark: String = "m1", desk: Int? = nil) throws -> PendingSend {
         try store.begin(copying: source, handle: "dj", uploadId: "u-1", signInMark: mark, desk: desk, started: stamp)
@@ -112,8 +112,8 @@ final class PendingSendStoreTests: XCTestCase {
 
     func testAClockMovedBackDoesntKeepItLonger() throws {
         _ = try begin()
-        // Same boot: three hours of uptime passed even though the wall clock was set back a day.
-        let moved = SendClock.Now(wall: stamp.wall.addingTimeInterval(-86_400), uptime: stamp.uptime + 3 * 3_600, boot: stamp.boot)
+        // Same boot: three hours passed on the monotonic clock even though the wall clock was set back a day.
+        let moved = SendClock.Now(wall: stamp.wall.addingTimeInterval(-86_400), monotonic: stamp.monotonic + 3 * 3_600, boot: stamp.boot)
         XCTAssertNil(store.sweep(mark: "m1", desk: nil, now: moved))
     }
 
@@ -140,34 +140,83 @@ final class PendingSendStoreTests: XCTestCase {
 }
 
 final class SendClockTests: XCTestCase {
-    private let stamp = SendClock.Stamp(wall: Date(timeIntervalSince1970: 1_000_000), uptime: 5_000, boot: 900_000)
+    private let stamp = SendClock.Stamp(wall: Date(timeIntervalSince1970: 1_000_000), monotonic: 5_000, boot: "boot-a")
 
-    func testSameBootUsesTheUptime() {
-        let n = SendClock.Now(wall: stamp.wall.addingTimeInterval(-500), uptime: stamp.uptime + 120, boot: stamp.boot)
+    func testSameBootUsesTheMonotonicClock() {
+        let n = SendClock.Now(wall: stamp.wall.addingTimeInterval(-500), monotonic: stamp.monotonic + 120, boot: "boot-a")
         XCTAssertEqual(SendClock.elapsed(since: stamp, now: n), 120)
     }
 
     func testAfterARestartUsesTheWallClock() {
-        let n = SendClock.Now(wall: stamp.wall.addingTimeInterval(600), uptime: 30, boot: stamp.boot + 10_000)
+        // The new boot's monotonic clock may already be past the old value: the boot id still tells them apart.
+        let n = SendClock.Now(wall: stamp.wall.addingTimeInterval(600), monotonic: stamp.monotonic + 10, boot: "boot-b")
         XCTAssertEqual(SendClock.elapsed(since: stamp, now: n), 600)
     }
 
     func testAfterARestartAClockMovedBackIsNotTrusted() {
-        let n = SendClock.Now(wall: stamp.wall.addingTimeInterval(-60), uptime: 30, boot: stamp.boot + 10_000)
+        let n = SendClock.Now(wall: stamp.wall.addingTimeInterval(-60), monotonic: 30, boot: "boot-b")
         XCTAssertNil(SendClock.elapsed(since: stamp, now: n))
     }
 
-    func testTheRealClockReadsABootTime() {
-        XCTAssertGreaterThan(SendClock.bootTime(), 0)
+    func testAnUnreadBootIdFallsBackToTheWallClock() {
+        let unread = SendClock.Stamp(wall: stamp.wall, monotonic: 5_000, boot: "")
+        let n = SendClock.Now(wall: stamp.wall.addingTimeInterval(90), monotonic: 1, boot: "")
+        XCTAssertEqual(SendClock.elapsed(since: unread, now: n), 90)
+    }
+
+    func testTheRealClockReadsABootId() {
+        XCTAssertFalse(SendClock.bootID().isEmpty)
+        XCTAssertEqual(SendClock.bootID(), SendClock.bootID())
         XCTAssertEqual(SendClock.elapsed(since: SendClock.stamp()) ?? -1, 0, accuracy: 1)
     }
 
     func testCheckAgainUsesTheSameClock() {
         let record = PendingSend(handle: "dj", uploadId: "u", signInMark: "m", desk: nil, fileName: "f", started: stamp, phase: .open)
-        let soon = SendClock.Now(wall: stamp.wall, uptime: stamp.uptime + 99 * 60, boot: stamp.boot)
-        let late = SendClock.Now(wall: stamp.wall, uptime: stamp.uptime + 100 * 60, boot: stamp.boot)
+        let soon = SendClock.Now(wall: stamp.wall, monotonic: stamp.monotonic + 99 * 60, boot: stamp.boot)
+        let late = SendClock.Now(wall: stamp.wall, monotonic: stamp.monotonic + 100 * 60, boot: stamp.boot)
         XCTAssertTrue(record.canCheckAgain(now: soon))
         XCTAssertFalse(record.canCheckAgain(now: late))
+    }
+}
+
+/// Safety's must-fixes (17 Dec): the cancel race, the cold-launch orphan, and a send left at "uploaded".
+final class SendUploadRulesTests: XCTestCase {
+    func testCancelKeepsTheSendInProgress() {
+        // A cancel asked before a new send started is decided when the task list arrives: the new task is kept.
+        XCTAssertFalse(SendUploadRules.cancels(task: "new.wav", live: "new.wav"))
+        XCTAssertTrue(SendUploadRules.cancels(task: "old.wav", live: "new.wav"))
+        XCTAssertTrue(SendUploadRules.cancels(task: nil, live: "new.wav"))
+    }
+
+    func testWithNoSendInProgressEveryTaskIsCancelled() {
+        XCTAssertTrue(SendUploadRules.cancels(task: "any.wav", live: nil))
+        XCTAssertTrue(SendUploadRules.cancels(task: nil, live: nil))
+    }
+
+    func testAColdLaunchWaitsForTheReplayBeforeCallingItOrphaned() {
+        // Just reconnected, nothing replayed yet: an empty task list proves nothing.
+        let early = SendUploadRules.replayed(eventsDelivered: false, sessionAge: 1)
+        XCTAssertFalse(early)
+        XCTAssertFalse(SendUploadRules.isOrphan(phase: .uploading, running: false, replayed: early))
+        // Once iOS said it delivered everything, or the wait passed, a missing upload ended.
+        XCTAssertTrue(SendUploadRules.replayed(eventsDelivered: true, sessionAge: 0))
+        XCTAssertTrue(SendUploadRules.replayed(eventsDelivered: false, sessionAge: SendUploadRules.replayWait))
+        XCTAssertTrue(SendUploadRules.isOrphan(phase: .uploading, running: false, replayed: true))
+    }
+
+    func testARunningUploadOrALaterPhaseIsNeverOrphaned() {
+        XCTAssertFalse(SendUploadRules.isOrphan(phase: .uploading, running: true, replayed: true))
+        for phase: PendingSend.Phase in [.uploaded, .open, .sent, .held, .refused] {
+            XCTAssertFalse(SendUploadRules.isOrphan(phase: phase, running: false, replayed: true), "\(phase)")
+        }
+    }
+
+    func testUploadedWithNoAskRunningBecomesNotConfirmed() {
+        XCTAssertEqual(SendUploadRules.settled(.uploaded, asking: false), .open)
+        XCTAssertEqual(SendUploadRules.settled(.uploaded, asking: true), .uploaded)
+        for phase: PendingSend.Phase in [.uploading, .open, .sent, .held, .refused] {
+            XCTAssertEqual(SendUploadRules.settled(phase, asking: false), phase)
+        }
     }
 }
 

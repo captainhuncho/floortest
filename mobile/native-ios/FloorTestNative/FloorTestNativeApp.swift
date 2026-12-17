@@ -106,7 +106,9 @@ final class SessionStore: ObservableObject {
         SendUploads.shared.ask = { [weak self] handle, uploadId in
             guard let self else { throw FloorTestError.signedOut }
             if !self.isSignedIn {
-                await self.core.loadSaved()
+                // Read only: a wake never clears the saved sign-in or the open desk. Unread, the send stays
+                // "not confirmed" for the Send screen.
+                guard await self.core.loadSaved(clearBroken: false) else { throw FloorTestError.signedOut }
                 await self.sync()
             }
             return try await self.access {
