@@ -1884,6 +1884,56 @@ enum SendEntry {
     static let beingSavedDeadline: TimeInterval = 60
     static let heldFallback = "Your track is in. It's being checked and arrives within about 20 minutes."
 
+    // The file reached storage but the last step wasn't confirmed (board #581). The words are a proposal waiting on the
+    // owner: they live here only, so his answer changes one place.
+    /// Shown while the app asks again.
+    static let notConfirmedChecking = "Your track is uploaded. We couldn't confirm it arrived yet, so we're checking again."
+    /// Shown once the automatic asks are done, next to Check again.
+    static let notConfirmedIdle = "Your track is uploaded. We couldn't confirm it arrived yet. Check again in a moment."
+    static let checkAgain = "Check again"
+    /// Seconds before each automatic ask again. Asking again is safe: the server answers a repeat of the same upload with
+    /// the same track and receipt, and sends no second email.
+    static let confirmWaits: [UInt64] = [5, 15, 30]
+
+    /// A cancel: the screen went, the time ran out, or the sign-in or desk changed.
+    static func isCancel(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
+    /// After the file reached storage, whether a failed last step leaves the track's fate open (it may be on the desk
+    /// already): no answer, an answer we can't read, a server error with no words, or another completion still saving.
+    /// The server's own words (expired, file missing, refused) are a real answer: nothing was sent.
+    static func leavesItOpen(_ error: Error) -> Bool {
+        switch error {
+        case let e as URLError: return e.code != .cancelled
+        case FloorTestError.unsupportedResponse: return true
+        case FloorTestError.message(let words): return words == FloorTestError.noWords || words == beingSaved
+        default: return false
+        }
+    }
+
+    /// Asks the last step again after each wait, while the answer stays open. Answers the outcome; throws a real answer
+    /// at once, a cancel at once, or the last open error once the waits are used up.
+    @MainActor
+    static func confirm(waits: [UInt64] = confirmWaits,
+                        keepGoing: () -> Bool,
+                        sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) },
+                        ask: () async throws -> SendOutcome) async throws -> SendOutcome {
+        var last: Error = FloorTestError.message(FloorTestError.noWords)
+        for wait in waits {
+            try await sleep(wait * 1_000_000_000)
+            try Task.checkCancellation()
+            guard keepGoing() else { throw CancellationError() }
+            do {
+                return try await ask()
+            } catch {
+                guard !isCancel(error), leavesItOpen(error) else { throw error }
+                last = error
+            }
+        }
+        throw last
+    }
+
     static let mix: [(value: String, label: String)] = [("raw", "Work in progress"), ("mixed", "Mixed"), ("mastered", "Mastered")]
     static let release: [(value: String, label: String)] = [("unsigned", "Unreleased"), ("signed", "Signed"), ("released", "Released")]
     static let ai: [(value: String, label: String)] = [("none", "None"), ("partial", "Partly"), ("full", "Fully AI")]
