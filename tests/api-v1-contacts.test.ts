@@ -203,8 +203,16 @@ test("input is read strictly: unknown filters and bad pages are 400, a long sear
   assert.equal((await routes.search(token, { q: "' OR 1=1 --" })).status, 200);
   assert.equal((await (await routes.search(token, { q: "' OR 1=1 --" })).json()).people.length, 0, "nothing extra");
   assert.equal((await routes.search(token, { show: "all" })).status, 400, "the app's names only, in a search too");
-  assert.equal((await routes.search(token, { offset: "999999" })).status, 400);
-  for (const bad of [{ q: ["a"] }, { q: { a: 1 } }, { show: 1, q: true }, { offset: [0] }]) assert.equal((await routes.search(token, bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await routes.search(token, { offset: 999999 })).status, 400);
+  for (const bad of [{ q: ["a"] }, { q: { a: 1 } }, { q: 1 }, { show: 1 }, { q: true }, { offset: [0] }, { offset: "5" }, [], "body", null]) {
+    assert.equal((await routes.search(token, bad)).status, 400, JSON.stringify(bad));
+  }
+  const raw = (text: string, auth = token) =>
+    run(async () => (await import("../src/app/api/v1/contacts/route")).POST(new Request("http://localhost/api/v1/contacts", { method: "POST", headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" }, body: text })));
+  assert.equal((await raw("{not json")).status, 400, "bad JSON is not the everyone list");
+  assert.equal((await raw(JSON.stringify({ q: "x".repeat(40 * 1024) }))).status, 400, "over the body limit");
+  assert.equal((await raw("")).status, 200, "an empty body is the whole list");
+  assert.equal((await raw("{not json", "not-a-token")).status, 401, "signed out with a bad body: 401, not 400");
   assert.equal((await routes.messages(token, "?from=everyone")).status, 400);
   assert.equal((await routes.activity(token, "?view=you")).status, 400);
   assert.equal((await routes.activity(token, "?offset=5000")).status, 400);
@@ -441,7 +449,7 @@ test("a desk header naming a desk the person isn't on gets 409 or 400, never the
   const stranger = await account();
   await contact(stranger, "Own Desk Sender");
   const token = await signedIn(stranger);
-  for (const call of [() => routes.list(token, "", team), () => routes.messages(token, "", team), () => routes.activity(token, "", team)]) {
+  for (const call of [() => routes.list(token, "", team), () => routes.search(token, { q: "Own" }, team), () => routes.messages(token, "", team), () => routes.activity(token, "", team)]) {
     const r = await call();
     assert.equal(r.status, 409);
     assert.ok(!(await r.text()).includes("Own Desk Sender"));

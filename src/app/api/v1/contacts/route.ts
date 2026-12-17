@@ -1,6 +1,6 @@
 import { appDesk, rateKey } from "@/lib/app-desk";
 import { allow } from "@/lib/ratelimit";
-import { body, fail, json, unauthorized } from "@/lib/api-v1";
+import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { FIELDS, ms, only, PEOPLE_MAX_OFFSET, PEOPLE_PAGE, pickKey, pickOffset, pickSearch, READS_PER_MINUTE, SHOW_KEYS } from "@/lib/app-contacts";
 import { contactRows } from "@/lib/contacts-list";
 
@@ -14,23 +14,29 @@ export const runtime = "nodejs";
  */
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
-  return list(req, sp.has("q") ? "Search with POST." : { show: sp.get("show"), q: null, offset: sp.get("offset") });
+  return list(req, async () => (sp.has("q") ? "Search with POST." : { show: sp.get("show"), q: null, offset: sp.get("offset") }));
 }
 
 export async function POST(req: Request) {
-  const b = await body(req);
-  const text = (v: unknown) => (v === undefined || v === null ? null : typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined);
-  const show = text(b.show), q = text(b.q), offset = text(b.offset);
-  return list(req, show === undefined || q === undefined || offset === undefined ? "Check the search." : { show, q, offset });
+  return list(req, async () => {
+    const b = await readJsonObject(req, V1_MAX_BODY);
+    if (b === null || b === "too big") return BAD_SEARCH;
+    const str = (v: unknown) => (v === undefined || v === null ? null : typeof v === "string" ? v : undefined);
+    const show = str(b.show), q = str(b.q);
+    const offset = b.offset === undefined || b.offset === null ? null : typeof b.offset === "number" ? String(b.offset) : undefined;
+    return show === undefined || q === undefined || offset === undefined ? BAD_SEARCH : { show, q, offset };
+  });
 }
 
+const BAD_SEARCH = "Check the search.";
 type Input = { show: string | null; q: string | null; offset: string | null };
 
-/** Signed-in first, so a signed-out caller gets the same 401 as every v1 route; then a bad input (a message) is a 400. */
-async function list(req: Request, input: Input | string) {
+/** Signed in first (the same 401 as every v1 route, and nothing read before it); then the input, where a message is a 400. */
+async function list(req: Request, read: () => Promise<Input | string>) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
+  const input = await read();
   if (typeof input === "string") return fail(input, 400);
   const { show: rawShow, q: rawQ, offset: rawOffset } = input;
   if (!(await allow("app_contacts_read", rateKey(u), READS_PER_MINUTE, 60_000))) return fail("Too many requests. Try again shortly.", 429);
