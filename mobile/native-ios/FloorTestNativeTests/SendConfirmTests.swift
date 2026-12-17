@@ -8,13 +8,16 @@ final class SendOpenAnswerTests: XCTestCase {
         XCTAssertTrue(SendEntry.leavesItOpen(URLError(.networkConnectionLost)))
         XCTAssertTrue(SendEntry.leavesItOpen(URLError(.notConnectedToInternet)))
         XCTAssertTrue(SendEntry.leavesItOpen(FloorTestError.unsupportedResponse))
-        XCTAssertTrue(SendEntry.leavesItOpen(FloorTestError.message(FloorTestError.noWords)))
+        XCTAssertTrue(SendEntry.leavesItOpen(WordlessAnswer(status: 502)))
+        XCTAssertTrue(SendEntry.leavesItOpen(WordlessAnswer(status: 504)))
         XCTAssertTrue(SendEntry.leavesItOpen(FloorTestError.message(SendEntry.beingSaved)))
     }
 
     func testTheServersOwnWordsAreARealAnswer() {
         XCTAssertFalse(SendEntry.leavesItOpen(FloorTestError.message("This upload took too long and expired, so nothing was sent. Send the track again.")))
         XCTAssertFalse(SendEntry.leavesItOpen(FloorTestError.message("The file didn't finish uploading. Check your signal and send it again.")))
+        XCTAssertFalse(SendEntry.leavesItOpen(WordlessAnswer(status: 403)))
+        XCTAssertFalse(SendEntry.leavesItOpen(WordlessAnswer(status: 400)))
         XCTAssertFalse(SendEntry.leavesItOpen(FloorTestError.signedOut))
         XCTAssertFalse(SendEntry.leavesItOpen(FloorTestError.deskGone))
     }
@@ -27,10 +30,42 @@ final class SendOpenAnswerTests: XCTestCase {
     }
 
     func testTheWordsNeverSayNothingWasSent() {
-        for words in [SendEntry.notConfirmedChecking, SendEntry.notConfirmedIdle] {
+        for words in [SendEntry.notConfirmedChecking, SendEntry.notConfirmedIdle, SendEntry.notConfirmedLate] {
             XCTAssertFalse(words.lowercased().contains("nothing was sent"))
             XCTAssertFalse(words.contains("!"))
         }
+    }
+}
+
+/// The one decision after the upload: only a real server answer may say nothing was sent (Safety, board #581).
+final class SendAfterUploadTests: XCTestCase {
+    func testNoAnswerNeverBecomesNothingWasSent() {
+        let open: [Error] = [URLError(.timedOut), URLError(.networkConnectionLost), WordlessAnswer(status: 503),
+                             FloorTestError.unsupportedResponse, FloorTestError.message(SendEntry.beingSaved)]
+        for error in open { XCTAssertEqual(SendEntry.afterUpload(error, sameScope: true), .open, "\(error)") }
+    }
+
+    func testTheServersWordsAreTheOnlyRealAnswer() {
+        XCTAssertEqual(SendEntry.afterUpload(FloorTestError.message("This upload took too long and expired, so nothing was sent. Send the track again."), sameScope: true), .answer)
+        XCTAssertEqual(SendEntry.afterUpload(WordlessAnswer(status: 403), sameScope: true), .answer)
+    }
+
+    func testACancelKeepsItOpenForCheckAgain() {
+        XCTAssertEqual(SendEntry.afterUpload(CancellationError(), sameScope: true), .cancelled)
+        XCTAssertEqual(SendEntry.afterUpload(URLError(.cancelled), sameScope: true), .cancelled)
+    }
+
+    func testAnotherDeskOrSignInDropsTheNoticeWhateverTheError() {
+        for error: Error in [URLError(.timedOut), CancellationError(), FloorTestError.message("x"), WordlessAnswer(status: 502)] {
+            XCTAssertEqual(SendEntry.afterUpload(error, sameScope: false), .stale, "\(error)")
+        }
+    }
+
+    func testCheckAgainStopsBeforeTheServersTwoHours() {
+        let since = Date(timeIntervalSince1970: 0)
+        XCTAssertTrue(SendEntry.canCheckAgain(since: since, now: since.addingTimeInterval(99 * 60)))
+        XCTAssertFalse(SendEntry.canCheckAgain(since: since, now: since.addingTimeInterval(100 * 60)))
+        XCTAssertLessThan(SendEntry.checkAgainWindow, 2 * 60 * 60)
     }
 }
 
@@ -136,6 +171,29 @@ final class SendConfirmTests: XCTestCase {
             data.append(buffer, count: n)
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    private func client() -> APIClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        return APIClient(session: URLSession(configuration: configuration), baseURL: URL(string: "https://example.test")!)
+    }
+
+    /// A gateway page with no words: a 5xx stays open, a 4xx is a real refusal.
+    func testAWordlessPageCarriesItsStatus() async {
+        for (status, open) in [(502, true), (403, false)] {
+            MockURLProtocol.handler = { request in
+                (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "text/html"])!,
+                 Data("<html>blocked</html>".utf8))
+            }
+            do {
+                _ = try await client().completeSend(to: "dj", uploadId: "u-1", token: "t")
+                XCTFail("expected a refusal")
+            } catch {
+                XCTAssertEqual(error as? WordlessAnswer, WordlessAnswer(status: status))
+                XCTAssertEqual(SendEntry.leavesItOpen(error), open)
+            }
+        }
     }
 
     /// The real call: the same upload id asked again comes back with the same receipt.

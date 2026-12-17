@@ -570,7 +570,8 @@ actor APIClient {
             guard keepGoing() else { throw CancellationError() }
             do {
                 let answer: Answer = try await send("/api/v1/sends/complete", method: "POST",
-                                                    body: Done(to: handle, uploadId: uploadId), token: token, timeout: 100)
+                                                    body: Done(to: handle, uploadId: uploadId), token: token, timeout: 100,
+                                                    wordlessStatus: true)
                 if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
                 guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
                 return .sent(receipt: receipt)
@@ -825,6 +826,7 @@ actor APIClient {
         timeout: TimeInterval = 30,
         percentEncodedQuery: String? = nil,
         typedRefusals: Bool = false,
+        wordlessStatus: Bool = false,
         upload: (data: Data, contentType: String)? = nil
     ) async throws -> Response {
         var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
@@ -849,6 +851,7 @@ actor APIClient {
             let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
             if http.statusCode == 409, problem?.deskGone == true { throw FloorTestError.deskGone }
+            if wordlessStatus, problem?.error == nil { throw WordlessAnswer(status: http.statusCode) }
             let message = problem?.error ?? FloorTestError.noWords
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
@@ -1864,6 +1867,13 @@ struct UploadStart: Decodable, Sendable {
     let target: Target
 }
 
+/// A refusal with no words of its own (a proxy or gateway page, or an empty body), for the calls that ask for its
+/// status: a 5xx says nothing about the track, a 4xx is a real refusal (board #581).
+struct WordlessAnswer: LocalizedError, Equatable, Sendable {
+    let status: Int
+    var errorDescription: String? { FloorTestError.noWords }
+}
+
 enum SendOutcome: Equatable, Sendable {
     case sent(receipt: String)
     case held(String)
@@ -1891,6 +1901,9 @@ enum SendEntry {
     /// Shown once the automatic asks are done, next to Check again.
     static let notConfirmedIdle = "Your track is uploaded. We couldn't confirm it arrived yet. Check again in a moment."
     static let checkAgain = "Check again"
+    /// Past the Check again window: the track may be there, so look before sending it again.
+    static let notConfirmedLate = "Your track is uploaded, but we couldn't confirm it arrived. Check your sends before sending it again."
+    static let seeSends = "See your sends"
     /// Seconds before each automatic ask again. Asking again is safe: the server answers a repeat of the same upload with
     /// the same track and receipt, and sends no second email.
     static let confirmWaits: [UInt64] = [5, 15, 30]
@@ -1901,15 +1914,35 @@ enum SendEntry {
     }
 
     /// After the file reached storage, whether a failed last step leaves the track's fate open (it may be on the desk
-    /// already): no answer, an answer we can't read, a server error with no words, or another completion still saving.
-    /// The server's own words (expired, file missing, refused) are a real answer: nothing was sent.
+    /// already): no answer, an answer we can't read, a server error (5xx) with no words, or another completion still
+    /// saving. The server's own words (expired, file missing, refused) and a wordless 4xx are a real answer.
     static func leavesItOpen(_ error: Error) -> Bool {
         switch error {
         case let e as URLError: return e.code != .cancelled
+        case let e as WordlessAnswer: return e.status >= 500
         case FloorTestError.unsupportedResponse: return true
-        case FloorTestError.message(let words): return words == FloorTestError.noWords || words == beingSaved
+        case FloorTestError.message(let words): return words == beingSaved
         default: return false
         }
+    }
+
+    /// What a failed last step means for a send whose file is already in storage. Only `.answer` may say nothing was
+    /// sent; every other case keeps the track's fate open or drops the notice.
+    enum AfterUpload: Equatable { case stale, cancelled, open, answer }
+
+    /// `sameScope`: still the desk and sign-in the send started on. A changed scope drops the notice whatever the error.
+    static func afterUpload(_ error: Error, sameScope: Bool) -> AfterUpload {
+        guard sameScope else { return .stale }
+        if isCancel(error) { return .cancelled }
+        return leavesItOpen(error) ? .open : .answer
+    }
+
+    /// Check again is offered for this long after the upload. Past the server's 2-hour upload window a repeat answers
+    /// "expired, nothing was sent" even when the track arrived, so the app stops asking well before that.
+    static let checkAgainWindow: TimeInterval = 100 * 60
+
+    static func canCheckAgain(since: Date, now: Date = Date()) -> Bool {
+        now.timeIntervalSince(since) < checkAgainWindow
     }
 
     /// Asks the last step again after each wait, while the answer stays open. Answers the outcome; throws a real answer

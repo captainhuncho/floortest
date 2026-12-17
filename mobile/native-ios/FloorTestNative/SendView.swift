@@ -17,6 +17,9 @@ struct SendView: View {
     /// The file reached storage but the last step wasn't confirmed (board #581): the same upload is asked again.
     @State private var unconfirmed: Unconfirmed?
     @State private var checking = false
+    /// The running send or ask again: it ends when the screen goes or a sign-in ends, so nothing asks with no one
+    /// watching while a fresh Send screen could start the same track again (Safety, board #581).
+    @StateObject private var work = SendWork()
     @State private var messageOpen = false
     /// Your own sends for "Sent to before" and "Your latest sends" (nil while loading).
     @State private var sends: [SentTrack]?
@@ -33,6 +36,8 @@ struct SendView: View {
         let handle: String
         let uploadId: String
         let scope: SendScope
+        /// When the file reached storage: Check again stops after `SendEntry.checkAgainWindow`.
+        let since: Date
     }
 
     var body: some View {
@@ -62,10 +67,13 @@ struct SendView: View {
         .task { if sends == nil { await loadSends() } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
         .onChange(of: problem) { p in if let p { UIAccessibility.post(notification: .announcement, argument: p) } }
-        .onChange(of: unconfirmed != nil) { open in
-            if open { UIAccessibility.post(notification: .announcement, argument: SendEntry.notConfirmedChecking) }
+        .onChange(of: unconfirmed != nil) { open in if open { announceNotice() } }
+        .onChange(of: checking) { _ in if unconfirmed != nil { announceNotice() } }
+        .onAppear { dropIfStale() }
+        .onDisappear {
+            work.stop()
+            forgetFile()
         }
-        .onDisappear { forgetFile() }
     }
 
     // MARK: Whose link
@@ -197,21 +205,41 @@ struct SendView: View {
         .disabled(progress != nil || unconfirmed != nil)
     }
 
-    /// Uploaded, not confirmed yet: not an error, so not in red. Check again asks the same upload once more.
+    /// Uploaded, not confirmed yet: not an error, so not in red. Check again asks the same upload once more, until the
+    /// window closes; then the person is pointed at their sends instead.
     private var confirmNotice: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(checking ? SendEntry.notConfirmedChecking : SendEntry.notConfirmedIdle, systemImage: "clock")
-                .font(.footnote).foregroundStyle(Color.bone)
-                .fixedSize(horizontal: false, vertical: true)
-            Button { Task { await checkAgain() } } label: {
-                HStack(spacing: 8) {
-                    if checking { ProgressView().tint(Color.bone) }
-                    Text(SendEntry.checkAgain)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let open = unconfirmed.map { SendEntry.canCheckAgain(since: $0.since, now: context.date) } ?? false
+            VStack(alignment: .leading, spacing: 12) {
+                Label(noticeWords(canCheck: open), systemImage: "clock")
+                    .font(.footnote).foregroundStyle(Color.bone)
+                    .fixedSize(horizontal: false, vertical: true)
+                if open {
+                    Button { work.start(Task { await checkAgain() }) } label: {
+                        HStack(spacing: 8) {
+                            if checking { ProgressView().tint(Color.bone) }
+                            Text(SendEntry.checkAgain)
+                        }
+                    }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
+                    .disabled(checking)
+                } else {
+                    NavigationLink { SentView() } label: { Text(SendEntry.seeSends) }
+                        .buttonStyle(FloorButtonStyle(prominent: false))
                 }
             }
-            .buttonStyle(FloorButtonStyle(prominent: false))
-            .disabled(checking)
         }
+    }
+
+    private func noticeWords(canCheck: Bool) -> String {
+        if checking { return SendEntry.notConfirmedChecking }
+        return canCheck ? SendEntry.notConfirmedIdle : SendEntry.notConfirmedLate
+    }
+
+    /// VoiceOver hears the words that are on screen now, again each time checking starts or stops.
+    private func announceNotice() {
+        let open = unconfirmed.map { SendEntry.canCheckAgain(since: $0.since) } ?? false
+        UIAccessibility.post(notification: .announcement, argument: noticeWords(canCheck: open))
     }
 
     private var trackBox: some View {
@@ -273,10 +301,12 @@ struct SendView: View {
         guard canSend, file != nil else { return }
         problem = nil
         progress = 0
-        if BackgroundWork.run("Send", { await sendIt(to: r) }) == nil {
+        guard let task = BackgroundWork.run("Send", { await sendIt(to: r) }) else {
             progress = nil
             problem = SendEntry.uploadFailed
+            return
         }
+        work.start(task)
     }
 
     private func sendIt(to r: Receiver) async {
@@ -294,7 +324,7 @@ struct SendView: View {
             finish(try await askComplete(handle: r.handle, uploadId: start.uploadId, scope: scope))
         } catch {
             guard let start = uploaded else { return failedBeforeUpload(error, scope: scope) }
-            await failedAfterUpload(error, Unconfirmed(handle: r.handle, uploadId: start.uploadId, scope: scope))
+            await failedAfterUpload(error, Unconfirmed(handle: r.handle, uploadId: start.uploadId, scope: scope, since: Date()))
         }
     }
 
@@ -329,11 +359,18 @@ struct SendView: View {
     /// The file is in storage, so the track may already be on the desk: never "Nothing was sent" unless the server
     /// says so (board #581). An open answer is asked again a few times; a cancel waits for Check again.
     private func failedAfterUpload(_ error: Error, _ pending: Unconfirmed) async {
-        if SendEntry.isCancel(error) {
-            if SendScope.current == pending.scope { progress = nil; unconfirmed = pending }
+        switch SendEntry.afterUpload(error, sameScope: SendScope.current == pending.scope) {
+        case .stale:
+            return clearNotice()
+        case .cancelled:
+            progress = nil
+            unconfirmed = pending
             return
+        case .answer:
+            return settle(error, pending)
+        case .open:
+            break
         }
-        guard SendEntry.leavesItOpen(error) else { return settle(error) }
         progress = nil
         unconfirmed = pending
         checking = true
@@ -344,31 +381,49 @@ struct SendView: View {
             }
             finish(done)
         } catch {
-            settle(error)
+            settle(error, pending)
         }
     }
 
     private func checkAgain() async {
-        guard let pending = unconfirmed, !checking, SendScope.current == pending.scope else { return }
+        guard let pending = unconfirmed, !checking else { return }
+        guard SendScope.current == pending.scope else { return clearNotice() }
+        guard SendEntry.canCheckAgain(since: pending.since) else { return }
         checking = true
         defer { checking = false }
         do {
             finish(try await askComplete(handle: pending.handle, uploadId: pending.uploadId, scope: pending.scope))
         } catch {
-            settle(error)
+            settle(error, pending)
         }
     }
 
-    /// After an ask again: a cancel or an open answer stays "not confirmed"; the server's own words are a real answer
-    /// (nothing was sent), so they show and the form and file stay for Send.
-    private func settle(_ error: Error) {
-        guard !SendEntry.isCancel(error), !SendEntry.leavesItOpen(error) else { return }
-        unconfirmed = nil
-        if case FloorTestError.message(let words) = error {
-            problem = words
-        } else {
-            problem = (error as? LocalizedError)?.errorDescription ?? FloorTestError.noWords
+    /// After an ask again: a cancel or an open answer stays "not confirmed"; another desk or sign-in drops the notice;
+    /// only the server's own words are a real answer (nothing was sent), shown with the form and file kept for Send.
+    private func settle(_ error: Error, _ pending: Unconfirmed) {
+        switch SendEntry.afterUpload(error, sameScope: SendScope.current == pending.scope) {
+        case .stale:
+            clearNotice()
+        case .cancelled, .open:
+            return
+        case .answer:
+            unconfirmed = nil
+            if case FloorTestError.message(let words) = error {
+                problem = words
+            } else {
+                problem = (error as? LocalizedError)?.errorDescription ?? FloorTestError.noWords
+            }
         }
+    }
+
+    /// The notice belongs to the desk and sign-in the send started on; anywhere else it goes, with nothing claimed.
+    private func dropIfStale() {
+        if let pending = unconfirmed, SendScope.current != pending.scope { clearNotice() }
+    }
+
+    private func clearNotice() {
+        unconfirmed = nil
+        checking = false
     }
 
     // MARK: Sent to before, Your latest sends
@@ -590,5 +645,25 @@ private struct HistorySkeleton: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 60)
         .accessibilityHidden(true)
+    }
+}
+
+/// Holds the Send screen's running work, so leaving the screen or a sign-in ending cancels it (Safety, board #581).
+@MainActor
+final class SendWork: ObservableObject {
+    private var task: Task<Void, Never>?
+
+    init() {
+        SignInEnded.register(self) { [weak self] in self?.stop() }
+    }
+
+    func start(_ next: Task<Void, Never>) {
+        task?.cancel()
+        task = next
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
     }
 }
