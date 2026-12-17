@@ -154,8 +154,9 @@ final class ContactsTests: XCTestCase {
     func testAKeyCannotLeaveItsFolder() {
         let cache = DeskCache(root: root)
         cache.save(1, key: "../../escape", desk: nil, current: { nil })
-        XCTAssertEqual(cache.files().map(\.lastPathComponent), [".._.._escape.json"])
-        XCTAssertTrue(cache.files().allSatisfy { $0.path.hasPrefix(root.path) })
+        XCTAssertEqual(cache.files().map(\.lastPathComponent), ["______escape.json"])
+        let inside = root.resolvingSymlinksInPath().path
+        XCTAssertTrue(cache.files().allSatisfy { $0.resolvingSymlinksInPath().path.hasPrefix(inside) })
     }
 
     func testTheFolderIsKeptOutOfBackups() throws {

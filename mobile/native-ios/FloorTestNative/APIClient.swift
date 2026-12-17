@@ -776,7 +776,8 @@ actor APIClient {
         var c = URLComponents()
         c.queryItems = items.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
         // "+" means a space to many servers: encode it so a search for "a+b" stays "a+b".
-        return c.percentEncodedQuery.map { $0.replacingOccurrences(of: "+", with: "%2B") }
+        guard let query = c.percentEncodedQuery, !query.isEmpty else { return nil }
+        return query.replacingOccurrences(of: "+", with: "%2B")
     }
 
     /// GET /api/v1/contacts: one page of people (100) for a filter, a search and an offset.
