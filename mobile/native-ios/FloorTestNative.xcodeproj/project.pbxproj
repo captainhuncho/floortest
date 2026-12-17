@@ -61,6 +61,7 @@
 		A10000000000000000000019 /* CollectionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* CollectionDetailView.swift */; };
 		A1000000000000000000000F /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* QueueView.swift */; };
 		A10000000000000000000011 /* QueueDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* QueueDeck.swift */; };
+		FA00000000000000000000E3 /* Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB00000000000000000000E3 /* Lifecycle.swift */; };
 		A1000000000000000000C0DE /* QueueCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000C0DE /* QueueCard.swift */; };
 		A10000000000000000F00E01 /* QueueParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000F00E01 /* QueueParts.swift */; };
 /* End PBXBuildFile section */
@@ -122,6 +123,7 @@
 		A20000000000000000000019 /* CollectionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionDetailView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000F /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
 		A20000000000000000000011 /* QueueDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueDeck.swift; sourceTree = "<group>"; };
+		FB00000000000000000000E3 /* Lifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lifecycle.swift; sourceTree = "<group>"; };
 		A2000000000000000000C0DE /* QueueCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueCard.swift; sourceTree = "<group>"; };
 		A20000000000000000F00E01 /* QueueParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueParts.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -197,6 +199,7 @@
 				A20000000000000000000019 /* CollectionDetailView.swift */,
 				A2000000000000000000000F /* QueueView.swift */,
 				A20000000000000000000011 /* QueueDeck.swift */,
+				FB00000000000000000000E3 /* Lifecycle.swift */,
 				A2000000000000000000C0DE /* QueueCard.swift */,
 				A20000000000000000F00E01 /* QueueParts.swift */,
 			);
@@ -314,6 +317,7 @@
 				A10000000000000000000019 /* CollectionDetailView.swift in Sources */,
 				A1000000000000000000000F /* QueueView.swift in Sources */,
 				A10000000000000000000011 /* QueueDeck.swift in Sources */,
+				FA00000000000000000000E3 /* Lifecycle.swift in Sources */,
 				A1000000000000000000C0DE /* QueueCard.swift in Sources */,
 				A10000000000000000F00E01 /* QueueParts.swift in Sources */,
 			);

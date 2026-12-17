@@ -3,6 +3,19 @@ import SwiftUI
 @main
 struct FloorTestNativeApp: App {
     @StateObject private var session = SessionStore()
+
+    init() {
+        // The real ask for time after the app leaves the screen (board #144); an invalid id is never handed back.
+        BackgroundWork.begin = { name, expired in
+            // iOS calls the expiry handler on the main thread, and the time must be handed back before it returns.
+            UIApplication.shared.beginBackgroundTask(withName: name) { MainActor.assumeIsolated { expired() } }.rawValue
+        }
+        BackgroundWork.end = { id in
+            let task = UIBackgroundTaskIdentifier(rawValue: id)
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+        }
+    }
+
     /// Settings → Theme, kept on this iPhone; System leaves the look to the phone.
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
     var body: some Scene {
@@ -239,6 +252,7 @@ final class SessionStore: ObservableObject {
 
     /// The account was deleted: the server ended every session, so this only forgets the sign-in here (no logout call).
     func accountDeleted() async {
+        SignInEnded.fire()
         forgetDesks()
         isSignedIn = false
         termsNeeded = false
@@ -249,6 +263,7 @@ final class SessionStore: ObservableObject {
     }
 
     func signOut() async {
+        SignInEnded.fire()
         forgetDesks()
         isSignedIn = false
         QueueArtLoader.clear()
@@ -263,7 +278,10 @@ final class SessionStore: ObservableObject {
     /// A sign-in that ended here (a refused refresh: the Keychain is already clear) drops everything tied to it; the
     /// Floor stops its player as it goes. No logout call and no retry.
     private func sync() async {
+        let wasSignedIn = isSignedIn
         isSignedIn = await core.isSignedIn
+        // Only when a sign-in has just ended: nothing to stop on a launch that was never signed in.
+        if wasSignedIn && !isSignedIn { SignInEnded.fire() }
         if !isSignedIn {
             forgetDesks()
             QueueArtLoader.clear()

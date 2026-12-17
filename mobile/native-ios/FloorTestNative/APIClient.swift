@@ -552,14 +552,24 @@ actor APIClient {
 
     /// Step 3 (POST /api/v1/sends/complete): the server checks the file and puts the track on the desk. A sleeping
     /// virus scanner holds it instead (202): it arrives within about 20 minutes, nothing more to do.
-    func completeSend(to handle: String, uploadId: String, token: String) async throws -> SendOutcome {
+    /// A 409 "already being saved" (another completion of the same upload is still working) is asked again after a
+    /// short wait: once that one finishes, the server answers with the same track, so nothing is sent twice (board #468).
+    func completeSend(to handle: String, uploadId: String, token: String,
+                      sleep: @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }) async throws -> SendOutcome {
         struct Done: Encodable { let to: String; let uploadId: String }
         struct Answer: Decodable { let token: String?; let held: Bool?; let message: String? }
-        let answer: Answer = try await send("/api/v1/sends/complete", method: "POST", body: Done(to: handle, uploadId: uploadId),
-                                            token: token, timeout: 100)
-        if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
-        guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
-        return .sent(receipt: receipt)
+        var waits = SendEntry.beingSavedWaits[...]
+        while true {
+            do {
+                let answer: Answer = try await send("/api/v1/sends/complete", method: "POST",
+                                                    body: Done(to: handle, uploadId: uploadId), token: token, timeout: 100)
+                if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
+                guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
+                return .sent(receipt: receipt)
+            } catch FloorTestError.message(let words) where words == SendEntry.beingSaved && !waits.isEmpty {
+                try await sleep(waits.removeFirst() * 1_000_000_000)
+            }
+        }
     }
 
     /// The getting-started card (GET /api/v1/getting-started): the web card's five steps, or nil once the card is
@@ -1856,6 +1866,10 @@ enum SendEntry {
     static let tooBig = "That file is over 250 MB. Send an MP3 or a smaller WAV."
     static let wrongType = "Only WAV and MP3 files are accepted."
     static let uploadFailed = "The upload stopped, so nothing was sent. Check your connection and send it again."
+    /// The server's answer while another completion of the same upload is still working (src/lib/intake.ts BEING_SAVED).
+    static let beingSaved = "This file is already being saved."
+    /// Seconds between asks after "already being saved": about 46 s in all, then the server's words show.
+    static let beingSavedWaits: [UInt64] = [2, 4, 8, 8, 8, 8, 8]
     static let heldFallback = "Your track is in. It's being checked and arrives within about 20 minutes."
 
     static let mix: [(value: String, label: String)] = [("raw", "Work in progress"), ("mixed", "Mixed"), ("mastered", "Mastered")]

@@ -345,7 +345,8 @@ struct QueueView: View {
     /// Sends the held decision now: when the screen goes away or the app leaves the foreground.
     private func flush() {
         toast = nil
-        if let due = deck.commit() { Task { await send(due) } }
+        // Inside an ask for time, so iOS doesn't end the app before the choice reaches the server (board #144).
+        if let due = deck.commit() { BackgroundWork.run("Queue choice") { await send(due) } }
     }
 
     private func send(_ pending: QueueDeck.Pending) async {
