@@ -38,11 +38,32 @@ final class ContactsTests: XCTestCase {
 
     // MARK: Routes
 
-    func testContactsListSendsTheFilterSearchAndOffsetAndTheDeskHeader() async throws {
+    private static func json(_ request: URLRequest) -> [String: Any] {
+        var data = request.httpBody ?? Data()
+        if data.isEmpty, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let n = stream.read(&buffer, maxLength: buffer.count)
+                if n <= 0 { break }
+                data.append(buffer, count: n)
+            }
+        }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    /// A search goes in a POST body, never in the address (Backend: a GET with q is refused).
+    func testContactsSearchPostsTheWordsInTheBodyWithTheDeskHeader() async throws {
         DeskChoice.shared.set(7)
         MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/api/v1/contacts")
-            XCTAssertEqual(request.url?.query, "show=verified&q=a%2Bb%20c&offset=100")
+            XCTAssertNil(request.url?.query, "nothing searched is in the address")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+            let body = Self.json(request)
+            XCTAssertEqual(body["show"] as? String, "verified")
+            XCTAssertEqual(body["q"] as? String, "a+b c")
+            XCTAssertEqual(body["offset"] as? Int, 100)
             XCTAssertEqual(request.value(forHTTPHeaderField: DeskChoice.header), "7")
             return Self.reply(request, 200, #"{"readout":{"tracks":6,"people":4,"keptOrReplied":1},"people":[{"id":3,"name":"Ama","email":"ama@example.test","verified":true,"blocked":false,"tracks":4,"lastSentAt":1759449600000}],"more":false}"#)
         }
@@ -53,6 +74,7 @@ final class ContactsTests: XCTestCase {
 
     func testFirstPageWithNoSearchSendsOnlyTheFilter() async throws {
         MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.url?.query, "show=everyone")
             XCTAssertNil(request.value(forHTTPHeaderField: DeskChoice.header))
             return Self.reply(request, 200, #"{"readout":{"tracks":0,"people":0,"keptOrReplied":0},"people":[],"more":false}"#)

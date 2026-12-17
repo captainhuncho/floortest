@@ -539,3 +539,10 @@ enum DeskCacheKey {
     static func contact(_ id: Int) -> String { "contact-\(id)" }
     static func activity(_ view: ActivityChoice) -> String { "activity-\(view.rawValue)" }
 }
+
+/// The body of a contacts search (POST /api/v1/contacts): the words searched never go in the address.
+struct ContactsSearch: Encodable, Equatable, Sendable {
+    let show: String
+    let q: String
+    let offset: Int
+}

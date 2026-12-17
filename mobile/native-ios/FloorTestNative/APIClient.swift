@@ -783,9 +783,14 @@ actor APIClient {
     /// GET /api/v1/contacts: one page of people (100) for a filter, a search and an offset.
     func contacts(filter: ContactsFilter, search: String, offset: Int, token: String) async throws -> ContactsList {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return try await send("/api/v1/contacts", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
-                              percentEncodedQuery: Self.listQuery([("show", filter.rawValue), ("q", q.isEmpty ? nil : q),
-                                                                   ("offset", offset > 0 ? String(offset) : nil)]))
+        if q.isEmpty {
+            return try await send("/api/v1/contacts", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
+                                  percentEncodedQuery: Self.listQuery([("show", filter.rawValue),
+                                                                       ("offset", offset > 0 ? String(offset) : nil)]))
+        }
+        // A search goes in the body, never the address.
+        return try await send("/api/v1/contacts", method: "POST", body: ContactsSearch(show: filter.rawValue, q: q, offset: offset),
+                              token: token, timeout: 15)
     }
 
     /// GET /api/v1/contacts/messages: the latest 200 for All, From them or Your replies.
