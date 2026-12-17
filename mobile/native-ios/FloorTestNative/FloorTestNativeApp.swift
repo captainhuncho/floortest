@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct FloorTestNativeApp: App {
+    @UIApplicationDelegateAdaptor(SendWakeDelegate.self) private var wake
     @StateObject private var session = SessionStore()
 
     init() {
@@ -99,6 +100,21 @@ final class SessionStore: ObservableObject {
     private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
 
+    init() {
+        // A send's last step, asked once when its upload ends (board #493), through this sign-in. On a background
+        // wake the saved sign-in may not be read yet: it's read first, and nothing signs out from a wake that can't.
+        SendUploads.shared.ask = { [weak self] handle, uploadId in
+            guard let self else { throw FloorTestError.signedOut }
+            if !self.isSignedIn {
+                await self.core.loadSaved()
+                await self.sync()
+            }
+            return try await self.access {
+                try await APIClient.shared.completeSend(to: handle, uploadId: uploadId, token: $0)
+            }
+        }
+    }
+
     /// Launch: the Keychain decides the first screen (a saved sign-in opens the Floor, otherwise the start screen),
     /// then one refresh runs behind it. Only a refused refresh signs out, back to the start screen.
     func restore() async {
@@ -133,6 +149,7 @@ final class SessionStore: ObservableObject {
         guard (own ? nil : desk.id) != DeskChoice.shared.current else { return }
         DeskChoice.shared.set(own ? nil : desk.id)
         QueueArtLoader.clear()
+        SendUploads.shared.deskChanged()
         deskEpoch += 1
     }
 
@@ -143,6 +160,7 @@ final class SessionStore: ObservableObject {
         let gone = name ?? currentDesk?.name
         DeskChoice.shared.set(nil)
         QueueArtLoader.clear()
+        SendUploads.shared.deskChanged()
         deskEpoch += 1
         lostDesk = gone.map(DeskWords.lost) ?? DeskWords.backHome
         desks.removeAll { $0.id == goneID && $0.role != "owner" }
@@ -339,5 +357,24 @@ enum LaunchIntro {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let seconds = 0.6
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+}
+
+/// Background sends (board #493): the pending send is checked at every launch, and iOS's wake for a finished upload is
+/// handed to `SendUploads`, which calls iOS back once that wake's work is done.
+final class SendWakeDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MainActor.assumeIsolated { SendUploads.shared.sweep() }
+        return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                      completionHandler: @escaping () -> Void) {
+        guard identifier == SendUploads.identifier else { return completionHandler() }
+        MainActor.assumeIsolated {
+            SendUploads.shared.setWakeDone(completionHandler)
+            SendUploads.shared.sweep()
+        }
     }
 }

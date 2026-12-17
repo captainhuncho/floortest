@@ -347,6 +347,8 @@ actor APIClient {
 
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
+    /// The base a relative upload link resolves against (the background upload, board #493).
+    nonisolated var uploadBase: URL { baseURL }
 
     /// A track's address in the website's Queue (track menus spec v2, "Copy link"). It carries no token: it opens only
     /// for someone signed in on the desk that holds the track. Nil unless the server is https.
