@@ -345,18 +345,25 @@ struct QueueView: View {
     /// Sends the held decision now: when the screen goes away or the app leaves the foreground.
     private func flush() {
         toast = nil
-        // Inside an ask for time, so iOS doesn't end the app before the choice reaches the server (board #144).
-        if let due = deck.commit() { BackgroundWork.run("Queue choice") { await send(due) } }
+        // Inside an ask for time, so iOS doesn't end the app before the choice reaches the server (board #144). If
+        // iOS gives no time at all, the track stays on top and nothing is sent.
+        guard let due = deck.commit() else { return }
+        if BackgroundWork.run("Queue choice", { await send(due) }) == nil { deck.restore(due) }
     }
 
+    /// Sends one decision, only on the desk and sign-in it was made on: after a desk switch or a sign-out it is
+    /// dropped, and the track simply shows again there next time (Safety, board #144).
     private func send(_ pending: QueueDeck.Pending) async {
-        guard pending.needsSending else { return }
+        guard pending.needsSending, pending.stillOurs(), session.isSignedIn else { return }
         do {
             try await session.access {
                 try await APIClient.shared.decide(trackID: pending.track.id, decision: pending.decision, token: $0)
             }
         } catch {
+            guard pending.stillOurs() else { return }
             deck.restore(pending)
+            // Cancelled (iOS took the time back): it may have landed, so the track comes back with no error shown.
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             self.error = QueueCopy.saveFailed(error)
         }
     }

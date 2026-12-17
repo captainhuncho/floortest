@@ -30,7 +30,7 @@ final class BackgroundWorkTests: XCTestCase {
 
     func testTheWorkRunsInsideOneAskAndHandsItBackOnce() async {
         var ran = false
-        await BackgroundWork.run("Queue choice") { ran = true }.value
+        await BackgroundWork.run("Queue choice") { ran = true }?.value
         XCTAssertTrue(ran)
         XCTAssertEqual(begun, ["Queue choice"])
         XCTAssertEqual(ended, [42])
@@ -44,9 +44,58 @@ final class BackgroundWorkTests: XCTestCase {
         }
         await Task.yield()
         expire?()
-        await task.value
+        await task?.value
         XCTAssertTrue(sawCancel)
         XCTAssertEqual(ended, [42])
+    }
+
+    /// iOS can take the time back before the ask returns: the work never starts and the real id is handed back.
+    func testExpiryBeforeTheAskReturnsStartsNothing() async {
+        BackgroundWork.begin = { [unowned self] name, expired in
+            self.begun.append(name)
+            expired()
+            return 77
+        }
+        var ran = false
+        let task = BackgroundWork.run("Queue choice") { ran = true }
+        await Task.yield()
+        XCTAssertNil(task)
+        XCTAssertFalse(ran)
+        XCTAssertEqual(ended, [77])
+    }
+}
+
+/// Board #144: a held decision goes only to the desk and sign-in it was made on.
+@MainActor
+final class SendScopeTests: XCTestCase {
+    override func setUp() { super.setUp(); DeskChoice.shared.set(nil) }
+    override func tearDown() { DeskChoice.shared.set(nil); super.tearDown() }
+
+    private var track: FloorTrack {
+        FloorTrack(id: 1, title: "T", artist: "A", genre: "House", bpm: 124, duration: 220,
+                   setsOk: true, createdAt: 0, sender: "S", collection: nil, audio: "", art: nil)
+    }
+
+    func testSameDeskAndSignInStillOurs() {
+        DeskChoice.shared.set(7)
+        let held = QueueDeck.Pending(track: track, decision: "kept")
+        XCTAssertTrue(held.stillOurs())
+    }
+
+    func testAnotherDeskIsNotOurs() {
+        DeskChoice.shared.set(7)
+        let held = QueueDeck.Pending(track: track, decision: "kept")
+        DeskChoice.shared.set(nil)
+        XCTAssertFalse(held.stillOurs())
+        DeskChoice.shared.set(9)
+        XCTAssertFalse(held.stillOurs())
+    }
+
+    func testAfterASignInEndsItIsNotOurs() {
+        let held = QueueDeck.Pending(track: track, decision: "kept")
+        SignInEnded.fire()
+        XCTAssertFalse(held.stillOurs())
+        XCTAssertTrue(QueueDeck.Pending(track: track, decision: "kept").stillOurs())
     }
 }
 
@@ -136,6 +185,64 @@ final class SendCompleteRetryTests: XCTestCase {
             XCTFail("unexpected \(error)")
         }
         XCTAssertEqual(calls.count, SendEntry.beingSavedWaits.count + 1)
+    }
+
+    func testStopsWhenTheDeskOrSignInChanges() async {
+        let calls = Counter()
+        let stop = Counter()
+        MockURLProtocol.handler = { request in
+            _ = calls.next()
+            return Self.reply(request, 409, #"{"error":"This file is already being saved."}"#)
+        }
+        do {
+            _ = try await client.completeSend(to: "dj", uploadId: "u1", token: "t",
+                                              keepGoing: { stop.count == 0 }) { _ in _ = stop.next() }
+            XCTFail("expected a stop")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
+        XCTAssertEqual(calls.count, 1)
+    }
+
+    func testNoNewAskAfterTheDeadline() async {
+        let calls = Counter()
+        let clock = Counter()
+        MockURLProtocol.handler = { request in
+            _ = calls.next()
+            return Self.reply(request, 409, #"{"error":"This file is already being saved."}"#)
+        }
+        // Each reading of the clock moves on 30 s: the second wait would end past 60 s.
+        let start = Date(timeIntervalSince1970: 0)
+        do {
+            _ = try await client.completeSend(to: "dj", uploadId: "u1", token: "t", deadline: 60,
+                                              now: { start.addingTimeInterval(Double(clock.next() - 1) * 30) }) { _ in }
+            XCTFail("expected the refusal")
+        } catch FloorTestError.message(let words) {
+            XCTAssertEqual(words, SendEntry.beingSaved)
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
+        XCTAssertEqual(calls.count, 2)
+    }
+
+    func testACancelledSendStopsAsking() async {
+        let calls = Counter()
+        MockURLProtocol.handler = { request in
+            _ = calls.next()
+            return Self.reply(request, 409, #"{"error":"This file is already being saved."}"#)
+        }
+        let client = self.client!
+        let task = Task {
+            try await client.completeSend(to: "dj", uploadId: "u1", token: "t") { _ in
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        task.cancel()
+        let result = await task.result
+        if case .success = result { XCTFail("expected a stop") }
+        XCTAssertEqual(calls.count, 1)
     }
 
     func testOtherRefusalsAreNotAskedAgain() async {

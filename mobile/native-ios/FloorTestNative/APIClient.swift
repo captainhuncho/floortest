@@ -554,12 +554,20 @@ actor APIClient {
     /// virus scanner holds it instead (202): it arrives within about 20 minutes, nothing more to do.
     /// A 409 "already being saved" (another completion of the same upload is still working) is asked again after a
     /// short wait: once that one finishes, the server answers with the same track, so nothing is sent twice (board #468).
+    /// The asks again stop at once when `keepGoing` says no (signed out, or another desk opened), when the task is
+    /// cancelled, or when the next one would start after `deadline` seconds from the first (Safety, board #468).
     func completeSend(to handle: String, uploadId: String, token: String,
+                      keepGoing: @Sendable () -> Bool = { true },
+                      deadline: TimeInterval = SendEntry.beingSavedDeadline,
+                      now: @Sendable () -> Date = Date.init,
                       sleep: @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }) async throws -> SendOutcome {
         struct Done: Encodable { let to: String; let uploadId: String }
         struct Answer: Decodable { let token: String?; let held: Bool?; let message: String? }
         var waits = SendEntry.beingSavedWaits[...]
+        let started = now()
         while true {
+            try Task.checkCancellation()
+            guard keepGoing() else { throw CancellationError() }
             do {
                 let answer: Answer = try await send("/api/v1/sends/complete", method: "POST",
                                                     body: Done(to: handle, uploadId: uploadId), token: token, timeout: 100)
@@ -567,7 +575,9 @@ actor APIClient {
                 guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
                 return .sent(receipt: receipt)
             } catch FloorTestError.message(let words) where words == SendEntry.beingSaved && !waits.isEmpty {
-                try await sleep(waits.removeFirst() * 1_000_000_000)
+                let wait = waits.removeFirst()
+                guard now().timeIntervalSince(started) + TimeInterval(wait) <= deadline else { throw FloorTestError.message(words) }
+                try await sleep(wait * 1_000_000_000)
             }
         }
     }
@@ -1870,6 +1880,8 @@ enum SendEntry {
     static let beingSaved = "This file is already being saved."
     /// Seconds between asks after "already being saved": about 46 s in all, then the server's words show.
     static let beingSavedWaits: [UInt64] = [2, 4, 8, 8, 8, 8, 8]
+    /// No new ask starts later than this many seconds after the first.
+    static let beingSavedDeadline: TimeInterval = 60
     static let heldFallback = "Your track is in. It's being checked and arrives within about 20 minutes."
 
     static let mix: [(value: String, label: String)] = [("raw", "Work in progress"), ("mixed", "Mixed"), ("mastered", "Mastered")]

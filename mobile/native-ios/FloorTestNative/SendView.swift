@@ -242,19 +242,26 @@ struct SendView: View {
         problem = nil
         progress = 0
         defer { progress = nil }
+        // The desk and sign-in this send started on: asks again stop if either changes (Safety, board #468).
+        let scope = SendScope.current
         do {
             let start = try await session.access { try await APIClient.shared.startSend(form, token: $0) }
             try await APIClient.shared.upload(file, to: start.target) { p in
                 Task { @MainActor in if progress != nil { progress = p } }
             }
             let done = try await session.access {
-                try await APIClient.shared.completeSend(to: r.handle, uploadId: start.uploadId, token: $0)
+                try await APIClient.shared.completeSend(to: r.handle, uploadId: start.uploadId, token: $0,
+                                                        keepGoing: { SendScope.current == scope })
             }
             forgetFile()
             self.file = nil
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { outcome = done }
         } catch let FloorTestError.message(words) {
             problem = words
+        } catch where error is CancellationError || (error as? URLError)?.code == .cancelled {
+            // Stopped (signed out, another desk, or the screen went): the track may still arrive, so nothing is
+            // claimed either way.
+            return
         } catch {
             problem = "Nothing was sent. Check your connection and try again: your details are still here."
         }
