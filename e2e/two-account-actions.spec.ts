@@ -45,14 +45,35 @@ function call(r: APIRequestContext, base: string, a: Act, args: Arg[]) {
   return r.post(a.path, { headers, multipart, maxRedirects: 0 });
 }
 
+/** A row that is only a pointer to the dev server's debug data, like `1f8:D"$1fa"`. A row with any text isn't one. */
+const DEBUG_ROW = /^[0-9a-f]+:D"\$[0-9a-f]+"$/;
+
+/**
+ * The body without its debug pointer rows. The dev server sends a varying number of them, and each one shifts the
+ * numbers of the rows after it, so the rows are then numbered by first use. Text, values and row order all stay.
+ */
+function withoutDebugRows(body: string) {
+  const numbers = new Map<string, string>();
+  const number = (id: string) => numbers.get(id) ?? numbers.set(id, `n${numbers.size}`).get(id)!;
+  return body
+    .split("\n")
+    .filter((row) => !DEBUG_ROW.test(row))
+    .map((row) =>
+      row
+        .replace(/^([0-9a-f]+)(?=:[A-Z"[{])/, (_, id: string) => number(id))
+        .replace(/"\$([A-Z@]?)([0-9a-f]+)(?=[":])/g, (_, kind: string, id: string) => `"$${kind}${number(id)}`),
+    )
+    .join("\n");
+}
+
 /**
  * What an answer says: its status, where it sends the browser, and its body, without what changes on every request
- * anyway (the CSP nonce and React's random render keys).
+ * anyway (the CSP nonce, React's random render keys and the dev server's debug pointer rows).
  */
 const answer = async (res: APIResponse) => ({
   status: res.status(),
   redirect: res.headers()["x-action-redirect"] ?? "",
-  body: (await res.text()).replace(/"nonce":"[^"]*"/g, '"nonce":""').replace(/"\$L[0-9a-f]+","[A-Za-z0-9_-]{20,24}"/g, '"$L","key"'),
+  body: withoutDebugRows((await res.text()).replace(/"nonce":"[^"]*"/g, '"nonce":""').replace(/"\$L[0-9a-f]+","[A-Za-z0-9_-]{20,24}"/g, '"$L","key"')),
 });
 
 /** Asserts another desk's ids get the answer a missing id gets, and that the action ran (no 500). */
@@ -103,7 +124,18 @@ async function maxwellDesk(page: Page, request: APIRequestContext, senders: numb
   return { queue, collections, pages };
 }
 
-test("dashboard actions with another desk's ids answer as missing ones and change nothing", async ({ page, request, browser, baseURL }) => {
+test("the answer comparison ignores only debug pointer rows", () => {
+  const plain = ['0:{"a":"$1"}', '1:["$","p",null,{"children":"Activity"}]'].join("\n");
+  const debug = ['0:{"a":"$2"}', '1:D"$9"', '2:["$","p",null,{"children":"Activity"}]'].join("\n");
+  expect(withoutDebugRows(debug)).toBe(withoutDebugRows(plain));
+  // A row with text on one side only, a changed word, a debug row that carries data and a moved pointer all still show.
+  expect(withoutDebugRows(`${debug}\n3:"Femi Ade"`)).not.toBe(withoutDebugRows(plain));
+  expect(withoutDebugRows(debug.replace("Activity", "Femi Ade"))).not.toBe(withoutDebugRows(plain));
+  expect(withoutDebugRows(`${debug}\n3:D{"name":"Femi Ade"}`)).not.toBe(withoutDebugRows(plain));
+  expect(withoutDebugRows('0:["$1","$1"]')).not.toBe(withoutDebugRows('0:["$1","$2"]'));
+});
+
+test("dashboard actions with another desk's ids answer as missing ones and change nothing",async ({ page, request, browser, baseURL }) => {
   test.setTimeout(240_000);
   const max = await appLogin(request, "demo@floortest.test");
   const tracks = await queueOf(request, max);
@@ -169,8 +201,28 @@ test("a batch with one's own and another desk's tracks changes only one's own", 
   expect(await tiaWaiting(browser, baseURL!), "Tia's track still waiting, undecided").toContain(theirs);
 });
 
-test("team actions with another account's member, invite and held-reply ids answer as missing ones", async ({ page, browser, baseURL }) => {
+/** Lena's replies on Tia's desk as the app shows them to her: waiting, and decided in the last week. */
+async function tiaReplies(request: APIRequestContext, headers: Record<string, string>) {
+  const r = await request.get("/api/v1/replies", { headers });
+  expect(r.status()).toBe(200);
+  return (await r.json()) as { waiting: { id: number; body: string }[]; recent: { id: number }[] };
+}
+
+test("team actions with another account's member, invite and held-reply ids answer as missing ones", async ({ page, request, browser, baseURL }) => {
   test.setTimeout(240_000);
+  // A real reply of Lena's waits on Tia's desk (the seed has approval on there), so there is one to protect.
+  const lena = await appLogin(request, "listener@floortest.test");
+  const desks = (await (await request.get("/api/v1/desks", { headers: lena })).json()).desks as { id: number; name: string }[];
+  const tia = { ...lena, "x-floortest-desk": String(desks.find((d) => d.name === "Tia Teams")?.id) };
+  const track = (await queueOf(request, tia))[0];
+  expect(track?.id).toBeTruthy();
+  const words = `Lovely track, more like this please (${Date.now().toString(36)})`;
+  const sent = await request.post(`/api/v1/tracks/${track.id}/reply`, { headers: tia, data: { body: words } });
+  expect((await sent.json()).status).toBe("held");
+  const before = await tiaReplies(request, tia);
+  const held = before.waiting.find((w) => w.body === words)?.id ?? 0;
+  expect(held, "a real reply is waiting on Tia's desk").toBeGreaterThan(0);
+
   // Lena works Tia's desk: her desk switcher shows it before and after.
   const { ctx: lctx, page: lpage } = await signedIn(browser, baseURL!, "listener@floortest.test");
   await expect(lpage.getByText("Tia Teams").first()).toBeAttached();
@@ -184,11 +236,18 @@ test("team actions with another account's member, invite and held-reply ids answ
     await same(`answer held reply ${id}`, "answerHeldReply", [id, true, form({ body: MARK })], [999999, true, form({ body: MARK })]);
     await same(`remove member ${id}`, "removeTeammate", [id], [999999]);
   }
+  for (const send of [true, false]) {
+    await same(`${send ? "send" : "turn down"} Lena's waiting reply`, "answerHeldReply", [held, send, form({ body: MARK })], [999999, send, form({ body: MARK })]);
+  }
+  // It still waits with her words, and nothing else of hers was decided.
+  expect(await tiaReplies(request, tia)).toEqual(before);
 
   // Lena is still on Tia's team.
   await lpage.goto("/dashboard/floor");
   await expect(lpage.getByText("Tia Teams").first()).toBeAttached();
   await lctx.close();
+  // Only a reply still waiting can be withdrawn; this also leaves the desk as it was.
+  expect((await request.post(`/api/v1/replies/${held}/withdraw`, { headers: tia })).status()).toBe(200);
 });
 
 test("a stem opens only under its own track, even on the same desk", async ({ page, request }) => {

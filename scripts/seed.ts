@@ -210,6 +210,7 @@ async function main() {
   // Tia's, with two add-on seats, a callout, three tracks waiting and the test listener Lena already on its team as a
   // member (invite emails can't be read in a test run). Its own account because the spec turns two-step sign-in on for
   // the owner, and the demo account has to stay as the other specs expect it whatever order they run in (1 Nov).
+  // Members' replies need approval there, so e2e/two-account-actions.spec.ts can have a real one waiting.
   if (process.env.SEED_TEAMS === "1") {
     await db.run("INSERT INTO switches (key, on_, updated_at) VALUES ('teams', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now);
     // One real stem on the demo desk's Low Orbit, so e2e/two-account-actions.spec.ts can ask for it under another of
@@ -220,7 +221,7 @@ async function main() {
     await db.run("INSERT INTO stems (track_id, file_key, name, mime, size, created_at) VALUES (?,?,?,?,?,?)", lowOrbit, stemKey, "Low Orbit (Drums).wav", "audio/wav", stem.length, now);
     await db.run("INSERT INTO feature_switches (feature, plans, users, updated_at) VALUES ('stems', '[]', ?, ?) ON CONFLICT (feature) DO UPDATE SET users = (feature_switches.users::jsonb || excluded.users::jsonb)::text", JSON.stringify([uid]), now);
     const team = await id(
-      "INSERT INTO users (email, password_hash, name, handle, plan, role_line, tz, email_verified_at, created_at, extra_seats) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO users (email, password_hash, name, handle, plan, role_line, tz, email_verified_at, created_at, extra_seats, reply_approval) VALUES (?,?,?,?,?,?,?,?,?,?,1)",
       "teams@floortest.test",
       hash("floortest-demo"),
       "Tia Teams",
