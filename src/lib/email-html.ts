@@ -38,6 +38,16 @@ const CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,15}$/;
 export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+/** True for the app's own address. */
+export function ownLink(url: string) {
+  try {
+    const u = new URL(url);
+    return u.origin === new URL(APP_URL).origin && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
 const shown = (url: string) => url.replace(/^https?:\/\//, "");
 
 /** Escapes a line and turns each address in it into a link that shows that address. */
@@ -89,7 +99,7 @@ export function parseBody(body: string) {
     const rest: string[] = [];
     for (const line of lines) {
       const m = !buttonUsed && line.match(LABEL_LINK_RE);
-      if (m && m[2].startsWith(APP_URL) && buttonLabel(m[1].trim())) {
+      if (m && ownLink(m[2]) && buttonLabel(m[1].trim())) {
         if (rest.length) blocks.push({ kind: "p", lines: rest.splice(0) });
         blocks.push({ kind: "button", lines: [m[1].trim()], url: m[2] });
         buttonUsed = true;

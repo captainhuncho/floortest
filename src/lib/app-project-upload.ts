@@ -7,6 +7,9 @@ import { claim, handBack } from "./ratelimit";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { readAnalysis } from "./submission";
 import { now, q, type User } from "./db";
+import { cleanText } from "./clean-text";
+
+export { cleanText };
 
 /**
  * Adding music to a project from the app (board #442): shared checks for the start and complete routes. The upload
@@ -61,22 +64,6 @@ export function typeMatches(fileName: string, type: unknown) {
   return false;
 }
 
-/**
- * Text from the app as plain text: control characters (C0, DEL, C1), line and paragraph separators (U+2028/9), every
- * format character (\p{Cf}: soft hyphen, zero-width, word joiner, bidi overrides such as U+202A–U+202E and
- * U+2066–U+2069, U+FEFF) and lone surrogates (\p{Cs}) removed, so nothing reaches the database that Postgres refuses
- * (NUL) or that shows reversed. Capped at `max` UTF-16 units without cutting inside a pair, so the library's own
- * length limits (which count units) never split an emoji. Titles also lose / and \.
- */
-export function cleanText(raw: unknown, max: number) {
-  const text = (typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}|\p{Cs}/gu, "").trim();
-  let out = "";
-  for (const ch of text) {
-    if (out.length + ch.length > max) break;
-    out += ch;
-  }
-  return out.trim();
-}
 export const cleanTitle = (raw: string) => cleanText(raw.replace(/[/\\]/g, ""), 200);
 
 /** The title: the one sent, or the file name without its extension, cleaned either way. */

@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanLines, cleanText } from "./clean-text";
 import { LINK_FIELD_CHARS, senderProfiles } from "@/lib/socials";
 import type { User } from "@/lib/db";
 import type { SubmissionMeta } from "@/lib/intake";
@@ -79,7 +80,8 @@ export async function readSubmission(
   account: User | null,
 ): Promise<Problem | { meta: SubmissionMeta; size: number }> {
   const bad = (error: string, status = 400): Problem => ({ error, status });
-  const str = (k: string, max: number) => String(body[k] ?? "").trim().slice(0, max);
+  // Every typed field goes through the shared cleaner (clean text fields on save); the message keeps its line breaks.
+  const str = (k: string, max: number) => cleanText(body[k], max);
   const pick = (k: string, allowed: object) => (Object.hasOwn(allowed, str(k, 20)) ? str(k, 20) : "");
   // Release: an EP or album sent as a folder. Only the first track passes the bot check; later ones can only join a
   // release that same sender already started.
@@ -87,8 +89,8 @@ export async function readSubmission(
   const release = rel && typeof rel.id === "string" && /^[A-Za-z0-9_-]{16,40}$/.test(rel.id)
     ? {
         id: rel.id,
-        title: String(rel.title ?? "").trim().slice(0, 200),
-        artist: String(rel.artist ?? "").trim().slice(0, 200),
+        title: cleanText(rel.title, 200),
+        artist: cleanText(rel.artist, 200),
         kind: (String(rel.kind) === "album" ? "album" : "ep") as "ep" | "album",
       }
     : null;
@@ -104,7 +106,7 @@ export async function readSubmission(
   const name = (account ? account.name : str("name", 100)).replace(BIDI_CONTROLS, "").trim();
   const email = account ? account.email.toLowerCase() : normalEmail(str("email", 200));
   const title = str("title", 200);
-  const genre = cleanGenre(String(body.genre ?? ""));
+  const genre = cleanGenre(cleanText(body.genre, 200));
   const fileName = str("fileName", 255);
   const size = Number(body.size);
 
@@ -130,7 +132,7 @@ export async function readSubmission(
       email,
       title,
       artist: str("artist", 200),
-      message: str("message", 2000),
+      message: cleanLines(body.message, 2000),
       releaseStatus: pick("release_status", RELEASE_STATUS),
       aiUse: pick("ai_use", AI_USE),
       senderLinks: JSON.stringify(profiles.links),

@@ -1,4 +1,5 @@
 /** Intake: checks before a sender can send, the two-step upload, and confirming a sender's email. */
+import { metaJson } from "./clean-text";
 import { pendingTermsPdf } from "./terms-record";
 import { SHARING_TERMS_VERSION } from "./legal";
 import { discardFiles } from "@/lib/deletion";
@@ -246,7 +247,7 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
   };
   const id = crypto.randomBytes(24).toString("base64url");
   const key = `audio/${owner.id}/${crypto.randomUUID()}${ext}`;
-  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, owner.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, owner.id, key, ext, d.size, metaJson(meta), "owner", now());
   const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
   return { uploadId: id, target };
 }
@@ -332,7 +333,7 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
       key,
       ext,
       size,
-      JSON.stringify(meta),
+      metaJson(meta),
       ip,
       now(),
     );

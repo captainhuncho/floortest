@@ -1,4 +1,5 @@
 import "server-only";
+import { metaJson } from "./clean-text";
 import crypto from "node:crypto";
 import { asPerson, logEvent, now, q, type Queryable, type User } from "./db";
 import { discardFiles, drainNow } from "./deletion";
@@ -207,7 +208,7 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
     await q.tx(async (db) => {
       await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", desk.id);
       if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
-      await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
+      await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, metaJson(meta), "owner", now());
     });
     saved = true;
     const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
