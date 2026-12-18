@@ -350,3 +350,89 @@ final class LoadSavedTests: XCTestCase {
         XCTAssertEqual(store.cleared, 0)
     }
 }
+
+/// A Keychain stand-in that can't be read until `unlock`, and notes what else was kept when a sign-in is saved.
+final class LockedTokenStore: TokenStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var locked = true
+    private var saved: AppTokens?
+    private var onSave: (() -> Void)?
+    init(_ tokens: AppTokens?, onSave: (() -> Void)? = nil) { saved = tokens; self.onSave = onSave }
+    func unlock() { lock.withLock { locked = false } }
+    func save(_ tokens: AppTokens) throws { onSave?(); lock.withLock { saved = tokens; locked = false } }
+    func load() throws -> AppTokens? {
+        try lock.withLock {
+            if locked { throw TokenStoreUnavailable(status: -25308) }
+            return saved
+        }
+    }
+    func clear() { lock.withLock { saved = nil } }
+}
+
+final class SignInStateTests: XCTestCase {
+    private let one = AppTokens(accessToken: "a1", refreshToken: "r1", expiresIn: 900)
+    private let two = AppTokens(accessToken: "a2", refreshToken: "r2", expiresIn: 900)
+
+    override func tearDown() {
+        SignInMark.clear()
+        DeskChoice.shared.set(nil)
+        super.tearDown()
+    }
+
+    func testAnUnreadableSignInIsNotASignOutAndCanBeReadLater() async {
+        let store = LockedTokenStore(one)
+        let core = SessionCore(api: .shared, store: store)
+        _ = await core.loadSaved()
+        let before = await core.state
+        XCTAssertEqual(before, .unreadable)
+        store.unlock()
+        let found = await core.loadSaved()
+        XCTAssertTrue(found)
+        let after = await core.state
+        XCTAssertEqual(after, .signedIn)
+    }
+
+    func testNoSavedSignInAndABrokenOneAreSignedOut() async {
+        for store: TokenStore in [MemoryTokenStore(), FailingTokenStore(FloorTestError.unsupportedResponse)] {
+            let core = SessionCore(api: .shared, store: store)
+            _ = await core.loadSaved()
+            let state = await core.state
+            XCTAssertEqual(state, .signedOut)
+        }
+    }
+
+    /// Every new sign-in starts clean, before it's kept: the mark, the desk, and everything that ends with a sign-in.
+    func testANewSignInStartsClean() async throws {
+        let mark = SignInMark.current()
+        DeskChoice.shared.set(7)
+        let count = SignInCount.shared.value
+        var markAtSave: String? = "unset"; var deskAtSave: Int? = -1; var countAtSave = -1
+        let store = LockedTokenStore(one) {
+            markAtSave = SignInMark.peek(); deskAtSave = DeskChoice.shared.current; countAtSave = SignInCount.shared.value
+        }
+        let core = SessionCore(api: .shared, store: store)
+        _ = await core.loadSaved()
+        try await core.adopt(two)
+        XCTAssertNil(markAtSave)
+        XCTAssertNil(deskAtSave)
+        XCTAssertEqual(countAtSave, count + 1)
+        XCTAssertNotEqual(SignInMark.current(), mark)
+        let state = await core.state
+        XCTAssertEqual(state, .signedIn)
+    }
+
+    /// A pending send from before a new sign-in goes at the next check.
+    func testAPendingSendDoesNotOutliveANewSignIn() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("signin-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("a.wav")
+        try Data("x".utf8).write(to: file)
+        let sends = PendingSendStore(folder: root.appendingPathComponent("PendingSend"))
+        _ = try sends.begin(copying: file, handle: "dj", uploadId: "u", signInMark: SignInMark.current(), desk: nil)
+        XCTAssertNotNil(sends.sweep(mark: SignInMark.peek(), desk: nil, now: SendClock.now()))
+        try await SessionCore(api: .shared, store: MemoryTokenStore()).adopt(two)
+        XCTAssertNil(sends.sweep(mark: SignInMark.current(), desk: nil, now: SendClock.now()))
+        XCTAssertNil(sends.load())
+    }
+}

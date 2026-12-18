@@ -32,9 +32,8 @@ final class SendUploads: ObservableObject {
         return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }()
 
-    /// iOS's completion handler from a background wake, called once the work of that wake is done.
-    private var wakeDone: (() -> Void)?
-    private var eventsFinished = false
+    /// iOS's completion handlers from background wakes, called once the work of that wake is done.
+    private var wakes = WakeHandlers()
     private var completing = false
     /// When the background session was made this launch, and whether iOS has said it delivered everything since.
     private var sessionMade: TimeInterval?
@@ -82,7 +81,7 @@ final class SendUploads: ObservableObject {
     }
 
     /// When Send opens (never during a wake): a record still "uploading" with no upload running (the app was closed from
-    /// the app switcher, which ends background uploads) ended without the last step, so nothing was sent.
+    /// the app switcher, which ends background uploads) is "not confirmed", and the Send screen asks the server.
     /// Checked only after iOS has had the chance to replay uploads that finished while the app was closed.
     func endOrphan() {
         guard let current = pending, current.phase == .uploading else { return }
@@ -107,13 +106,12 @@ final class SendUploads: ObservableObject {
 
     private func orphaned(_ current: PendingSend, running: Bool) {
         let age = SendClock.monotonicNow() - (sessionMade ?? SendClock.monotonicNow())
+        let replayed = SendUploadRules.replayed(eventsDelivered: eventsDelivered, sessionAge: age)
         guard pending?.fileName == current.fileName, let phase = pending?.phase,
-              SendUploadRules.isOrphan(phase: phase, running: running,
-                                       replayed: SendUploadRules.replayed(eventsDelivered: eventsDelivered,
-                                                                          sessionAge: age)) else { return }
-        store.dropFile(current)
+              let next = SendUploadRules.phaseWhenMissing(phase, running: running, replayed: replayed) else { return }
+        // The copy stays until the server answers or the upload's end arrives late.
         progress = nil
-        set(current, .refused)
+        set(current, next)
     }
 
     /// The Send screen has shown the result: the pending send is finished with.
@@ -136,14 +134,7 @@ final class SendUploads: ObservableObject {
     func deskChanged() { clear() }
 
     /// A second wake before the first finished keeps both handlers: each is called once, when the work is done.
-    func setWakeDone(_ handler: @escaping () -> Void) {
-        if let earlier = wakeDone {
-            wakeDone = { earlier(); handler() }
-        } else {
-            wakeDone = handler
-        }
-        eventsFinished = false
-    }
+    func setWakeDone(_ handler: @escaping () -> Void) { wakes.add(handler) }
 
     // MARK: From the session's delegate
 
@@ -156,6 +147,8 @@ final class SendUploads: ObservableObject {
         guard let current = store.sweep(mark: SignInMark.peek(), desk: DeskChoice.shared.current),
               current.phase == .uploading, current.fileName == name else {
             pending = store.load()
+            // It ended after the Send screen started asking: the copy isn't needed any more.
+            if let late = pending, late.fileName == name { store.dropFile(late) }
             return finishWake()
         }
         store.dropFile(current)
@@ -181,7 +174,7 @@ final class SendUploads: ObservableObject {
     }
 
     fileprivate func eventsDone() {
-        eventsFinished = true
+        wakes.allDelivered()
         eventsDelivered = true
         finishWake()
     }
@@ -208,10 +201,7 @@ final class SendUploads: ObservableObject {
     }
 
     private func finishWake() {
-        guard eventsFinished, !completing, let done = wakeDone else { return }
-        wakeDone = nil
-        eventsFinished = false
-        done()
+        wakes.take(asking: completing).forEach { $0() }
     }
 
     /// Makes the background session if this launch hasn't yet, which reconnects it to uploads iOS kept going.

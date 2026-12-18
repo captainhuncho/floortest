@@ -4,6 +4,7 @@ import SwiftUI
 struct FloorTestNativeApp: App {
     @UIApplicationDelegateAdaptor(SendWakeDelegate.self) private var wake
     @StateObject private var session = SessionStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // The real ask for time after the app leaves the screen (board #144); an invalid id is never handed back.
@@ -25,6 +26,9 @@ struct FloorTestNativeApp: App {
                 .environmentObject(session)
                 .task { await session.restore() }
                 .preferredColorScheme(scheme)
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active { Task { await session.retrySaved() } }
+                }
         }
         // Face ID lock (board #498): the cover goes up before the app leaves the screen and stays until unlock.
     }
@@ -105,6 +109,7 @@ final class SessionStore: ObservableObject {
         // wake the saved sign-in may not be read yet: it's read first, and nothing signs out from a wake that can't.
         SendUploads.shared.ask = { [weak self] handle, uploadId in
             guard let self else { throw FloorTestError.signedOut }
+            let mark = SignInMark.peek()
             if !self.isSignedIn {
                 // Read only: a wake never clears the saved sign-in or the open desk. Unread, the send stays
                 // "not confirmed" for the Send screen.
@@ -112,7 +117,8 @@ final class SessionStore: ObservableObject {
                 await self.sync()
             }
             return try await self.access {
-                try await APIClient.shared.completeSend(to: handle, uploadId: uploadId, token: $0)
+                try await APIClient.shared.completeSend(to: handle, uploadId: uploadId, token: $0,
+                                                        keepGoing: { mark != nil && SignInMark.peek() == mark })
             }
         }
     }
@@ -126,6 +132,17 @@ final class SessionStore: ObservableObject {
         await sync()
         await intro
         launched = true
+        await core.refreshSaved()
+        await sync()
+        if isSignedIn { await loadDesks() }
+    }
+
+    /// Back on screen after a launch that couldn't read the saved sign-in: read it again.
+    func retrySaved() async {
+        guard launched, !working, await core.state == .unreadable else { return }
+        await core.loadSaved()
+        await sync()
+        guard isSignedIn else { return }
         await core.refreshSaved()
         await sync()
         if isSignedIn { await loadDesks() }
@@ -299,7 +316,10 @@ final class SessionStore: ObservableObject {
     /// Floor stops its player as it goes. No logout call and no retry.
     private func sync() async {
         let wasSignedIn = isSignedIn
-        isSignedIn = await core.isSignedIn
+        let state = await core.state
+        isSignedIn = state == .signedIn
+        // A saved sign-in that can't be read right now isn't a sign-out: the desk and the pending send stay.
+        guard state != .unreadable else { return }
         // Only when a sign-in has just ended: nothing to stop on a launch that was never signed in.
         if wasSignedIn && !isSignedIn { SignInEnded.fire() }
         if !isSignedIn {

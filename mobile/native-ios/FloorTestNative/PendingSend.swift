@@ -106,10 +106,11 @@ enum SendUploadRules {
     /// new send started meanwhile is never cancelled by an older cancel).
     static func cancels(task: String?, live: String?) -> Bool { live == nil || task != live }
 
-    /// A record still "uploading" with no upload task for it ended without the last step (the app was swiped away),
-    /// but only once iOS has had the chance to replay finished uploads.
-    static func isOrphan(phase: PendingSend.Phase, running: Bool, replayed: Bool) -> Bool {
-        phase == .uploading && !running && replayed
+    /// What a record becomes when its upload task is missing, or nil to leave it. Once iOS has had the chance to replay
+    /// finished uploads, a record still "uploading" is "not confirmed": the Send screen asks the server, and only the
+    /// server's answer says whether it was sent.
+    static func phaseWhenMissing(_ phase: PendingSend.Phase, running: Bool, replayed: Bool) -> PendingSend.Phase? {
+        phase == .uploading && !running && replayed ? .open : nil
     }
 
     /// Whether iOS has replayed: its "all events delivered" call came, or the session has been up long enough.
@@ -121,6 +122,27 @@ enum SendUploadRules {
     /// confirmed", so the Send screen asks again instead of waiting forever.
     static func settled(_ phase: PendingSend.Phase, asking: Bool) -> PendingSend.Phase {
         phase == .uploaded && !asking ? .open : phase
+    }
+}
+
+/// iOS's completion handlers from background wakes: each is called once, when iOS has delivered everything and the last
+/// step isn't being asked.
+struct WakeHandlers {
+    private var waiting: [() -> Void] = []
+    private var delivered = false
+
+    mutating func add(_ handler: @escaping () -> Void) {
+        if waiting.isEmpty { delivered = false }
+        waiting.append(handler)
+    }
+
+    mutating func allDelivered() { delivered = true }
+
+    /// The handlers to call now; empty while there's still something to wait for.
+    mutating func take(asking: Bool) -> [() -> Void] {
+        guard delivered, !asking, !waiting.isEmpty else { return [] }
+        defer { waiting = []; delivered = false }
+        return waiting
     }
 }
 

@@ -884,12 +884,22 @@ struct TokenStoreUnavailable: Error, Equatable {
     let status: Int32
 }
 
+/// Where the sign-in on this phone stands.
+enum SignInState: Equatable, Sendable {
+    case signedIn
+    case signedOut
+    /// There may be a saved sign-in, but it can't be read right now: nothing tied to it is dropped.
+    case unreadable
+}
+
 /// The phone's sign-in. Only one refresh is ever in flight: the server treats a refresh token sent twice as stolen
 /// and ends the whole sign-in, so callers that hit a 401 together all wait on the same refresh.
 actor SessionCore {
     private let api: APIClient
     private let store: TokenStore
     private(set) var tokens: AppTokens?
+    /// The last read of the saved sign-in found it couldn't be read; any real read, sign-in or sign-out ends that.
+    private var unreadable = false
     private var refreshing: Task<AppTokens, Error>?
     /// Bumped on every sign-in and sign-out, so a refresh that finishes afterwards can't bring an old sign-in back.
     private var generation = 0
@@ -904,6 +914,11 @@ actor SessionCore {
     }
 
     var isSignedIn: Bool { tokens != nil }
+
+    var state: SignInState {
+        if tokens != nil { return .signedIn }
+        return unreadable ? .unreadable : .signedOut
+    }
 
     /// Picks up the saved sign-in. Offline or a server error keeps it; only a refused refresh signs out.
     func restore() async {
@@ -921,9 +936,12 @@ actor SessionCore {
         let saved: AppTokens?
         do {
             saved = try store.load()
+            unreadable = false
         } catch is TokenStoreUnavailable {
+            unreadable = true
             return false
         } catch {
+            unreadable = false
             if clearBroken { store.clear() }
             return false
         }
@@ -939,13 +957,20 @@ actor SessionCore {
     }
 
     func signIn(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws {
-        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken, deviceId: deviceId))
+        try await adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken, deviceId: deviceId))
     }
 
-    /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in.
-    func adopt(_ fresh: AppTokens) throws {
+    /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in. It starts clean:
+    /// whatever was tied to an earlier sign-in goes before the new one is kept, and it opens on the person's own desk.
+    func adopt(_ fresh: AppTokens) async throws {
         generation += 1
         refreshing = nil
+        await MainActor.run {
+            SignInEnded.fire()
+            SignInMark.clear()
+            DeskChoice.shared.set(nil)
+        }
+        unreadable = false
         try store.save(fresh)
         tokens = fresh
     }
@@ -1051,6 +1076,7 @@ actor SessionCore {
         generation += 1
         refreshing = nil
         tokens = nil
+        unreadable = false
         store.clear()
     }
 }

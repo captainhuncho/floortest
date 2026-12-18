@@ -197,17 +197,17 @@ final class SendUploadRulesTests: XCTestCase {
         // Just reconnected, nothing replayed yet: an empty task list proves nothing.
         let early = SendUploadRules.replayed(eventsDelivered: false, sessionAge: 1)
         XCTAssertFalse(early)
-        XCTAssertFalse(SendUploadRules.isOrphan(phase: .uploading, running: false, replayed: early))
+        XCTAssertNil(SendUploadRules.phaseWhenMissing(.uploading, running: false, replayed: early))
         // Once iOS said it delivered everything, or the wait passed, a missing upload ended.
         XCTAssertTrue(SendUploadRules.replayed(eventsDelivered: true, sessionAge: 0))
         XCTAssertTrue(SendUploadRules.replayed(eventsDelivered: false, sessionAge: SendUploadRules.replayWait))
-        XCTAssertTrue(SendUploadRules.isOrphan(phase: .uploading, running: false, replayed: true))
+        XCTAssertEqual(SendUploadRules.phaseWhenMissing(.uploading, running: false, replayed: true), .open)
     }
 
     func testARunningUploadOrALaterPhaseIsNeverOrphaned() {
-        XCTAssertFalse(SendUploadRules.isOrphan(phase: .uploading, running: true, replayed: true))
+        XCTAssertNil(SendUploadRules.phaseWhenMissing(.uploading, running: true, replayed: true))
         for phase: PendingSend.Phase in [.uploaded, .open, .sent, .held, .refused] {
-            XCTAssertFalse(SendUploadRules.isOrphan(phase: phase, running: false, replayed: true), "\(phase)")
+            XCTAssertNil(SendUploadRules.phaseWhenMissing(phase, running: false, replayed: true), "\(phase)")
         }
     }
 
@@ -253,5 +253,42 @@ final class SignInMarkTests: XCTestCase {
         SignInMark.clear(defaults)
         XCTAssertNil(SignInMark.peek(defaults))
         XCTAssertNotEqual(SignInMark.current(defaults), mark)
+    }
+}
+
+/// iOS's handlers from background wakes: each called once, and none forgotten.
+final class WakeHandlersTests: XCTestCase {
+    private func run(_ handlers: [() -> Void]) { handlers.forEach { $0() } }
+
+    func testOneWakeIsAnsweredOnceWhenDeliveredAndNotAsking() {
+        var wakes = WakeHandlers(); var calls: [String] = []
+        wakes.add { calls.append("a") }
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, [])
+        wakes.allDelivered()
+        run(wakes.take(asking: true))
+        XCTAssertEqual(calls, [])
+        run(wakes.take(asking: false))
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, ["a"])
+    }
+
+    func testASecondWakeWhileOneWaitsKeepsTheDelivery() {
+        var wakes = WakeHandlers(); var calls: [String] = []
+        wakes.add { calls.append("a") }
+        wakes.allDelivered()
+        wakes.add { calls.append("b") }
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, ["a", "b"])
+    }
+
+    func testTheNextWakeWaitsForItsOwnDelivery() {
+        var wakes = WakeHandlers(); var calls: [String] = []
+        wakes.add { calls.append("a") }
+        wakes.allDelivered()
+        run(wakes.take(asking: false))
+        wakes.add { calls.append("b") }
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, ["a"])
     }
 }
