@@ -1965,7 +1965,7 @@ enum SendEntry {
     // A proposal waiting on the owner: these five lines live here only, so the answer changes one place.
     /// The upload's end wasn't seen, so nothing is claimed about the file: while the app asks, after it, and past the
     /// Check again window.
-    static let unseenChecking = "We're checking whether your track arrived."
+    static let unseenChecking = "We couldn't confirm your track arrived yet, so we're checking again."
     static let unseenIdle = "We couldn't confirm your track arrived. Check again in a moment."
     static let unseenLate = "We couldn't confirm your track arrived. Check your sends before sending it again."
     /// An answer from before the app was last closed: the server's own words aren't kept on the phone.
