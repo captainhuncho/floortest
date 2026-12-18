@@ -435,4 +435,74 @@ final class SignInStateTests: XCTestCase {
         XCTAssertNil(sends.sweep(mark: SignInMark.current(), desk: nil, now: SendClock.now()))
         XCTAssertNil(sends.load())
     }
+
+    func testWhatEachStateDoes() {
+        XCTAssertTrue(SignInState.signedOut.forgets)
+        XCTAssertFalse(SignInState.unreadable.forgets)
+        XCTAssertFalse(SignInState.signedIn.forgets)
+        XCTAssertTrue(SignInState.signedOut.ended(wasSignedIn: true))
+        XCTAssertFalse(SignInState.signedOut.ended(wasSignedIn: false))
+        XCTAssertFalse(SignInState.unreadable.ended(wasSignedIn: true))
+        XCTAssertTrue(SignInState.unreadable.retries(launched: true, working: false))
+        XCTAssertFalse(SignInState.unreadable.retries(launched: false, working: false))
+        XCTAssertFalse(SignInState.unreadable.retries(launched: true, working: true))
+        XCTAssertFalse(SignInState.signedOut.retries(launched: true, working: false))
+    }
+
+    /// A sign-in that can't be kept signs out, rather than leaving half of one.
+    func testASignInThatCannotBeKeptSignsOut() async {
+        let core = SessionCore(api: .shared, store: UnsavableTokenStore(one))
+        _ = await core.loadSaved()
+        do {
+            try await core.adopt(two)
+            XCTFail("expected the save to fail")
+        } catch {}
+        let tokens = await core.tokens
+        XCTAssertNil(tokens)
+        let state = await core.state
+        XCTAssertEqual(state, .signedOut)
+    }
+
+    /// The saved sign-in is read and refreshed while a new one is starting: the new one is what stays.
+    @MainActor
+    func testANewSignInStaysWhenTheSavedOneIsRefreshedMeanwhile() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let api = APIClient(session: URLSession(configuration: configuration), baseURL: URL(string: "https://example.test")!)
+        let asked = DispatchSemaphore(value: 0), answer = DispatchSemaphore(value: 0)
+        MockURLProtocol.handler = { request in
+            asked.signal()
+            _ = answer.wait(timeout: .now() + 5)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    Data(#"{"accessToken":"a1-new","refreshToken":"r1-new","expiresIn":900}"#.utf8))
+        }
+        defer { MockURLProtocol.handler = nil }
+        let store = MemoryTokenStore(one)
+        let core = SessionCore(api: api, store: store)
+        let owner = NSObject()
+        var refresh: Task<Void, Never>?
+        var reached = false
+        SignInEnded.register(owner) {
+            guard refresh == nil else { return }
+            refresh = Task.detached { _ = await core.loadSaved(); await core.refreshSaved() }
+            reached = asked.wait(timeout: .now() + 5) == .success
+        }
+        try await core.adopt(two)
+        answer.signal()
+        await refresh?.value
+        XCTAssertTrue(reached, "the old refresh must be under way during the clean-up")
+        let tokens = await core.tokens
+        XCTAssertEqual(tokens, two)
+        XCTAssertEqual(store.current, two)
+        withExtendedLifetime(owner) {}
+    }
+}
+
+/// Reads a sign-in but can't keep a new one.
+final class UnsavableTokenStore: TokenStore, @unchecked Sendable {
+    private let saved: AppTokens
+    init(_ tokens: AppTokens) { saved = tokens }
+    func save(_ tokens: AppTokens) throws { throw FloorTestError.unsupportedResponse }
+    func load() throws -> AppTokens? { saved }
+    func clear() {}
 }

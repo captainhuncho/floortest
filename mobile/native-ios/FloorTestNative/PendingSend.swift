@@ -12,6 +12,8 @@ struct PendingSend: Codable, Equatable, Sendable {
         case uploaded
         /// The last step was asked and got no answer: the track may be on the desk (board #581).
         case open
+        /// The upload isn't running and its end wasn't seen: only the server knows.
+        case unseen
         /// The last step answered: on the desk.
         case sent
         /// The last step answered: arrived, being checked.
@@ -34,16 +36,33 @@ struct PendingSend: Codable, Equatable, Sendable {
 
 extension PendingSend {
     /// The phase after the one ask of the last step made when the upload ends (in the app, or on a background wake).
-    /// Only the server's own words make it `.refused`; no answer, a cancel, or a sign-in that couldn't be read yet in the
-    /// background leaves it `.open` for the Send screen to check again (Safety, 17 Dec).
+    /// Only the server's own words make it `.refused`; anything else leaves it `.open` for the Send screen to check again
+    /// (Safety, 17 Dec).
     static func phase(after result: Result<SendOutcome, Error>) -> Phase {
         switch result {
         case .success(.sent): return .sent
         case .success(.held): return .held
-        case .failure(FloorTestError.signedOut), .failure(FloorTestError.termsNeeded): return .open
         case .failure(let error):
             return SendEntry.afterUpload(error, sameScope: true) == .answer ? .refused : .open
         }
+    }
+
+    /// The server's own words in an answer, shown as they came; nil when it sent none.
+    static func words(in result: Result<SendOutcome, Error>) -> String? {
+        switch result {
+        case .success(.held(let words)), .failure(FloorTestError.message(let words)): return words
+        default: return nil
+        }
+    }
+
+    /// Whether this send belongs to this sign-in and desk.
+    func belongs(mark: String?, desk: Int?) -> Bool { mark == signInMark && desk == self.desk }
+
+    /// Whether the last step may be asked now: only under the sign-in and on the desk it started on, and only while the
+    /// server still knows the upload. Checked before every ask.
+    func mayBeAsked(mark: String? = SignInMark.peek(), desk: Int? = DeskChoice.shared.current,
+                    now: SendClock.Now = SendClock.now()) -> Bool {
+        belongs(mark: mark, desk: desk) && canCheckAgain(now: now)
     }
 
     /// Whether Check again is still offered: under the window, by the uptime-safe clock.
@@ -107,10 +126,32 @@ enum SendUploadRules {
     static func cancels(task: String?, live: String?) -> Bool { live == nil || task != live }
 
     /// What a record becomes when its upload task is missing, or nil to leave it. Once iOS has had the chance to replay
-    /// finished uploads, a record still "uploading" is "not confirmed": the Send screen asks the server, and only the
-    /// server's answer says whether it was sent.
+    /// finished uploads, a record still "uploading" is "unseen": the Send screen asks the server, and only the server's
+    /// answer says whether it was sent.
     static func phaseWhenMissing(_ phase: PendingSend.Phase, running: Bool, replayed: Bool) -> PendingSend.Phase? {
-        phase == .uploading && !running && replayed ? .open : nil
+        phase == .uploading && !running && replayed ? .unseen : nil
+    }
+
+    /// What an upload's end does to the pending send.
+    enum End: Equatable {
+        /// Another send's, or one already settled.
+        case ignore
+        /// It ended after the Send screen started asking: the copy goes, and a file that did get there is "not confirmed".
+        case late(uploaded: Bool)
+        /// The upload itself failed, so the last step was never asked: nothing was sent.
+        case refused
+        /// The file is up: ask the last step.
+        case ask
+    }
+
+    static func end(of pending: PendingSend?, task: String?, ok: Bool) -> End {
+        guard let pending, pending.fileName == task else { return .ignore }
+        switch pending.phase {
+        case .uploading: return ok ? .ask : .refused
+        case .unseen: return .late(uploaded: ok)
+        case .open: return .late(uploaded: false)
+        case .uploaded, .sent, .held, .refused: return .ignore
+        }
     }
 
     /// Whether iOS has replayed: its "all events delivered" call came, or the session has been up long enough.
@@ -125,15 +166,28 @@ enum SendUploadRules {
     }
 }
 
-/// iOS's completion handlers from background wakes: each is called once, when iOS has delivered everything and the last
-/// step isn't being asked.
+/// iOS's completion handlers from background wakes: each is called exactly once, when iOS has delivered everything and
+/// the last step isn't being asked, or after `fallback` seconds at the latest. The handler may come before or after
+/// "everything delivered"; each delivery is used up by the handlers it answers.
 struct WakeHandlers {
-    private var waiting: [() -> Void] = []
+    /// iOS gives a wake about 30 seconds.
+    static let fallback: TimeInterval = 20
+
+    private var waiting: [(id: Int, handler: () -> Void)] = []
+    private var nextID = 0
     private var delivered = false
 
-    mutating func add(_ handler: @escaping () -> Void) {
-        if waiting.isEmpty { delivered = false }
-        waiting.append(handler)
+    /// Keeps a handler, and answers the id its fallback uses.
+    mutating func add(_ handler: @escaping () -> Void) -> Int {
+        nextID += 1
+        waiting.append((nextID, handler))
+        return nextID
+    }
+
+    /// The fallback ran out: the handler if it's still waiting.
+    mutating func expire(_ id: Int) -> (() -> Void)? {
+        guard let at = waiting.firstIndex(where: { $0.id == id }) else { return nil }
+        return waiting.remove(at: at).handler
     }
 
     mutating func allDelivered() { delivered = true }
@@ -142,7 +196,7 @@ struct WakeHandlers {
     mutating func take(asking: Bool) -> [() -> Void] {
         guard delivered, !asking, !waiting.isEmpty else { return [] }
         defer { waiting = []; delivered = false }
-        return waiting
+        return waiting.map(\.handler)
     }
 }
 
@@ -228,24 +282,52 @@ final class PendingSendStore: @unchecked Sendable {
         wipeLocked()
     }
 
-    /// The pending send if it still belongs here: the same sign-in and desk, and under two hours old. Anything else,
-    /// and any stray file with no record, is deleted. Runs at launch, on every background wake and when Send opens.
-    func sweep(mark: String?, desk: Int?, now: SendClock.Now = SendClock.now()) -> PendingSend? {
+    /// What the folder holds after a check.
+    enum Check: Equatable {
+        case none
+        case kept(PendingSend)
+        /// There's a record, but it can't be read right now: it's left alone.
+        case unreadable
+    }
+
+    /// Keeps the pending send if it still belongs here: the same sign-in and desk, and under two hours old. Anything
+    /// else, and any stray file with no record, is deleted. Runs at launch, on every background wake and when Send opens.
+    func check(mark: String?, desk: Int?, now: SendClock.Now = SendClock.now()) -> Check {
         lock.lock(); defer { lock.unlock() }
-        guard let pending = loadLocked() else { wipeLocked(); return nil }
-        let age = SendClock.elapsed(since: pending.started, now: now)
-        guard let age, age < Self.maxAge, let mark, pending.signInMark == mark, pending.desk == desk else {
+        let found = readLocked()
+        if found == .unreadable { return .unreadable }
+        guard case .kept(let pending) = found, let age = SendClock.elapsed(since: pending.started, now: now),
+              age < Self.maxAge, pending.belongs(mark: mark, desk: desk) else {
             wipeLocked()
-            return nil
+            return .none
         }
+        return found
+    }
+
+    /// `check`, for callers that only need the pending send.
+    func sweep(mark: String?, desk: Int?, now: SendClock.Now = SendClock.now()) -> PendingSend? {
+        guard case .kept(let pending) = check(mark: mark, desk: desk, now: now) else { return nil }
         return pending
     }
 
     // MARK: Inside the lock
 
     private func loadLocked() -> PendingSend? {
-        guard let data = try? Data(contentsOf: recordURL) else { return nil }
-        return try? JSONDecoder().decode(PendingSend.self, from: data)
+        guard case .kept(let pending) = readLocked() else { return nil }
+        return pending
+    }
+
+    /// No record and a broken one are both `.none`; a record the phone won't open right now is `.unreadable`.
+    private func readLocked() -> Check {
+        let data: Data
+        do {
+            data = try Data(contentsOf: recordURL)
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+            return .none
+        } catch {
+            return .unreadable
+        }
+        return (try? JSONDecoder().decode(PendingSend.self, from: data)).map(Check.kept) ?? .none
     }
 
     private func writeLocked(_ pending: PendingSend) throws {

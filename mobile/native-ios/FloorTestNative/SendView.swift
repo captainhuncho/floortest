@@ -46,16 +46,15 @@ struct SendView: View {
     }
 
     private struct Unconfirmed {
-        let handle: String
-        let uploadId: String
+        let record: PendingSend
         let scope: SendScope
-        /// When the send started, by the clock that can't be moved back: Check again stops after the window.
-        let started: SendClock.Stamp
+        /// Whether the file is known to be in storage, for the words.
+        var uploaded: Bool
 
-        var canCheckAgain: Bool {
-            guard let age = SendClock.elapsed(since: started) else { return false }
-            return age < SendEntry.checkAgainWindow
-        }
+        /// By the clock that can't be moved back: Check again stops after the window.
+        var canCheckAgain: Bool { record.canCheckAgain() }
+        /// Checked before every ask: still this sign-in and desk, and the server still knows the upload.
+        var keepGoing: Bool { SendScope.current == scope && record.mayBeAsked() }
     }
 
     var body: some View {
@@ -93,7 +92,7 @@ struct SendView: View {
             dropIfStale()
             adopt(uploads.pending)
         }
-        .onReceive(uploads.$pending) { adopt($0) }
+        .onChange(of: uploads.pending) { adopt($0) }
         .onDisappear {
             work.stop()
             forgetFile()
@@ -257,8 +256,7 @@ struct SendView: View {
     }
 
     private func noticeWords(canCheck: Bool) -> String {
-        if checking { return SendEntry.notConfirmedChecking }
-        return canCheck ? SendEntry.notConfirmedIdle : SendEntry.notConfirmedLate
+        SendEntry.notice(uploaded: unconfirmed?.uploaded ?? false, checking: checking, canCheck: canCheck)
     }
 
     /// VoiceOver hears the words that are on screen now, again each time checking starts or stops.
@@ -361,15 +359,19 @@ struct SendView: View {
         case .sent:
             finish(.sent(receipt: nil))
         case .held:
-            finish(.held(SendEntry.heldFallback))
+            finish(.held(uploads.words ?? SendEntry.heldEarlier))
         case .refused:
+            let words = uploads.words ?? SendEntry.refusedEarlier
             uploads.clear()
             unconfirmed = nil
-            problem = SendEntry.uploadFailed
-        case .open:
-            guard unconfirmed?.uploadId != record.uploadId else { return }
-            let pending = Unconfirmed(handle: record.handle, uploadId: record.uploadId, scope: SendScope.current,
-                                      started: record.started)
+            problem = words
+        case .open, .unseen:
+            let uploaded = record.phase == .open
+            if unconfirmed?.record.uploadId == record.uploadId {
+                unconfirmed?.uploaded = uploaded
+                return
+            }
+            let pending = Unconfirmed(record: record, scope: SendScope.current, uploaded: uploaded)
             unconfirmed = pending
             work.start(Task { await confirmOpen(pending) })
         }
@@ -377,10 +379,10 @@ struct SendView: View {
 
     /// The last step: the server checks the file and puts the track on the desk. Asking it again for the same upload
     /// answers with the same track and receipt.
-    private func askComplete(handle: String, uploadId: String, scope: SendScope) async throws -> SendOutcome {
+    private func askComplete(_ pending: Unconfirmed) async throws -> SendOutcome {
         try await session.access {
-            try await APIClient.shared.completeSend(to: handle, uploadId: uploadId, token: $0,
-                                                    keepGoing: { SendScope.current == scope })
+            try await APIClient.shared.completeSend(to: pending.record.handle, uploadId: pending.record.uploadId, token: $0,
+                                                    keepGoing: { pending.keepGoing })
         }
     }
 
@@ -412,8 +414,8 @@ struct SendView: View {
         checking = true
         defer { checking = false }
         do {
-            let done = try await SendEntry.confirm(keepGoing: { SendScope.current == pending.scope }) {
-                try await askComplete(handle: pending.handle, uploadId: pending.uploadId, scope: pending.scope)
+            let done = try await SendEntry.confirm(keepGoing: { pending.keepGoing }) {
+                try await askComplete(pending)
             }
             finish(done)
         } catch {
@@ -428,7 +430,7 @@ struct SendView: View {
         checking = true
         defer { checking = false }
         do {
-            finish(try await askComplete(handle: pending.handle, uploadId: pending.uploadId, scope: pending.scope))
+            finish(try await askComplete(pending))
         } catch {
             settle(error, pending)
         }

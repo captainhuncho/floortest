@@ -890,6 +890,15 @@ enum SignInState: Equatable, Sendable {
     case signedOut
     /// There may be a saved sign-in, but it can't be read right now: nothing tied to it is dropped.
     case unreadable
+
+    /// Whether what was tied to a sign-in (the open desk, the pictures) goes now.
+    var forgets: Bool { self == .signedOut }
+
+    /// Whether a sign-in has just ended, so everything that ends with it stops.
+    func ended(wasSignedIn: Bool) -> Bool { wasSignedIn && self == .signedOut }
+
+    /// Whether coming back on screen reads the saved sign-in again.
+    func retries(launched: Bool, working: Bool) -> Bool { launched && !working && self == .unreadable }
 }
 
 /// The phone's sign-in. Only one refresh is ever in flight: the server treats a refresh token sent twice as stolen
@@ -962,16 +971,18 @@ actor SessionCore {
 
     /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in. It starts clean:
     /// whatever was tied to an earlier sign-in goes before the new one is kept, and it opens on the person's own desk.
+    /// One that can't be kept signs out.
     func adopt(_ fresh: AppTokens) async throws {
-        generation += 1
-        refreshing = nil
         await MainActor.run {
             SignInEnded.fire()
             SignInMark.clear()
             DeskChoice.shared.set(nil)
         }
+        // No wait from here on: the new sign-in replaces whatever is here in one step.
+        generation += 1
+        refreshing = nil
         unreadable = false
-        try store.save(fresh)
+        do { try store.save(fresh) } catch { clearLocal(); throw error }
         tokens = fresh
     }
 
@@ -1911,7 +1922,7 @@ struct UploadStart: Decodable, Sendable {
 }
 
 /// A refusal with no words of its own (a proxy or gateway page, or an empty body), for the calls that ask for its
-/// status: a 5xx says nothing about the track, a 4xx is a real refusal (board #581).
+/// status. It says nothing about the track (board #581).
 struct WordlessAnswer: LocalizedError, Equatable, Sendable {
     let status: Int
     var errorDescription: String? { FloorTestError.noWords }
@@ -1938,8 +1949,7 @@ enum SendEntry {
     static let beingSavedDeadline: TimeInterval = 60
     static let heldFallback = "Your track is in. It's being checked and arrives within about 20 minutes."
 
-    // The file reached storage but the last step wasn't confirmed (board #581). The words are a proposal waiting on the
-    // owner: they live here only, so his answer changes one place.
+    // The file reached storage but the last step wasn't confirmed (board #581).
     /// Shown while the app asks again.
     static let notConfirmedChecking = "Your track is uploaded. We couldn't confirm it arrived yet, so we're checking again."
     /// Shown once the automatic asks are done, next to Check again.
@@ -1948,6 +1958,23 @@ enum SendEntry {
     /// Past the Check again window: the track may be there, so look before sending it again.
     static let notConfirmedLate = "Your track is uploaded, but we couldn't confirm it arrived. Check your sends before sending it again."
     static let seeSends = "See your sends"
+
+    // A proposal waiting on the owner: these five lines live here only, so the answer changes one place.
+    /// The upload's end wasn't seen, so nothing is claimed about the file: while the app asks, after it, and past the
+    /// Check again window.
+    static let unseenChecking = "We're checking whether your track arrived."
+    static let unseenIdle = "We couldn't confirm your track arrived. Check again in a moment."
+    static let unseenLate = "We couldn't confirm your track arrived. Check your sends before sending it again."
+    /// An answer from before the app was last closed: the server's own words aren't kept on the phone.
+    static let refusedEarlier = "Your track wasn't sent. Send it again."
+    static let heldEarlier = "Your track is in. It's being checked."
+
+    /// The notice's words: what's known about the file, and whether the app is asking or may ask again.
+    static func notice(uploaded: Bool, checking: Bool, canCheck: Bool) -> String {
+        if checking { return uploaded ? notConfirmedChecking : unseenChecking }
+        if canCheck { return uploaded ? notConfirmedIdle : unseenIdle }
+        return uploaded ? notConfirmedLate : unseenLate
+    }
     /// Seconds before each automatic ask again. Asking again is safe: the server answers a repeat of the same upload with
     /// the same track and receipt, and sends no second email.
     static let confirmWaits: [UInt64] = [5, 15, 30]
@@ -1958,13 +1985,13 @@ enum SendEntry {
     }
 
     /// After the file reached storage, whether a failed last step leaves the track's fate open (it may be on the desk
-    /// already): no answer, an answer we can't read, a server error (5xx) with no words, or another completion still
-    /// saving. The server's own words (expired, file missing, refused) and a wordless 4xx are a real answer.
+    /// already): no answer, an answer we can't read or with no words, a sign-in or Terms to settle first, or another
+    /// completion still saving. Only the server's own words (expired, file missing, refused) are a real answer.
     static func leavesItOpen(_ error: Error) -> Bool {
         switch error {
         case let e as URLError: return e.code != .cancelled
-        case let e as WordlessAnswer: return e.status >= 500
-        case FloorTestError.unsupportedResponse: return true
+        case is WordlessAnswer: return true
+        case FloorTestError.unsupportedResponse, FloorTestError.signedOut, FloorTestError.termsNeeded: return true
         case FloorTestError.message(let words): return words == beingSaved
         default: return false
         }

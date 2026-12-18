@@ -13,7 +13,11 @@ final class SendUploads: ObservableObject {
 
     /// The last step, asked through the session's sign-in (set by SessionStore). Nil before it exists: the send then
     /// stays "not confirmed" for the Send screen.
-    var ask: ((_ handle: String, _ uploadId: String) async throws -> SendOutcome)?
+    var ask: ((PendingSend) async throws -> SendOutcome)?
+
+    /// What to say about the pending send's answer: the server's own words, or that the upload failed. In memory only,
+    /// so it's gone after a relaunch. Always set before `pending` moves on.
+    private(set) var words: String?
 
     let store: PendingSendStore
     private let delegate = SendUploadDelegate()
@@ -34,7 +38,8 @@ final class SendUploads: ObservableObject {
 
     /// iOS's completion handlers from background wakes, called once the work of that wake is done.
     private var wakes = WakeHandlers()
-    private var completing = false
+    /// The uploads whose last step is being asked now.
+    private var asking: Set<String> = []
     /// When the background session was made this launch, and whether iOS has said it delivered everything since.
     private var sessionMade: TimeInterval?
     private var eventsDelivered = false
@@ -48,12 +53,16 @@ final class SendUploads: ObservableObject {
     /// Touching the session here reconnects it, so iOS can deliver what happened while the app was closed.
     func sweep() {
         connect()
-        pending = store.sweep(mark: SignInMark.peek(), desk: DeskChoice.shared.current)
-        if let current = pending {
-            let phase = SendUploadRules.settled(current.phase, asking: completing)
-            if phase != current.phase { set(current, phase) }
-        } else {
+        switch store.check(mark: SignInMark.peek(), desk: DeskChoice.shared.current) {
+        case .unreadable:
+            return
+        case .none:
+            words = nil
+            pending = nil
             cancelUploads()
+        case .kept(let current):
+            let phase = SendUploadRules.settled(current.phase, asking: asking.contains(current.uploadId))
+            if phase != current.phase { set(current, phase) } else if pending != current { pending = current }
         }
     }
 
@@ -70,6 +79,7 @@ final class SendUploads: ObservableObject {
             request.setValue(value, forHTTPHeaderField: name)
         }
         progress = 0
+        words = nil
         pending = record
         connect()
         let task = session.uploadTask(with: request, fromFile: store.fileURL(record))
@@ -81,7 +91,7 @@ final class SendUploads: ObservableObject {
     }
 
     /// When Send opens (never during a wake): a record still "uploading" with no upload running (the app was closed from
-    /// the app switcher, which ends background uploads) is "not confirmed", and the Send screen asks the server.
+    /// the app switcher, which ends background uploads) is "unseen", and the Send screen asks the server.
     /// Checked only after iOS has had the chance to replay uploads that finished while the app was closed.
     func endOrphan() {
         guard let current = pending, current.phase == .uploading else { return }
@@ -118,23 +128,23 @@ final class SendUploads: ObservableObject {
     func clear() {
         cancelUploads()
         store.wipe()
+        words = nil
         pending = nil
         progress = nil
-    }
-
-    /// The Send screen asked again and got an answer: kept so a closed and reopened app shows it.
-    func record(_ phase: PendingSend.Phase) {
-        guard var current = pending else { return }
-        current.phase = phase
-        try? store.save(current)
-        pending = current
     }
 
     /// Another desk opened: nothing started on the old one goes anywhere.
     func deskChanged() { clear() }
 
-    /// A second wake before the first finished keeps both handlers: each is called once, when the work is done.
-    func setWakeDone(_ handler: @escaping () -> Void) { wakes.add(handler) }
+    /// iOS's handler for a wake: called once, when the work is done or after the fallback, whatever order things come in.
+    func setWakeDone(_ handler: @escaping () -> Void) {
+        let id = wakes.add(handler)
+        finishWake()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(WakeHandlers.fallback * 1_000_000_000))
+            self?.wakes.expire(id)?()
+        }
+    }
 
     // MARK: From the session's delegate
 
@@ -144,33 +154,30 @@ final class SendUploads: ObservableObject {
     }
 
     fileprivate func uploadEnded(ok: Bool, task name: String?) async {
-        guard let current = store.sweep(mark: SignInMark.peek(), desk: DeskChoice.shared.current),
-              current.phase == .uploading, current.fileName == name else {
-            pending = store.load()
-            // It ended after the Send screen started asking: the copy isn't needed any more.
-            if let late = pending, late.fileName == name { store.dropFile(late) }
-            return finishWake()
+        defer { finishWake() }
+        sweep()
+        guard let current = pending else { return }
+        switch SendUploadRules.end(of: current, task: name, ok: ok) {
+        case .ignore:
+            return
+        case .late(let uploaded):
+            store.dropFile(current)
+            if uploaded { set(current, .open) }
+        case .refused:
+            store.dropFile(current)
+            progress = nil
+            set(current, .refused, words: SendEntry.uploadFailed)
+        case .ask:
+            store.dropFile(current)
+            progress = nil
+            asking.insert(current.uploadId)
+            set(current, .uploaded)
+            // One ask, inside an ask for time; a cancel (the time ran out) leaves it "not confirmed".
+            await BackgroundWork.run("Send last step") { [weak self] in await self?.askOnce(current) }?.value
+            asking.remove(current.uploadId)
+            // No time was given, or it ran out before an answer: "not confirmed", for the Send screen to ask again.
+            if let now = store.load(), now.uploadId == current.uploadId, now.phase == .uploaded { set(now, .open) }
         }
-        store.dropFile(current)
-        progress = nil
-        guard ok else {
-            set(current, .refused)
-            return finishWake()
-        }
-        set(current, .uploaded)
-        completing = true
-        // One ask, inside an ask for time; a cancel (the time ran out) leaves it "not confirmed".
-        let work = BackgroundWork.run("Send last step") { [weak self] in
-            guard let self else { return }
-            await self.askOnce(current)
-        }
-        if let work {
-            await work.value
-        }
-        completing = false
-        // No time was given, or it ran out before an answer: "not confirmed", for the Send screen to ask again.
-        if let now = store.load(), now.uploadId == current.uploadId, now.phase == .uploaded { set(now, .open) }
-        finishWake()
     }
 
     fileprivate func eventsDone() {
@@ -184,24 +191,23 @@ final class SendUploads: ObservableObject {
     private func askOnce(_ current: PendingSend) async {
         guard let ask else { return set(current, .open) }
         let result: Result<SendOutcome, Error>
-        do { result = .success(try await ask(current.handle, current.uploadId)) } catch { result = .failure(error) }
+        do { result = .success(try await ask(current)) } catch { result = .failure(error) }
         // The sign-in or desk may have changed while it was asked: then it's dropped, whatever came back.
-        guard store.sweep(mark: SignInMark.peek(), desk: DeskChoice.shared.current)?.uploadId == current.uploadId else {
-            pending = nil
-            return
-        }
-        set(current, PendingSend.phase(after: result))
+        sweep()
+        guard pending?.uploadId == current.uploadId else { return }
+        set(current, PendingSend.phase(after: result), words: PendingSend.words(in: result))
     }
 
-    private func set(_ current: PendingSend, _ phase: PendingSend.Phase) {
+    private func set(_ current: PendingSend, _ phase: PendingSend.Phase, words said: String? = nil) {
         var next = current
         next.phase = phase
         try? store.save(next)
+        words = said
         pending = store.load()
     }
 
     private func finishWake() {
-        wakes.take(asking: completing).forEach { $0() }
+        wakes.take(asking: !asking.isEmpty).forEach { $0() }
     }
 
     /// Makes the background session if this launch hasn't yet, which reconnects it to uploads iOS kept going.

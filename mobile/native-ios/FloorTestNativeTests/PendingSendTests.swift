@@ -131,6 +131,20 @@ final class PendingSendStoreTests: XCTestCase {
         XCTAssertNotNil(store.load())
     }
 
+    /// A record the phone won't open right now is left alone, whatever the mark; a broken one goes.
+    func testAnUnreadableRecordIsKeptAndABrokenOneIsNot() throws {
+        let pending = try begin()
+        let path = folder.appendingPathComponent(PendingSendStore.recordName)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path.path)
+        XCTAssertEqual(store.check(mark: nil, desk: nil, now: now(stamp, plus: 1)), .unreadable)
+        XCTAssertEqual(files().count, 2)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
+        XCTAssertEqual(store.check(mark: "m1", desk: nil, now: now(stamp, plus: 1)), .kept(pending))
+        try Data("not json".utf8).write(to: path)
+        XCTAssertEqual(store.check(mark: "m1", desk: nil, now: now(stamp, plus: 1)), .none)
+        XCTAssertEqual(files(), [])
+    }
+
     func testWipeDeletesEverything() throws {
         _ = try begin()
         store.wipe()
@@ -201,7 +215,7 @@ final class SendUploadRulesTests: XCTestCase {
         // Once iOS said it delivered everything, or the wait passed, a missing upload ended.
         XCTAssertTrue(SendUploadRules.replayed(eventsDelivered: true, sessionAge: 0))
         XCTAssertTrue(SendUploadRules.replayed(eventsDelivered: false, sessionAge: SendUploadRules.replayWait))
-        XCTAssertEqual(SendUploadRules.phaseWhenMissing(.uploading, running: false, replayed: true), .open)
+        XCTAssertEqual(SendUploadRules.phaseWhenMissing(.uploading, running: false, replayed: true), .unseen)
     }
 
     func testARunningUploadOrALaterPhaseIsNeverOrphaned() {
@@ -226,11 +240,10 @@ final class PendingSendPhaseTests: XCTestCase {
         XCTAssertEqual(PendingSend.phase(after: .success(.sent(receipt: "r"))), .sent)
         XCTAssertEqual(PendingSend.phase(after: .success(.held("w"))), .held)
         XCTAssertEqual(PendingSend.phase(after: .failure(FloorTestError.message("This upload took too long and expired, so nothing was sent. Send the track again."))), .refused)
-        XCTAssertEqual(PendingSend.phase(after: .failure(WordlessAnswer(status: 403))), .refused)
     }
 
     func testNoAnswerStaysOpen() {
-        for error: Error in [URLError(.timedOut), URLError(.cancelled), CancellationError(), WordlessAnswer(status: 502),
+        for error: Error in [URLError(.timedOut), URLError(.cancelled), CancellationError(), WordlessAnswer(status: 502), WordlessAnswer(status: 429),
                              FloorTestError.message(SendEntry.beingSaved), FloorTestError.unsupportedResponse] {
             XCTAssertEqual(PendingSend.phase(after: .failure(error)), .open, "\(error)")
         }
@@ -256,13 +269,14 @@ final class SignInMarkTests: XCTestCase {
     }
 }
 
-/// iOS's handlers from background wakes: each called once, and none forgotten.
+/// iOS's handlers from background wakes: each called exactly once, whatever the order.
 final class WakeHandlersTests: XCTestCase {
+    private var calls: [String] = []
     private func run(_ handlers: [() -> Void]) { handlers.forEach { $0() } }
 
     func testOneWakeIsAnsweredOnceWhenDeliveredAndNotAsking() {
-        var wakes = WakeHandlers(); var calls: [String] = []
-        wakes.add { calls.append("a") }
+        var wakes = WakeHandlers()
+        _ = wakes.add { self.calls.append("a") }
         run(wakes.take(asking: false))
         XCTAssertEqual(calls, [])
         wakes.allDelivered()
@@ -273,22 +287,89 @@ final class WakeHandlersTests: XCTestCase {
         XCTAssertEqual(calls, ["a"])
     }
 
-    func testASecondWakeWhileOneWaitsKeepsTheDelivery() {
-        var wakes = WakeHandlers(); var calls: [String] = []
-        wakes.add { calls.append("a") }
+    func testADeliveryThatComesBeforeTheHandlerStillAnswersIt() {
+        var wakes = WakeHandlers()
         wakes.allDelivered()
-        wakes.add { calls.append("b") }
+        run(wakes.take(asking: false))
+        _ = wakes.add { self.calls.append("a") }
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, ["a"])
+    }
+
+    func testASecondWakeWhileOneWaitsKeepsTheDelivery() {
+        var wakes = WakeHandlers()
+        _ = wakes.add { self.calls.append("a") }
+        wakes.allDelivered()
+        _ = wakes.add { self.calls.append("b") }
         run(wakes.take(asking: false))
         XCTAssertEqual(calls, ["a", "b"])
     }
 
     func testTheNextWakeWaitsForItsOwnDelivery() {
-        var wakes = WakeHandlers(); var calls: [String] = []
-        wakes.add { calls.append("a") }
+        var wakes = WakeHandlers()
+        _ = wakes.add { self.calls.append("a") }
         wakes.allDelivered()
         run(wakes.take(asking: false))
-        wakes.add { calls.append("b") }
+        _ = wakes.add { self.calls.append("b") }
         run(wakes.take(asking: false))
         XCTAssertEqual(calls, ["a"])
+    }
+
+    func testTheFallbackAnswersAHandlerOnceOnlyIfItStillWaits() {
+        var wakes = WakeHandlers()
+        let first = wakes.add { self.calls.append("a") }
+        wakes.expire(first)?()
+        wakes.expire(first)?()
+        wakes.allDelivered()
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, ["a"])
+        let second = wakes.add { self.calls.append("b") }
+        wakes.allDelivered()
+        run(wakes.take(asking: false))
+        wakes.expire(second)?()
+        XCTAssertEqual(calls, ["a", "b"])
+    }
+}
+
+/// What an upload's end does, who may ask the last step, and what's shown.
+final class PendingSendRulesTests: XCTestCase {
+    private let started = SendClock.Stamp(wall: Date(timeIntervalSince1970: 1_000_000), monotonic: 5_000, boot: "b")
+    private func record(_ phase: PendingSend.Phase = .uploading, desk: Int? = 7) -> PendingSend {
+        PendingSend(handle: "dj", uploadId: "u", signInMark: "m", desk: desk, fileName: "f.wav", started: started, phase: phase)
+    }
+    private func at(_ seconds: TimeInterval) -> SendClock.Now {
+        SendClock.Now(wall: started.wall, monotonic: started.monotonic + seconds, boot: "b")
+    }
+
+    func testAskedOnlyUnderItsOwnSignInAndDeskAndInTime() {
+        XCTAssertTrue(record().mayBeAsked(mark: "m", desk: 7, now: at(60)))
+        XCTAssertFalse(record().mayBeAsked(mark: "other", desk: 7, now: at(60)))
+        XCTAssertFalse(record().mayBeAsked(mark: nil, desk: 7, now: at(60)))
+        XCTAssertFalse(record().mayBeAsked(mark: "m", desk: nil, now: at(60)))
+        XCTAssertFalse(record(desk: nil).mayBeAsked(mark: "m", desk: 7, now: at(60)))
+        XCTAssertFalse(record().mayBeAsked(mark: "m", desk: 7, now: at(SendEntry.checkAgainWindow)))
+    }
+
+    func testAnUploadsEnd() {
+        XCTAssertEqual(SendUploadRules.end(of: record(), task: "f.wav", ok: true), .ask)
+        XCTAssertEqual(SendUploadRules.end(of: record(), task: "f.wav", ok: false), .refused)
+        XCTAssertEqual(SendUploadRules.end(of: record(), task: "other.wav", ok: true), .ignore)
+        XCTAssertEqual(SendUploadRules.end(of: nil, task: "f.wav", ok: true), .ignore)
+    }
+
+    func testALateEndOnlyDropsTheCopyAndSaysWhetherTheFileIsUp() {
+        XCTAssertEqual(SendUploadRules.end(of: record(.unseen), task: "f.wav", ok: true), .late(uploaded: true))
+        XCTAssertEqual(SendUploadRules.end(of: record(.unseen), task: "f.wav", ok: false), .late(uploaded: false))
+        XCTAssertEqual(SendUploadRules.end(of: record(.open), task: "f.wav", ok: true), .late(uploaded: false))
+        for phase: PendingSend.Phase in [.uploaded, .sent, .held, .refused] {
+            XCTAssertEqual(SendUploadRules.end(of: record(phase), task: "f.wav", ok: true), .ignore)
+        }
+    }
+
+    func testTheServersWordsAreKeptAsTheyCame() {
+        XCTAssertEqual(PendingSend.words(in: .success(.held("checking"))), "checking")
+        XCTAssertEqual(PendingSend.words(in: .failure(FloorTestError.message("too long"))), "too long")
+        XCTAssertNil(PendingSend.words(in: .success(.sent(receipt: "r"))))
+        XCTAssertNil(PendingSend.words(in: .failure(URLError(.timedOut))))
     }
 }

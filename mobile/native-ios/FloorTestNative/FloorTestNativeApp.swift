@@ -107,9 +107,8 @@ final class SessionStore: ObservableObject {
     init() {
         // A send's last step, asked once when its upload ends (board #493), through this sign-in. On a background
         // wake the saved sign-in may not be read yet: it's read first, and nothing signs out from a wake that can't.
-        SendUploads.shared.ask = { [weak self] handle, uploadId in
+        SendUploads.shared.ask = { [weak self] send in
             guard let self else { throw FloorTestError.signedOut }
-            let mark = SignInMark.peek()
             if !self.isSignedIn {
                 // Read only: a wake never clears the saved sign-in or the open desk. Unread, the send stays
                 // "not confirmed" for the Send screen.
@@ -117,8 +116,8 @@ final class SessionStore: ObservableObject {
                 await self.sync()
             }
             return try await self.access {
-                try await APIClient.shared.completeSend(to: handle, uploadId: uploadId, token: $0,
-                                                        keepGoing: { mark != nil && SignInMark.peek() == mark })
+                try await APIClient.shared.completeSend(to: send.handle, uploadId: send.uploadId, token: $0,
+                                                        keepGoing: { send.mayBeAsked() })
             }
         }
     }
@@ -139,7 +138,7 @@ final class SessionStore: ObservableObject {
 
     /// Back on screen after a launch that couldn't read the saved sign-in: read it again.
     func retrySaved() async {
-        guard launched, !working, await core.state == .unreadable else { return }
+        guard await core.state.retries(launched: launched, working: working) else { return }
         await core.loadSaved()
         await sync()
         guard isSignedIn else { return }
@@ -319,10 +318,9 @@ final class SessionStore: ObservableObject {
         let state = await core.state
         isSignedIn = state == .signedIn
         // A saved sign-in that can't be read right now isn't a sign-out: the desk and the pending send stay.
-        guard state != .unreadable else { return }
         // Only when a sign-in has just ended: nothing to stop on a launch that was never signed in.
-        if wasSignedIn && !isSignedIn { SignInEnded.fire() }
-        if !isSignedIn {
+        if state.ended(wasSignedIn: wasSignedIn) { SignInEnded.fire() }
+        if state.forgets {
             forgetDesks()
             QueueArtLoader.clear()
             termsNeeded = false
