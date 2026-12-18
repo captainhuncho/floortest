@@ -581,6 +581,9 @@ actor APIClient {
                 let wait = waits.removeFirst()
                 guard now().timeIntervalSince(started) + TimeInterval(wait) <= deadline else { throw FloorTestError.message(words) }
                 try await sleep(wait * 1_000_000_000)
+            } catch is WordlessAnswer where waits.count < SendEntry.beingSavedWaits.count {
+                // An earlier ask here found it being saved, so an answer with no words settles nothing.
+                throw FloorTestError.message(SendEntry.beingSaved)
             }
         }
     }

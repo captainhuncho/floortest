@@ -227,6 +227,23 @@ final class SendConfirmTests: XCTestCase {
         }
     }
 
+    /// Found being saved, then refused with no words: still open.
+    func testAWordlessAnswerAfterBeingSavedStaysOpen() async {
+        let bodies = Bodies()
+        MockURLProtocol.handler = { request in
+            let first = bodies.add(Self.body(request)) == 1
+            return (HTTPURLResponse(url: request.url!, statusCode: first ? 409 : 403, httpVersion: nil, headerFields: nil)!,
+                    first ? Data(#"{"error":"This file is already being saved."}"#.utf8) : Data())
+        }
+        do {
+            _ = try await client().completeSend(to: "dj", uploadId: "u-1", token: "t", sleep: { _ in })
+            XCTFail("expected no answer")
+        } catch {
+            XCTAssertEqual(PendingSend.phase(after: .failure(error)), .open)
+        }
+        XCTAssertEqual(bodies.list.count, 2)
+    }
+
     /// The real call: the same upload id asked again comes back with the same receipt.
     func testTheSameUploadIsAskedAgain() async throws {
         let bodies = Bodies()

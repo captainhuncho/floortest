@@ -36,12 +36,13 @@ struct PendingSend: Codable, Equatable, Sendable {
 
 extension PendingSend {
     /// The phase after the one ask of the last step made when the upload ends (in the app, or on a background wake).
-    /// Only the server's own words make it `.refused`; anything else leaves it `.open` for the Send screen to check again
-    /// (Safety, 17 Dec).
+    /// Nothing was asked before it, so a 4xx with no words is a refusal too, not only the server's own words. Anything
+    /// else leaves it `.open` for the Send screen to check again (Safety, 17 and 18 Dec).
     static func phase(after result: Result<SendOutcome, Error>) -> Phase {
         switch result {
         case .success(.sent): return .sent
         case .success(.held): return .held
+        case .failure(let answer as WordlessAnswer) where (400..<500).contains(answer.status): return .refused
         case .failure(let error):
             return SendEntry.afterUpload(error, sameScope: true) == .answer ? .refused : .open
         }
