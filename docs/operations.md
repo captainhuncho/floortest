@@ -126,12 +126,14 @@ The running app is not on the list: on an online database it never runs migratio
 
 **What the deploy log says:** "marked for the other environment": the saved addresses are probably swapped; compare them before anything else. "Made for a different database": a copy, a restore, or a changed host name; check which database it is, then mark it. "No marker": mark it.
 
-**Setting a marker. Owner only, in the Neon console, once per database** and again after a restore or a move to a new address:
+**Setting a marker. Owner only, in the Neon console, once per database** and again after a restore or a move to a new address. The first time: set both on the day this goes live, before any release with a migration. Until then every deploy with a migration waiting stops, an urgent security fix included.
 
-1. Open the live database, then SQL Editor.
-2. **Make sure it's the live one. Don't skip this.** Run `select count(*) from users;` and compare the number with Ops → Accounts on the live site. A different number: stop, it's the other database. If the live and test numbers are the same, don't go on from the number alone.
-3. Copy that database's host name from its Connect window: only the part after `@` and before the next `/`.
-4. Paste this block, put the host name where it says HOST, check that it says `live`, and run it. It refuses anything that isn't one host name, and then saves nothing.
+The live database:
+
+1. Open it in the Neon console, then SQL Editor.
+2. **Make sure it's the live one. Don't skip this.** Run `select count(*) from users;` and compare the number with Ops → Accounts on the live site, with no filter, search or view chosen. A different number: stop, it's the other database. If the live and test numbers are the same, don't go on from the number alone.
+3. Copy its host name from its Connect window: only the part after `@` and before the next `/`.
+4. Paste this block, put the host name where it says HOST, change nothing else, and run it. It refuses anything that isn't one host name.
 
    ```sql
    do $$
@@ -144,8 +146,24 @@ The running app is not on the list: on an online database it never runs migratio
        encode(sha256(convert_to(replace(host, '-pooler.', '.'), 'UTF8')), 'hex'));
    end $$;
    ```
+
 5. Read it back: `select obj_description('public'::regnamespace);` must start with `floortest live`.
-6. Do the same in the test database, with `test` instead of `live`. The number in step 2 must match the test link's Ops, and step 5 must start with `floortest test`.
+
+The test database: the same steps 1 to 3, comparing with Ops → Accounts on the test link. Then this block, and the last line must start with `floortest test`:
+
+   ```sql
+   do $$
+   declare host text := lower(btrim('HOST', E' \t\r\n'));
+   begin
+     if host !~ '^[a-z0-9-]+(\.[a-z0-9-]+)*\.neon\.tech$' then
+       raise exception 'That is not one database host name. Nothing was saved.';
+     end if;
+     execute format('comment on schema public is %L', 'floortest test ' ||
+       encode(sha256(convert_to(replace(host, '-pooler.', '.'), 'UTF8')), 'hex'));
+   end $$;
+   ```
+
+**If a block shows any error, a permission one included, nothing was saved.** Stop there and tell us; don't try another login or change any setting.
 
 ## Scheduled jobs (Vercel Cron)
 

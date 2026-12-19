@@ -132,23 +132,29 @@ test("a stopped deploy writes nothing, not even its own table; the app carries o
   }
 });
 
-test("the owner's block in the docs saves a marker the deploy accepts, and refuses anything but one host name", async () => {
-  const block = /```sql\n([\s\S]*?)```/.exec(fs.readFileSync("docs/operations.md", "utf8").split("### Database markers")[1])![1].replace(/^ {3}/gm, "");
-  assert.equal(block.split("HOST").length, 2, "one place to fill in");
+test("the owner's two blocks in the docs save markers the deploy accepts, and refuse anything but one host name", async () => {
+  const section = fs.readFileSync("docs/operations.md", "utf8").split("### Database markers")[1].split("\n## ")[0];
+  const blocks = [...section.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1].replace(/^ {3}/gm, ""));
+  assert.equal(blocks.length, 2);
+  const [live, forTest] = blocks;
+  assert.equal(live.replace("floortest live", "floortest test"), forTest, "the same but for the one word");
   const db = await online("");
   const comment = async () => (await db.all<{ c: string | null }>("select obj_description('public'::regnamespace) as c"))[0].c;
+  const good = "ep-made-up-1-pooler.nowhere.aws.neon.tech";
+  const address = new URL("postgresql://host/app");
+  address.hostname = good;
   try {
-    const before = await comment();
-    const good = "ep-made-up-1-pooler.nowhere.aws.neon.tech";
-    for (const bad of ["HOST", "", good.replace("neon.tech", "example.test"), `postgresql://o:p@${good}/app`, `${good}/app`, `${good},${good}`, `${good} ${good}`, "neon.tech", `${good}.example.test`])
-      await assert.rejects(db.run(block.replace("HOST", () => bad)), /not one database host name/, bad);
-    assert.equal(await comment(), before, "nothing was saved");
-    for (const paste of [good, ` ${good}\n`, good.replace("-pooler", "").toUpperCase(), `\t${good}\r\n`]) {
-      await db.run(block.replace("HOST", () => paste));
-      assert.equal(checkMarker("live", await comment(), sameHostForm(good), true).run, true, JSON.stringify(paste));
+    for (const [word, block] of [["live", live], ["test", forTest]] as const) {
+      assert.equal(block.split("HOST").length, 2, "one place to fill in");
+      const before = await comment();
+      for (const bad of ["HOST", "", good.replace("neon.tech", "example.test"), address.href, `${good}/app`, `${good},${good}`, `${good} ${good}`, "neon.tech", `${good}.example.test`])
+        await assert.rejects(db.run(block.replace("HOST", () => bad)), /not one database host name/, `${word}: ${bad}`);
+      assert.equal(await comment(), before, "nothing was saved");
+      for (const paste of [good, ` ${good}\n`, good.replace("-pooler", "").toUpperCase(), `\t${good}\r\n`]) {
+        await db.run(block.replace("HOST", () => paste));
+        assert.equal(checkMarker(word, await comment(), sameHostForm(good), true).run, true, `${word}: ${JSON.stringify(paste)}`);
+      }
     }
-    await db.run(block.replace("HOST", () => good).replace("floortest live", "floortest test"));
-    assert.equal(checkMarker("test", await comment(), sameHostForm(good), true).run, true);
   } finally {
     await db.close();
   }
