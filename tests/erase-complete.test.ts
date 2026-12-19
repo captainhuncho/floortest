@@ -118,6 +118,28 @@ async function sentTrack(receiver: number, email: string, token: string, account
   return { id: Number(id), there };
 }
 
+/** The desks locked while `run` works. */
+async function desksLocked(run: () => Promise<unknown>) {
+  const { q } = await import("../src/lib/db");
+  const { tx } = q;
+  const locked: number[] = [];
+  q.tx = ((fn: (db: typeof q) => Promise<unknown>) =>
+    tx.call(q, (async (db: typeof q) => {
+      const { get } = db;
+      db.get = (async (sql: string, ...args: unknown[]) => {
+        if (/FROM users .*FOR NO KEY UPDATE/.test(sql)) locked.push(Number(args[0]));
+        return get.call(db, sql, ...args);
+      }) as never;
+      return fn(db);
+    }) as never)) as never;
+  try {
+    await run();
+  } finally {
+    q.tx = tx;
+  }
+  return locked;
+}
+
 test("erasing a sender leaves their own desk as it was: the tracks and uploads they added to it stay", async () => {
   const { q } = await import("../src/lib/db");
   const { eraseSender, unfinishedUploads } = await import("../src/lib/privacy");
@@ -130,12 +152,15 @@ test("erasing a sender leaves their own desk as it was: the tracks and uploads t
   const before = await sentTrack(own, "older@erase.io", "own-older", own);
   const added = await upload("own-up", own, { email: e, title: "T", ownerCollectionId: 1, accountId: own }, true);
   const project = await upload("own-project", own, { kind: "library", email: e, title: "T" }, true);
+  // Sent through their own public link, signed out, and signed in under an address they had before.
+  const self = await upload("own-link", own, { email: e, title: "T" }, true);
+  const selfBefore = await upload("own-linkold", own, { email: "older@erase.io", title: "T", accountId: own });
 
-  await eraseSender(e);
-  await eraseSender("older@erase.io");
+  assert.deepEqual(await desksLocked(() => eraseSender(e)), [other], "their own desk isn't locked: nothing there is touched");
+  assert.deepEqual(await desksLocked(() => eraseSender("older@erase.io")), []);
   assert.deepEqual((await q.all<{ title: string }>("SELECT title FROM tracks WHERE user_id IN (?, ?) ORDER BY title", own, other)).map((r) => r.title), ["own-added", "own-older"]);
-  assert.deepEqual([kept.there(), before.there(), sent.there(), added(), project()], [true, true, false, true, true]);
-  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id IN ('own-up', 'own-project')"), 2);
+  assert.deepEqual([kept.there(), before.there(), sent.there(), added(), project(), self(), selfBefore()], [true, true, false, true, true, true, true]);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id IN ('own-up', 'own-project', 'own-link', 'own-linkold')"), 4);
   assert.equal(await unfinishedUploads(e), 0, "and they aren't counted as a sender's");
 });
 
@@ -275,4 +300,25 @@ test("a discarded file is deleted again after its upload link ends, even if the 
   const row = await q.get<{ not_before: number }>("SELECT not_before FROM storage_deletions WHERE file_key = 'audio/again/a.wav'");
   assert.ok(Number(row?.not_before) > Date.now());
   await q.run("DELETE FROM storage_deletions WHERE file_key = 'audio/again/a.wav'");
+});
+
+test("a queued file given a new date while the clean-up deletes it keeps its second delete", async () => {
+  const { q } = await import("../src/lib/db");
+  const { drainDeletions } = await import("../src/lib/deletion-core");
+  const at = Date.now();
+  const later = at + 60_000;
+  for (const key of ["audio/twice/a.wav", "audio/twice/b.wav"]) await q.run("INSERT INTO storage_deletions (file_key, reason, created_at) VALUES (?, 'test', 1)", key);
+  const deleted: string[] = [];
+  const store = {
+    delete: async (key: string) => {
+      deleted.push(key);
+      if (deleted.length === 1) await q.run("UPDATE storage_deletions SET not_before = ? WHERE file_key = 'audio/twice/a.wav'", later);
+    },
+  };
+  const left = async () => (await q.all<{ file_key: string }>("SELECT file_key FROM storage_deletions WHERE file_key LIKE 'audio/twice/%'")).map((r) => r.file_key);
+  await drainDeletions(q, store, at);
+  assert.deepEqual(await left(), ["audio/twice/a.wav"]);
+  await drainDeletions(q, store, later);
+  assert.deepEqual(deleted.filter((k) => k.startsWith("audio/twice/")), ["audio/twice/a.wav", "audio/twice/b.wav", "audio/twice/a.wav"]);
+  assert.deepEqual(await left(), []);
 });

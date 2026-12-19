@@ -316,7 +316,9 @@ export async function scanHeldUploads(
       }
       // No track and no record: it was removed on purpose meanwhile (the sender was erased), so no one is emailed.
       if (state === "gone" && !ended) {
-        await recordIncident("upload_failed", "A held upload's record was gone before its track was made; no one was emailed", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
+        // The error's own words can hold the address just erased, so only its kind is kept.
+        const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
+        await recordIncident("upload_failed", "A held upload's record was gone before its track was made; no one was emailed", [name, code].filter(Boolean).join(" ") || "Unknown error", "held uploads");
         out.refused++;
         continue;
       }

@@ -131,20 +131,22 @@ const NOT_OWN_DESK = "s.account_id IS DISTINCT FROM s.user_id AND NOT EXISTS (SE
 
 /**
  * Uploads this person started as a sender and hasn't finished, held ones included: those with their address, and stems
- * and artwork for the given tracks of theirs. Never a desk owner's own uploads or Projects ones, which go with the
+ * and artwork for the given tracks of theirs. Never an upload to a desk of their own, or a Projects one: those go with the
  * account. A record whose details can't be read is skipped.
  */
 async function unfinished(db: Queryable, e: string, trackIds: number[]) {
-  const rows = await db.all<{ id: string; receiver_id: number; meta: string }>(
-    `SELECT id, receiver_id, meta FROM uploads WHERE strpos(lower(meta), ?) > 0 OR strpos(meta, '"trackId"') > 0`,
+  const rows = await db.all<{ id: string; receiver_id: number; meta: string; own_desk: boolean }>(
+    `SELECT id, receiver_id, meta, EXISTS (SELECT 1 FROM users u WHERE u.id = receiver_id AND lower(u.email) = ?) AS own_desk
+     FROM uploads WHERE strpos(lower(meta), ?) > 0 OR strpos(meta, '"trackId"') > 0`,
+    e,
     JSON.stringify(e).slice(1, -1),
   );
   const tracks = new Set(trackIds.map(Number));
   return rows.filter((r) => {
     try {
-      const m = JSON.parse(r.meta) as { kind?: string; email?: string; ownerCollectionId?: number; trackId?: number };
+      const m = JSON.parse(r.meta) as { kind?: string; email?: string; ownerCollectionId?: number; accountId?: number; trackId?: number };
       if (m.kind === "stem" || m.kind === "track_art") return tracks.has(Number(m.trackId));
-      return !m.kind && !m.ownerCollectionId && normalEmail(String(m.email ?? "")) === e;
+      return !m.kind && !m.ownerCollectionId && !r.own_desk && Number(m.accountId) !== Number(r.receiver_id) && normalEmail(String(m.email ?? "")) === e;
     } catch {
       return false;
     }
@@ -172,7 +174,7 @@ export async function eraseSender(email: string) {
     // Saves running now are waited for, or find their upload gone. Locked in the order saves take them (the desk, then
     // the track, then the upload), and everything is read again once locked. Only the locked desks are touched: something
     // sent to another desk meanwhile is a new send, and stays whole.
-    const found = new Set((await db.all<{ user_id: number }>("SELECT user_id FROM senders WHERE lower(email) = ?", e)).map((s) => Number(s.user_id)));
+    const found = new Set((await db.all<{ user_id: number }>(`SELECT s.user_id FROM senders s WHERE lower(s.email) = ? AND ${NOT_OWN_DESK}`, e)).map((s) => Number(s.user_id)));
     for (const u of await unfinished(db, e, [])) found.add(Number(u.receiver_id));
     const desks = [...found].sort((a, b) => a - b);
     for (const id of desks) await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", id);
