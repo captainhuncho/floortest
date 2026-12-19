@@ -1,0 +1,117 @@
+# Deploy (owner, 16 Dec, board #574): GitHub builds the app and uploads the finished build to Vercel, so Vercel
+# never builds and its build minutes stop costing money. Only `main` (production) and `mobile-next` (the owner's
+# test link) deploy; every other branch gets only the Checks workflow. vercel.json turns off every Vercel Git
+# build, so this workflow is the one deploy path and migrations run once per deploy.
+#
+# Security (public repo, deploy secrets):
+# - Runs on `push` only. Never `pull_request` or `pull_request_target`: a fork's pull request can't reach the token.
+# - The token, org id and project id live in the GitHub environments `production` (main only) and `preview`
+#   (mobile-next only), set by the owner, and are given only to the steps that talk to Vercel (pull, deploy,
+#   alias), never to install or build. Least privilege: `contents: read`, nothing else.
+# - `vercel pull` writes the environment to .vercel/ on the runner. Its values are not GitHub secrets, so the next step
+#   masks every one of them in the log. Nothing uploads or caches .vercel/, no step
+#   prints it, and no step uses `set -x`. The runner is thrown away after the job.
+# - The database address is the environment secret DATABASE_URL, one per environment, because Vercel may not hand it to
+#   a build outside Vercel. Only the check and build steps get it. The check (.github/vercel-cli/database-address.mjs)
+#   masks its parts, stops if it belongs to the other environment or Vercel names a different database, and takes out
+#   any pulled copy, so the build can only see the secret. It tells the two environments apart by the repository secret
+#   PRODUCTION_DATABASE_HOST. DATABASE_URL itself must never be a repository secret. The finished build is
+#   searched for the address before the upload; the live app reads its own from Vercel.
+# - Actions are pinned to full commit SHAs; the Vercel CLI is pinned with its own lockfile (.github/vercel-cli) and
+#   installed without install scripts, apart from the app's dependencies.
+#
+# Migrations: `vercel build` runs `npm run vercel-build` (pinned in vercel.json), which runs `db:migrate` against the
+# DATABASE_URL secret of this environment: the preview database for mobile-next, production for main. Migrations
+# run in one transaction behind a database lock, so a cancelled run rolls back and a repeat is a no-op.
+# If GitHub Actions is stuck, the manual fallback from the Mac is in docs/operations.md ("Deploying").
+name: Deploy
+on:
+  push:
+    branches: [main, mobile-next]
+permissions: {}
+concurrency:
+  group: deploy-${{ github.ref }}
+  # A newer mobile-next push replaces an older one; a production deploy is never cut off halfway.
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+jobs:
+  # The same checks as pull requests (typecheck, lint, tests, permissions, build, audit), on this exact commit,
+  # with no secrets passed. A red commit never reaches the test link or production.
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    environment: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+    env:
+      TARGET: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+      PROD_FLAG: ${{ github.ref_name == 'main' && '--prod' || '' }}
+      BRANCH_FLAG: ${{ github.ref_name == 'mobile-next' && '--git-branch=mobile-next' || '' }}
+      VERCEL: .github/vercel-cli/node_modules/.bin/vercel
+      VERCEL_TELEMETRY_DISABLED: "1"
+      # The owner's one test link. With Vercel Git builds off, this workflow moves it (board #574).
+      TEST_LINK: floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Still the newest commit on the branch
+        run: |
+          newest=$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "A newer commit is on $GITHUB_REF_NAME; this old run deploys nothing."
+            exit 1
+          fi
+      - name: Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install (no install scripts)
+        run: |
+          npm ci --ignore-scripts
+          npm ci --ignore-scripts --prefix .github/vercel-cli
+      - name: Pull settings and environment
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: '"$VERCEL" pull --yes --environment="$TARGET" $BRANCH_FLAG > /dev/null'
+      - name: Mask every pulled value in the log
+        run: node .github/vercel-cli/mask-env.mjs ".vercel/.env.$TARGET.local"
+      - name: Check the database address is there (never printed)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PRODUCTION_DATABASE_HOST: ${{ secrets.PRODUCTION_DATABASE_HOST }}
+        run: node .github/vercel-cli/database-address.mjs check "$TARGET" ".vercel/.env.$TARGET.local"
+      - name: Build (runs the migrations)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Vercel fills this in on its own builders only; error reports are labelled with it.
+          NEXT_PUBLIC_VERCEL_ENV: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+        run: |
+          "$VERCEL" build $PROD_FLAG
+          node .github/vercel-cli/database-address.mjs built .vercel/output .next
+      - name: Upload the finished build
+        id: upload
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url=$("$VERCEL" deploy --prebuilt $PROD_FLAG)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed $GITHUB_SHA to $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Point the test link at this build
+        if: github.ref_name == 'mobile-next'
+        env:
+          DEPLOY_URL: ${{ steps.upload.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: '"$VERCEL" alias set "$DEPLOY_URL" "$TEST_LINK"'
