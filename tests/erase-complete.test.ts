@@ -131,12 +131,12 @@ test("erasing a sender leaves their own desk as it was: the tracks and uploads t
   const added = await upload("own-up", own, { email: e, title: "T", ownerCollectionId: 1, accountId: own }, true);
   const project = await upload("own-project", own, { kind: "library", email: e, title: "T" }, true);
 
-  assert.equal(await unfinishedUploads(e), 0);
   await eraseSender(e);
   await eraseSender("older@erase.io");
   assert.deepEqual((await q.all<{ title: string }>("SELECT title FROM tracks WHERE user_id IN (?, ?) ORDER BY title", own, other)).map((r) => r.title), ["own-added", "own-older"]);
   assert.deepEqual([kept.there(), before.there(), sent.there(), added(), project()], [true, true, false, true, true]);
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id IN ('own-up', 'own-project')"), 2);
+  assert.equal(await unfinishedUploads(e), 0, "and they aren't counted as a sender's");
 });
 
 test("erasing a sender removes the uploads they haven't finished, on every desk, and nobody else's", async () => {
