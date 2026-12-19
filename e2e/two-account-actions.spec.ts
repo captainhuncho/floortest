@@ -178,7 +178,8 @@ test("dashboard actions with another desk's ids answer as missing ones and chang
 /** The waiting tracks' ids on Tia's desk, as Lena sees them after switching to it. */
 async function tiaWaiting(browser: Browser, baseURL: string) {
   const { ctx, page } = await signedIn(browser, baseURL, "listener@floortest.test");
-  await page.getByText("Switch desk").click();
+  await page.goto("/dashboard/settings");
+  await page.getByRole("button", { name: /^Switch desk/ }).click();
   await page.getByRole("button", { name: /Tia Teams/ }).click();
   await expect(page.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
   await page.goto("/dashboard/review");

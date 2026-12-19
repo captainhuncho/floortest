@@ -97,18 +97,17 @@ test("the owner sees the team, turns on reply approval and invites someone", asy
 
 test("a member switches to the team's desk, can't open owner settings, and their reply waits for approval", async ({ page }) => {
   await logIn(page, "listener@floortest.test");
-  await expect(page.getByText("Your own desk")).toBeVisible();
-  await page.getByText("Switch desk").click();
+  await page.goto("/dashboard/settings");
+  await page.getByRole("button", { name: /^Switch desk/ }).click();
   await page.getByRole("button", { name: /Tia Teams/ }).click();
   await expect(page.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
-  // The Floor's week for a member: the plain line from the Floor's own stats (no played out / downloaded figure from the
-  // Analytics reads) and no link to Analytics, which is for the owner and A&R / Admins.
-  const week = page.getByRole("region", { name: "Your week" });
-  await expect(week).toBeVisible();
-  await expect(week.getByRole("link")).toHaveCount(0);
-  await expect(week).toHaveText(/^Your week · \d+ tracks? in · \d+ kept$/);
+  // The Floor's rows for a member: no Analytics, which is for the owner and A&R / Admins, and no switch for the link.
+  await page.goto("/dashboard/floor");
+  const more = page.getByRole("navigation", { name: "More" });
+  await expect(more.getByRole("link")).toHaveText([/^Contacts/, /^Activity/, /^How it works/]);
+  await expect(page.getByRole("switch", { name: "Open for tracks" })).toHaveCount(0);
   // Members can't send as the account, so Send isn't offered; nor are the owner's setup checklist or link controls.
-  await expect(page.getByRole("link", { name: /^Send music$/i })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Send$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Hide this" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Getting started" })).toHaveCount(0);
   await page.setViewportSize(QUEUE_SIZE);
@@ -170,13 +169,9 @@ test("a member switches to the team's desk, can't open owner settings, and their
 
 test("the owner approves the held reply from the Team page", async ({ page }) => {
   await logInWithTwoStep(page);
-  // The Floor's "Needs you" row says what needs the owner (the reply waiting). Seats left the Floor with the desk card
-  // (Floor, final, 16 Nov); the Team page shows them.
+  // A row on the Floor says a reply waits for the owner, and opens Team until Replies waiting has its own page.
   await page.goto("/dashboard/floor");
-  const desk = page.getByRole("region", { name: "Your desk" });
-  await expect(desk.getByRole("link", { name: "1 reply waiting for your approval" })).toBeVisible();
-  await expect(desk.getByText("Needs you")).toBeVisible();
-  await desk.getByRole("link", { name: "1 reply waiting for your approval" }).click();
+  await page.getByRole("region", { name: "This week" }).getByRole("link", { name: /^1\s*reply waiting for your approval/ }).click();
   await page.waitForURL(/\/dashboard\/settings\/team/);
   await expect(page.getByRole("heading", { name: "Waiting for approval (1)" })).toBeVisible();
   await expect(page.getByText(/Lena Listener → /).first()).toBeVisible();
@@ -216,7 +211,8 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
     await lena.goto("/api/health");
     await lena.bringToFront();
     await logIn(lena, "listener@floortest.test");
-    await lena.getByText("Switch desk").click();
+    await lena.goto("/dashboard/settings");
+    await lena.getByRole("button", { name: /^Switch desk/ }).click();
     await lena.getByRole("button", { name: /Tia Teams/ }).click();
     await expect(lena.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
     await lena.goto("/dashboard/collections");

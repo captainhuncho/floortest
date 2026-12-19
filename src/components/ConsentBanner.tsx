@@ -14,7 +14,9 @@ import { useConsent } from "@/lib/use-consent";
  */
 export function ConsentBanner() {
   const consent = useConsent();
-  const sheet = appSheet(usePathname());
+  const path = usePathname();
+  const sheet = appSheet(path);
+  const desk = path.startsWith("/dashboard");
 
   useEffect(() => {
     const reopen = () => {
@@ -46,23 +48,29 @@ export function ConsentBanner() {
     if (acceptedEarlierOnThisPage()) window.location.reload();
   };
 
-  const button =
-    "tap inline-flex min-h-11 min-w-28 items-center justify-center rounded-full border border-line-strong px-5 text-sm text-bone hover:border-bone";
+  // On the desk it is a card in the desk's own look; everywhere else, the bar along the bottom. Both answers look the same.
+  const button = desk
+    ? "inline-flex min-h-11 flex-1 items-center justify-center rounded-[10px] bg-(--desk-sec) px-[18px] text-[16px] font-semibold text-bone hover:opacity-85"
+    : "tap inline-flex min-h-11 min-w-28 items-center justify-center rounded-full border border-line-strong px-5 text-sm text-bone hover:border-bone";
 
   return (
     <section
       aria-labelledby="consent-heading"
-      className="fixed inset-x-0 bottom-0 z-[60] border-t border-line bg-ink-2"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      className={
+        desk
+          ? "desk-look fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[60] max-w-[460px] rounded-[14px] border border-line bg-card p-4 shadow-(--desk-shadow)"
+          : "fixed inset-x-0 bottom-0 z-[60] border-t border-line bg-ink-2"
+      }
+      style={desk ? undefined : { paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-        <p id="consent-heading" className="text-sm text-mute">
+      <div className={desk ? "flex flex-col gap-3" : "mx-auto flex max-w-5xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6"}>
+        <p id="consent-heading" className={desk ? "" : "text-sm text-mute"}>
           Can we count visits and collect crash reports so we can fix problems? Neither runs unless you say yes.{" "}
           <Link href="/cookies" className="underline hover:text-bone">
             Cookie Policy
           </Link>
         </p>
-        <div className="flex shrink-0 gap-2">
+        <div className={`flex shrink-0 ${desk ? "gap-3" : "gap-2"}`}>
           <button type="button" className={button} onClick={() => writeConsent("accepted")}>
             Accept
           </button>

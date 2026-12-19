@@ -533,7 +533,8 @@ html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
 }
 .theme-root { --desk-page: #101010; }
 .theme-day { --desk-page: #f9f9f9; }
-.theme-day .desk-look {
+/* The cookie banner sits beside the desk's theme wrapper, not inside it, so the theme is read from the page. */
+.theme-day .desk-look, body:has(#theme-root.theme-day) > .desk-look {
   --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3;
   --color-card: #ffffff; --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #6a6a6a;
   --color-bone: #0d0d0d; --color-mute: #4b4b4b; --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a;
@@ -544,7 +545,7 @@ html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
 }
 @media (prefers-color-scheme: light) {
 .theme-system { --desk-page: #f9f9f9; }
-.theme-system .desk-look {
+.theme-system .desk-look, body:has(#theme-root.theme-system) > .desk-look {
   --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3;
   --color-card: #ffffff; --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #6a6a6a;
   --color-bone: #0d0d0d; --color-mute: #4b4b4b; --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a;

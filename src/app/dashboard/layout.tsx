@@ -85,7 +85,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             )}
             {/* Asked once, after the person's 5th decision, on the next page they open: a card in the page, never over the player (lib/feedback-ask). */}
             <FeedbackAsk due={askFeedback} />
-            {/* The confirm-your-email banner lives on the Floor and Send pages only (they render VerifyBanner). */}
+            {/* The confirm-your-email banner lives on the Floor and Send pages only (VerifyBanner.tsx). */}
             <PageFrame>{children}</PageFrame>
             {!view && <LivePulse url="/api/pulse" />}
           </main>

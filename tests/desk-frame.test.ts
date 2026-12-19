@@ -54,6 +54,6 @@ test("the tablet menu tells its listeners once per change", () => {
 test("the new colours stay inside .desk-look, in Night, Day and System", () => {
   const css = fs.readFileSync("src/app/globals.css", "utf8");
   assert.match(css, /\n\.desk-look \{/);
-  assert.match(css, /\.theme-day \.desk-look \{/);
-  assert.match(css, /\.theme-system \.desk-look \{/);
+  assert.match(css, /\.theme-day \.desk-look, [^{]+\{/);
+  assert.match(css, /\.theme-system \.desk-look, [^{]+\{/);
 });
