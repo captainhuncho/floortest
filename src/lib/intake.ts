@@ -441,7 +441,8 @@ export async function completeUpload(receiver: User, uploadId: string, analysis:
     if (e instanceof UploadHeld || (e instanceof IntakeError && e.status !== 410)) throw e;
     // "Expired" or an unexpected failure: the track may be saved all the same (another ask just made it, or only the
     // answer was lost), so look before saying nothing was sent.
-    const made = await trackForUpload(receiver.id, uploadId).catch(() => {
+    const made = await trackForUpload(receiver.id, uploadId).catch((err) => {
+      console.error("[intake] couldn't look for an upload's track", err);
       throw new SaveUnknown(e);
     });
     if (!made) throw e;

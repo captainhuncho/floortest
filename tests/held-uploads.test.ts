@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import http from "node:http";
 import { testDataDir } from "./test-db";
 import type { AddressInfo } from "node:net";
@@ -951,4 +952,36 @@ test("an upload past the 30 days but under a live claim survives the batch and t
   // Once the claim has run out, the next batch lets it go.
   await q.run("UPDATE uploads SET claimed_at = NULL WHERE id = 'lc1'");
   assert.equal((await scanHeldUploads(t, { until: Date.now() })).gaveUp, 1);
+});
+
+test("held-uploads batch: a file whose track can't be looked for waits, and the next one is still delivered", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, hold, titles, store, scanHeldUploads } = await heldDesk("su");
+    const key = await hold("s1");
+    await hold("s2");
+    await q.run("UPDATE uploads SET held_last_try = 1 WHERE id = 's1'");
+    await q.run("UPDATE uploads SET held_last_try = 2 WHERE id = 's2'");
+    const ref = crypto.createHash("sha256").update("upload:s1").digest("base64url");
+    const { get } = q;
+    q.get = (async (...args: unknown[]) => {
+      if (args[1] === ref) throw new Error("Connection terminated unexpectedly");
+      return (get as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    try {
+      assert.deepEqual(await scanHeldUploads(), { delivered: 1, refused: 0, gaveUp: 0, waiting: 1 });
+    } finally {
+      q.get = get;
+    }
+    assert.deepEqual(await titles(), ["s2"]);
+    assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 's1'"), "s1 is still held");
+    assert.ok(await store.head(key), "with its file");
+    const incident = await q.get<{ detail: string }>("SELECT detail FROM incidents WHERE path = 'held uploads' ORDER BY id DESC LIMIT 1");
+    assert.match(incident!.detail, /^Connection terminated unexpectedly/, "the first failure is what's recorded");
+    assert.deepEqual(await scanHeldUploads(), { delivered: 1, refused: 0, gaveUp: 0, waiting: 0 });
+    assert.deepEqual(await titles(), ["s2", "s1"], "the next run delivers it");
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
 });

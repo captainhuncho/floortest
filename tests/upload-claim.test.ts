@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { agreeTerms } from "./agree-terms";
 import { inRequest } from "./request-scope";
 import { testDataDir } from "./test-db";
 
@@ -270,6 +271,53 @@ test("website send: it never says nothing was sent when the look-up itself fails
     restore();
   }
   assert.equal((await (await askWebsite("askdesk", "up-ask")).json()).token, token, "asking once more gets the receipt");
+});
+
+test("website send: 'expired' isn't said either when the look-up behind it fails", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { q, uid, receiver } = await oneUpload("gapdesk", "up-gap");
+  let restoreLookup: (() => void) | undefined;
+  const restore = beforeGet(q as never, /UPDATE uploads SET claimed_at/, async () => {
+    await completeUpload(receiver, "up-gap", none);
+    restoreLookup = beforeGet(q as never, LOOKUP, drop);
+  });
+  try {
+    const res = await askWebsite("gapdesk", "up-gap");
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: UNSURE });
+  } finally {
+    restoreLookup?.();
+    restore();
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1);
+});
+
+test("own upload: it never says nothing was added when the look-up itself fails", async () => {
+  const { q, uid } = await oneUpload("owndesk2", "up-own");
+  const { createSession } = await import("../src/lib/auth");
+  const { POST } = await import("../src/app/api/collections/[id]/upload/complete/route");
+  const jar = new Map<string, string>();
+  await inRequest(jar, "203.0.113.72", () => createSession(uid));
+  await agreeTerms(uid);
+  const id = String((await q.get<{ id: number }>("SELECT id FROM collections WHERE user_id = ?", uid))!.id);
+  const ask = async () => {
+    const req = new Request(`http://localhost/api/collections/${id}/upload/complete`, { method: "POST", body: JSON.stringify({ uploadId: "up-own" }) });
+    return (await inRequest(jar, "203.0.113.72", () => POST(req, { params: Promise.resolve({ id }) } as never), { dropAfter: true })).answer as Response;
+  };
+  const first = await ask();
+  assert.equal(first.status, 200);
+  const made = await first.json();
+  const restore = beforeGet(q as never, LOOKUP, drop, Infinity);
+  try {
+    const res = await ask();
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: "We couldn't check whether your track was added. Look in the collection before you upload it again." });
+    const incident = await q.get<{ detail: string }>("SELECT detail FROM incidents ORDER BY id DESC LIMIT 1");
+    assert.match(incident!.detail, /^Connection terminated unexpectedly/, "the first failure is what's recorded");
+  } finally {
+    restore();
+  }
+  assert.deepEqual(await (await ask()).json(), made, "asking once more gets the track");
 });
 
 test("website send: a failure after the track is saved still answers with the track", async () => {
