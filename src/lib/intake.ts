@@ -2,7 +2,7 @@
 import { cleanText, metaJson } from "./clean-text";
 import { pendingTermsPdf } from "./terms-record";
 import { SHARING_TERMS_VERSION } from "./legal";
-import { discardFiles } from "@/lib/deletion";
+import { discardFiles, discardUpload } from "@/lib/deletion";
 import { queueDeletion } from "./deletion-core";
 import "server-only";
 import { emailTemplate, fillEmail } from "./email-copy";
@@ -145,9 +145,16 @@ export class IntakeError extends Error {
   }
 }
 
+/** "Pause all uploads" is on. A new upload is refused with this; one that's finishing is held instead (finishClaimed). */
+class UploadsPaused extends IntakeError {
+  constructor() {
+    super("FloorTest is paused for maintenance, so nothing was sent. Try again in a little while.", 503);
+  }
+}
+
 /** Link-level rules: paused, closed, full. */
 async function checkOpen(receiver: User, db: Queryable = q) {
-  if (await switchOn("uploads_paused", db)) throw new IntakeError("FloorTest is paused for maintenance, so nothing was sent. Try again in a little while.", 503);
+  if (await switchOn("uploads_paused", db)) throw new UploadsPaused();
   if (linkNotOpenYet(receiver)) throw new IntakeError(NOT_OPEN_YET(receiver.name), 403);
   if (isPaused(receiver)) throw new IntakeError(pausedMessage(receiver));
   const active = await activeCollection(receiver, db);
@@ -402,11 +409,17 @@ export const releaseUpload = (uploadId: string) => q.run("UPDATE uploads SET cla
  * Points an upload at its sealed copy and queues the original for deletion in one step, then deletes the original.
  * A crash before that step leaves the upload as it was (the retry seals again); after it, the original is already queued
  * for the nightly clean-up. Never the other way round: the upload must never point at a deleted file.
+ * If the step fails, nothing may point at the sealed copy, and it isn't deleted here: the step can have been saved with
+ * only its answer lost. An incident names it instead, or the server's log when the incident can't be saved either.
  */
 export async function pointAtSealed(uploadId: string, original: string, sealed: string) {
   await q.tx(async (db) => {
     await db.run("UPDATE uploads SET file_key = ? WHERE id = ?", sealed, uploadId);
     await queueDeletion(db, [original], "upload sealed", now());
+  }).catch(async (e) => {
+    const told = await recordIncident("server_error", "A sealed upload may have no record", `${sealed}\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
+    if (!told) console.error("[intake] a sealed upload may have no record", sealed);
+    throw e;
   });
   await discardFiles([original], "upload sealed", { linkLive: true });
 }
@@ -492,10 +505,7 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
   const store = await storage();
   const sharing = await switchOn("sharing");
   let fileKey = up.file_key;
-  const discard = async () => {
-    await discardFiles([fileKey, up.file_key], "upload discarded", { linkLive: true });
-    await q.run("DELETE FROM uploads WHERE id = ?", up.id);
-  };
+  const discard = () => discardUpload(up.id, [fileKey, up.file_key], "upload discarded", { linkLive: true });
 
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);
@@ -518,13 +528,22 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
     await discard();
     throw new IntakeError(check.reason, 415);
   }
+  // "Pause all uploads" never refuses a good file that has already arrived: it's held until the switch is off, as while
+  // the scanner sleeps (an earlier hold keeps its reason). Only here or later: by now the file is sealed and checked.
+  const holdForPause = async () => {
+    await holdUpload(up.id, "scanner", analysis, { asleep: true });
+    return new UploadHeld();
+  };
+  const meta = JSON.parse(up.meta) as SubmissionMeta;
+  // Before the scan, so a pause costs none. The owner's own uploads aren't stopped by the switch.
+  if (!meta.ownerCollectionId && (await switchOn("uploads_paused", q))) throw await holdForPause();
   // Virus check on our own scanner (off until SCAN_URL is set); nothing flagged or unchecked reaches the desk. A sleeping
   // scanner isn't woken for one file: the upload is held and the next batch (every 15 minutes) checks it.
   const from = opts.from ?? "request";
   const asleep = from === "request" && (await scannerAwake()) === false;
   // Every scan keeps the billed scanner running: it's charged to the day's budget first, or the upload is held for the
   // next day's (src/lib/scan-budget.ts). Never accepted unscanned either way.
-  const charge = asleep ? null : await chargeScanner(senderScope((JSON.parse(up.meta) as Partial<SubmissionMeta>).email, receiver.id));
+  const charge = asleep ? null : await chargeScanner(senderScope(meta.email, receiver.id));
   const scan: ScanResult = asleep
     ? { verdict: "unavailable", error: "scanner asleep" }
     : charge && !charge.ok
@@ -552,7 +571,6 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
     throw held;
   }
 
-  const meta = JSON.parse(up.meta) as SubmissionMeta;
   // A sender's track is shareable only while the Terms carry the sharing wording and this sender accepted that exact
   // text (owner, 12 Dec 2026: an earlier acceptance isn't asked again, so it doesn't agree to sharing). The send form
   // shows the sharing line only to them. The receiver's own uploads stay shareable while the switch is on.
@@ -706,6 +724,8 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
       return { track, sender, collection, mailIds };
     });
   } catch (e) {
+    // Switched on since the look above: the transaction is undone, so the upload is still there to hold.
+    if (e instanceof UploadsPaused) throw await holdForPause();
     // Only a refusal (desk full, closed, already saved) discards the file; any other failure keeps it (see completeUpload).
     if (e instanceof IntakeError) await discard();
     throw e;

@@ -35,7 +35,7 @@ import { annotateRefusal, opsAccessFor, staffOf, suspendRefusal } from "@/lib/op
 import { PERMS, ROLE_PERMS, ROLES, type Perm, type Role } from "@/lib/ops-perms";
 import { grantablePlan, type PlanRequest } from "@/lib/plan-requests";
 import { flash } from "@/lib/flash";
-import { isTargeted, setSwitch, setSwitchRule, switchState, SWITCHES, type SwitchKey } from "@/lib/switches";
+import { isTargeted, setSwitch, setSwitchRule, switchState, SWITCHES, uploadsPaused, type SwitchKey } from "@/lib/switches";
 import { LAUNCH_CHECKS, openBlockers, setLaunchCheck, type LaunchCheck } from "@/lib/launch-checks";
 import { describeRule, readRule, ruleFromForm, MAX_RULE_ACCOUNTS } from "@/lib/switch-rules";
 import { drainNow, retireTrackFiles } from "@/lib/deletion";
@@ -401,6 +401,7 @@ export async function runJobNow(job: string): Promise<OpsResult> {
   }
   const refused = await rerunRefusal(name);
   if (refused) return no(refused);
+  if (name === "scan" && (await uploadsPaused())) return no("Uploads are paused, so nothing was retried.");
   const started = Date.now();
   let out;
   try {

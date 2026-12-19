@@ -2,7 +2,7 @@ import "server-only";
 import { cleanText, metaJson } from "./clean-text";
 import crypto from "node:crypto";
 import { asPerson, logEvent, now, q, type Queryable, type User } from "./db";
-import { discardFiles, drainNow } from "./deletion";
+import { discardUpload, drainNow } from "./deletion";
 import { handOverFolderCovers, queueDeletion } from "./deletion-core";
 import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
@@ -284,10 +284,7 @@ async function completeOnce(desk: Pick<User, "id">, uploadId: string, analysis: 
 async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMeta, uploadId: string, analysis: Analysis, opts: CompleteOpts) {
   const store = await storage();
   let fileKey = up.file_key;
-  const discard = async () => {
-    await discardFiles([fileKey, up.file_key], "library upload discarded", { linkLive: true });
-    await q.run("DELETE FROM uploads WHERE id = ?", up.id);
-  };
+  const discard = () => discardUpload(up.id, [fileKey, up.file_key], "library upload discarded", { linkLive: true });
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);
     throw new IntakeError("The file didn't finish uploading. Check your signal and upload it again.", 400);
