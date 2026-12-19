@@ -75,7 +75,7 @@ The ticket between the password (or email code, reset link, Google) and /login/v
 Any dashboard page while a notice is live (show from ≤ now < hide after, not ended; the soonest if several; never in admin View as):
    thin strip under the top bar, role="status": "<title> Sun 15 Nov, 02:00–02:20. <detail> More" in the person's own time zone
    ─► × (44 px) closes it at once ─► saved for the person (notice_dismissals, their own row) ─► never rendered for them again, any device
-Floor (Waiting crate ─► Review; Kept crate ─► Play all or Open the kept list; Your week ─► Analytics) ─► Queue (the open track as one hero card: tap or click it to play or pause, drag it right to Keep or left for Not for me; ··· or the arrow keys for the next one) ─► play ─► Keep (K) ──► Prepare ─► Download crate ─► sheet: name folder, pick Tracks + playlist / Rekordbox XML / Files only ─► Download N tracks ─► ZIP
+Floor (waiting to review, or waiting over a week ─► Queue; a callout with new tracks, or one closing soon ─► its page; replies waiting ─► Settings → Team; kept ─► Prepare; Contacts, Activity, Analytics, How it works) ─► Queue (the open track as one hero card: tap or click it to play or pause, drag it right to Keep or left for Not for me; ··· or the arrow keys for the next one) ─► play ─► Keep (K) ──► Prepare ─► Download crate ─► sheet: name folder, pick Tracks + playlist / Rekordbox XML / Files only ─► Download N tracks ─► ZIP
                               ├─ Not for me (X)    └─ Files only · Start a new batch (confirm) · Played it out (any day)
                               └─ Reply (R) ──► sender email
 Review panel: hero card (title · artist and collection · BPM, key, length; plays in the mini and full players, 1–4 jump) ─► hint or Undo message ─► Not for me · Keep ─► next track ─► info line · tags (sets / release / AI / duplicate / deleting soon) · note ─► Reply in ···
@@ -104,19 +104,20 @@ Floor ─► Send (option 58 A) ─► Who's it for? (type a link name, or tap s
                           layout (17 Nov): status centred on top, then track and steps; the action (Show my details / Send another, Stop private sharing /
                           the read-only line) in a bar pinned at the bottom on phones, in the page from 640px; the code screen is short and centred
                           stems upload / Stop private sharing without proof ─► refused on the server, same answer as an unknown link
-Avatar ─► Settings (/dashboard/settings; /dashboard/account redirects) ─► rows: Contacts, Analytics, Played out, Pause your link, Theme, Receiving, Team, Notifications, Sign-in and security, Switch desk, Plan (sheet), Help
+Top row ─► Settings (/dashboard/settings; /dashboard/account redirects) ─► rows: Edit profile, Switch desk, Notifications, Receiving, Team, Played out, Pause your link, Plan (sheet), Emails to senders, Invite a DJ, Theme, Help, Legal, Sign-in and security, Delete account, Sign out
+Top row ─► Search (/dashboard/search; also ⌘K) ─► type ─► a track (Queue) or a contact
    └─ ••• ─┬─ Sign out ─► "Sign out?" ─┬─ this phone/computer ─► /signed-out
            │                          └─ Sign out everywhere (own desk) ─► password (+ code with two-step) ─► every session ended ─► /signed-out
            └─ Delete account (own desk) ─► what goes ─► "Are you sure?" (type DELETE FLOORTEST, + code with two-step; no password) ─► deleteAccount ─► switched off, restorable by signing in for UNDO_DAYS (14)
 iPhone app (native) top right ⚙ Settings ─► Sign out ─► "Are you sure?" ─┬─ Sign out ─► music stops, session ends on this iPhone ─► start screen
                                                                        └─ Cancel ─► stays signed in
-Feedback (every desk page, phones too: the speech-bubble icon in the top bar) ─► Idea / Bug / Confusing / Love it · text ─► Send ─► ops → Feedback (with the page it came from and the window width, e.g. 390 px) · toast "Thanks. It went straight to the FloorTest team."
+Settings ─► Feedback ─► Idea / Bug / Confusing / Love it · text ─► Send ─► ops → Feedback (with the page it came from and the window width, e.g. 390 px) · toast "Thanks. It went straight to the FloorTest team."
 5th Keep / Not for me by a person (any desk, counted from their own activity) ─► the decision saves as usual ─► a card at the top of the page (in the page, not over it), once: "How's FloorTest working for you?" (no focus taken; shortcuts and the player carry on)
    ├─ Send ─► ops → Feedback ─► not asked again
    ├─ Not now (first time) ─► closes ─► asked once more after 10 further decisions (users.feedback_snoozed_at)
    └─ Don't ask again · a second Not now ─► closes ─► not asked again (users.feedback_asked_at, per person, every device)
 ```
-Mobile menu: Floor · Collections · Queue · Prepare · More (a sheet: Send music, Contacts, Activity, How it works; from #594; the owner kept it on 17 Nov rather than option 47's menu without More, for now). Desktop sidebar: Floor · Collections · Review Queue · Prepare · Send music; at the foot, How it works then Settings. Contacts and Analytics (owner and A&R / Admin) are rows on Settings; Emails to senders is no longer linked from users' screens (option 47).
+Menu: Floor · Collections · Queue · Prepare · Send (Send only for someone who may send), then the newest callouts and projects (from 600px). Phones: the same five as tabs. Contacts, Activity, Analytics and How it works are rows on the Floor.
 Any menu tap (desk, settings rail, ops): the tapped item lights up at once ─► the page's skeleton (loading.tsx) ─► the page. A thin lime line along the top only if nothing has arrived after 150ms.
 
 ## Plans

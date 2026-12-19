@@ -19,6 +19,12 @@ This page is the baton, not a specification and not a to-do list. When sources d
 The one implementation checklist is [06-plan.md](06-plan.md). Change it, the affected detailed doc and this page
 together. Archived handoffs (`docs/archive/`, `docs/handoffs/`) are history and evidence, never current instructions.
 
+**New website design, 19 December 2026:** the owner approved the drawings and said "Start part 1". Batch 1 of 10 (the desk's
+frame, the Floor, Search and the first Settings page) is built on the local branch `claude/web-batch-1-frame-floor-849c53`
+from `0341a085`; it is not pushed, on the test link or live. Next: checks, Design's look at the pictures, Safety's review
+of the exact head, then the owner's try. Other pages keep today's look until their batch
+([04-design.md](04-design.md#the-new-website-design-batch-1-19-dec)).
+
 ## Read before working
 
 | Need | Source of truth |
