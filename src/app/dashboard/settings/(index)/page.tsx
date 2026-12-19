@@ -100,7 +100,7 @@ export default async function Settings() {
             {show.pause && <PauseRow pause={{ on: paused, until, untilTs: user.pause_until, message: user.pause_message }} />}
             {show.plan && <PlanRow used={cap.used} limit={cap.limit} since={fmtDay(user.created_at, tz)} />}
             {show.receiving && <Row href="/dashboard/emails" icon="mail" title="Emails to senders" sub="What FloorTest told senders for you" />}
-            {show.inviteDj && <Row href="/dashboard/referrals" icon="share" title="Invite a DJ" />}
+            {show.inviteDj && <Row href="/dashboard/referrals" icon="share" title="Invite a DJ" sub="You both get 10 extra tracks" />}
           </Group>
         )}
         <div className={DESK_CARD}>
@@ -120,7 +120,7 @@ export default async function Settings() {
         </Group>
         <Group id="legal-h" label="Legal">
           <Row href="/terms" icon="note" title="Terms" external />
-          <Row href="/privacy" icon="shield" title="Privacy" external />
+          <Row href="/privacy" icon="shield" title="Privacy Policy" external />
           {/* ConsentBanner listens for this address and asks again. */}
           <a href="#cookie-settings" className={ROW_PRESS}>
             <RowText icon="info" title="Cookie settings" />

@@ -12,7 +12,7 @@ export function FeedbackRow() {
     <div className="border-t border-line px-4">
       <SendFeedbackRow>
         <span className="flex min-h-10 w-full items-center gap-3.5 text-[16px]">
-          <RowText icon="chat" title="Feedback" sub="Straight to the FloorTest team." />
+          <RowText icon="chat" title="Feedback" />
           <Chevron />
         </span>
       </SendFeedbackRow>

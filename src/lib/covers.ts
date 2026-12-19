@@ -56,17 +56,23 @@ export function coversByCallout(own: OwnArt[], tracks: TrackArt[]): Map<number, 
   return new Map([...ids].map((id) => [id, pickCovers(ownById.get(id) ?? null, byCallout.get(id) ?? [])]));
 }
 
-/** The desk's callout covers, read as the signed-in person (row-level security shows only desks they may work). */
-export async function calloutCovers(desk: Desk): Promise<Map<number, string[]>> {
+/**
+ * The desk's callout covers, read as the signed-in person (row-level security shows only desks they may work). With
+ * `newest`, only for that many of the newest callouts: the menu runs on every page and shows five.
+ */
+export async function calloutCovers(desk: Desk, newest?: number): Promise<Map<number, string[]>> {
+  const some = newest ? "IN (SELECT id FROM collections WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)" : "IS NOT NULL";
+  const args = newest ? [desk.id, newest] : [];
   const [own, tracks] = await asPerson(desk.actor_id, () =>
     Promise.all([
-      q.all<OwnArt>("SELECT id, art_key FROM collections WHERE user_id = ? AND art_key IS NOT NULL", desk.id),
+      q.all<OwnArt>(`SELECT id, art_key FROM collections WHERE user_id = ? AND art_key IS NOT NULL AND id ${some}`, desk.id, ...args),
       q.all<TrackArt>(
         `SELECT collection_id, id, art_key FROM (
            SELECT t.collection_id, t.id, t.art_key, ROW_NUMBER() OVER (PARTITION BY t.collection_id ORDER BY t.created_at DESC, t.id DESC) AS n
-           FROM tracks t WHERE t.user_id = ? AND t.collection_id IS NOT NULL AND t.deleted_at IS NULL AND t.art_key IS NOT NULL
+           FROM tracks t WHERE t.user_id = ? AND t.collection_id ${some} AND t.deleted_at IS NULL AND t.art_key IS NOT NULL
          ) x WHERE n <= ${MAX_COVERS} ORDER BY collection_id, n`,
         desk.id,
+        ...args,
       ),
     ]),
   );

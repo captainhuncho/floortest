@@ -36,7 +36,7 @@ export const newest = <T extends { id: number; created_at: number }>(list: T[], 
  */
 export async function menuGroups(desk: Pick<User, "id" | "actor_id">): Promise<MenuGroups> {
   try {
-    const [callouts, projects, covers, fresh] = await Promise.all([collectionsForView(desk.id), listFolders(desk), calloutCovers(desk), newByCallout(desk.id)]);
+    const [callouts, projects, covers, fresh] = await Promise.all([collectionsForView(desk.id), listFolders(desk), calloutCovers(desk, MENU_SIZE), newByCallout(desk.id)]);
     return {
       callouts: newest(callouts).map((c) => ({ id: Number(c.id), name: c.name, href: `/dashboard/collections/${c.id}`, cover: thumb(covers.get(Number(c.id))?.[0]), fresh: fresh.get(Number(c.id)) ?? 0 })),
       projects: newest(projects).map((p) => ({ id: p.id, name: p.name, href: `/dashboard/projects/${p.id}`, cover: thumb(p.art), fresh: 0 })),
