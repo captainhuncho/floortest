@@ -22,6 +22,11 @@ const ANSWER_MS = 120_000;
 // Answers to a finish that mean this upload is over: it expired, never arrived, or its file was refused.
 const OVER = [400, 410, 413, 415, 422];
 
+// A locked field sits flat in its row: muted text, no fill, the soft edge. Never faded, so the title stays readable: Safari
+// fades disabled text by itself, hence the text fill; "!" because Day and System give every field a white fill.
+const FIELD =
+  "input text-[12px] disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent! disabled:text-mute disabled:opacity-100 disabled:[-webkit-text-fill-color:currentcolor]";
+
 /** A failed or lost request answers `ok: false` with status 0, so the list always moves on. `data` is always an object. */
 const post = (url: string, body: object) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWER_MS) })
@@ -249,8 +254,8 @@ export function OwnerUpload({
             <li key={i} className="rounded-[11px] border border-line bg-well p-2.5 text-[12px]">
               <p className="truncate text-faint">{it.file.name}</p>
               <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
-                <input value={it.title} onChange={(e) => patch(i, { title: e.target.value })} disabled={locked(it)} aria-label={`Title for ${it.file.name}`} placeholder="Title" className="input text-[12px] disabled:cursor-not-allowed disabled:opacity-50" />
-                <input value={it.artist} onChange={(e) => patch(i, { artist: e.target.value })} disabled={locked(it)} aria-label={`Artist for ${it.file.name}`} placeholder="Artist" className="input text-[12px] disabled:cursor-not-allowed disabled:opacity-50" />
+                <input value={it.title} onChange={(e) => patch(i, { title: e.target.value })} disabled={locked(it)} aria-label={`Title for ${it.file.name}`} placeholder="Title" className={FIELD} />
+                <input value={it.artist} onChange={(e) => patch(i, { artist: e.target.value })} disabled={locked(it)} aria-label={`Artist for ${it.file.name}`} placeholder="Artist" className={FIELD} />
               </div>
               {it.status === "uploading" && (
                 // The bar follows the exact fraction (a scaleX, so it stays on the compositor and never restarts its
