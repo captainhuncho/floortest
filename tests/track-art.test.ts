@@ -101,3 +101,16 @@ test("artwork is decoded and re-encoded, so nothing rides along behind a valid i
   assert.ok(head.size < 10 * 1024, "the appended payload is gone");
   assert.ok(isWebp(await store.read(art, 0, 11)));
 });
+
+test("a type or size that isn't a real one is refused like a wrong one", async () => {
+  const { q } = await import("../src/lib/db");
+  const { call, pending } = await track("tok-art-odd");
+  const ask = async (body: object) => {
+    await q.run("DELETE FROM rate_events");
+    return call(body);
+  };
+  const odd = [{ toString: 1, valueOf: 1 }, [[{ toString: 1 }]], "a\u0000b"];
+  for (const type of [...odd, "constructor", "toString"]) assert.deepEqual(await ask({ type, size: 10 }), await ask({ type: "nope", size: 10 }), JSON.stringify(type));
+  for (const size of odd) assert.deepEqual(await ask({ type: "image/png", size }), await ask({ type: "image/png", size: "nope" }), JSON.stringify(size));
+  assert.equal(await pending(), undefined, "no upload was started");
+});

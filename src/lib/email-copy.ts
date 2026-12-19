@@ -1,4 +1,5 @@
 import "server-only";
+import { oneLine } from "./clean-text";
 import { q } from "./db";
 import { env } from "./env";
 
@@ -146,10 +147,13 @@ export const VERIFIED_HOW = {
 export type EmailId = keyof typeof EMAILS;
 export const emailKey = (id: EmailId) => `email_${id}`;
 
+/** Fill-ins we build as several lines; every other one (a name, a title, a link) goes in as one line. */
+const SEVERAL_LINES = new Set(["tracks", "titles", "personal_note"]);
+
 /** Fill `{name}` fill-ins, then tidy the gaps an empty optional line leaves behind. */
 export function fillEmail(s: string, vars: Record<string, string | number>) {
   return s
-    .replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m))
+    .replace(/\{(\w+)\}/g, (m, k) => (!(k in vars) ? m : SEVERAL_LINES.has(k) ? String(vars[k]) : oneLine(String(vars[k]))))
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

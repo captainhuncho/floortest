@@ -1,4 +1,7 @@
+import { asNumber, asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
+import { readJsonObject } from "@/lib/api-v1";
+import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { currentDeskForChange } from "@/lib/auth";
 import { IntakeError, startOwnerUpload } from "@/lib/intake";
 
@@ -17,14 +20,16 @@ export async function POST(req: Request, ctx: RouteContext<"/api/collections/[id
   if (!u) return bad("Sign in again.", 401);
   // On a team desk, adding tracks is for the owner and admins; members review.
   if (u.role === "member") return bad("Only the owner or an A&R / Admin can add tracks here.", 403);
-  const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const read = await readJsonObject(req, PUBLIC_JSON_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const body = read ?? {};
   try {
     const r = await startOwnerUpload(u, Number((await ctx.params).id) || 0, {
-      fileName: String(body.fileName ?? ""),
-      size: Number(body.size),
-      title: String(body.title ?? ""),
-      artist: String(body.artist ?? ""),
-      genre: String(body.genre ?? ""),
+      fileName: asText(body.fileName),
+      size: asNumber(body.size),
+      title: asText(body.title),
+      artist: asText(body.artist),
+      genre: asText(body.genre),
       rights: body.rights === true,
     });
     return NextResponse.json(r);

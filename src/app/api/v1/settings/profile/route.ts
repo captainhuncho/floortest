@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { cleanText } from "@/lib/clean-text";
 import { body, fail, json } from "@/lib/api-v1";
 import { CHECK_SETTINGS, profileView, settingsUser, str } from "@/lib/app-settings";
 import { isAccountType } from "@/lib/account-types";
@@ -45,15 +46,16 @@ export async function POST(req: Request) {
   const profileTouched = [firstIn, lastIn, nameIn, noteIn, kindIn].some((v) => v !== undefined);
   if (profileTouched) {
     // The same trimming and limits as the website's updateSettings.
-    const firstName = (firstIn ?? u.first_name ?? "").trim().slice(0, 60);
-    const lastName = (lastIn ?? u.last_name ?? "").trim().slice(0, 60);
+    const firstName = cleanText(firstIn ?? u.first_name ?? "", 60);
+    const lastName = cleanText(lastIn ?? u.last_name ?? "", 60);
     if (!firstName || !lastName) return fail("Add your first name and surname.", 400);
-    const name = (nameIn ?? u.name).trim().slice(0, 80) || u.handle;
+    const name = cleanText(nameIn ?? u.name, 80) || u.handle;
     const kind = isAccountType(kindIn) ? kindIn : u.kind;
-    const kindNote = (noteIn ?? u.kind_note ?? "").trim().slice(0, 80);
+    const kindNote = cleanText(noteIn ?? u.kind_note ?? "", 80);
     const unsaved = await saveProfile(u.actor_id, u.id, { name, firstName, lastName, kind, kindNote, tools: u.tools });
     if (unsaved) return fail(unsaved, 500);
-    if (name !== u.name) {
+    // As updateSettings: an old name that only lost a double space isn't a new name.
+    if (name !== (cleanText(u.name, 80) || u.handle)) {
       await resetVerified(q, u.id);
       await audit(u.id, "settings_updated", name);
     }

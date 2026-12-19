@@ -1,6 +1,7 @@
 import "server-only";
 import { env } from "./env";
 import { now, q } from "./db";
+import { oneLine } from "./clean-text";
 import { APP_URL, queueMail, sendMail } from "./mail";
 
 const DAY = 86_400_000;
@@ -24,7 +25,7 @@ export async function runNudges(at = now()) {
   for (const [userId, list] of byUser) {
     const u = await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", userId);
     if (!u) continue;
-    const lines = list.slice(0, 10).map((t) => `• ${t.artist} – ${t.title} (from ${t.sender})`);
+    const lines = list.slice(0, 10).map((t) => `• ${oneLine(t.artist)} – ${oneLine(t.title)} (from ${oneLine(t.sender)})`);
     if (list.length > 10) lines.push(`• …and ${list.length - 10} more`);
     const ids = list.map((t) => t.id);
     const marks = ids.map(() => "?").join(",");

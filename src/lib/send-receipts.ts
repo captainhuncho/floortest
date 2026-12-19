@@ -1,5 +1,6 @@
 import "server-only";
 import { pendingTermsPdf } from "./terms-record";
+import { oneLine } from "./clean-text";
 import { now, q, type Queryable } from "./db";
 import { emailTemplate, fillEmail } from "./email-copy";
 import { APP_URL, noLinks, queueMail } from "./mail";
@@ -92,7 +93,7 @@ export async function queueSendEmails(db: Queryable, g: SendGroup, t: Templates)
   const collection = tracks[0].collection_id ? await db.get<{ name: string }>("SELECT name FROM collections WHERE id = ?", tracks[0].collection_id) : undefined;
   // Everything the sender typed is shown without links: this email goes to whatever address they entered.
   const vars = {
-    sender: noLinks(sender.name),
+    sender: noLinks(oneLine(sender.name)),
     receiver: receiver.name,
     for_collection: collection ? ` for ${collection.name}` : "",
     sent_url: `${APP_URL}/sent`,
@@ -100,7 +101,7 @@ export async function queueSendEmails(db: Queryable, g: SendGroup, t: Templates)
       ? { title: noLinks(tracks[0].title), artist: noLinks(tracks[0].artist), receipt_url: receiptUrl(tracks[0]) }
       : {
           count: `${tracks.length} tracks`,
-          tracks: tracks.map((x) => `• ${noLinks(x.artist)} – ${noLinks(x.title)}\n  Receipt: ${receiptUrl(x)}`).join("\n\n"),
+          tracks: tracks.map((x) => `• ${noLinks(oneLine(x.artist))} – ${noLinks(oneLine(x.title))}\n  Receipt: ${receiptUrl(x)}`).join("\n\n"),
         }),
   };
   const words = tracks.length === 1 ? t.one : t.many;

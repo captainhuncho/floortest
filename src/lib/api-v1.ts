@@ -10,9 +10,9 @@ export const unauthorized = () => fail("Sign in again.", 401);
 /** The most any /api/v1 JSON body may be: the biggest real one (a send's details) is a few KB. */
 export const V1_MAX_BODY = 32 * 1024;
 /**
- * A route's JSON body, or {} when it isn't a JSON object or is over V1_MAX_BODY. Reading stops once the limit is
- * passed, so one request never holds more than that in memory; an oversized body then fails the route's own checks,
- * like any other body that doesn't fit.
+ * A route's JSON body, or {} when it isn't a JSON object, is over V1_MAX_BODY, or never arrived whole. Only for a route
+ * whose own checks refuse {}, or where {} changes nothing: one that acts on an empty body uses readJsonObject. Reading
+ * stops once the limit is passed, so one request never holds more than that in memory.
  */
 export async function body(req: Request): Promise<Record<string, unknown>> {
   const text = await readLimited(req, V1_MAX_BODY);
@@ -27,27 +27,11 @@ export async function body(req: Request): Promise<Record<string, unknown>> {
 
 /**
  * The body when it is one JSON object of at most `max` bytes, whatever Content-Length claims: "too big" past that,
- * null for anything else (bad JSON, an array, a string). Read in pieces, so a huge body is never held whole.
+ * {} for an empty body, null for anything else (bad JSON, an array, a string, a connection that dropped). Read in pieces, so a huge body is never held whole.
  */
 export async function readJsonObject(req: Request, max: number): Promise<Record<string, unknown> | null | "too big"> {
-  if (Number(req.headers.get("content-length") || 0) > max) return "too big";
-  let text = "";
-  if (req.body) {
-    const reader = req.body.getReader();
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) {
-        await reader.cancel().catch(() => {});
-        return "too big";
-      }
-      parts.push(value);
-    }
-    text = Buffer.concat(parts).toString("utf8");
-  }
+  const text = await readLimited(req, max);
+  if (text === null) return "too big";
   try {
     const v = JSON.parse(text || "{}");
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;

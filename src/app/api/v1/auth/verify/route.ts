@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { audit } from "@/lib/audit";
 import { body, fail, json } from "@/lib/api-v1";
 import { isDeviceId, spendAppCode } from "@/lib/app-email-code";
@@ -22,8 +23,8 @@ const CODE_FAILED = "That code didn't work or has expired. Sign in again for a n
  */
 export async function POST(req: Request) {
   const b = await body(req);
-  const email = normalEmail(String(b.email ?? "")).slice(0, 200);
-  const code = String(b.code ?? "").replace(/\D/g, "").slice(0, 6);
+  const email = normalEmail(asText(b.email)).slice(0, 200);
+  const code = asText(b.code).replace(/\D/g, "").slice(0, 6);
   if (!isDeviceId(b.deviceId)) return fail(CODE_FAILED, 401);
   if ((await claim("app_verify_ip", await requestIp(), APP_VERIFY_CAPS.ipHour, HOUR)) === null)
     return fail("Too many codes tried from this connection. Try again in an hour.", 429);
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
     await q.run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?), email_verify_token = NULL WHERE id = ?", now(), user.id);
     await sendWelcome(user.id);
   }
-  const tokens = await issueAppSession(user.id, String(b.device ?? "FloorTest app").slice(0, 100));
+  const tokens = await issueAppSession(user.id, asText(b.device ?? "FloorTest app").slice(0, 100));
   await audit(user.id, "signed_in", "with the app, email confirmed by code");
   return json(tokens);
 }

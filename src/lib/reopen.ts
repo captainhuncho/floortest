@@ -8,6 +8,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { audit } from "./audit";
+import { oneLine } from "./clean-text";
 import { now, q, USER_COLUMNS, type Collection, type User } from "./db";
 import { activeCollection, capacity, isClosed, isPaused } from "./desk";
 import { emailText } from "./email-copy";
@@ -60,7 +61,7 @@ export async function requestReopenAlert(userId: number, email: string): Promise
     body: [
       "Hi,",
       "",
-      `Someone (hopefully you) asked for one email when ${noLinks(receiver?.name ?? "a receiver")}'s FloorTest link takes music again. Confirm here:`,
+      `Someone (hopefully you) asked for one email when ${noLinks(oneLine(receiver?.name ?? "a receiver"))}'s FloorTest link takes music again. Confirm here:`,
       `${APP_URL}/sent/reopen/${token}`,
       "",
       "The link works once, for 24 hours. If it wasn't you, ignore this email and you won't hear from us.",

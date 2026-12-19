@@ -1,6 +1,6 @@
 import { appDesk, rateKey } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
-import { body, fail, json, unauthorized } from "@/lib/api-v1";
+import { fail, json, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { audit, trackLabel } from "@/lib/audit";
 import { ownedTrack } from "@/lib/desk";
 import { canMarkPlayedOut, markableOnPrepare } from "@/lib/played-out-prompt";
@@ -15,6 +15,7 @@ const HOUR = 3_600_000;
 /**
  * "Played out" from the app: tells the sender their kept track was played in a set. { note?: string }, at most 140
  * characters once cleaned. Same rules as Prepare's batch (markableOnPrepare): kept, and not sent for evaluation only.
+ * A body that can't be read (the connection dropped, bad JSON, too big) marks nothing and tells no one.
  * Once per track: asking again answers the same and tells no one twice. There is no "unmark", as on the website.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/played-out">) {
@@ -30,8 +31,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/
   if (t.played_out_at) return json({ playedOut: true });
   if (t.decision !== "kept") return fail("Keep the track first.", 409);
   if (!markableOnPrepare(t)) return fail("The sender asked for this track to be evaluated only, so it can't be marked played out.", 409);
-  const raw = (await body(req)).note;
-  const note = typeof raw === "string" ? raw : "";
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
+  const note = typeof b.note === "string" ? b.note : "";
   if (await markPlayedOut(u, t, note)) {
     await trackUse(u.id, "played_out");
     await audit(u.id, "played_out", trackLabel(t), t.id);

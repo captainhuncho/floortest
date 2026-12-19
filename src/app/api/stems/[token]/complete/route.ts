@@ -1,4 +1,7 @@
+import { asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
+import { readJsonObject } from "@/lib/api-v1";
+import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { senderProvenFor, NOT_AVAILABLE } from "@/lib/receipt-proof";
 import { IntakeError, UploadHeld } from "@/lib/intake";
 import { completeStemUpload } from "@/lib/stems";
@@ -13,8 +16,10 @@ export const runtime = "nodejs";
  * virus scanner is asleep or down: the stem is kept and attached within about 20 minutes (src/lib/held-uploads.ts).
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/stems/[token]/complete">) {
-  const body = (await req.json().catch(() => ({}))) as { uploadId?: unknown };
-  const uploadId = String(body.uploadId ?? "");
+  const read = await readJsonObject(req, PUBLIC_JSON_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const body = read ?? {};
+  const uploadId = asText(body.uploadId);
   // A stem started while the receipt was open finishes even after it closes (owner, 4 Nov); proof still applies.
   if (!(await senderProvenFor((await ctx.params).token, { stemUpload: uploadId }))) return NextResponse.json({ error: NOT_AVAILABLE }, { status: 404 });
   try {

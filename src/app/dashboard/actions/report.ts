@@ -4,6 +4,8 @@
  * Report a track from inside the desk (App Store Review 1.2): the report lands in the same admin inbox and support
  * email as the contact form's "Report abuse", with the track and sender attached so staff can find it in Moderation.
  */
+import { cleanLines, oneLine } from "@/lib/clean-text";
+import { quoted } from "@/lib/email-html";
 import { atLeast } from "@/lib/account-members";
 import { audit, trackLabel } from "@/lib/audit";
 import { currentPerson, requireUser } from "@/lib/auth";
@@ -38,16 +40,16 @@ export async function reportTrack(trackId: number, _: ReportState, form: FormDat
 
   const reason = String(form.get("reason") ?? "");
   if (!isReason(reason)) return { error: "Pick a reason." };
-  const note = String(form.get("note") ?? "").trim().slice(0, 2000);
+  const note = cleanLines(form.get("note"), 2000);
   const sender = await ownedSender(u, t.sender_id);
   const me = await currentPerson();
   const topic = REASONS[reason];
-  const message = [
+  const facts = [
     `Reported from the desk @${u.handle}: ${reason}.`,
-    `Track #${t.id}: ${t.title}`,
-    sender ? `Sender: ${sender.name} <${sender.email}>` : "Sender: not found",
-    note ? `\n${note}` : "",
+    `Track #${t.id}: ${oneLine(t.title)}`,
+    sender ? `Sender: ${oneLine(sender.name)} <${sender.email}>` : "Sender: not found",
   ].join("\n");
+  const message = `${facts}\n${note ? `\n${note}` : ""}`;
 
   await q.run(
     "INSERT INTO contact_messages (user_id, name, email, topic, message, created_at) VALUES (?,?,?,?,?,?)",
@@ -63,7 +65,8 @@ export async function reportTrack(trackId: number, _: ReportState, form: FormDat
     audience: "support",
     to: supportEmail() ?? "support (SUPPORT_EMAIL not set)",
     subject: `[${topic}] track #${t.id} on @${u.handle}`,
-    body: message,
+    // The person's own words as one quoted block.
+    body: note ? `${facts}\n\n${quoted(note)}` : facts,
   });
   await audit(u.id, "reported", trackLabel(t), t.id);
 

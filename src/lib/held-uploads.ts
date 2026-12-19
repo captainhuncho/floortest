@@ -1,4 +1,5 @@
 import "server-only";
+import { oneLine } from "./clean-text";
 import { discardFiles } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
 import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, HELD_LIVE, heldCutoffs, IntakeError, SaveUnknown, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
@@ -62,19 +63,22 @@ async function describe(up: Held, receiver: Pick<User, "handle">) {
   const meta = JSON.parse(up.meta) as Partial<SubmissionMeta> & StemMeta;
   // Projects (src/lib/library.ts): the account's own upload; it hears about it, and uploads again from Projects.
   if (isLibraryMeta(meta))
-    return { kind: "track" as const, library: true, meta, label: meta.title ?? "your track", email: meta.email, resend: `${APP_URL}/dashboard/projects`, token: null };
+    return { kind: "track" as const, library: true, meta, label: oneLine(meta.title ?? "your track"), email: meta.email, resend: `${APP_URL}/dashboard/projects`, token: null };
   if (meta.kind !== "stem")
-    return { kind: "track" as const, meta, label: meta.title ?? "your track", email: meta.email, resend: `${APP_URL}/${receiver.handle}`, token: null };
+    return { kind: "track" as const, meta, label: oneLine(meta.title ?? "your track"), email: meta.email, resend: `${APP_URL}/${receiver.handle}`, token: null };
   const t = await q.get<{ id: number; token_sealed: string | null; email: string | null }>(
     "SELECT t.id, t.token_sealed, s.email FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id WHERE t.id = ?",
     meta.trackId ?? 0,
   );
-  return { kind: "stem" as const, meta, label: meta.name ?? "your stem", email: t?.email ?? undefined, resend: t ? receiptUrl(t) : null, token: t ? receiptToken(t) : null };
+  return { kind: "stem" as const, meta, label: oneLine(meta.name ?? "your stem"), email: t?.email ?? undefined, resend: t ? receiptUrl(t) : null, token: t ? receiptToken(t) : null };
 }
 
 /** The receipt link is a private link: the stored copy of the email hides it (src/lib/mail.ts). */
 const mailSender = (receiver: Pick<User, "id">, d: Awaited<ReturnType<typeof describe>>, subject: string, body: string) =>
   d.email ? sendMailLater({ userId: receiver.id, to: d.email, subject, body, secrets: [d.token] }) : Promise.resolve();
+
+const couldntFinish = (e: unknown) =>
+  recordIncident("upload_failed", "A held upload couldn't be finished", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
 
 async function drop(up: Held, reason: string) {
   await discardFiles([up.file_key], reason, { linkLive: true });
@@ -246,18 +250,28 @@ export async function scanHeldUploads(
       }
       // Nobody can say yet whether this one was saved: it stays for the next run, and the rest of the batch goes on.
       if (e instanceof SaveUnknown) {
-        const first = e.cause;
-        await recordIncident("upload_failed", "A held upload couldn't be finished", first instanceof Error ? `${first.message}\n${first.stack ?? ""}` : String(first), "held uploads");
+        await couldntFinish(e.cause);
         out.waiting++;
         continue;
       }
       // A failure after saving still counts when the destination record exists.
-      const saved =
-        d.kind === "stem"
-          ? await q.get<{ id: number }>("SELECT id FROM stems WHERE track_id = ? AND file_key = ?", d.meta.trackId ?? 0, up.file_key)
-          : "library" in d
-            ? await libraryForUpload(receiver.id, up.id)
-            : await trackForUpload(receiver.id, up.id);
+      let saved: { id: number } | undefined;
+      let stillHeld: boolean;
+      try {
+        saved =
+          d.kind === "stem"
+            ? await q.get<{ id: number }>("SELECT id FROM stems WHERE track_id = ? AND file_key = ?", d.meta.trackId ?? 0, up.file_key)
+            : "library" in d
+              ? await libraryForUpload(receiver.id, up.id)
+              : await trackForUpload(receiver.id, up.id);
+        stillHeld = !saved && !!(await q.get("SELECT 1 FROM uploads WHERE id = ?", up.id));
+      } catch (err) {
+        // As above: nobody can say yet, so it stays for the next run.
+        console.error("[held-uploads] couldn't look for a failed upload's record", err);
+        await couldntFinish(e);
+        out.waiting++;
+        continue;
+      }
       if (saved) {
         console.error("[held-uploads] after-save step failed", e);
         deliveries?.push({ kind: d.kind === "stem" ? "stem" : "library" in d ? "project" : "track", id: Number(saved.id), deskId: receiver.id });
@@ -265,7 +279,7 @@ export async function scanHeldUploads(
         continue;
       }
       // No track and no upload left: the file is lost. Never counted as delivered; the sender is told to send again.
-      if (!(await q.get("SELECT 1 FROM uploads WHERE id = ?", up.id))) {
+      if (!stillHeld) {
         if ("library" in d) await mailSender(receiver, d, `Your track wasn't added to Projects: ${d.label}`, `"${d.label}" wasn't added to Projects. Please upload it again: ${d.resend}`);
         else await mailSender(receiver, d, `Your ${d.kind} wasn't sent: ${d.label}`, `"${d.label}" for ${receiver.name} wasn't sent. Please send it again: ${d.resend}`);
         await recordIncident("upload_failed", "A held upload was lost before its track was made; its sender was told to send again", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
@@ -273,7 +287,7 @@ export async function scanHeldUploads(
         continue;
       }
       // Anything unexpected: logged, and the upload stays held (its claim runs out and the next run tries again).
-      await recordIncident("upload_failed", "A held upload couldn't be finished", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
+      await couldntFinish(e);
     }
   }
   if (woken && !answered) await refundScanner(wakeCharge).catch((e) => console.error("[held-uploads] couldn't hand back the wake-up charge", e));

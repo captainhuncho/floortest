@@ -1,5 +1,6 @@
 "use server";
 
+import { oneLine } from "@/lib/clean-text";
 import { runBackup } from "@/lib/backup";
 import { AUDIT_BUCKETS, checkBucket } from "@/lib/storage-audit";
 import { setExtraSeats } from "@/lib/account-members";
@@ -836,7 +837,7 @@ export async function decideTakedown(id: number, outcome: "removed" | "rejected"
       body: [
         "Hi,",
         "",
-        `We removed "${owner.artist} – ${owner.title}" from your desk after a copyright claim, and deleted the file. You don't need to do anything.`,
+        `We removed "${oneLine(owner.artist)} – ${oneLine(owner.title)}" from your desk after a copyright claim, and deleted the file. You don't need to do anything.`,
         "",
         `If you have questions, contact us: ${env.appUrl}/contact`,
         "",
@@ -916,6 +917,7 @@ export async function publishAnnouncement(form: FormData) {
       for (const p of people)
         await sendMail({
       unsubscribe: list === "marketing" ? "marketing" : "product",
+          outsideLinks: true,
           userId: p.id,
           audience: "receiver",
           to: p.email,
@@ -924,7 +926,7 @@ export async function publishAnnouncement(form: FormData) {
         }).catch(() => {});
       for (const sub of subscribers)
         // The Email log's copy hides the unsubscribe link (Safety, #512 round 2).
-        await sendMail({ userId: null, audience: "support", to: sub.email, secrets: [newsletterUnsubToken(sub)], subject: title, body: [body, "", href ? `${env.appUrl}${href}` : env.appUrl, "", newsletterFooter(sub)].join("\n") }).catch(() => {});
+        await sendMail({ userId: null, audience: "support", outsideLinks: true, to: sub.email, secrets: [newsletterUnsubToken(sub)], subject: title, body: [body, "", href ? `${env.appUrl}${href}` : env.appUrl, "", newsletterFooter(sub)].join("\n") }).catch(() => {});
     });
   refresh();
   await done(people.length + subscribers.length ? `Published; emailing ${people.length + subscribers.length} people` : "Published");

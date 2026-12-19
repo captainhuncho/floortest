@@ -1,4 +1,5 @@
 import "server-only";
+import { asNumber, asText } from "./clean-text";
 import crypto from "node:crypto";
 import { discardFiles } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
@@ -109,8 +110,9 @@ export async function attachTrackArt(ref: string, body: { type?: string; size?: 
 
   // Each try hands out an upload link; a handful an hour is plenty for one track's artwork.
   if (!(await allow("track_art", String(t.id), 5, 3_600_000))) return err("Too many tries. Wait a little and try again.", 429);
-  const kind = KINDS[String(body.type)];
-  const size = Number(body.size);
+  const type = asText(body.type);
+  const kind = Object.hasOwn(KINDS, type) ? KINDS[type] : undefined;
+  const size = asNumber(body.size);
   if (!kind) return err("Use a JPG, PNG or WebP image.", 415);
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX) return err("Artwork must be under 25 MB.", 413);
   const key = `track-art/${t.user_id}/${t.id}-${crypto.randomBytes(6).toString("hex")}.${kind}`;

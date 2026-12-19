@@ -1,5 +1,5 @@
 /** Intake: checks before a sender can send, the two-step upload, and confirming a sender's email. */
-import { metaJson } from "./clean-text";
+import { cleanText, metaJson } from "./clean-text";
 import { pendingTermsPdf } from "./terms-record";
 import { SHARING_TERMS_VERSION } from "./legal";
 import { discardFiles } from "@/lib/deletion";
@@ -227,20 +227,20 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
   if (!Number.isSafeInteger(d.size) || d.size <= 0) throw new IntakeError("Choose a WAV or MP3 file.", 400);
   if (d.size > MAX_UPLOAD_BYTES) throw new IntakeError("That file is over 250 MB. Send an MP3 or a smaller WAV.", 413);
   if (!d.rights) throw new IntakeError("Confirm you're allowed to keep this file on FloorTest.", 400);
-  if (!d.title.trim()) throw new IntakeError("Add a track title.", 400);
+  if (!cleanText(d.title, 200)) throw new IntakeError("Add a track title.", 400);
   if (await slotsTaken(owner)) throw new IntakeError("Your desk is full. Clear some tracks or upgrade to add more.", 409);
   if (!(await allow("owner_upload", String(owner.id), OWNER_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
   const meta: SubmissionMeta = {
     name: owner.name,
     email: owner.email.toLowerCase(),
-    title: d.title.trim().slice(0, 200),
-    artist: d.artist.trim().slice(0, 200),
+    title: cleanText(d.title, 200),
+    artist: cleanText(d.artist, 200),
     message: "",
     releaseStatus: "",
     aiUse: "",
     mixStatus: "",
-    genre: d.genre.trim().slice(0, 60),
-    originalName: d.fileName.slice(0, 255),
+    genre: cleanText(d.genre, 60),
+    originalName: cleanText(d.fileName, 255),
     accountId: owner.id,
     emailConfirmed: true,
     ownerCollectionId: c.id,
@@ -375,10 +375,22 @@ export async function claimUpload<T>(uploadId: string, receiverId: number, cols 
     t - CLAIM_MS,
   );
   if (up) return up;
-  if (await q.get(`SELECT 1 FROM uploads WHERE id = ? AND receiver_id = ? AND (created_at > ? OR (${HELD_LIVE}))`, uploadId, receiverId, t - UPLOAD_TTL, ...heldCutoffs(t)))
-    throw new IntakeError(BEING_SAVED, 409);
-  throw new IntakeError("This upload took too long and expired, so nothing was sent. Send the track again.", 410);
+  const row = await q.get<{ live: boolean }>(`SELECT (created_at > ? OR (${HELD_LIVE})) AS live FROM uploads WHERE id = ? AND receiver_id = ?`, t - UPLOAD_TTL, ...heldCutoffs(t), uploadId, receiverId);
+  if (row?.live) throw new IntakeError(BEING_SAVED, 409);
+  throw row ? new IntakeError(UPLOAD_EXPIRED, 410) : new UnknownUpload();
 }
+
+const UPLOAD_EXPIRED = "This upload took too long and expired, so nothing was sent. Send the track again.";
+
+/** The id matches no upload on this desk: the sender reads the same answer as for one that expired. */
+export class UnknownUpload extends IntakeError {
+  constructor() {
+    super(UPLOAD_EXPIRED, 410);
+  }
+}
+
+/** What an upload id can look like (startUpload makes 32 of these characters). */
+export const UPLOAD_ID = /^[\w-]{1,64}$/;
 
 /** The fingerprint of an upload id kept on the track it made (tracks.upload_ref), never the id itself. */
 const uploadRef = (uploadId: string) => crypto.createHash("sha256").update(`upload:${uploadId}`).digest("base64url");
@@ -435,6 +447,7 @@ export const scannerAnswered = (scan: ScanResult) => scan.verdict === "clean" ||
  * "batch" (the held-uploads job, which has woken the scanner and waits up to 150 s for it, or `scanDeadlineMs` if less).
  */
 export async function completeUpload(receiver: User, uploadId: string, analysis: Analysis, opts: CompleteOpts = {}) {
+  if (!UPLOAD_ID.test(uploadId)) throw new UnknownUpload();
   try {
     return await completeOnce(receiver, uploadId, analysis, opts);
   } catch (e) {

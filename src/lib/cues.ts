@@ -1,3 +1,5 @@
+import { cleanText } from "./clean-text";
+
 /** A cue point a DJ marks while preparing a set. Shared by the app and the Rekordbox export. */
 export type Cue = { at: number; label: string };
 
@@ -14,7 +16,7 @@ export function parseCues(raw: string | null | undefined, duration?: number | nu
   const seen = new Set<number>();
   return list
     .filter((c): c is Cue => !!c && typeof c.at === "number" && Number.isFinite(c.at) && c.at >= 0 && c.at <= max)
-    .map((c) => ({ at: Math.round(c.at * 10) / 10, label: String(c.label ?? "").trim().slice(0, 40) }))
+    .map((c) => ({ at: Math.round(c.at * 10) / 10, label: cleanText(String(c.label ?? ""), 40) }))
     .filter((c) => (seen.has(c.at) ? false : (seen.add(c.at), true)))
     .sort((a, b) => a.at - b.at)
     .slice(0, MAX_CUES);

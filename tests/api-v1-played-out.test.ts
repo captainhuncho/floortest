@@ -160,3 +160,26 @@ test("60 a person an hour, counted before any work", async () => {
   assert.equal((await mark(token, String(id))).status, 429);
   assert.equal((await mails(id)).length, 0);
 });
+
+test("a body that can't be read marks nothing and emails no one; an empty one still marks the track", async () => {
+  const { q } = await import("../src/lib/db");
+  const { unusable, withBody } = await import("./unreadable-body");
+  const route = await import("../src/app/api/v1/tracks/[id]/played-out/route");
+  const me = await user(90);
+  const token = await signedIn(me);
+  const id = String(await track(me));
+  const send = (body: BodyInit | null) => run(async () => route.POST(withBody(`http://localhost/api/v1/tracks/${id}/played-out`, "POST", token, body), { params: Promise.resolve({ id }) } as never));
+  const state = async () => ({
+    marked: (await q.get<{ played_out_at: number | null }>("SELECT played_out_at FROM tracks WHERE id = ?", Number(id)))!.played_out_at,
+    mails: await q.count("SELECT COUNT(*) AS n FROM outbox WHERE user_id = ?", me),
+  });
+  const before = await state();
+  for (const [what, body, status] of unusable()) {
+    assert.equal((await send(body)).status, status, what);
+    assert.deepEqual(await state(), before, what);
+  }
+  assert.equal((await send(null)).status, 200);
+  const after = await state();
+  assert.ok(after.marked);
+  assert.equal(after.mails, before.mails + 1);
+});

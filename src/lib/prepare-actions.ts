@@ -1,5 +1,6 @@
 import "server-only";
 /** Prepare's changes that both the website's actions (src/app/dashboard/actions/review.ts) and the app's /api/v1 routes run. */
+import { cleanLines } from "./clean-text";
 import { holdReply, replyNeedsApproval } from "./account-members";
 import { audit } from "./audit";
 import { asPerson, asSystem, now, q, type User } from "./db";
@@ -31,7 +32,7 @@ export type ReplyResult = { status: "sent" | "held" | "repeat" | "refused"; mess
 export async function sendReply(u: User, senderId: number, trackId: number | null, text: string): Promise<ReplyResult> {
   await trackUse(u.id, "reply");
   const s = await ownedSender(u, senderId);
-  const body = String(text || "").trim().slice(0, 4000);
+  const body = cleanLines(text, 4000);
   if (!s) return { status: "refused", message: "Not sent: that sender isn't on this desk." };
   if (!body) return { status: "refused", message: "Write a message first." };
   // Replies are real email from our address: cap them so an account can't be used to mail people in bulk.
