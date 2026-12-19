@@ -43,7 +43,7 @@ import { cancelEmailChange, changeHandle, HANDLE_FORWARD_DAYS, HANDLE_HOLD_DAYS,
 import { logEvent, now, q, type Track } from "@/lib/db";
 import { eraseSender } from "@/lib/privacy";
 import { clearLegalHold, requestDeletion, setLegalHold } from "@/lib/account-deletion";
-import { normalEmail } from "@/lib/email-normal";
+import { knownEmail, newEmail, normalEmail } from "@/lib/email-normal";
 import { addPersonalInvite, deleteRevokedInvite, inviteKeys, inviteLabel, matchInviteCode, newInviteCode, restoreRevokedInvite, swapPersonalInvite, TYPED_CODE_MIN_LENGTH } from "@/lib/invites";
 import { receiptWhere } from "@/lib/receipt-token";
 import { safeFailure } from "@/lib/safe-failure";
@@ -477,8 +477,6 @@ export async function setContactHandled(id: number, handled: boolean): Promise<O
   return ok(handled ? "Marked handled" : "Reopened");
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 async function inviteMail(code: string, email: string, inviter: string, note: string, handle = "") {
   const link = `${env.appUrl}/signup?invite=${encodeURIComponent(code)}${handle ? `&handle=${encodeURIComponent(handle)}` : ""}`;
   return {
@@ -506,13 +504,16 @@ async function mailInviteHeld(admin: { id: number; name: string }, what: string,
 export async function inviteByEmail(form: FormData): Promise<OpsResult> {
   const a = await requireAdminAction("invites");
   const note = String(form.get("note") || "").trim().slice(0, 300);
-  const emails = [...new Set(String(form.get("emails") || "").split(/[\s,;]+/).map(normalEmail).filter(Boolean))].slice(0, 50);
+  const emails = [...new Set(String(form.get("emails") || "").split(/[\s,;]+/).filter(Boolean).map(newEmail))].slice(0, 50);
   const items: { code: string }[] = [];
   const mail: number[] = [];
   let skipped = 0;
   for (const email of emails) {
+    if (!email) {
+      skipped++;
+      continue;
+    }
     const taken =
-      !EMAIL_RE.test(email) ||
       (await q.get("SELECT 1 FROM users WHERE email = ?", email)) ||
       // A pending invite is one still waiting: an expired one doesn't block sending a new one.
       (await q.get("SELECT 1 FROM invites WHERE email = ? AND revoked_at IS NULL AND used_at IS NULL AND (expires_at IS NULL OR expires_at > ?)", email, now()));
@@ -747,7 +748,8 @@ export async function removeProtectedName(handle: string) {
 
 const cleanBlock = (raw: string) => {
   const v = raw.trim().toLowerCase().replace(/^@/, "");
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { kind: "email" as const, value: v };
+  const email = knownEmail(v);
+  if (email) return { kind: "email" as const, value: email };
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v)) return { kind: "domain" as const, value: v };
   return null;
 };
@@ -875,8 +877,8 @@ export async function adminClearLegalHold(userId: number) {
 
 export async function adminEraseSender(form: FormData) {
   const a = await requireAdminAction("super");
-  const email = normalEmail(String(form.get("email") || ""));
-  if (!EMAIL_RE.test(email) || normalEmail(String(form.get("confirm") || "")) !== email) return fail("Nothing erased: the email you typed didn't match");
+  const email = knownEmail(form.get("email"));
+  if (!email || knownEmail(form.get("confirm")) !== email) return fail("Nothing erased: the email you typed didn't match");
   const r = await eraseSender(email);
   await logAdmin(a.id, "erased sender (privacy request)", email.replace(/^(.{2}).*@/, "$1…@"), `${r.senders} sender records, ${r.files} files`);
   refresh();
@@ -1354,7 +1356,7 @@ function grantsAndDenials(role: Role, form: FormData) {
 
 export async function addOpsMember(form: FormData) {
   const a = await requireAdminAction("super");
-  const email = normalEmail(String(form.get("email") || "")).slice(0, 200);
+  const email = knownEmail(form.get("email")) ?? "";
   const role = roleOf(form.get("role"));
   if (!role) return fail("Pick a role.");
   const u = await q.get<{ id: number; handle: string; email_verified_at: number | null; suspended_at: number | null }>("SELECT id, handle, email_verified_at, suspended_at FROM users WHERE email = ?", email);

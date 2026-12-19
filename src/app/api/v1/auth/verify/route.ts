@@ -4,7 +4,7 @@ import { body, fail, json } from "@/lib/api-v1";
 import { isDeviceId, spendAppCode } from "@/lib/app-email-code";
 import { issueAppSession } from "@/lib/app-auth";
 import { now, q } from "@/lib/db";
-import { normalEmail } from "@/lib/email-normal";
+import { knownEmail } from "@/lib/email-normal";
 import { sendWelcome } from "@/lib/onboarding";
 import { claim, handBack, requestIp } from "@/lib/ratelimit";
 import { CODE_TRIES } from "@/lib/sign-in-code";
@@ -23,7 +23,7 @@ const CODE_FAILED = "That code didn't work or has expired. Sign in again for a n
  */
 export async function POST(req: Request) {
   const b = await body(req);
-  const email = normalEmail(asText(b.email)).slice(0, 200);
+  const email = knownEmail(b.email) ?? "";
   const code = asText(b.code).replace(/\D/g, "").slice(0, 6);
   if (!isDeviceId(b.deviceId)) return fail(CODE_FAILED, 401);
   if ((await claim("app_verify_ip", await requestIp(), APP_VERIFY_CAPS.ipHour, HOUR)) === null)

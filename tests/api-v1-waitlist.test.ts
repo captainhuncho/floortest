@@ -91,6 +91,19 @@ test("a body over 2 KB gets 413, even when Content-Length says it's small", asyn
   assert.deepEqual(await rows(email), []);
 });
 
+test("a body that stops halfway gets the fixed 400, counts no try and writes nothing", async () => {
+  await clearAll();
+  const { POST } = await import("../src/app/api/v1/waitlist/route");
+  const { droppedBody, withBody } = await import("./unreadable-body");
+  const email = freshEmail();
+  for (const sent of [`{"email":"${email}"`, `{"email":"${email}"}`]) {
+    const res = (await inRequest(new Map(), freshIp(), () => POST(withBody("http://localhost/api/v1/waitlist", "POST", "", droppedBody(sent))))).answer as Response;
+    assert.equal(res.status, 400);
+  }
+  assert.deepEqual(await rows(email), []);
+  assert.equal(await count("app_waitlist_email", email), 0);
+});
+
 test("the install id is never written anywhere", async () => {
   await clearAll();
   const { q } = await import("../src/lib/db");

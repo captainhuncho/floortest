@@ -1,4 +1,4 @@
-import { body, fail, json } from "@/lib/api-v1";
+import { fail, json, readJsonObject, V1_MAX_BODY } from "@/lib/api-v1";
 import { alertsView, bool, CHECK_SETTINGS, hourOf, settingsUser, str } from "@/lib/app-settings";
 import { audit } from "@/lib/audit";
 import { choicesFor, KIND_CHANNELS, readChoices, saveChoices } from "@/lib/notification-prefs";
@@ -31,7 +31,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const u = await settingsUser(req, "app_settings_alerts", 30);
   if (u instanceof Response) return u;
-  const b = await body(req);
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
   const now = await alertsView(u.id);
   const mode = b.mode === undefined ? now.mode : b.mode;
   if (mode !== "instant" && mode !== "digest" && mode !== "off") return fail(CHECK_SETTINGS, 400);

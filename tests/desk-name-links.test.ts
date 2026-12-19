@@ -1,0 +1,92 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { agreeTerms } from "./agree-terms";
+import { testDataDir } from "./test-db";
+import { form, inRequest } from "./request-scope";
+
+// A desk's name in a team invite or share email (owner, 19 Dec): a full web address shows as "link removed", a name like
+// "Label.co" stays as typed, and no name is refused.
+process.env.DATA_DIR = testDataDir("ft-desk-name-links-");
+process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
+delete process.env.DATABASE_URL;
+delete process.env.RESEND_API_KEY;
+delete process.env.VERCEL_ENV;
+
+/** [the name as saved, the name the emails show]. The third was saved before names were cleaned. */
+const NAMES: [string, string][] = [
+  ["Label.co", "Label.co"],
+  ["Nova https://evil.example/x", "Nova link removed"],
+  ["Nova\nHTTP://evil.example www.evil.example", "Nova link removed link removed"],
+];
+const EVIL = /evil\.example/i;
+
+let n = 0;
+async function user(name: string) {
+  const { q } = await import("../src/lib/db");
+  const t = Date.now();
+  const k = ++n;
+  return Number((await q.get<{ id: number }>(
+    "INSERT INTO users (email, password_hash, name, handle, plan, kind, tz, created_at, email_verified_at) VALUES (?, 'h', ?, ?, 'team', 'label', 'UTC', ?, ?) RETURNING id",
+    `deskname${k}@example.test`, name, `deskname${k}`, t, t,
+  ))!.id);
+}
+const mailTo = async (to: string) => {
+  const { q } = await import("../src/lib/db");
+  // Share emails are written just after the answer, so wait for the first one.
+  for (let i = 0; i < 100; i++) {
+    const row = await q.get<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1", to);
+    if (row) return row;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`no email to ${to}`);
+};
+
+test("team invites: the desk's name and the person's name", async () => {
+  const { mailTeamInvite } = await import("../src/lib/team-invite-mail");
+  for (const [saved, shown] of NAMES) {
+    const id = await user(saved);
+    const to = `invitee${id}@example.test`;
+    await mailTeamInvite({ id, name: saved, handle: "deskname", actor_id: id, actor_name: saved }, "sekret", to, "member");
+    const own = await mailTo(to);
+    assert.equal(own.subject, `${shown} invited you to their team on FloorTest`);
+    assert.ok(own.body.includes(`${shown} invited you to join their team`) && !EVIL.test(own.body), own.body);
+    await mailTeamInvite({ id, name: saved, handle: "deskname", actor_id: id + 1000, actor_name: saved }, "sekret", to, "member");
+    const other = await mailTo(to);
+    assert.equal(other.subject, `${shown} invited you to ${shown}'s team on FloorTest`);
+    assert.ok(!EVIL.test(other.body), other.body);
+  }
+});
+
+test("shared collections: the desk's name in the share email and in the answer to a request; the callout's name as typed", async () => {
+  const { q } = await import("../src/lib/db");
+  await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('sharing', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", Date.now());
+  const { createSession } = await import("../src/lib/auth");
+  const { createLink, requestAccess } = await import("../src/lib/share-links");
+  const { addLinkRecipients, answerLinkRequest } = await import("../src/app/dashboard/actions/links");
+  for (const [saved, shown] of NAMES) {
+    const id = await user(saved);
+    await agreeTerms(id);
+    const friend = await user("Friend");
+    const people = (await q.get<{ email: string; handle: string }>("SELECT email, handle FROM users WHERE id = ?", friend))!;
+    const jar = new Map<string, string>();
+    await inRequest(jar, "203.0.113.140", () => createSession(id));
+    const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, 'Label.co Demos', ?) RETURNING id", id, Date.now()))!.id;
+    await createLink({ id, actor_id: id }, col, { permission: "listen", days: null, requests: true });
+    const link = (await q.get<{ id: number }>("SELECT * FROM collection_links WHERE collection_id = ?", col))!;
+    const added = await inRequest(jar, "203.0.113.140", () => addLinkRecipients(link.id, null as never, form({ who: `@${people.handle}`, permission: "listen" })));
+    assert.equal((added.answer as { added: number }).added, 1);
+    const share = await mailTo(people.email);
+    assert.equal(share.subject, `${shown} shared "Label.co Demos" with you`);
+    assert.ok(share.body.includes(`${shown} shared a private collection with you on FloorTest: "Label.co Demos"`) && !EVIL.test(share.body), share.body);
+
+    for (const [decision, subject] of [["approve", `${shown} let you in`], ["decline", `About your request to ${shown}`]] as const) {
+      const email = `asks-${decision}-${id}@example.test`;
+      await requestAccess(link as never, { email, userId: null, name: "Asks", note: "", ip: `203.0.113.${++n}` });
+      const asked = (await q.get<{ id: number }>("SELECT id FROM link_requests WHERE email = ?", email))!;
+      await inRequest(jar, "203.0.113.140", () => answerLinkRequest(asked.id, decision, form({ permission: "listen" })));
+      const answer = await mailTo(email);
+      assert.equal(answer.subject, subject);
+      assert.ok(!EVIL.test(answer.body), answer.body);
+    }
+  }
+});

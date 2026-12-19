@@ -6,7 +6,7 @@ import { handleHeld } from "@/lib/accounts";
 import { cleanText } from "@/lib/clean-text";
 import { now, q } from "@/lib/db";
 import { accountEmailAllowed } from "@/lib/email-budget";
-import { normalEmail } from "@/lib/email-normal";
+import { newEmail, normalEmail } from "@/lib/email-normal";
 import { isProtectedHandle } from "@/lib/identity";
 import { recordIncident } from "@/lib/incidents";
 import { claimPersonalInvite, resolveInvite } from "@/lib/invites";
@@ -27,7 +27,6 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** The same cap addToWaitlist (src/lib/waitlist.ts) puts on a waitlist row's source. */
 const WAITLIST_SOURCE_MAX = 200;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SIGNUP_BUSY = "Sign-up is busy right now. Try again later.";
 const INVITE_TRIES_EMAIL = 5;
 const INVITE_TRIES_IP = 20;
@@ -69,6 +68,8 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
   // Cleaned here, so the website, Google and the app save the same plain names.
   const a = { ...details, firstName: cleanText(details.firstName, 60), lastName: cleanText(details.lastName, 60), name: cleanText(details.name, 80) || details.handle };
   if (form.get("agree") !== "on") return { error: "Please confirm you're 18 or over and agree to the Terms to create an account." };
+  // Before the address is looked up, counted or saved anywhere.
+  if (a.email && !newEmail(a.email)) return { error: "Enter a valid email." };
   const open = await switchOn("open_signup");
   // The invite code is what proves the email while sign-up is closed, so wrong guesses are counted (per email and per
   // connection) and stop well before a code could be found by trying.
@@ -96,7 +97,6 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
     return { error: INVITE_ONLY };
   }
   if (!a.firstName || !a.lastName || !a.email || !a.handle) return { error: "Fill in your first name, surname, username and email." };
-  if (!EMAIL.test(a.email)) return { error: "Enter a valid email." };
   if (isThrowawayEmail(a.email)) return { error: "Use a permanent email address." };
   if (!/^[a-z0-9][a-z0-9-_]{1,29}$/.test(a.handle)) return { error: "Link names use 2–30 letters, numbers, - or _." };
   if (RESERVED_HANDLES.has(a.handle)) return { error: "That link name is reserved." };

@@ -24,7 +24,7 @@ import { audit } from "@/lib/audit";
 import { cleanProfileLink, IDENTITY_HOSTS, newIdentityCode } from "@/lib/identity";
 import { done } from "./common";
 import { REQUEST_KINDS, VOLUMES, pendingRequest, type RequestKind } from "@/lib/plan-requests";
-import { normalEmail } from "@/lib/email-normal";
+import { newEmail } from "@/lib/email-normal";
 import { DELETE_PHRASE, deletePhraseOk } from "@/lib/delete-phrase";
 import { NOTICE_KINDS, readChoices, saveChoices } from "@/lib/notification-prefs";
 
@@ -218,7 +218,8 @@ export async function changeMyEmail(_: SettingsState, form: FormData): Promise<S
   const u = await requireRole("owner");
   const denied = await stepUp(u.id, String(form.get("password") || ""), String(form.get("code") || ""));
   if (denied) return { error: denied };
-  const email = normalEmail(String(form.get("email") || ""));
+  const email = newEmail(form.get("email"));
+  if (!email) return { error: "Enter a valid email address." };
   // Each change emails the new address: limited, so this can't be used to flood someone's inbox.
   if (!(await allow("email_change_to", email, 3, 24 * 3_600_000))) return { error: "Too many confirmation emails to that address today. Try again tomorrow." };
   const problem = await requestEmailChange(u.id, email, "user");

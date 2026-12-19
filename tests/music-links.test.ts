@@ -186,6 +186,12 @@ test("From and message: trimmed, no control or direction characters, shown as pl
   assert.ok(!/[‪-‮⁦-⁩\u0000-\u001F\u200B-\u200D\uFEFF]/.test(j.from), "no direction, control or zero-width characters");
   assert.ok([...j.from].length <= 60);
   assert.equal(j.message, payload, "kept as the sender's own text, never turned into markup");
+  // The same cleaning as every other saved name and message: line breaks stay in a message, joined emoji stay whole.
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const second = await make(tok, { kind: "track", itemId: t.id, fromName: `Ama\nMensah ${family}`, message: "Two mixes:\r\n  1. Club\u0000\n  2. Radio\u202E" });
+  const shown = await (await open(second.secret)).json();
+  assert.equal(shown.from, `Ama Mensah ${family}`);
+  assert.equal(shown.message, "Two mixes:\n  1. Club\n  2. Radio");
 });
 
 test("the recipient sees only the page's fields; unknown and cancelled look the same; expired says only that", async () => {
@@ -515,7 +521,7 @@ test("names a recipient sees: no direction or zero-width characters, in the page
   const tok = await token(a);
   const { q } = await import("../src/lib/db");
   const t = await track(a, null, "Plain");
-  await q.run("UPDATE library_tracks SET title = ?, artist = ? WHERE id = ?", "\u202Eevil\u200B Track\uFEFF", "Art\u2066ist\u200D", t.id);
+  await q.run("UPDATE library_tracks SET title = ?, artist = ? WHERE id = ?", "\u202Eevil\u200B Track\uFEFF", "Art\u2066ist", t.id);
   const { secret } = await make(tok, { kind: "track", itemId: t.id, allowDownload: true });
   const j = await (await open(secret)).json();
   assert.equal(j.title, "evil Track");

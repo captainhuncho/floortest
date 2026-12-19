@@ -4,14 +4,14 @@ import { accountEmailAllowed } from "@/lib/email-budget";
 import { allow, requestIp } from "@/lib/ratelimit";
 import { sendSenderLinkLater } from "@/lib/senderLink";
 import { BOT_MESSAGE, passedTurnstile } from "@/lib/turnstile";
-import { normalEmail } from "@/lib/email-normal";
+import { knownEmail } from "@/lib/email-normal";
 
 export type SentState = { ok?: boolean; error?: string } | undefined;
 
 /** Emails a sign-in link. Answers the same, in the same time, either way, so it can't reveal who has sent music. */
 export async function requestSenderLink(_: SentState, form: FormData): Promise<SentState> {
-  const email = normalEmail(String(form.get("email") || "")).slice(0, 200);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter the email you send music from." };
+  const email = knownEmail(form.get("email"));
+  if (!email) return { error: "Enter the email you send music from." };
   const ip = await requestIp();
   // It emails any address that has sent music, so the bot check and the site-wide budget for emails to visitors without an
   // account (it stops before the part of the day kept for sign-in codes and resets) apply, as on the other forms that send email.

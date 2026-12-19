@@ -5,7 +5,7 @@ import type { User } from "@/lib/db";
 import type { SubmissionMeta } from "@/lib/intake";
 import { folderLimit } from "@/lib/plan-store";
 import { cleanGenre, MIX_STATUS, AI_USE, RELEASE_STATUS, MAX_BATCH_TRACKS, MAX_RELEASE_TRACKS } from "@/lib/plans";
-import { normalEmail } from "./email-normal";
+import { newEmail } from "./email-normal";
 import { receiverAsksPlayChoice } from "./account-types";
 
 type Problem = { error: string; status: number };
@@ -104,7 +104,7 @@ export async function readSubmission(
   if (account && !account.email_verified_at) return bad("Confirm your email before sending from your account. Check your inbox for the link.", 403);
   // Bidi controls never reach the stored name: "\u202eStcejorp ruoy morF" would draw as a label it isn't.
   const name = (account ? account.name : str("name", 100)).replace(BIDI_CONTROLS, "").trim();
-  const email = account ? account.email.toLowerCase() : normalEmail(str("email", 200));
+  const email = account ? account.email.toLowerCase() : newEmail(body.email);
   const title = str("title", 200);
   const genre = cleanGenre(cleanText(body.genre, 200));
   const fileName = str("fileName", 255);
@@ -122,7 +122,7 @@ export async function readSubmission(
   if ("error" in profiles) return bad(profiles.error);
   if (!str("artist", 200)) return bad("Add the artist.");
   if (!Object.hasOwn(AI_USE, str("ai_use", 20))) return bad("Say whether you used AI to make this track.");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad("Enter a valid email so we can tell you what happens next.");
+  if (!email) return bad("Enter a valid email so we can tell you what happens next.");
   const isrc = str("isrc", 12).toUpperCase().replace(/-/g, "");
 
   return {

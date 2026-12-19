@@ -19,12 +19,17 @@ export type Audience = "sender" | "receiver" | "support";
 export const LINK_REMOVED = "link removed";
 
 /**
+ * A desk's or person's name in an invitation or share email: only a full web address (http, https, www) becomes "link
+ * removed"; a name like "Label.co" stays as typed (owner, 19 Dec).
+ */
+export const noFullLinks = (s: string) => s.replace(/\b(?:https?:\/\/|www\.)\S+/gi, LINK_REMOVED);
+
+/**
  * Text a sender typed (their name, a title), as it shows in our emails: web links and bare domains become
  * "link removed".
  */
 export function noLinks(s: string, max = 200) {
-  return s
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, LINK_REMOVED)
+  return noFullLinks(s)
     .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, LINK_REMOVED)
     .slice(0, max);
 }
