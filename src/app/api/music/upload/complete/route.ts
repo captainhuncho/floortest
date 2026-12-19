@@ -3,7 +3,7 @@ import { readJsonObject } from "@/lib/api-v1";
 import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { currentDeskForChange } from "@/lib/auth";
 import { IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
-import { completeLibraryUpload, PROJECT_SAVE_UNKNOWN, projectUploadId } from "@/lib/library";
+import { completeLibraryUpload, PROJECT_SAVE_RETRY, projectUploadId } from "@/lib/library";
 import { readAnalysis } from "@/lib/submission";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     if (e instanceof UploadHeld) return NextResponse.json({ held: true, message: e.message }, { status: 202 });
     if (e instanceof IntakeError) return bad(e.message, e.status);
     console.error("[music-upload:complete]", e);
-    if (e instanceof SaveUnknown) return bad(PROJECT_SAVE_UNKNOWN, 500);
+    if (e instanceof SaveUnknown) return bad(PROJECT_SAVE_RETRY, 500);
     return bad("The file arrived but couldn't be saved, so nothing was added. Upload it again.", 500);
   }
 }

@@ -234,8 +234,15 @@ export async function libraryForUpload(deskId: number, uploadId: string) {
 /** The upload id a finish request sent, or "" for anything startLibraryUpload couldn't have made. */
 export const projectUploadId = (v: unknown) => (typeof v === "string" && UPLOAD_ID.test(v) ? v : "");
 
-/** What both Projects finish routes say when nobody can tell whether the track was saved (no Delivered email here). */
+/** What the app's Projects finish route says when nobody can tell whether the track was saved (no Delivered email here). */
 export const PROJECT_SAVE_UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+/**
+ * The website's line for the same (owner, 19 Dec). True there because its upload screen asks about the same upload again
+ * (OwnerUpload.tsx), and library_tracks.upload_ref is unique: one upload never makes a second track, however late it asks.
+ * Known limit: the look-up is per desk. Switching desk in another tab between a lost answer and the retry can put the
+ * track once on each desk, never twice on one.
+ */
+export const PROJECT_SAVE_RETRY = "We couldn't check whether your track was added. Try again. It won't be added twice.";
 
 /** Whether an upload row is a Projects upload (for the held-uploads batch). */
 export const isLibraryMeta = (meta: { kind?: string }) => meta.kind === LIBRARY_KIND;
