@@ -249,9 +249,9 @@ struct WakeHandlers {
     }
 }
 
-/// A random mark for the current sign-in, made the first time a send needs it and wiped when the sign-in ends. The app
-/// keeps no account id, so a pending send is tied to this instead: after a sign-out, the next sign-in (the same person
-/// or another) never matches it.
+/// A random mark for the current sign-in, made the first time a send needs it and replaced when the sign-in ends. The app
+/// keeps no account id, so a pending send is tied to this instead: from a sign-out on, nothing left behind matches it.
+/// No mark at all means it was never made, or can't be read yet: never that someone signed out.
 enum SignInMark {
     static let key = "pendingSend.signInMark"
 
@@ -266,7 +266,8 @@ enum SignInMark {
     /// The mark if there is one; never makes one.
     static func peek(_ defaults: UserDefaults = .standard) -> String? { defaults.string(forKey: key) }
 
-    static func clear(_ defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key) }
+    /// The sign-in ended: a new mark, so anything its wipe couldn't delete is another sign-in's at the next check.
+    static func clear(_ defaults: UserDefaults = .standard) { defaults.set(UUID().uuidString, forKey: key) }
 }
 
 /// The folder that holds the one pending send: its record and its file copy, protected until the first unlock (so the
@@ -335,7 +336,7 @@ final class PendingSendStore: @unchecked Sendable {
     /// The file is up (or refused): the copy isn't needed any more.
     func dropFile(_ pending: PendingSend) {
         lock.lock(); defer { lock.unlock() }
-        try? fm.removeItem(at: fileURL(pending))
+        remove(fileURL(pending))
     }
 
     /// Deletes everything in the folder.
@@ -363,7 +364,7 @@ final class PendingSendStore: @unchecked Sendable {
     func arrived(_ send: PendingSend) {
         lock.lock(); defer { lock.unlock() }
         guard case .kept(let note) = read(SendNote.self, at: noteURL), note.started == send.started else { return }
-        removeNoteLocked()
+        remove(noteURL)
     }
 
     /// Nothing was sent: the record and copy go, and a note stays until the Send screen has told it (`told`), whoever is
@@ -381,7 +382,7 @@ final class PendingSendStore: @unchecked Sendable {
     /// goes. Answers the pending send from now on.
     func told(_ latest: PendingSend?) -> PendingSend? {
         lock.lock()
-        removeNoteLocked()
+        remove(noteURL)
         lock.unlock()
         guard var current = latest, current.phase == .open || current.phase == .unseen, current.shown != true else { return latest }
         current.shown = true
@@ -408,8 +409,8 @@ final class PendingSendStore: @unchecked Sendable {
 
     /// Keeps the pending send if it still belongs here: the same sign-in and desk, and under two hours old. Anything
     /// else, and any stray file with no record, is deleted; a result not shown yet leaves a note. `latest` is the one in
-    /// memory. With no sign-in mark to compare (it can't be read yet), what's there is left alone: a sign-out wipes the
-    /// folder itself. Runs at launch, on every background wake and when Send opens.
+    /// memory. With no sign-in mark to compare (it can't be read yet), a send is left alone for its two hours; then it
+    /// goes too, and its note waits under its own mark. Runs at launch, on every background wake and when Send opens.
     func check(mark: String?, desk: Int?, latest: PendingSend? = nil, now: SendClock.Now = SendClock.now()) -> Check {
         lock.lock(); defer { lock.unlock() }
         let found = readLocked()
@@ -421,10 +422,11 @@ final class PendingSendStore: @unchecked Sendable {
             wipeLocked(keepingNote: true)
             return .none
         case .kept(let pending):
-            guard mark != nil else { return .unreadable }
-            if let age = SendClock.elapsed(since: pending.started, now: now), age < Self.maxAge,
-               pending.belongs(mark: mark, desk: desk) { return found }
-            forgetLocked(newer(latest, pending), mark: mark, now: now)
+            if let age = SendClock.elapsed(since: pending.started, now: now), age < Self.maxAge {
+                if mark == nil { return .unreadable }
+                if pending.belongs(mark: mark, desk: desk) { return found }
+            }
+            forgetLocked(newer(latest, pending), mark: mark ?? pending.signInMark, now: now)
             return .none
         }
     }
@@ -471,9 +473,15 @@ final class PendingSendStore: @unchecked Sendable {
     }
 
     private func wipeLocked(keepingNote: Bool = false) {
-        guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        for item in items where item.lastPathComponent != Self.noteName { try? fm.removeItem(at: item) }
-        if !keepingNote { removeNoteLocked() }
+        let items: [URL]
+        do {
+            items = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch CocoaError.fileReadNoSuchFile {
+            return
+        } catch {
+            return Self.logFailure()
+        }
+        for item in items where !(keepingNote && item.lastPathComponent == Self.noteName) { remove(item) }
     }
 
     /// The one in memory when it's the same send, else the saved one.
@@ -485,24 +493,24 @@ final class PendingSendStore: @unchecked Sendable {
     private func forgetLocked(_ pending: PendingSend, mark: String?, now: SendClock.Now) {
         dropOldNoteLocked(mark: mark, now: now)
         if let note = SendNote(pending), note.isCurrent(mark: mark, now: now) {
-            do { try write(note, to: noteURL) } catch { Self.logNoteFailure() }
+            do { try write(note, to: noteURL) } catch { Self.logFailure() }
         }
         wipeLocked(keepingNote: true)
     }
 
-    private func removeNoteLocked() {
+    private func remove(_ url: URL) {
         do {
-            try fm.removeItem(at: noteURL)
+            try fm.removeItem(at: url)
         } catch CocoaError.fileNoSuchFile {
             return
         } catch {
-            Self.logNoteFailure()
+            Self.logFailure()
         }
     }
 
     /// Never says which send, who, or the error's own words (they carry a path).
-    private static func logNoteFailure() {
-        os_log("A send's note couldn't be saved or deleted", log: OSLog(subsystem: "floortest", category: "send"), type: .error)
+    private static func logFailure() {
+        os_log("A send's files couldn't be saved or deleted", log: OSLog(subsystem: "floortest", category: "send"), type: .error)
     }
 
     private func dropOldNoteLocked(mark: String?, now: SendClock.Now) {
@@ -510,7 +518,7 @@ final class PendingSendStore: @unchecked Sendable {
         switch read(SendNote.self, at: noteURL) {
         case .unreadable: return
         case .kept(let note) where note.isCurrent(mark: mark, now: now): return
-        case .none, .kept: removeNoteLocked()
+        case .none, .kept: remove(noteURL)
         }
     }
 
@@ -674,10 +682,14 @@ struct SendScreenState: Equatable {
 }
 
 /// When the Send screen's words about a send count as told (board #576): only while the screen can really be seen, and
-/// only once it has been for a moment. Kept apart from the view so it can be tested.
+/// only once it has been for a moment. `look`, then `settled` after `settle`, then `stayed` after the rest of `dwell`.
+/// Kept apart from the view so it can be tested.
 struct SendTelling: Equatable {
     /// How long a result has to be on screen: sliding past the tab doesn't use up its one telling.
     static let dwell: TimeInterval = 1
+    /// How long before it scrolls and speaks: the new lines are on the page by then, and the words are the ones that stay
+    /// (an automatic ask again starts at once, and changes them).
+    static let settle: TimeInterval = 0.3
 
     /// What to do for a result that can be seen and hasn't been told.
     struct Step: Equatable {
@@ -692,19 +704,26 @@ struct SendTelling: Equatable {
     var onScreen = false
     /// The app is in front. Kept here from the change itself: a view still reads the old scene phase while it handles one.
     var active = false
+    /// The full-screen player is open over it: an overlay, so the screen underneath never hears that it's covered.
+    var playerOpen = false
     private var scrolled: Int?
     private var spoken: Int?
     private var told: Int?
 
-    func canBeSeen(covered: Bool) -> Bool { onScreen && active && !covered }
+    func canBeSeen(covered: Bool) -> Bool { onScreen && active && !playerOpen && !covered }
 
-    /// Something changed: the screen, the app, the lock or the result. Nil when there's nothing to tell now.
-    mutating func look(at result: Int?, covered: Bool) -> Step? {
+    /// Something changed: the screen, the app, the player, the lock or the result. The result to tell now, if any.
+    mutating func look(at result: Int?, covered: Bool) -> Int? {
         guard canBeSeen(covered: covered) else {
             spoken = nil
             return nil
         }
-        guard let result, result != told else { return nil }
+        return result == told ? nil : result
+    }
+
+    /// After `settle`: what to do for it, or nil when it has gone or can't be seen any more.
+    mutating func settled(on looked: Int, result: Int?, covered: Bool) -> Step? {
+        guard canBeSeen(covered: covered), let result, result == looked, result != told else { return nil }
         defer { scrolled = result; spoken = result }
         return Step(result: result, scrolls: scrolled != result, speaks: spoken != result)
     }
@@ -718,6 +737,9 @@ struct SendTelling: Equatable {
 
     /// The person moved on from it (Send again, Send another, See your sends, another file).
     mutating func acted(on result: Int) { told = result }
+
+    /// VoiceOver has heard it, now or on an earlier look, so a change to its words is worth saying.
+    func hasSpoken(_ result: Int?) -> Bool { result != nil && (result == spoken || result == told) }
 
     func hasTold(_ result: Int?) -> Bool { result != nil && result == told }
 }

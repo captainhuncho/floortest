@@ -31,6 +31,7 @@ struct SendView: View {
     @State private var dwelling: Task<Void, Never>?
     @State private var seeingSends = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.playerOpen) private var playerOpen
     @ObservedObject private var appLock = AppLockController.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -102,11 +103,13 @@ struct SendView: View {
         }
         .onChange(of: state.result) { _ in tell(scroller) }
         .onChange(of: state.checking) { _ in
-            if unconfirmed != nil, telling.canBeSeen(covered: covered) { announceNotice() }
+            // Until the notice itself has been spoken, `tell` says the words as they are by then.
+            if unconfirmed != nil, telling.canBeSeen(covered: covered), telling.hasSpoken(state.result) { announceNotice() }
         }
         .onAppear {
             telling.onScreen = true
             telling.active = scenePhase == .active
+            telling.playerOpen = playerOpen
             uploads.sweep()
             uploads.endOrphan()
             follow(state.dropIfStale())
@@ -119,6 +122,10 @@ struct SendView: View {
         }
         .onChange(of: scenePhase) {
             telling.active = $0 == .active
+            tell(scroller)
+        }
+        .onChange(of: playerOpen) {
+            telling.playerOpen = $0
             tell(scroller)
         }
         .onChange(of: appLock.lock.covering) { _ in tell(scroller) }
@@ -417,20 +424,22 @@ struct SendView: View {
         }
     }
 
-    /// Runs on every change that can matter: the screen, the app, the lock, the pending send or the result. While it can
-    /// be seen, it shows the note an earlier send left, brings a new result into view and speaks it, and after a moment
-    /// on screen remembers that it has been told.
+    /// Runs on every change that can matter: the screen, the app, the player, the lock, the pending send or the result.
+    /// While it can be seen, it shows the note an earlier send left, brings a new result into view and speaks it, and
+    /// after a moment on screen remembers that it has been told.
     private func tell(_ scroller: ScrollViewProxy) {
         dwelling?.cancel()
         dwelling = nil
         if telling.canBeSeen(covered: covered), state.result == nil, outcome == nil, uploads.pending == nil, let note = uploads.note() {
             state.show(note)
         }
-        guard let step = telling.look(at: state.result, covered: covered) else { return }
-        if step.speaks { announceResult() }
-        if step.scrolls { reveal(scroller) }
+        guard let result = telling.look(at: state.result, covered: covered) else { return }
         dwelling = Task {
-            try? await Task.sleep(nanoseconds: UInt64(SendTelling.dwell * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(SendTelling.settle))
+            guard !Task.isCancelled, let step = telling.settled(on: result, result: state.result, covered: covered) else { return }
+            if step.speaks { announceResult() }
+            if step.scrolls { reveal(scroller) }
+            try? await Task.sleep(for: .seconds(SendTelling.dwell - SendTelling.settle))
             guard !Task.isCancelled, telling.stayed(on: step, result: state.result, covered: covered) else { return }
             uploads.told()
         }
@@ -453,10 +462,8 @@ struct SendView: View {
 
     /// The words go as high as they can, so the first ones show at any text size. Other problems don't move the page.
     private func reveal(_ scroller: ScrollViewProxy) {
-        let target = state.notice ? Self.noticeID : Self.problemID
-        // Once the new lines are laid out.
-        DispatchQueue.main.async {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { scroller.scrollTo(target, anchor: .top) }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            scroller.scrollTo(state.notice ? Self.noticeID : Self.problemID, anchor: .top)
         }
     }
 

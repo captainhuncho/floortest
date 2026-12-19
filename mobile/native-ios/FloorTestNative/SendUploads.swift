@@ -49,7 +49,7 @@ final class SendUploads: ObservableObject {
     }
 
     /// At launch and on every wake: anything that isn't this sign-in's and desk's, or is two hours old, goes. While the
-    /// sign-in mark can't be read, what's there is left alone.
+    /// sign-in mark can't be read, a send is left alone for its two hours.
     /// Touching the session here reconnects it, so iOS can deliver what happened while the app was closed.
     func sweep() {
         connect()
@@ -220,11 +220,15 @@ final class SendUploads: ObservableObject {
         guard let ask else { return set(current, .open) }
         let result: Result<SendOutcome, Error>
         do { result = .success(try await ask(current)) } catch { result = .failure(error) }
-        if case .success = result { arrived(current) }
-        // The sign-in or desk may have changed while it was asked: then it's dropped, whatever came back.
+        let phase = PendingSend.phase(after: result)
+        // The sign-in or desk may have changed while it was asked: then the send has gone, and only its note is put right.
         sweep()
-        guard pending?.uploadId == current.uploadId else { return }
-        set(current, PendingSend.phase(after: result), words: PendingSend.words(in: result))
+        if case .success = result { arrived(current) }
+        guard pending?.uploadId == current.uploadId else {
+            if phase == .refused { store.refused(current, mark: SignInMark.peek()) }
+            return
+        }
+        set(current, phase, words: PendingSend.words(in: result))
     }
 
     private func set(_ current: PendingSend, _ phase: PendingSend.Phase, words said: String? = nil) {

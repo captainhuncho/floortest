@@ -188,16 +188,60 @@ final class PendingSendStoreTests: XCTestCase {
         XCTAssertEqual(files(), [])
     }
 
-    /// No mark to compare (it can't be read yet) says nothing about whose it is: only a sign-out wipes it.
-    func testWithNoMarkNothingIsDeleted() throws {
+    /// No mark to compare (it can't be read yet) says nothing about whose it is: it's left alone for its two hours.
+    func testWithNoMarkASendIsKeptForTwoHours() throws {
         let pending = try begin()
-        let late = now(stamp, plus: twoHours)
-        XCTAssertEqual(store.check(mark: nil, desk: nil, now: late), .unreadable)
+        XCTAssertEqual(store.check(mark: nil, desk: nil, now: now(stamp, plus: twoHours - 1)), .unreadable)
         XCTAssertEqual(files(), [PendingSendStore.recordName, pending.fileName].sorted())
-        try expire(.refused)
+    }
+
+    /// Then the copy never stays: only the note does, under the send's own mark.
+    func testWithNoMarkTheCopyGoesAtTwoHoursAndLeavesItsNote() throws {
+        _ = try begin(desk: 7)
+        let late = now(stamp, plus: twoHours)
         XCTAssertEqual(store.check(mark: nil, desk: nil, now: late), .none)
-        XCTAssertNil(store.note(mark: nil, desk: nil, now: late))
-        XCTAssertNotNil(store.note(mark: "m1", desk: nil, now: late))
+        XCTAssertEqual(files(), [PendingSendStore.noteName])
+        XCTAssertNil(store.note(mark: nil, desk: 7, now: late))
+        XCTAssertEqual(store.note(mark: "m1", desk: 7, now: late)?.result, .unseen)
+        // A note alone is left for when the mark can be read.
+        XCTAssertEqual(store.check(mark: nil, desk: nil, now: late), .none)
+        XCTAssertEqual(files(), [PendingSendStore.noteName])
+        // An age that can't be trusted counts as too old, for the note as well.
+        _ = try begin()
+        let movedBack = SendClock.Now(wall: stamp.wall.addingTimeInterval(-60), monotonic: 10, boot: "boot-b")
+        XCTAssertEqual(store.check(mark: nil, desk: nil, now: movedBack), .none)
+        XCTAssertEqual(files(), [])
+    }
+
+    /// A sign-out whose wipe failed: the next check deletes what it left, with nobody signed in.
+    func testTheCheckAfterASignOutDeletesWhatItsWipeLeft() throws {
+        let name = "left-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let mark = SignInMark.current(defaults)
+        _ = try begin(mark: mark)
+        SignInMark.clear(defaults)
+        XCTAssertEqual(store.check(mark: SignInMark.peek(defaults), desk: nil, now: now(stamp, plus: 60)), .none)
+        XCTAssertEqual(files(), [])
+        // The same with only a note left.
+        _ = try begin(mark: mark)
+        store.forget(mark: mark, now: now(stamp, plus: 60))
+        XCTAssertEqual(files(), [PendingSendStore.noteName])
+        XCTAssertEqual(store.check(mark: SignInMark.peek(defaults), desk: nil, now: now(stamp, plus: 60)), .none)
+        XCTAssertEqual(files(), [])
+    }
+
+    /// The desk changed during the last step, which then answered "no": the note says so on that desk.
+    func testARefusalAfterADeskChangePutsTheNoteRight() throws {
+        var pending = try begin(desk: 7)
+        pending.phase = .uploaded
+        store.save(pending)
+        let soon = now(stamp, plus: 60)
+        store.forget(pending, mark: "m1", now: soon)
+        XCTAssertEqual(store.check(mark: "m1", desk: nil, now: soon), .none)
+        store.refused(pending, mark: "m1", now: soon)
+        XCTAssertNil(store.note(mark: "m1", desk: nil, now: soon))
+        XCTAssertEqual(store.note(mark: "m1", desk: 7, now: soon)?.result, .refused)
     }
 
     /// The desk changed, or the two hours ran out, during the last step, which then answered "sent".
@@ -456,15 +500,16 @@ final class PendingSendPhaseTests: XCTestCase {
 }
 
 final class SignInMarkTests: XCTestCase {
-    func testMadeOnceAndClearedOnSignOut() {
+    func testMadeOnceAndReplacedOnSignOut() {
         let defaults = UserDefaults(suiteName: "mark-\(UUID().uuidString)")!
         XCTAssertNil(SignInMark.peek(defaults))
         let mark = SignInMark.current(defaults)
         XCTAssertEqual(SignInMark.current(defaults), mark)
         XCTAssertEqual(SignInMark.peek(defaults), mark)
         SignInMark.clear(defaults)
-        XCTAssertNil(SignInMark.peek(defaults))
-        XCTAssertNotEqual(SignInMark.current(defaults), mark)
+        XCTAssertNotNil(SignInMark.peek(defaults))
+        XCTAssertNotEqual(SignInMark.peek(defaults), mark)
+        XCTAssertEqual(SignInMark.current(defaults), SignInMark.peek(defaults))
     }
 }
 
@@ -809,7 +854,8 @@ final class SendTellingTests: XCTestCase {
             if telling.canBeSeen(covered: covered), state.result == nil, pending == nil, let note = store.note(mark: "m1", desk: nil) {
                 state.show(note, scope: scope)
             }
-            return telling.look(at: state.result, covered: covered)
+            guard let looked = telling.look(at: state.result, covered: covered) else { return nil }
+            return telling.settled(on: looked, result: state.result, covered: covered)
         }
 
         mutating func stay(on step: SendTelling.Step) {
@@ -873,6 +919,40 @@ final class SendTellingTests: XCTestCase {
         XCTAssertNil(screen.state.problem)
     }
 
+    /// The full-screen player is open over Send when the refusal lands: told only once it closes, however long that takes.
+    func testAResultUnderThePlayerWaitsForItToClose() throws {
+        var screen = makeScreen()
+        screen.telling.playerOpen = true
+        screen.adopt(try begin(screen.store, .refused), words: "Too long.")
+        XCTAssertNil(screen.look())
+        screen.leave()
+        XCTAssertEqual(screen.state.problem, "Too long.")
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        screen.telling.playerOpen = false
+        screen.telling.onScreen = true
+        let step = try XCTUnwrap(screen.look())
+        // It opens again before the moment is over.
+        screen.telling.playerOpen = true
+        screen.stay(on: step)
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        screen.telling.playerOpen = false
+        screen.stay(on: try XCTUnwrap(screen.look()))
+        XCTAssertNil(screen.store.note(mark: "m1", desk: nil))
+    }
+
+    /// Gone before it has settled: the one scroll isn't used up, and nothing has been spoken.
+    func testAResultThatGoesBeforeItSettlesStillScrollsLater() throws {
+        var screen = makeScreen()
+        screen.adopt(try begin(screen.store, .refused))
+        let result = try XCTUnwrap(screen.telling.look(at: screen.state.result, covered: false))
+        XCTAssertNil(screen.telling.settled(on: result, result: screen.state.result, covered: true))
+        XCTAssertNil(screen.telling.settled(on: result, result: nil, covered: false))
+        XCTAssertFalse(screen.telling.hasSpoken(screen.state.result))
+        let step = try XCTUnwrap(screen.look())
+        XCTAssertTrue(step.scrolls && step.speaks)
+        XCTAssertTrue(screen.telling.hasSpoken(screen.state.result))
+    }
+
     /// The person leaves as the refusal lands, or slides past the tab: the note stays for the next visit.
     func testLeavingTooSoonKeepsTheNote() throws {
         var screen = makeScreen()
@@ -898,9 +978,16 @@ final class SendTellingTests: XCTestCase {
         screen.telling.active = false
         screen.stay(on: step)
         XCTAssertNil(screen.store.load()?.shown)
+        XCTAssertNil(screen.look())
+        XCTAssertFalse(screen.telling.hasSpoken(screen.state.result))
         screen.telling.active = true
         screen.stay(on: try XCTUnwrap(screen.look()))
         XCTAssertEqual(screen.store.load()?.shown, true)
+        // Once told, a later change to its words (Check again) is still spoken after a break.
+        screen.telling.active = false
+        XCTAssertNil(screen.look())
+        screen.telling.active = true
+        XCTAssertTrue(screen.telling.hasSpoken(screen.state.result))
     }
 
     /// A new result is told in its own right, and a wait that began on the old one doesn't count for it.
@@ -927,7 +1014,9 @@ final class SendTellingTests: XCTestCase {
         var screen = makeScreen()
         screen.adopt(try begin(screen.store, .refused))
         _ = screen.look()
+        XCTAssertFalse(screen.telling.hasTold(screen.state.result))
         screen.telling.acted(on: try XCTUnwrap(screen.state.result))
+        XCTAssertTrue(screen.telling.hasTold(screen.state.result))
         screen.pending = screen.store.told(screen.pending)
         screen.state.problem = nil
         XCTAssertNil(screen.look())

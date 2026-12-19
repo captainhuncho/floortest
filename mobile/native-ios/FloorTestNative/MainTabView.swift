@@ -60,6 +60,7 @@ struct MainTabView<Floor: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .toolbarBackground(Color.boothPanel, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .environment(\.playerOpen, expandedOpen)
         // The Floor's tiles open Queue or Prepare.
         .environment(\.switchTab) { tab = $0 }
         // Open in Queue from a callout's track menu.
