@@ -14,7 +14,8 @@ const PREVIEW = "postgresql://owner:p%40ss-preview@ep-preview-1-pooler.db.exampl
 const LIVE_HOST = "ep-live-1-pooler.db.example.test";
 const PULLED = 'VERCEL_ENV="x"\nAPP_URL="https://app.example.test"\nNEXT_PUBLIC_SENTRY_DSN="https://key@sentry.example.test/1"\n';
 
-function run(args: string[], env: Record<string, string>) {
+function run(args: string[], vars: Record<string, string>, onGitHub = true) {
+  const env = onGitHub ? { GITHUB_ACTIONS: "true", ...vars } : vars;
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } as never });
   const lines = (r.stdout + r.stderr).split("\n").filter(Boolean);
   // What GitHub shows: everything but the mask commands.
@@ -35,12 +36,21 @@ test("each environment's own address passes, pooled or direct, and its parts are
     assert.equal(r.code, 0, r.log);
     // A "%" is sent encoded, as GitHub decodes it.
     const u = new URL(address);
-    for (const part of [address, u.password, "p@ss-" + (target === "preview" ? "preview" : "live"), u.hostname]) assert.ok(r.masks.includes(part.replaceAll("%", "%25")), part);
+    for (const part of [address, u.password, "p@ss-" + (target === "preview" ? "preview" : "live"), u.hostname, u.hostname.split(".")[0]]) assert.ok(r.masks.includes(part.replaceAll("%", "%25")), part);
   }
 });
 
-test("an empty or different pulled address is taken out, and the rest stays as it was", () => {
-  for (const line of ['DATABASE_URL=""', "DATABASE_URL=", 'DATABASE_URL="postgres://other.example.test/x"', 'export DATABASE_URL="postgres://other.example.test/x"']) {
+test("outside GitHub nothing is masked, because that would print the values on the screen", () => {
+  const file = path.join(dir, "on-the-mac");
+  fs.writeFileSync(file, PULLED);
+  const r = run(["check", "preview", file], { DATABASE_URL: PREVIEW, PRODUCTION_DATABASE_HOST: LIVE_HOST }, false);
+  assert.equal(r.code, 0, r.log);
+  assert.deepEqual(r.masks, []);
+  assert.doesNotMatch(r.log, /ep-|p%40ss|p@ss/);
+});
+
+test("a pulled address that is empty, Sensitive or the same database is taken out, and the rest stays as it was", () => {
+  for (const line of ['DATABASE_URL=""', "DATABASE_URL=", 'DATABASE_URL="[SENSITIVE]"', "DATABASE_URL=[SENSITIVE]", `DATABASE_URL="${PREVIEW}"`, `export DATABASE_URL="${PREVIEW.replace("-pooler", "")}"`]) {
     const r = check("preview", PREVIEW, `${line}\n${PULLED}`);
     assert.equal(r.code, 0, r.log);
     assert.equal(r.file, PULLED);
@@ -48,12 +58,21 @@ test("an empty or different pulled address is taken out, and the rest stays as i
   assert.match(check("preview", PREVIEW, `DATABASE_URL_OTHER="kept"\n${PULLED}`).file, /DATABASE_URL_OTHER="kept"/);
 });
 
+test("a pulled address for another database stops the run, and the pulled file is left alone", () => {
+  for (const line of [`DATABASE_URL="${LIVE}"`, 'export DATABASE_URL="postgres://owner:x@other.example.test/x"']) {
+    const r = check("preview", PREVIEW, `${line}\n${PULLED}`);
+    assert.equal(r.code, 1);
+    assert.match(r.log, /different database in Vercel than in GitHub/);
+    assert.equal(r.file, `${line}\n${PULLED}`);
+  }
+});
+
 test("a missing, malformed or swapped address stops the run", () => {
   for (const bad of [undefined, ""]) assert.match(check("production", bad).log, /missing/);
-  for (const bad of ["https://ep-live-1.db.example.test/app", "ep-live-1.db.example.test", `${LIVE}\n`, `"${LIVE}"`, "postgres://localhost/x", "postgres://"]) {
+  for (const bad of ["https://ep-live-1.db.example.test/app", "ep-live-1.db.example.test", `${LIVE}\n`, `"${LIVE}"`, `psql '${LIVE}'`, "postgres://localhost/x", "postgres://", LIVE.replace("@", ",other.example.test@"), LIVE.replace(".test/", ".test,other.example.test/"), LIVE.replace("p%40ss", "p@ss"), LIVE.replace("p%40ss", "p#ss"), `${LIVE}#x`]) {
     const r = check("production", bad);
     assert.equal(r.code, 1);
-    assert.match(r.log, /isn't one postgres address/);
+    assert.match(r.log, /isn't one postgres address\. Usual causes: a space, a quote mark or a line break.*psql/);
   }
   for (const swapped of [check("production", PREVIEW), check("preview", LIVE), check("preview", LIVE.replace("-pooler", ""))]) {
     assert.equal(swapped.code, 1);
@@ -67,10 +86,20 @@ test("a missing, malformed or swapped address stops the run", () => {
   assert.equal(check("staging", PREVIEW).code, 1);
 });
 
-test("a setting the build reads that wasn't pulled is named, and stops the run", () => {
-  const r = check("production", LIVE, 'APP_URL=""\nOTHER="x"\n');
-  assert.equal(r.code, 1);
-  assert.match(r.log, /APP_URL, NEXT_PUBLIC_SENTRY_DSN/);
+test("a setting the build reads that is missing, Sensitive or not https is named, and stops the run", () => {
+  const both = check("production", LIVE, 'APP_URL=""\nOTHER="x"\n');
+  assert.equal(both.code, 1);
+  assert.match(both.log, /: APP_URL, NEXT_PUBLIC_SENTRY_DSN\./);
+  for (const name of ["APP_URL", "NEXT_PUBLIC_SENTRY_DSN"]) {
+    for (const bad of ["[SENSITIVE]", '"[SENSITIVE]"', '" "', '"app.example.test"', '"http://app.example.test"', '"https://"']) {
+      const r = check("production", LIVE, PULLED.replace(new RegExp(`^${name}=.*$`, "m"), `${name}=${bad}`));
+      assert.equal(r.code, 1, `${name}=${bad}`);
+      assert.match(r.log, new RegExp(`: ${name}\\.`));
+    }
+  }
+  const gone = run(["check", "production", path.join(dir, "not-there")], { DATABASE_URL: LIVE, PRODUCTION_DATABASE_HOST: LIVE_HOST });
+  assert.equal(gone.code, 1);
+  assert.match(gone.log, /^The settings pulled from Vercel weren't found\./);
 });
 
 test("a finished build that holds any part of the address is refused, and a clean one passes", () => {
@@ -87,4 +116,9 @@ test("a finished build that holds any part of the address is refused, and a clea
     assert.ok(!r.log.includes("live-1") && !r.log.includes("ss-live"), "says where, not what");
   }
   assert.equal(run(["built", fs.mkdtempSync(path.join(dir, "empty-"))], { DATABASE_URL: LIVE }).code, 1, "nothing to check is not a pass");
+  for (const [folder, address] of [[path.join(dir, "gone"), LIVE], [built, "not an address"]] as const) {
+    const r = run(["built", folder], { DATABASE_URL: address });
+    assert.equal(r.code, 1);
+    assert.doesNotMatch(r.log, /Error|\n/, "one plain line, no stack");
+  }
 });

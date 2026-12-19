@@ -13,8 +13,9 @@
 #   prints it, and no step uses `set -x`. The runner is thrown away after the job.
 # - The database address is the environment secret DATABASE_URL, one per environment, because Vercel may not hand it to
 #   a build outside Vercel. Only the check and build steps get it. The check (.github/vercel-cli/database-address.mjs)
-#   masks its parts, stops if it belongs to the other environment, and takes out any pulled copy, so the build can only
-#   see the secret. It tells the two apart by the repository secret PRODUCTION_DATABASE_HOST. The finished build is
+#   masks its parts, stops if it belongs to the other environment or Vercel names a different database, and takes out
+#   any pulled copy, so the build can only see the secret. It tells the two environments apart by the repository secret
+#   PRODUCTION_DATABASE_HOST. DATABASE_URL itself must never be a repository secret. The finished build is
 #   searched for the address before the upload; the live app reads its own from Vercel.
 # - Actions are pinned to full commit SHAs; the Vercel CLI is pinned with its own lockfile (.github/vercel-cli) and
 #   installed without install scripts, apart from the app's dependencies.

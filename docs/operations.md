@@ -59,10 +59,55 @@ Vercel builds nothing from Git (`vercel.json`: `git.deploymentEnabled: false`), 
 
 - **Set-up, owner only:** GitHub → Settings → Environments: `production` (deployment branches: `main` only, required reviewer: the owner) and `preview` (`mobile-next` only), each with the secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`. No repository-level secrets with those names. Until the environments exist, a push deploys nothing and the run fails at "Pull settings". The token is given only to the pull, upload and test-link steps, and every value `vercel pull` brings is masked in the log straight after it.
 - **The Vercel CLI** is pinned with its own lockfile in `.github/vercel-cli/` (not an app dependency) and installed without install scripts. It carries advisories in its own dependency tree that the app doesn't use; dependency review on the pull request reports them, and the owner decides whether to accept that path (see `SECURITY.md`, Accepted risks).
-- **The database address** for the build comes from GitHub, because Vercel never hands a Sensitive variable to a build outside Vercel. Owner only, values never shared: the environment secret `DATABASE_URL` in `production` (the live database) and in `preview` (the preview database), each the same pooled address Vercel has for that environment, and the repository secret `PRODUCTION_DATABASE_HOST` (the live address's host name on its own: what stands between `@` and the next `/`). Only the check and build steps get the address. The check masks its parts, stops the run before any migration if it's missing, isn't a postgres address or belongs to the other environment, and takes any pulled copy out, so the secret always wins. After the build, the finished files are searched for the address before the upload. The live app still reads its own `DATABASE_URL` from Vercel. **When the address or its password changes, update both Vercel and GitHub** (and `PRODUCTION_DATABASE_HOST` if the live host changed), or the app and the migrations use different addresses.
-- **Other settings the build reads:** `APP_URL` (the old address's redirect) and `NEXT_PUBLIC_SENTRY_DSN` (error reports) must be pulled for both environments, or the check names the missing one and stops; a Sensitive one isn't pulled. `NEXT_PUBLIC_VERCEL_ENV` is set by the workflow, since Vercel fills it in only on its own builders.
+- **The database address** for the build comes from GitHub, because Vercel never hands a Sensitive variable to a build outside Vercel. Owner only, values never shared: the environment secret `DATABASE_URL` in `production` (the live database) and in `preview` (the preview database), each the same pooled address Vercel has for that environment, and the repository secret `PRODUCTION_DATABASE_HOST` (the live address's host name on its own: what stands between `@` and the next `/`). **`DATABASE_URL` must never be a repository-level secret:** an environment without its own would then silently use it. Only the check and build steps get the address. Before any migration, the check masks its parts and stops the run if the address is missing, isn't exactly one postgres address, belongs to the other environment, or names a different database from a real address pulled from Vercel. An empty, Sensitive or matching pulled copy is taken out, so the build only sees the secret. After the build, the finished files are searched for the address before the upload. The live app still reads its own `DATABASE_URL` from Vercel. **When the address or its password changes, update both Vercel and GitHub** (and `PRODUCTION_DATABASE_HOST` if the live host changed), or the app and the migrations use different addresses.
+- **A failed migration** says only its id, the error's code and the table or constraint: the log is public and a database's own message can quote a person's row. For the full message, run the same migration against a copy of the data on the Mac.
+- **Other settings the build reads:** `APP_URL` (the old address's redirect, and the addresses in `robots.txt` and `sitemap.xml`, which are made during the build, so the test link's name the preview's `APP_URL`) and `NEXT_PUBLIC_SENTRY_DSN` (error reports). Both must be full `https` addresses in Vercel for both environments and not marked Sensitive there: Vercel hands a Sensitive one over as the text `[SENSITIVE]`. The check names the wrong one and stops before the migrations. `NEXT_PUBLIC_VERCEL_ENV` is set by the workflow, since Vercel fills it in only on its own builders.
 - **Old branches:** a branch cut before #1046 has no gate in its `vercel.json`, so pushing it would still start a Vercel build. Don't push those branches until they are rebased on `main` or the owner removes them.
-- **Manual fallback** (GitHub Actions stuck queued, as on 11 Nov, or down): the owner runs, from a clean checkout of the branch on the Mac, `npm ci --ignore-scripts --prefix .github/vercel-cli`, then with `V=.github/vercel-cli/node_modules/.bin/vercel`: `$V pull --yes --environment=production`, `$V build --prod`, `$V deploy --prebuilt --prod` (for the test link: `--environment=preview --git-branch=mobile-next`, no `--prod`, then `$V alias set <url> floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app`). If `DATABASE_URL` isn't pulled, the build stops with "DATABASE_URL is not set": before `$V build`, type `read -rs DATABASE_URL && export DATABASE_URL`, paste the address of the environment being deployed (it isn't shown or kept in the history) and press Return; `unset DATABASE_URL` afterwards. The workflow's check for a swapped address doesn't run here, so look twice. This uses his own Vercel sign-in, runs the migrations like the workflow does, and leaves `.vercel/` on the Mac: delete it afterwards, it holds the environment.
+- **Manual fallback** (GitHub Actions stuck queued, as on 11 Nov, or down). The owner runs it in Terminal, from a clean checkout of the branch on the Mac, using his own Vercel sign-in. It makes the same checks as the workflow and runs the migrations. Paste one whole block. It asks for the settings file `vercel pull` has just said it created (in `.vercel/`), then for the database address of the environment being deployed and the **live** database's host name (for both blocks); those two aren't shown. The outer brackets matter: what was typed is forgotten when the block ends, so a live address can't be left behind for a later test-link run.
+
+  Live site:
+
+  ```bash
+  (
+    set -e
+    npm ci --ignore-scripts --prefix .github/vercel-cli
+    V=.github/vercel-cli/node_modules/.bin/vercel
+    C=.github/vercel-cli/database-address.mjs
+    export NEXT_PUBLIC_VERCEL_ENV=production
+    $V pull --yes --environment=production
+    printf 'Settings file named above: '; read -r F
+    printf 'LIVE database address: '; read -rs DATABASE_URL; echo
+    printf 'Live database host name: '; read -rs PRODUCTION_DATABASE_HOST; echo
+    export DATABASE_URL PRODUCTION_DATABASE_HOST
+    node $C check production "$F"
+    $V build --prod
+    node $C built .vercel/output .next
+    $V deploy --prebuilt --prod
+  )
+  ```
+
+  Test link (then `.github/vercel-cli/node_modules/.bin/vercel alias set <url it prints> floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app`):
+
+  ```bash
+  (
+    set -e
+    npm ci --ignore-scripts --prefix .github/vercel-cli
+    V=.github/vercel-cli/node_modules/.bin/vercel
+    C=.github/vercel-cli/database-address.mjs
+    export NEXT_PUBLIC_VERCEL_ENV=preview
+    $V pull --yes --environment=preview --git-branch=mobile-next
+    printf 'Settings file named above: '; read -r F
+    printf 'TEST database address: '; read -rs DATABASE_URL; echo
+    printf 'Live database host name: '; read -rs PRODUCTION_DATABASE_HOST; echo
+    export DATABASE_URL PRODUCTION_DATABASE_HOST
+    node $C check preview "$F"
+    $V build
+    node $C built .vercel/output .next
+    $V deploy --prebuilt
+  )
+  ```
+
+  If a check stops it, nothing was uploaded. Nothing was migrated either, unless the message speaks of the finished build. Afterwards delete `.vercel/` on the Mac: it holds the environment.
 - **Rolling back** is unchanged: promote the previous production deployment in Vercel.
 
 Database changes are numbered migrations in `src/lib/db/migrations.ts`. They run automatically the first time a new deployment touches the database. Only ever add new migrations; never edit old ones.
