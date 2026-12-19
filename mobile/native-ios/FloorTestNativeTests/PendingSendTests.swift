@@ -100,14 +100,14 @@ final class PendingSendStoreTests: XCTestCase {
     func testSweepDeletesAnotherDesk() throws {
         _ = try begin(desk: 7)
         XCTAssertNil(store.sweep(mark: "m1", desk: nil, now: now(stamp, plus: 60)))
-        XCTAssertEqual(files(), [])
+        XCTAssertEqual(files(), [PendingSendStore.noteName]) // the record and the copy are gone
     }
 
     func testSweepDeletesAtTwoHours() throws {
         _ = try begin()
         XCTAssertNotNil(store.sweep(mark: "m1", desk: nil, now: now(stamp, plus: PendingSendStore.maxAge - 1)))
         XCTAssertNil(store.sweep(mark: "m1", desk: nil, now: now(stamp, plus: PendingSendStore.maxAge)))
-        XCTAssertEqual(files(), [])
+        XCTAssertEqual(files(), [PendingSendStore.noteName]) // the record and the copy are gone
     }
 
     func testAClockMovedBackDoesntKeepItLonger() throws {
