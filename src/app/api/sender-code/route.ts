@@ -1,6 +1,7 @@
-import { plainBody } from "@/lib/submission";
 import { asText } from "@/lib/clean-text";
 import { canResend, checkCode, CodeError, confirmedEmail, sendCode } from "@/lib/sender-code";
+import { readJsonObject } from "@/lib/api-v1";
+import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { ipFrom } from "@/lib/ratelimit";
 import { BOT_MESSAGE, passedTurnstile } from "@/lib/turnstile";
 import { normalEmail } from "@/lib/email-normal";
@@ -22,7 +23,9 @@ const termsState = senderTermsState;
 
 /** send: bot check, then email a code. resend: a new code after a recent send. check: the typed code; sets the cookie. */
 export async function POST(req: Request) {
-  const body = plainBody(await req.json().catch(() => null));
+  const read = await readJsonObject(req, PUBLIC_JSON_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const body = read ?? {};
   const email = normalEmail(asText(body.email)).slice(0, 200);
   if (!EMAIL.test(email)) return bad("Enter a valid email.");
   const ip = ipFrom(req.headers);

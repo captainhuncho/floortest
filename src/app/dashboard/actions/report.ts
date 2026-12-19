@@ -4,6 +4,7 @@
  * Report a track from inside the desk (App Store Review 1.2): the report lands in the same admin inbox and support
  * email as the contact form's "Report abuse", with the track and sender attached so staff can find it in Moderation.
  */
+import { cleanLines } from "@/lib/clean-text";
 import { atLeast } from "@/lib/account-members";
 import { audit, trackLabel } from "@/lib/audit";
 import { currentPerson, requireUser } from "@/lib/auth";
@@ -38,7 +39,7 @@ export async function reportTrack(trackId: number, _: ReportState, form: FormDat
 
   const reason = String(form.get("reason") ?? "");
   if (!isReason(reason)) return { error: "Pick a reason." };
-  const note = String(form.get("note") ?? "").trim().slice(0, 2000);
+  const note = cleanLines(form.get("note"), 2000);
   const sender = await ownedSender(u, t.sender_id);
   const me = await currentPerson();
   const topic = REASONS[reason];

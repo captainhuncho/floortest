@@ -1,5 +1,5 @@
 /** Intake: checks before a sender can send, the two-step upload, and confirming a sender's email. */
-import { metaJson } from "./clean-text";
+import { cleanText, metaJson } from "./clean-text";
 import { pendingTermsPdf } from "./terms-record";
 import { SHARING_TERMS_VERSION } from "./legal";
 import { discardFiles } from "@/lib/deletion";
@@ -227,20 +227,20 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
   if (!Number.isSafeInteger(d.size) || d.size <= 0) throw new IntakeError("Choose a WAV or MP3 file.", 400);
   if (d.size > MAX_UPLOAD_BYTES) throw new IntakeError("That file is over 250 MB. Send an MP3 or a smaller WAV.", 413);
   if (!d.rights) throw new IntakeError("Confirm you're allowed to keep this file on FloorTest.", 400);
-  if (!d.title.trim()) throw new IntakeError("Add a track title.", 400);
+  if (!cleanText(d.title, 200)) throw new IntakeError("Add a track title.", 400);
   if (await slotsTaken(owner)) throw new IntakeError("Your desk is full. Clear some tracks or upgrade to add more.", 409);
   if (!(await allow("owner_upload", String(owner.id), OWNER_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
   const meta: SubmissionMeta = {
     name: owner.name,
     email: owner.email.toLowerCase(),
-    title: d.title.trim().slice(0, 200),
-    artist: d.artist.trim().slice(0, 200),
+    title: cleanText(d.title, 200),
+    artist: cleanText(d.artist, 200),
     message: "",
     releaseStatus: "",
     aiUse: "",
     mixStatus: "",
-    genre: d.genre.trim().slice(0, 60),
-    originalName: d.fileName.slice(0, 255),
+    genre: cleanText(d.genre, 60),
+    originalName: cleanText(d.fileName, 255),
     accountId: owner.id,
     emailConfirmed: true,
     ownerCollectionId: c.id,

@@ -1,8 +1,12 @@
 import { asNumber, asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
+import { readJsonObject } from "@/lib/api-v1";
 import { now, q } from "@/lib/db";
 import { allowAll, ipFrom } from "@/lib/ratelimit";
 import { pageOf } from "@/lib/page-of";
+
+/** At most 30 timings of a few fields each: 8 KB is far above any real report. */
+const TAP_SPEED_MAX = 8 * 1024;
 
 export const runtime = "nodejs";
 
@@ -29,7 +33,9 @@ export async function POST(req: Request) {
     { bucket: "tap_speed_all", key: "all", limit: BEACONS_A_DAY, windowMs: 86_400_000 },
   ]);
   if (!ok) return new NextResponse(null, { status: 204 });
-  const body = (await req.json().catch(() => null)) as { device?: unknown; browser?: unknown; items?: unknown } | null;
+  const read = await readJsonObject(req, TAP_SPEED_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const body = read as { device?: unknown; browser?: unknown; items?: unknown } | null;
   const items = Array.isArray(body?.items) ? body.items.slice(0, 30) : [];
   const device = ["phone", "tablet", "desktop"].includes(asText(body?.device)) ? asText(body?.device) : "";
   const browser = ["Safari", "Chrome", "Firefox", "Edge", "Other"].includes(asText(body?.browser)) ? asText(body?.browser) : "";

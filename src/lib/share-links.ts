@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanText } from "./clean-text";
 import { CODE_EMAIL_TTL_MS } from "./code-mail";
 import crypto from "node:crypto";
 import { asPerson, now, q, type Collection, type Queryable, type Track, type User } from "./db";
@@ -104,7 +105,7 @@ export async function createLink(owner: Owner, collectionId: number, opts: { per
     `INSERT INTO collection_links (collection_id, created_by, label, token_hash, permission, requests_on, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?) RETURNING *`,
     c.id,
     owner.id,
-    (opts.label ?? "").trim().slice(0, 60),
+    cleanText(opts.label, 60),
     fingerprint(secret),
     opts.permission === "download" ? "download" : "listen",
     opts.requests ? 1 : 0,

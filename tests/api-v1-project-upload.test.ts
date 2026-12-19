@@ -134,7 +134,7 @@ test("start then complete adds the track to the owner's project, and a retry ans
   // Titles are plain text: control characters and path separators go, whether sent or taken from the file name.
   const { titleFor } = await import("../src/lib/app-project-upload");
   assert.equal(titleFor(undefined, "../a/b\\c\u0007d.wav"), "..abcd");
-  assert.equal(titleFor("Mix\n/one\\", "x.wav"), "Mixone");
+  assert.equal(titleFor("Mix\n/one\\", "x.wav"), "Mix one");
   assert.equal(titleFor("   ", "x.mp3"), "x");
 
   // "none" adds it in no project.
@@ -436,7 +436,7 @@ test("text is cut by UTF-16 length without splitting an emoji, and every hidden 
   assert.ok(cut.length <= 200, `length ${cut.length}`);
   assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(cut), "no lone high surrogate");
   assert.equal(cut.slice(0, 200), cut, "the library's own slice(0, 200) changes nothing");
-  assert.equal(cleanText("a\u0085b\u2028c\u2029d\u00ade\u2060f\ud800g\udc00h", 100), "abcdefgh");
+  assert.equal(cleanText("a\u0085b\u2028c\u2029d\u00ade\u2060f\ud800g\udc00h", 100), "ab c defgh");
   assert.equal(cleanText("  x  \u200b ", 100), "x");
 
   // And through the route: what is stored is clean and whole.

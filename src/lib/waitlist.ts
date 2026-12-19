@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cleanText } from "./clean-text";
 import { q } from "@/lib/db";
 import { normalEmail } from "@/lib/email-normal";
 import { waitlistDeclined } from "@/lib/waitlist-no-thanks";
@@ -24,7 +25,7 @@ const cut = (v: string | undefined, max: number) => Array.from(String(v ?? "").t
 const HIDDEN = /[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
 /** A name as the waitlist stores it: hidden characters taken out, then trimmed and cut to 100 characters. */
-export const waitlistName = (raw: unknown) => cut(String(raw ?? "").replace(HIDDEN, ""), 100);
+export const waitlistName = (raw: unknown) => cut(cleanText(String(raw ?? "").replace(HIDDEN, ""), 1000), 100);
 
 /**
  * Adds the entry; an email already on the list is left as it was, so callers answer the same either way. An address

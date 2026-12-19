@@ -1,6 +1,6 @@
 "use server";
 
-import { asText } from "@/lib/clean-text";
+import { asText, cleanText } from "@/lib/clean-text";
 import { acceptInvite, acceptInviteForEmail } from "@/lib/account-members";
 import { passwordStrength } from "@/lib/password-strength";
 
@@ -68,7 +68,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Keeps "no such account" and "wrong password" equally slow, so timing doesn't reveal which emails exist.
 const DUMMY_HASH = hashPassword("timing-equaliser"); // a promise, made once; awaited where a missing account is checked
 
-const fromForm = (form: FormData, k: string, max: number) => String(form.get(k) || "").trim().slice(0, max);
+const fromForm = (form: FormData, k: string, max: number) => cleanText(form.get(k), max);
 
 export async function signup(_: FormState, form: FormData): Promise<FormState> {
   const firstName = fromForm(form, "first_name", 60);

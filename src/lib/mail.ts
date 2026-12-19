@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { cleanText } from "./clean-text";
 import "server-only";
 import { unsubToken, type UnsubKind } from "./unsubscribe";
 import crypto from "node:crypto";
@@ -14,14 +15,17 @@ export const APP_URL = env.appUrl;
 
 export type Audience = "sender" | "receiver" | "support";
 
+/** What an address in someone's own text becomes in our emails. The wording is the owner's (18 Dec). */
+export const LINK_REMOVED = "link removed";
+
 /**
- * Text a sender typed (their name, a title) as it shows in our emails: web links and bare domains become
+ * Text a sender typed (their name, a title), as it shows in our emails: web links and bare domains become
  * "link removed".
  */
 export function noLinks(s: string, max = 200) {
   return s
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "link removed")
-    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, "link removed")
+    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, LINK_REMOVED)
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, LINK_REMOVED)
     .slice(0, max);
 }
 
@@ -80,7 +84,9 @@ function unseal(sealed: string) {
  * `secrets`: sign-in codes, tokens and private links in this email. The email goes out with them; the stored copy and
  * any failure incident show them as HIDDEN, so reading the Email log never hands anyone a way into an account or receipt.
  */
-export async function queueMail(opts: MailOpts, db: Queryable = q, { holdMs = 0 }: { holdMs?: number } = {}): Promise<number> {
+export async function queueMail(raw: MailOpts, db: Queryable = q, { holdMs = 0 }: { holdMs?: number } = {}): Promise<number> {
+  // A subject is one line of plain text.
+  const opts = { ...raw, subject: cleanText(raw.subject.replace(/[\r\n]+/g, " "), 300) };
   // Optional emails carry a one-click unsubscribe (header for Gmail/Yahoo, plus a link in the text). Its token is a
   // private link too: the sent email carries it (from the sealed payload), the stored copy shows it HIDDEN.
   const unsub = opts.unsubscribe && opts.userId ? unsubToken(opts.userId, opts.unsubscribe, opts.to) : null;

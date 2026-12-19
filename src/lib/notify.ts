@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { now, q, type Queryable } from "./db";
 import { APP_URL, deliverLater, noLinks, queueMail, sendMail } from "./mail";
+import { quoted } from "./email-html";
 import { recordIncident } from "./incidents";
 import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "./plans";
 import { choicesFor, type Choices } from "./notification-prefs";
@@ -67,7 +68,8 @@ export function newTracksMail(p: Pick<NotifyPrefs, "id" | "email">, raw: NewTrac
     subject: many ? `New tracks: ${t.sender} sent ${tracks.length}` : `New track: ${t.artist} – ${t.title}`,
     body: [
       many ? `${t.sender} sent ${tracks.length} tracks${to}:\n\n${tracks.map((x) => `• ${x.artist} – ${x.title}`).join("\n")}` : `${t.sender} sent "${t.title}"${to}.`,
-      t.message ? `\n"${t.message}"` : "",
+      // The sender's words as one quoted block.
+      t.message ? `\n${quoted(t.message)}` : "",
       `\nListen: ${APP_URL}/dashboard?view=queue&s=all&t=${t.id}`,
       `\nChange how often you hear from us: ${APP_URL}/dashboard/settings/notifications`,
       "\n— FloorTest",

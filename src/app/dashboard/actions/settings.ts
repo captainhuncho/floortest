@@ -1,6 +1,7 @@
 "use server";
 
 /** Settings: alerts, profile and public page, plans and checkout, identity, email change, theme and deleting the account. */
+import { cleanLines, cleanText } from "@/lib/clean-text";
 import { revalidatePath } from "next/cache";
 import { codeStepUp, stepUp } from "@/lib/step-up";
 import { allow } from "@/lib/ratelimit";
@@ -93,9 +94,9 @@ export type SettingsState = { ok?: boolean; error?: string } | undefined;
 export async function updateSettings(_: SettingsState, form: FormData): Promise<SettingsState> {
   const u = await requireRole("owner");
   const handle = String(form.get("handle") || "").trim().toLowerCase();
-  const name = String(form.get("name") || "").trim().slice(0, 80) || handle;
-  const firstName = String(form.get("first_name") || "").trim().slice(0, 60);
-  const lastName = String(form.get("last_name") || "").trim().slice(0, 60);
+  const name = cleanText(form.get("name"), 80) || handle;
+  const firstName = cleanText(form.get("first_name"), 60);
+  const lastName = cleanText(form.get("last_name"), 60);
   if (!firstName || !lastName) return { error: "Add your first name and surname." };
   // The link name stays the app's on purpose: it checks and frees names across everyone (handle_history, protected and
   // released names), which the person's rules can't see.
@@ -103,7 +104,7 @@ export async function updateSettings(_: SettingsState, form: FormData): Promise<
   if (problem) return { error: problem };
   const picked = form.get("kind");
   const kind = isAccountType(picked) ? picked : u.kind;
-  const kindNote = String(form.get("kind_note") ?? u.kind_note ?? "").trim().slice(0, 80);
+  const kindNote = cleanText(form.get("kind_note") ?? u.kind_note ?? "", 80);
   // Tools: "on" / "off" from the form; stored only where they differ from the type's defaults.
   const chosen: Partial<Record<Tool, boolean>> = {};
   for (const t of TOOL_IDS) {
@@ -250,14 +251,14 @@ export async function requestPlan(form: FormData) {
   if (!(await allow("plan_request", String(u.id), 5, 86_400_000))) redirect(`/dashboard/plans/request?plan=${next.id}&error=limit`);
   const kind = String(form.get("kind") || "") as RequestKind;
   if (!(kind in REQUEST_KINDS)) redirect(`/dashboard/plans/request?plan=${next.id}&error=kind`);
-  const org = String(form.get("org") || "").trim().slice(0, 120);
+  const org = cleanText(form.get("org"), 120);
   // Shown to ops as a link: https only, never javascript: or data:; over the limit as saved is refused, never cut
   // (a cut link can open another page, as profile links, PR 514). src/lib/socials.ts requestLink.
   const asked = requestLink(String(form.get("link") || "").slice(0, LINK_FIELD_CHARS));
   if ("error" in asked) redirect(`/dashboard/plans/request?plan=${next.id}&error=${asked.error}`);
   const link = asked.link;
   const volume = (VOLUMES as readonly string[]).includes(String(form.get("volume"))) ? String(form.get("volume")) : "";
-  const note = String(form.get("note") || "").trim().slice(0, 1000);
+  const note = cleanLines(form.get("note"), 1000);
   // As the person (B8, migration 0133): the database lets them withdraw and file only their own desk's request, and only
   // as a waiting one; deciding it stays ops'.
   // One transaction, so a double submit can't leave two waiting or fail halfway; the database stamps created_at (0137).

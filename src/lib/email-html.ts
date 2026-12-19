@@ -65,7 +65,14 @@ function inline(line: string) {
 /** A label short enough to read as a button ("Your receipt", "Claim your link"), not a sentence ("Your link is ready"). */
 const buttonLabel = (label: string) => label.length <= 32 && !/[,.]|\b(is|are|was|were|has|have)\b/i.test(label);
 
-type Block = { kind: "p" | "list" | "code" | "button"; lines: string[]; url?: string };
+type Block = { kind: "p" | "list" | "code" | "button" | "quote"; lines: string[]; url?: string };
+
+/** Someone's own words in an email, as lines starting "> ": shown as one quote. */
+export const quoted = (text: string) =>
+  text
+    .split("\n")
+    .map((l) => `> ${l}`)
+    .join("\n");
 
 /** Splits the text into paragraphs and picks out the list, code, button and unsubscribe parts. */
 export function parseBody(body: string) {
@@ -81,6 +88,14 @@ export function parseBody(body: string) {
   let buttonUsed = false;
   for (const para of text.split(/\n{2,}/)) {
     const lines = para.split("\n");
+    // A quote (someone's own words) is text only: no list, code or button, even across blank lines inside it.
+    if (lines.every((l) => l.startsWith(">"))) {
+      const prev = blocks.at(-1);
+      const body = lines.map((l) => l.replace(/^> ?/, ""));
+      if (prev?.kind === "quote") prev.lines.push("", ...body);
+      else blocks.push({ kind: "quote", lines: body });
+      continue;
+    }
     if (lines.length === 1 && CODE_RE.test(lines[0].trim()) && /\d/.test(lines[0])) {
       blocks.push({ kind: "code", lines: [lines[0].trim()] });
       continue;
@@ -151,6 +166,8 @@ function renderBlock(b: Block) {
     return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 10px"><tr><td class="ft-btn" style="background:${L.btn};border-radius:8px"><a href="${escapeHtml(b.url!)}" class="ft-btn-text" style="display:inline-block;padding:11px 18px;font-size:15px;line-height:20px;font-weight:600;color:${L.btnText};text-decoration:none">${escapeHtml(b.lines[0])}</a></td></tr></table>` +
       `<p class="ft-mute" style="margin:0 0 20px;font-size:13px;line-height:19px;color:${L.mute}">Or open ${inline(b.url!)}</p>`;
   if (b.kind === "list") return renderList(b.lines);
+  if (b.kind === "quote")
+    return `<p class="ft-text" style="${P_STYLE};padding-left:12px;border-left:3px solid ${L.line}">${b.lines.map(escapeHtml).join("<br>")}</p>`;
   return `<p style="${P_STYLE}">${b.lines.map(inline).join("<br>")}</p>`;
 }
 

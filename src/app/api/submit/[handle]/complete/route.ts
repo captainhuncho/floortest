@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { PUBLIC_JSON_MAX, readLimited } from "@/lib/body-limit";
 import { cookies } from "next/headers";
 import { completeUpload, IntakeError, SaveUnknown, UnknownUpload, UploadHeld } from "@/lib/intake";
 import { userByHandle } from "@/lib/desk";
@@ -21,7 +22,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
   if (!receiver) return bad("No one has this link. Check the address with the person who shared it.", 404);
   let body: Record<string, unknown>;
   try {
-    body = plainBody(await req.json());
+    const text = await readLimited(req, PUBLIC_JSON_MAX);
+    if (text === null) return Response.json({ error: "That request is too big." }, { status: 413 });
+    body = plainBody(JSON.parse(text));
   } catch {
     return bad("The upload didn't finish properly. Reload the page and press Send again.");
   }

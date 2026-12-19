@@ -1,10 +1,11 @@
 /** Reviewing: listened, downloaded, played out, decisions, replies, deleting and blocking. */
+import { quoted } from "./email-html";
 import "server-only";
 import { viewingAdminFor } from "./audit";
 import { emailText } from "./email-copy";
 import { drainNow, retireTrackFiles } from "./deletion";
 import { isDecision, logEvent, logEvents, now, q, type Decision, type Sender, type Track, type User } from "./db";
-import { APP_URL, deliverLater, queueMail } from "./mail";
+import { APP_URL, deliverLater, noLinks, queueMail } from "./mail";
 import { alertIfFull } from "./notify";
 import { LISTEN_BEAT_CAP_MS, listenThreshold } from "./plans";
 import { capacity, reopenCallouts } from "./desk";
@@ -235,8 +236,9 @@ export async function reply(user: User, s: Sender, t: Track | undefined, body: s
         userId: user.id,
         to: s.email,
         secrets: [t ? receiptToken(t) : null],
-        subject: t ? `${user.name} replied about "${t.title}"` : `Message from ${user.name}`,
-        body: `${body}\n\n— ${user.name}${t ? `\n\nYour receipt: ${receiptUrl(t)}` : ""}\n\nSent via FloorTest`,
+        subject: t ? `${noLinks(user.name)} replied about "${noLinks(t.title)}"` : `Message from ${noLinks(user.name)}`,
+        // The reply as one quoted block. Addresses in it stay, as text (owner, 19 Dec).
+        body: `${quoted(body)}\n\n— ${noLinks(user.name)}${t ? `\n\nYour receipt: ${receiptUrl(t)}` : ""}\n\nSent via FloorTest`,
       },
       db,
     );

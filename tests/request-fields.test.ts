@@ -214,6 +214,28 @@ test("signed in on the website: an odd field in an upload's details is a wrong o
   }
 });
 
+test("signed in on the website: a listen or an analysis with an empty body is a blank one", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { createSession } = await import("../src/lib/auth");
+  const listened = await import("../src/app/api/tracks/[id]/listened/route");
+  const analysis = await import("../src/app/api/tracks/[id]/analysis/route");
+  const u = await account(7);
+  await agreeTerms(u.id);
+  const jar = new Map<string, string>();
+  await inRequest(jar, "198.51.100.9", () => createSession(u.id));
+  const sender = (await q.get<{ id: number }>("INSERT INTO senders (user_id, name, email, created_at) VALUES (?, 'S', 'fields-sender@example.test', ?) RETURNING id", u.id, now()))!.id;
+  const track = (await q.get<{ id: number }>(
+    "INSERT INTO tracks (user_id, sender_id, title, artist, token, file_key, original_name, mime, size, created_at) VALUES (?, ?, 'T', 'A', 'tok-fields', 'audio/fields.wav', 'f.wav', 'audio/wav', 1, ?) RETURNING id",
+    u.id, sender, now(),
+  ))!.id;
+  const params = { id: String(track) };
+  for (const body of [null, [], "x", 7]) {
+    assert.deepEqual(await webPost(listened.POST, jar, body, params), { status: 400, error: "Bad request" });
+    assert.equal((await webPost(analysis.POST, jar, body, params)).status, 200);
+  }
+  assert.deepEqual(await q.get("SELECT peaks, duration, bpm FROM tracks WHERE id = ?", track), { peaks: null, duration: null, bpm: null }, "nothing was filled in");
+});
+
 test("signed in with the app: an odd link name, code or token is a wrong one", async () => {
   const { q, now } = await import("../src/lib/db");
   const { issueAppSession } = await import("../src/lib/app-auth");

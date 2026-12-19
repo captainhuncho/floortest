@@ -22,3 +22,6 @@ export async function readLimited(req: Request, max: number): Promise<string | n
   }
   return Buffer.concat(chunks).toString("utf8");
 }
+
+/** The most a public JSON form (a send, an upload start, a code request) may post: far above any real one. */
+export const PUBLIC_JSON_MAX = 32 * 1024;

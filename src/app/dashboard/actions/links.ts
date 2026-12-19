@@ -17,7 +17,7 @@ import {
   type Permission,
 } from "@/lib/share-links";
 import { done } from "./common";
-import { APP_URL, sendMailLater } from "@/lib/mail";
+import { APP_URL, noLinks, sendMailLater } from "@/lib/mail";
 
 export type LinkState = { url?: string; error?: string; problems?: string[]; added?: number } | null;
 
@@ -90,16 +90,18 @@ export async function answerLinkRequest(requestId: number, decision: "approve" |
   if (!["approve", "decline", "block"].includes(decision)) return;
   const r = await decideRequest(u, requestId, decision, { permission: permissionOf(form.get("permission")), days: daysOf(form.get("days")) }).catch(() => null);
   // Tell the person who asked. A block reads like a decline: they're never told they were blocked.
+  // Account names show as plain text in our emails.
+  const who = noLinks(u.name);
   if (r)
     await sendMailLater({
       userId: u.id,
       audience: "sender",
       to: r.email,
-      subject: decision === "approve" ? `${u.name} let you in` : `About your request to ${u.name}`,
+      subject: decision === "approve" ? `${who} let you in` : `About your request to ${who}`,
       body:
         decision === "approve"
-          ? `Hi,\n\n${u.name} approved your request. ${r.user_id ? `Open it here while signed in to FloorTest: ${APP_URL}${accountLinkPath(r.link_id)}` : "Open the link you were sent again and confirm your email to listen."}\n\nYour access is personal: please don't forward the link.\n\n— FloorTest`
-          : `Hi,\n\n${u.name} isn't sharing this collection with you right now.\n\n— FloorTest`,
+          ? `Hi,\n\n${who} approved your request. ${r.user_id ? `Open it here while signed in to FloorTest: ${APP_URL}${accountLinkPath(r.link_id)}` : "Open the link you were sent again and confirm your email to listen."}\n\nYour access is personal: please don't forward the link.\n\n— FloorTest`
+          : `Hi,\n\n${who} isn't sharing this collection with you right now.\n\n— FloorTest`,
     });
   done();
 }
@@ -120,8 +122,8 @@ async function tellAccounts(ownerName: string, linkId: number, userIds: number[]
       userId: id,
       audience: "receiver",
       to: to.email,
-      subject: `${ownerName} shared "${c.name}" with you`,
-      body: `Hi ${to.first_name || to.name.split(/\s+/)[0]},\n\n${ownerName} shared a private collection with you on FloorTest: "${c.name}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
+      subject: `${noLinks(ownerName)} shared "${noLinks(c.name)}" with you`,
+      body: `Hi ${noLinks(to.first_name || to.name.split(/\s+/)[0])},\n\n${noLinks(ownerName)} shared a private collection with you on FloorTest: "${noLinks(c.name)}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
     });
   }
 }

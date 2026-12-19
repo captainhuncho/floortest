@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { readJsonObject } from "@/lib/api-v1";
+import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { currentDeskForChange, viewingAs } from "@/lib/auth";
 import { ownedTrack } from "@/lib/desk";
 import { q } from "@/lib/db";
@@ -14,7 +16,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/tracks/[id]/ana
   if (!user) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
   const t = await ownedTrack(user, Number((await ctx.params).id));
   if (!t) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const body = (await req.json().catch(() => ({}))) as { peaks?: unknown; duration?: unknown; bpm?: unknown };
+  const read = await readJsonObject(req, PUBLIC_JSON_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const body = (read ?? {}) as { peaks?: unknown; duration?: unknown; bpm?: unknown };
   const peaks =
     Array.isArray(body.peaks) && body.peaks.length <= 400 && body.peaks.every((v) => typeof v === "number" && Number.isFinite(v))
       ? JSON.stringify(body.peaks.map((v: number) => Math.min(1, Math.max(0, v))))
