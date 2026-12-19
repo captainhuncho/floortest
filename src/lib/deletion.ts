@@ -16,16 +16,36 @@ export async function retireTrackFiles(db: Queryable, trackIds: number[], reason
   await db.run(`DELETE FROM stems WHERE track_id IN (${trackIds.map(() => "?").join(",")})`, ...trackIds);
 }
 
+/** The given files, each once, without any a track, a project track or a stem still points at. */
+async function notInUse(keys: (string | null | undefined)[]) {
+  const unique = [...new Set(keys.filter((k): k is string => !!k))];
+  if (!unique.length) return [];
+  const marks = unique.map(() => "?").join(",");
+  const used = await q.all<{ file_key: string }>(
+    `SELECT file_key FROM tracks WHERE file_key IN (${marks})
+     UNION ALL SELECT file_key FROM library_tracks WHERE file_key IN (${marks})
+     UNION ALL SELECT file_key FROM stems WHERE file_key IN (${marks})`,
+    ...unique, ...unique, ...unique,
+  );
+  return unique.filter((k) => !used.some((t) => t.file_key === k));
+}
+
 /**
  * Deletes files that nothing points to any more (a replaced cover, a discarded upload). Each key is queued first, then
  * deleted straight away; one that fails stays queued for the nightly retry (and an incident if it keeps failing) instead
- * of being forgotten. Call it after the row that pointed to the file has changed. Never throws.
+ * of being forgotten. Call it after the row that pointed to the file has changed. A file a track, a project track or
+ * a stem still points at is always kept; if that can't be checked, nothing is queued or deleted. Never throws.
  */
 export async function discardFiles(keys: (string | null | undefined)[], reason: string, { linkLive = false } = {}) {
-  const list = await queueDeletion(q, keys, reason, now()).then(
-    () => [...new Set(keys.filter((k): k is string => !!k))],
-    () => [],
-  );
+  const list = await notInUse(keys)
+    .then(async (free) => {
+      await queueDeletion(q, free, reason, now());
+      return free;
+    })
+    .catch((e) => {
+      console.error(`[deletion] couldn't discard files (${reason})`, e);
+      return [];
+    });
   if (!list.length) return;
   // Deletes the recovery copy too, when there is one.
   const store = await vaultDeleter(await storage());

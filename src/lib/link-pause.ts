@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanLines } from "@/lib/clean-text";
 import { now, q } from "@/lib/db";
 import { sendReopenAlerts } from "@/lib/reopen";
 
@@ -13,7 +14,7 @@ export function pauseUntil(until: string, offsetMinutes: number, at = now()): nu
 }
 
 export async function pauseDesk(deskId: number, message: string, untilAt: number | null) {
-  const text = message.trim().slice(0, PAUSE_MESSAGE_MAX);
+  const text = cleanLines(message, PAUSE_MESSAGE_MAX);
   await q.run("UPDATE users SET paused_at = ?, pause_until = ?, pause_message = ? WHERE id = ?", now(), untilAt, text, deskId);
   return text;
 }

@@ -1,0 +1,8 @@
+{
+  "name": "floortest-deploy-cli",
+  "private": true,
+  "description": "The Vercel CLI used only by .github/workflows/deploy.yml, pinned with its own lockfile so the app's dependencies stay apart.",
+  "dependencies": {
+    "vercel": "69.2.0"
+  }
+}

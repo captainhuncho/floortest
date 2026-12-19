@@ -134,7 +134,7 @@ test("start then complete adds the track to the owner's project, and a retry ans
   // Titles are plain text: control characters and path separators go, whether sent or taken from the file name.
   const { titleFor } = await import("../src/lib/app-project-upload");
   assert.equal(titleFor(undefined, "../a/b\\c\u0007d.wav"), "..abcd");
-  assert.equal(titleFor("Mix\n/one\\", "x.wav"), "Mixone");
+  assert.equal(titleFor("Mix\n/one\\", "x.wav"), "Mix one");
   assert.equal(titleFor("   ", "x.mp3"), "x");
 
   // "none" adds it in no project.
@@ -436,7 +436,8 @@ test("text is cut by UTF-16 length without splitting an emoji, and every hidden 
   assert.ok(cut.length <= 200, `length ${cut.length}`);
   assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(cut), "no lone high surrogate");
   assert.equal(cut.slice(0, 200), cut, "the library's own slice(0, 200) changes nothing");
-  assert.equal(cleanText("a\u0085b\u2028c\u2029d\u00ade\u2060f\ud800g\udc00h", 100), "abcdefgh");
+  // Every kind of line break, U+0085 too, becomes a space; the hidden characters just go.
+  assert.equal(cleanText("a\u0085b\u2028c\u2029d\u00ade\u2060f\ud800g\udc00h", 100), "a b c defgh");
   assert.equal(cleanText("  x  \u200b ", 100), "x");
 
   // And through the route: what is stored is clean and whole.
@@ -832,6 +833,18 @@ test("held, then the project is deleted before the batch finishes it: the batch 
 
     await deleteFolder({ id: a, actor_id: a }, ep);
     awake = true;
+    // A run that can't look for the track leaves it held; the next one adds it.
+    const { get } = q;
+    q.get = (async (...args: unknown[]) => {
+      if (/FROM library_tracks WHERE upload_ref/.test(String(args[0]))) throw new Error("Connection terminated unexpectedly");
+      return (get as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    try {
+      assert.ok((await scanHeldUploads()).waiting >= 1);
+    } finally {
+      q.get = get;
+    }
+    assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ? AND held_at IS NOT NULL", s.uploadId), 1);
     // Earlier tests in this file leave held uploads too; the batch may deliver those as well.
     assert.ok((await scanHeldUploads()).delivered >= 1);
     const row = await q.get<{ folder_id: number | null; title: string }>("SELECT folder_id, title FROM library_tracks WHERE user_id = ?", a);
@@ -897,4 +910,140 @@ test("two completes of the same upload at once: one saves it, the other is told 
     server.close();
     server.closeAllConnections();
   }
+});
+
+/** A desk with one file in storage, ready to finish. */
+async function readyToFinish(name: string) {
+  const { q, USER_COLUMNS } = await import("../src/lib/db");
+  const a = await desk();
+  const tok = await signedIn(a);
+  const ep = String(await project(a, name));
+  const file = wav();
+  const s = await (await start(tok, ep, { fileName: `${name}.wav`, size: file.length })).json();
+  await put(s.uploadId, file);
+  const me = (await q.get<Record<string, unknown>>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, a))! as never;
+  const made = () => q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", a);
+  return { q, a, me, tok, ep, uploadId: s.uploadId as string, made };
+}
+const none = { duration: null, bpm: null, peaks: null };
+const dropped = () => new Error("Connection terminated unexpectedly");
+const UNSURE = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+
+test("the save went through but its answer was lost: the same ask still gets the track", async () => {
+  const { q, tok, ep, uploadId, made } = await readyToFinish("lost");
+  const { tx } = q;
+  let lost = false;
+  q.tx = (async (fn: never) => {
+    const done = await (tx as (f: never) => Promise<unknown>).call(q, fn);
+    if (!lost && (await made())) {
+      lost = true;
+      throw dropped();
+    }
+    return done;
+  }) as never;
+  let res: Response;
+  try {
+    res = await complete(tok, ep, { uploadId });
+  } finally {
+    q.tx = tx;
+  }
+  assert.ok(lost, "the answer really was lost");
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).track.title, "lost");
+  assert.equal(await made(), 1);
+});
+
+test("an ask that another one overtakes gets the track, not 'expired'", async () => {
+  const { completeLibraryUpload } = await import("../src/lib/library");
+  // Just before the app's own look at the upload, then just before the claim.
+  for (const at of [/^SELECT meta FROM uploads/, /^UPDATE uploads SET claimed_at/]) {
+    const { q, me, tok, ep, uploadId, made } = await readyToFinish("overtaken");
+    const { get } = q;
+    let other: { id: number } | null = null;
+    q.get = (async (...args: unknown[]) => {
+      if (!other && at.test(String(args[0]).trim())) {
+        q.get = get;
+        other = await completeLibraryUpload(me, uploadId, none);
+      }
+      return (get as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    let res: Response;
+    try {
+      res = await complete(tok, ep, { uploadId });
+    } finally {
+      q.get = get;
+    }
+    assert.ok(other, `${at} was reached`);
+    assert.equal(res.status, 200, String(at));
+    assert.equal((await res.json()).track.id, Number((other as { id: number }).id));
+    assert.equal(await made(), 1);
+  }
+});
+
+test("when the track can't be looked for either, nothing is refused: the file stays and a retry adds it", async () => {
+  const { completeLibraryUpload } = await import("../src/lib/library");
+  const { SaveUnknown } = await import("../src/lib/intake");
+  const { q, a, me, tok, ep, uploadId, made } = await readyToFinish("unsure");
+  const { get } = q;
+  q.get = (async (...args: unknown[]) => {
+    if (/FROM library_tracks WHERE upload_ref/.test(String(args[0]))) throw dropped();
+    return (get as (...a: unknown[]) => unknown).apply(q, args);
+  }) as never;
+  try {
+    await assert.rejects(completeLibraryUpload(me, uploadId, none), (e: Error) => e instanceof SaveUnknown && /terminated/.test(String(e.cause)));
+    // The website's route, signed in.
+    const { createSession } = await import("../src/lib/auth");
+    const { POST } = await import("../src/app/api/music/upload/complete/route");
+    const jar = new Map<string, string>();
+    await inRequest(jar, "203.0.113.70", () => createSession(a));
+    const req = new Request("http://localhost/api/music/upload/complete", { method: "POST", body: JSON.stringify({ uploadId }) });
+    const res = (await inRequest(jar, "203.0.113.70", () => POST(req), { dropAfter: true })).answer as Response;
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: UNSURE });
+  } finally {
+    q.get = get;
+  }
+  assert.equal(await made(), 0);
+  assert.equal((await complete(tok, ep, { uploadId })).status, 200);
+  assert.equal(await made(), 1);
+});
+
+test("the app: a 500 never says nothing was added when the track may be saved, and a retry names it", async () => {
+  // The app's own looks before the save fail; then the look after a failed save; then the saved track can't be read back.
+  for (const [sql, from, added] of [[/FROM library_tracks WHERE upload_ref/, 1, 0], [/^SELECT meta FROM uploads/, 1, 0], [/FROM library_tracks WHERE upload_ref/, 2, 0], [/^SELECT id, title, duration FROM library_tracks/, 1, 1]] as const) {
+    const { q, tok, ep, uploadId, made } = await readyToFinish("answer");
+    const { get } = q;
+    let asked = 0;
+    q.get = (async (...args: unknown[]) => {
+      if (sql.test(String(args[0])) && ++asked >= from) throw dropped();
+      return (get as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    let res: Response;
+    try {
+      res = await complete(tok, ep, { uploadId });
+    } finally {
+      q.get = get;
+    }
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: UNSURE });
+    assert.equal(await made(), added);
+    assert.equal((await (await complete(tok, ep, { uploadId })).json()).track.title, "answer");
+    assert.equal(await made(), 1);
+  }
+});
+
+test("an id that isn't a real upload id is the usual 410 on both routes, never a failure", async () => {
+  const { a, tok, ep, uploadId, made } = await readyToFinish("oddid");
+  const { createSession } = await import("../src/lib/auth");
+  const { POST } = await import("../src/app/api/music/upload/complete/route");
+  const jar = new Map<string, string>();
+  await inRequest(jar, "203.0.113.70", () => createSession(a));
+  for (const odd of ["a\u0000b", "x".repeat(5000), { toString: 1 }, { toString: 1, valueOf: 1 }, [[uploadId]], 7, null]) {
+    assert.equal((await complete(tok, ep, { uploadId: odd })).status, 410, `app ${JSON.stringify(odd).slice(0, 40)}`);
+    const req = new Request("http://localhost/api/music/upload/complete", { method: "POST", body: JSON.stringify({ uploadId: odd }) });
+    const res = (await inRequest(jar, "203.0.113.70", () => POST(req), { dropAfter: true })).answer as Response;
+    assert.equal(res.status, 410, `website ${JSON.stringify(odd).slice(0, 40)}`);
+  }
+  assert.equal(await made(), 0);
+  assert.equal((await complete(tok, ep, { uploadId })).status, 200, "the real one still finishes");
 });

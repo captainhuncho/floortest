@@ -1,5 +1,5 @@
 import { appDesk } from "@/lib/app-desk";
-import { body, unauthorized } from "@/lib/api-v1";
+import { body, fail, readJsonObject, unauthorized, V1_MAX_BODY } from "@/lib/api-v1";
 import { changeMember, removeMember } from "@/lib/app-team-settings";
 
 export const runtime = "nodejs";
@@ -12,10 +12,16 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/team/member
   return changeMember(u, (await ctx.params).id, await body(req));
 }
 
-/** Remove a teammate ({ password, code }) or, with your own id, leave the desk → { ok: true, left }. */
+/**
+ * Remove a teammate ({ password, code }) or, with your own id, leave the desk → { ok: true, left }. A body that can't be
+ * read (the connection dropped, bad JSON, too big) removes no one.
+ */
 export async function DELETE(req: Request, ctx: RouteContext<"/api/v1/team/members/[id]">) {
   const u = await appDesk(req, "member");
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
-  return removeMember(u, (await ctx.params).id, await body(req));
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
+  return removeMember(u, (await ctx.params).id, b);
 }

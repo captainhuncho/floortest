@@ -1,4 +1,6 @@
+import { asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
+import { readLimited } from "@/lib/body-limit";
 import { isOpsHost } from "@/lib/consent";
 import { q } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -39,9 +41,9 @@ const done = () => new NextResponse(null, { status: 204 });
  * referrer. Older unprefixed aggregates remain in the table but are not classified as search landings.
  */
 export function sourceOf(ref: unknown, utm: unknown, ownHost: string) {
-  const tag = String(utm ?? "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 30);
+  const tag = asText(utm).toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 30);
   if (tag) return `utm: ${tag}`;
-  const host = String(ref ?? "").toLowerCase().replace(/^www\./, "");
+  const host = asText(ref).toLowerCase().replace(/^www\./, "");
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || host.length > 60) return "";
   return host === ownHost.replace(/^www\./, "") ? "" : `ref: ${host}`;
 }
@@ -56,25 +58,6 @@ export function connectionKey(raw: string) {
   const right = tail ? tail.split(":") : [];
   const full = ip.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
   return `${full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
-}
-
-/** The body, read only up to MAX_BODY bytes whether or not a Content-Length was sent (chunked bodies too); null if longer. */
-async function readCapped(req: Request) {
-  if (!req.body) return "";
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done: end, value } = await reader.read();
-    if (end) break;
-    size += value.byteLength;
-    if (size > MAX_BODY) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 /** True only for a request our own pages sent: same-origin by Sec-Fetch-Site, or by Origin when that header is missing. */
@@ -94,7 +77,7 @@ export async function POST(req: Request) {
   if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return done();
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return done();
   if (BOT.test(req.headers.get("user-agent") ?? "")) return done();
-  const text = await readCapped(req).catch(() => null);
+  const text = await readLimited(req, MAX_BODY);
   if (text === null) return done();
   let body: { kind?: unknown; path?: unknown; ref?: unknown; utm?: unknown; device?: unknown } | null = null;
   try {
@@ -118,7 +101,7 @@ export async function POST(req: Request) {
   const country = (req.headers.get("x-vercel-ip-country") ?? "").trim().toUpperCase();
   const host = fullHost.split(":")[0];
   let source = kind === "visit" ? sourceOf(body.ref, body.utm, host) : "";
-  const device = DEVICES.has(String(body.device)) ? String(body.device) : "";
+  const device = DEVICES.has(asText(body.device)) ? asText(body.device) : "";
   // A receiving link (/handle) is counted against its receiver, so Ops can see whose link gets visits.
   const named = page === "/:link" ? (body.path.split(/[/?#]/)[1]?.toLowerCase() ?? "") : "";
   const handle = /^[a-z0-9][a-z0-9-_]{1,29}$/.test(named) ? named : "";

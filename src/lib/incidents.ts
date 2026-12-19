@@ -1,3 +1,4 @@
+import { cleanLines, cleanText } from "./clean-text";
 import { getDb } from "./db/client";
 
 export type IncidentKind = "server_error" | "upload_failed" | "upload_rejected" | "cron_failed" | "email_failed";
@@ -22,8 +23,9 @@ export async function recordIncident(kind: IncidentKind, message: string, detail
     await db.run(
       "INSERT INTO incidents (kind, message, detail, path, created_at) VALUES (?,?,?,?,?)",
       kind,
-      message.slice(0, 300),
-      detail.slice(0, 2000),
+      // Plain text for the admin feed.
+      cleanText(message, 300),
+      cleanLines(detail, 2000),
       path.slice(0, 300),
       Date.now(),
     );

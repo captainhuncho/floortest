@@ -1,4 +1,5 @@
 /** Intake: checks before a sender can send, the two-step upload, and confirming a sender's email. */
+import { cleanText, metaJson } from "./clean-text";
 import { pendingTermsPdf } from "./terms-record";
 import { SHARING_TERMS_VERSION } from "./legal";
 import { discardFiles } from "@/lib/deletion";
@@ -226,27 +227,27 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
   if (!Number.isSafeInteger(d.size) || d.size <= 0) throw new IntakeError("Choose a WAV or MP3 file.", 400);
   if (d.size > MAX_UPLOAD_BYTES) throw new IntakeError("That file is over 250 MB. Send an MP3 or a smaller WAV.", 413);
   if (!d.rights) throw new IntakeError("Confirm you're allowed to keep this file on FloorTest.", 400);
-  if (!d.title.trim()) throw new IntakeError("Add a track title.", 400);
+  if (!cleanText(d.title, 200)) throw new IntakeError("Add a track title.", 400);
   if (await slotsTaken(owner)) throw new IntakeError("Your desk is full. Clear some tracks or upgrade to add more.", 409);
   if (!(await allow("owner_upload", String(owner.id), OWNER_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
   const meta: SubmissionMeta = {
     name: owner.name,
     email: owner.email.toLowerCase(),
-    title: d.title.trim().slice(0, 200),
-    artist: d.artist.trim().slice(0, 200),
+    title: cleanText(d.title, 200),
+    artist: cleanText(d.artist, 200),
     message: "",
     releaseStatus: "",
     aiUse: "",
     mixStatus: "",
-    genre: d.genre.trim().slice(0, 60),
-    originalName: d.fileName.slice(0, 255),
+    genre: cleanText(d.genre, 60),
+    originalName: cleanText(d.fileName, 255),
     accountId: owner.id,
     emailConfirmed: true,
     ownerCollectionId: c.id,
   };
   const id = crypto.randomBytes(24).toString("base64url");
   const key = `audio/${owner.id}/${crypto.randomUUID()}${ext}`;
-  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, owner.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
+  await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, owner.id, key, ext, d.size, metaJson(meta), "owner", now());
   const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
   return { uploadId: id, target };
 }
@@ -332,7 +333,7 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
       key,
       ext,
       size,
-      JSON.stringify(meta),
+      metaJson(meta),
       ip,
       now(),
     );
@@ -374,10 +375,22 @@ export async function claimUpload<T>(uploadId: string, receiverId: number, cols 
     t - CLAIM_MS,
   );
   if (up) return up;
-  if (await q.get(`SELECT 1 FROM uploads WHERE id = ? AND receiver_id = ? AND (created_at > ? OR (${HELD_LIVE}))`, uploadId, receiverId, t - UPLOAD_TTL, ...heldCutoffs(t)))
-    throw new IntakeError(BEING_SAVED, 409);
-  throw new IntakeError("This upload took too long and expired, so nothing was sent. Send the track again.", 410);
+  const row = await q.get<{ live: boolean }>(`SELECT (created_at > ? OR (${HELD_LIVE})) AS live FROM uploads WHERE id = ? AND receiver_id = ?`, t - UPLOAD_TTL, ...heldCutoffs(t), uploadId, receiverId);
+  if (row?.live) throw new IntakeError(BEING_SAVED, 409);
+  throw row ? new IntakeError(UPLOAD_EXPIRED, 410) : new UnknownUpload();
 }
+
+const UPLOAD_EXPIRED = "This upload took too long and expired, so nothing was sent. Send the track again.";
+
+/** The id matches no upload on this desk: the sender reads the same answer as for one that expired. */
+export class UnknownUpload extends IntakeError {
+  constructor() {
+    super(UPLOAD_EXPIRED, 410);
+  }
+}
+
+/** What an upload id can look like (startUpload makes 32 of these characters). */
+export const UPLOAD_ID = /^[\w-]{1,64}$/;
 
 /** The fingerprint of an upload id kept on the track it made (tracks.upload_ref), never the id itself. */
 const uploadRef = (uploadId: string) => crypto.createHash("sha256").update(`upload:${uploadId}`).digest("base64url");
@@ -413,6 +426,16 @@ export async function trackForUpload(receiverId: number, uploadId: string) {
   return t ? { ...t, token: receiptToken(t) } : undefined;
 }
 
+/**
+ * A completion failed and looking for its track failed too, so nobody can say whether it was saved. Not an IntakeError:
+ * nothing was refused, and the held-uploads job must keep the file. `cause` is the first failure.
+ */
+export class SaveUnknown extends Error {
+  constructor(cause: unknown) {
+    super("We couldn't check whether your track arrived. Look for its Delivered email before you send it again.", { cause });
+  }
+}
+
 /** `onScanned`: called once the scanner has given a real answer for the file (a verdict, or that it can't check it). */
 export type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number; onScanned?: () => void };
 
@@ -424,6 +447,24 @@ export const scannerAnswered = (scan: ScanResult) => scan.verdict === "clean" ||
  * "batch" (the held-uploads job, which has woken the scanner and waits up to 150 s for it, or `scanDeadlineMs` if less).
  */
 export async function completeUpload(receiver: User, uploadId: string, analysis: Analysis, opts: CompleteOpts = {}) {
+  if (!UPLOAD_ID.test(uploadId)) throw new UnknownUpload();
+  try {
+    return await completeOnce(receiver, uploadId, analysis, opts);
+  } catch (e) {
+    if (e instanceof UploadHeld || (e instanceof IntakeError && e.status !== 410)) throw e;
+    // "Expired" or an unexpected failure: the track may be saved all the same (another ask just made it, or only the
+    // answer was lost), so look before saying nothing was sent.
+    const made = await trackForUpload(receiver.id, uploadId).catch((err) => {
+      console.error("[intake] couldn't look for an upload's track", err);
+      throw new SaveUnknown(e);
+    });
+    if (!made) throw e;
+    if (!(e instanceof IntakeError)) console.error("[intake] a completion failed after its track was saved", e);
+    return made;
+  }
+}
+
+async function completeOnce(receiver: User, uploadId: string, analysis: Analysis, opts: CompleteOpts) {
   // Once per upload (Codex review, phase B item 2): if the response to a finished completion was lost and the browser
   // asks again, it gets the same track back, with no second track and no second "Delivered" email. The upload id is a
   // secret the sender's browser holds, so only its fingerprint is kept on the track.
