@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useTransition } from "react";
 import { useFocusTrap } from "@/components/useFocusTrap";
-import { ago } from "@/lib/format";
 import type { Notice } from "@/lib/notifications";
 import { markNotificationsRead } from "./actions/desk";
-import { DESK_CARD, DESK_LINK, DESK_ROW, DESK_ROW_HOVER, DeskCover, DeskIcon } from "./DeskLook";
-import { hasTime, noticeWords } from "./noticeWords";
+import { DESK_CARD, DESK_ROW, DESK_ROW_HOVER, DeskCover, DeskIcon } from "./DeskLook";
+import { noticeTime, noticeWords } from "./noticeWords";
+
+/** "Done" and "Notification settings": words alone, as drawn. */
+const LINK = "inline-flex min-h-11 items-center font-semibold text-bone";
 
 /**
  * The bell's list, a sheet over the page: up from the bottom edge on phones, a box in the middle from 600px. Opening it
@@ -37,7 +39,7 @@ export function Notifications({ items, unread, onClose }: { items: Notice[]; unr
           <h2 id={titleId} className="col-start-2 text-[17px] font-semibold">
             Notifications
           </h2>
-          <button type="button" onClick={onClose} className={`${DESK_LINK} min-w-11 justify-center justify-self-end`}>
+          <button type="button" onClick={onClose} className={`${LINK} min-w-11 justify-center justify-self-end`}>
             Done
           </button>
         </div>
@@ -50,7 +52,7 @@ export function Notifications({ items, unread, onClose }: { items: Notice[]; unr
             ))}
           </ul>
         )}
-        <Link href="/dashboard/settings/notifications" onClick={onClose} className={`${DESK_LINK} mt-1.5`}>
+        <Link href="/dashboard/settings/notifications" onClick={onClose} className={`${LINK} mt-1.5`}>
           Notification settings
         </Link>
       </div>
@@ -62,7 +64,8 @@ export function Notifications({ items, unread, onClose }: { items: Notice[]; unr
 function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }) {
   const { name, line, track } = noticeWords(n);
   const alert = n.tone === "alert";
-  // Warnings are read in full, however long the callout's name; other rows keep to one line each.
+  const time = noticeTime(n);
+  // A warning's title is read in full, however long the callout's name; a track's name keeps to one line.
   return (
     <li className="border-t border-line first:border-t-0">
       <Link href={n.href} onClick={onOpen} className={`${DESK_ROW} ${DESK_ROW_HOVER}`}>
@@ -85,10 +88,7 @@ function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }
               </>
             )}
           </span>
-          <span className={`${alert ? "block break-words" : "flex"} text-[14px] text-mute`}>
-            <span className={alert ? "" : "truncate"}>{line}</span>
-            {hasTime(n) && <span className="shrink-0 whitespace-pre"> · {ago(n.at)}</span>}
-          </span>
+          <span className="block break-words text-[14px] text-mute">{time ? `${line} · ${time}` : line}</span>
         </span>
         <DeskIcon name="chev" className="size-[18px] text-faint" />
       </Link>

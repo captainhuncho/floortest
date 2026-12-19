@@ -1,3 +1,4 @@
+import { ago } from "@/lib/format";
 import type { Notice } from "@/lib/notifications";
 
 /**
@@ -15,5 +16,5 @@ export function noticeWords(n: Pick<Notice, "id" | "title" | "detail">): { name:
   return { name: n.title.slice(NEW.length), line: whole ? n.detail : `${sender} sent a track`, track: true };
 }
 
-/** Live alerts ("paused", "full") are true right now, so they have no time; everything else happened at one. */
-export const hasTime = (n: Pick<Notice, "id">) => /\d$/.test(n.id);
+/** How long ago, short: "1h", "2d". Null for live alerts ("paused", "full"): they are true right now. */
+export const noticeTime = (n: Pick<Notice, "id" | "at">, now = Date.now()) => (/\d$/.test(n.id) ? ago(n.at, now).replace(/ ago$/, "") : null);

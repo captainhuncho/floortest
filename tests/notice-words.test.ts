@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDataDir } from "./test-db";
-import { hasTime, noticeWords } from "../src/app/dashboard/noticeWords";
+import { noticeTime, noticeWords } from "../src/app/dashboard/noticeWords";
 
 // A throwaway local database for this test only, set before the app's modules load.
 process.env.DATA_DIR = testDataDir("ft-notice-words-");
@@ -24,7 +24,10 @@ test("a new track leads with its name and who sent it; every other notice keeps 
   assert.equal(noticeWords({ id: "a1", title: "New track: pages", detail: "from today" }).track, false);
 });
 
-test("live alerts have no time of their own", () => {
-  assert.equal(hasTime({ id: "paused" }), false);
-  assert.equal(hasTime({ id: "l12" }), true);
+test("the time is short, and live alerts have none", () => {
+  const hour = 3_600_000;
+  assert.equal(noticeTime({ id: "paused", at: 0 }, hour), null);
+  assert.equal(noticeTime({ id: "l12", at: 0 }, hour), "1h");
+  assert.equal(noticeTime({ id: "e3", at: 0 }, 48 * hour), "2d");
+  assert.equal(noticeTime({ id: "e3", at: 0 }, 1000), "just now");
 });
