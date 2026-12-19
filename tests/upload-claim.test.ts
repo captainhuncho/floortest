@@ -140,13 +140,13 @@ test("a failure right after sealing leaves the upload pointing at a file that ex
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1, "the retry delivers it");
 });
 
-/** Runs `fn` once, just before the first `q.get` whose SQL matches. Returns a function that puts `q` back. */
-function beforeGet(q: { get: (...a: never[]) => Promise<unknown> }, pattern: RegExp, fn: () => unknown) {
+/** Runs `fn` just before the first `times` `q.get`s whose SQL matches. Returns a function that puts `q` back. */
+function beforeGet(q: { get: (...a: never[]) => Promise<unknown> }, pattern: RegExp, fn: () => unknown, times = 1) {
   const { get } = q;
-  let armed = true;
+  let left = times;
   q.get = async (...args: never[]) => {
-    if (armed && pattern.test(args[0])) {
-      armed = false;
+    if (left > 0 && pattern.test(args[0])) {
+      left--;
       await fn();
     }
     return get.apply(q, args);
@@ -231,15 +231,52 @@ test("an upload that made no track still fails as before", async () => {
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 0);
 });
 
+test("when the track can't be looked for either, the failure says so, refuses nothing and keeps the file", async () => {
+  const { completeUpload, IntakeError, SaveUnknown } = await import("../src/lib/intake");
+  const { failOnce, DROPPED } = await import("./fail-once");
+  const { q, uid, receiver, row } = await oneUpload("unsuredesk", "up-unsure");
+  const restoreTx = failOnce(q as never, /INSERT INTO tracks/);
+  // The first look-up, before anything is done, works; the one after the failure doesn't.
+  let seen = 0;
+  const restore = beforeGet(q as never, LOOKUP, () => void (++seen > 1 && drop()), 2);
+  try {
+    await assert.rejects(completeUpload(receiver, "up-unsure", none), (e: Error) => e instanceof SaveUnknown && !(e instanceof IntakeError) && (e.cause as Error).message === DROPPED);
+  } finally {
+    restore();
+    restoreTx();
+  }
+  assert.equal((await row())?.claimed_at, null, "the upload waits, unclaimed");
+  await completeUpload(receiver, "up-unsure", none);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1, "the retry delivers it");
+});
+
+const UNSURE = "We couldn't check whether your track arrived. Look for its Delivered email before you send it again.";
+async function askWebsite(handle: string, uploadId: string) {
+  const { POST } = await import("../src/app/api/submit/[handle]/complete/route");
+  const req = new Request(`http://localhost/api/submit/${handle}/complete`, { method: "POST", body: JSON.stringify({ uploadId }) });
+  return (await inRequest(new Map(), "203.0.113.71", () => POST(req, { params: Promise.resolve({ handle }) } as never))).answer as Response;
+}
+
+test("website send: it never says nothing was sent when the look-up itself fails", async () => {
+  const { q } = await oneUpload("askdesk", "up-ask");
+  const token = (await (await askWebsite("askdesk", "up-ask")).json()).token;
+  assert.ok(token);
+  const restore = beforeGet(q as never, LOOKUP, drop, Infinity);
+  try {
+    const res = await askWebsite("askdesk", "up-ask");
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: UNSURE });
+  } finally {
+    restore();
+  }
+  assert.equal((await (await askWebsite("askdesk", "up-ask")).json()).token, token, "asking once more gets the receipt");
+});
+
 test("website send: a failure after the track is saved still answers with the track", async () => {
   const { q } = await oneUpload("webdesk", "up-web");
-  const { POST } = await import("../src/app/api/submit/[handle]/complete/route");
-  const ask = () =>
-    POST(new Request("http://localhost/api/submit/webdesk/complete", { method: "POST", body: JSON.stringify({ uploadId: "up-web" }) }), { params: Promise.resolve({ handle: "webdesk" }) } as never);
-
   const restore = beforeGet(q as never, /SELECT id, email FROM senders/, drop);
   try {
-    const res = (await inRequest(new Map(), "203.0.113.71", ask)).answer as Response;
+    const res = await askWebsite("webdesk", "up-web");
     assert.equal(res.status, 200);
     assert.ok((await res.json()).token);
   } finally {

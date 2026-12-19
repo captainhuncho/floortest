@@ -160,6 +160,50 @@ test("an upload started while the switch was on can't be finished after it goes 
   assert.equal(await store.head(row.file_key), null, "the stored file is gone");
 });
 
+test("a repeat ask gets the same receipt, and never 'nothing was sent' while the track can't be looked for", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { sends, complete } = await routes();
+  const a = await user(8);
+  await user(9);
+  const token = await signedIn(a);
+  await setSendMusic(true);
+  const { uploadId } = await (await run(async () => sends.POST(req(token, "/api/v1/sends", sendBody("senddesk9"))))).json();
+  const { file_key } = (await q.get<{ file_key: string }>("SELECT file_key FROM uploads WHERE id = ?", uploadId))!;
+  // A real 16-bit mono WAV of the size sendBody names.
+  const wav = Buffer.alloc(16044);
+  wav.write("RIFF", 0); wav.writeUInt32LE(16036, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(16000, 40);
+  await (await storage()).put(file_key, new Uint8Array(wav), "audio/wav");
+  const ask = () => run(async () => complete.POST(req(token, "/api/v1/sends/complete", { to: "senddesk9", uploadId })));
+  const first = await ask();
+  assert.equal(first.status, 200);
+  const receipt = await first.json();
+
+  const { get } = q;
+  let failures = 0;
+  q.get = (async (...args: never[]) => {
+    if (failures > 0 && /FROM tracks WHERE upload_ref/.test(args[0])) {
+      failures--;
+      throw new Error("Connection terminated unexpectedly");
+    }
+    return (get as (...x: never[]) => unknown).apply(q, args);
+  }) as never;
+  try {
+    failures = 1;
+    const again = await ask();
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), receipt, "the same receipt");
+    failures = 2;
+    const unsure = await ask();
+    assert.equal(unsure.status, 500);
+    assert.deepEqual(await unsure.json(), { error: "We couldn't check whether your track arrived. Look for its Delivered email before you send it again." });
+  } finally {
+    q.get = get;
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE title = 'Switch test'"), 1, "one track");
+});
+
 test("every route that changes a send checks the switch before it reads the body", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");

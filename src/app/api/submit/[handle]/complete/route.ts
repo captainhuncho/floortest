@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { completeUpload, IntakeError, UploadHeld } from "@/lib/intake";
+import { completeUpload, IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
 import { userByHandle } from "@/lib/desk";
 import { recordIncident } from "@/lib/incidents";
 import { readAnalysis } from "@/lib/submission";
@@ -45,7 +45,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
       return bad(e.message, e.status);
     }
     console.error("[submit:complete]", e);
-    await recordIncident("upload_failed", `Upload to @${receiver.handle} failed`, e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "/api/submit/complete");
+    const first = e instanceof SaveUnknown ? e.cause : e;
+    await recordIncident("upload_failed", `Upload to @${receiver.handle} failed`, first instanceof Error ? `${first.message}\n${first.stack ?? ""}` : String(first), "/api/submit/complete");
+    if (e instanceof SaveUnknown) return bad(e.message, 500);
     return bad("Your track arrived but couldn't be saved, so nothing was sent. Press Send again: your details are still here.", 500);
   }
 }
