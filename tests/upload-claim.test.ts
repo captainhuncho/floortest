@@ -504,7 +504,6 @@ test("a kept record of a refused track doesn't count when its sender sends it ag
 
 test("a held upload refused while neither its file nor its record can be removed never becomes a track", async () => {
   const { scanHeldUploads } = await import("../src/lib/held-uploads");
-  const { failOnce } = await import("./fail-once");
   const { q, store, uid, row } = await oneUpload("keepslot", "up-keep-slot");
   const t = Date.now();
   // Held, and the desk is closed: the batch refuses it.
@@ -515,11 +514,13 @@ test("a held upload refused while neither its file nor its record can be removed
   store.delete = async () => {
     throw new Error("storage is down");
   };
-  const restore = failOnce(q as never, /DELETE FROM uploads WHERE id/);
+  // Every try fails: a refusal is cleaned up by the completion and then once more by the batch.
+  const { run } = q;
+  q.run = (async (...args: never[]) => (/DELETE FROM uploads WHERE id/.test(args[0]) ? drop() : (run as (...a: never[]) => unknown).apply(q, args))) as never;
   try {
     assert.equal((await scanHeldUploads()).refused, 1);
   } finally {
-    restore();
+    q.run = run;
     store.delete = remove;
   }
   assert.ok(await store.head(file), "the file is still there, queued for the nightly retry");
