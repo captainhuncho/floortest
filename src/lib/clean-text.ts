@@ -48,8 +48,8 @@ const FILLERS = /[\u115f\u1160\u3164\uffa0\u2800\u200c-\u200f\u061c\s]/gu;
 const visible = (text: string) => /[\p{L}\p{N}\p{S}\p{P}]/u.test(text.replace(FILLERS, ""));
 
 /**
- * A message: as cleanText, but line breaks (CR LF and CR become LF), indentation (the first line's too) and repeated
- * spaces stay, for pasted tracklists.
+ * A message: as cleanText, but line breaks (CR LF and CR become LF), indentation and repeated spaces stay, for pasted
+ * tracklists. The first line keeps its indentation only when more lines follow: in front of one line it's a stray space.
  */
 export function cleanLines(raw: unknown, max: number) {
   const text = (typeof raw === "string" ? raw : "")
@@ -60,7 +60,7 @@ export function cleanLines(raw: unknown, max: number) {
     .join("\n")
     .replace(/^\n+/, "")
     .trimEnd();
-  return cutText(text, max).trimEnd();
+  return cutText(text.includes("\n") ? text : text.trimStart(), max).trimEnd();
 }
 
 /** JSON for a row's meta column. Plain text only; a guard behind the cleaners above. */

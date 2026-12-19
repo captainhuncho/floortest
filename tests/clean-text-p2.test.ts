@@ -72,6 +72,7 @@ test("a message keeps indentation, repeated spaces and tabs", async () => {
   assert.equal(cleanLines("Set:\r\n  1.  Nova   Rios  \n\t2.  B\u0000\n\u200B\nend \n", 100), "Set:\n  1.  Nova   Rios\n\t2.  B\n\nend");
   assert.equal(cleanLines(" \n\u3164\n\t", 100), "");
   assert.equal(cleanLines("\n \n  1.  Nova\n  2.  Rios\n\n", 100), "  1.  Nova\n  2.  Rios", "the first line keeps its indentation");
+  assert.equal(cleanLines("  first  ", 100), "first", "one line is trimmed");
   assert.equal(cleanLines("one\u000btwo\u000cthree\u0085four", 100), "one two three four");
   const { cleanText } = await import("../src/lib/clean-text");
   assert.equal(cleanText("Ada\u000bMensah\u000cof\u0085Accra", 100), "Ada Mensah of Accra", "words never run together");
