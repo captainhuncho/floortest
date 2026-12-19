@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { now, q, type Queryable } from "./db";
-import { APP_URL, deliverLater, queueMail, sendMail } from "./mail";
+import { APP_URL, deliverLater, noLinks, queueMail, sendMail } from "./mail";
 import { recordIncident } from "./incidents";
 import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "./plans";
 import { choicesFor, type Choices } from "./notification-prefs";
@@ -53,7 +53,9 @@ export function inQuietHours(p: Pick<NotifyPrefs, "quiet_start" | "quiet_end" | 
 export type NewTrack = { id: number; title: string; artist: string; message: string; sender: string; collection: string | null };
 
 /** The receiver's email about new tracks: one track keeps its own wording; a send of several lists them in one email. */
-export function newTracksMail(p: Pick<NotifyPrefs, "id" | "email">, tracks: NewTrack[]) {
+export function newTracksMail(p: Pick<NotifyPrefs, "id" | "email">, raw: NewTrack[]) {
+  // Names and messages show as plain text; the button is the Listen line.
+  const tracks = raw.map((x) => ({ ...x, title: noLinks(x.title), artist: noLinks(x.artist), sender: noLinks(x.sender), message: noLinks(x.message ?? "", 2000) }));
   const [t] = tracks;
   const many = tracks.length > 1;
   const to = t.collection ? ` to ${t.collection}` : "";

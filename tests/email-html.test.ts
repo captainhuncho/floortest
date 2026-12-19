@@ -99,7 +99,7 @@ test("Delivered emails carry receipt rows above the button, escaped, and the tex
   assert.equal(one.find(([l]) => l === "File")![1], "WAV · 6:42");
   assert.equal(one.find(([l]) => l === "Sent to")![1], "Maxwell · Peak time");
   assert.match(one.find(([l]) => l === "Sent")![1], /29 Oct.*14:02 UTC$/);
-  assert.match(one.find(([l]) => l === "Artist")![1], /\[link removed\]/, "links a sender typed are removed here too");
+  assert.match(one.find(([l]) => l === "Artist")![1], /Nova link removed$/, "links a sender typed are removed here too");
   const html = emailHtml("Delivered: Nova – Low Orbit", DELIVERED, { optional: false, reserved: false }, one);
   assert.ok(html.indexOf(">Track</td>") < html.indexOf('class="ft-btn-text"'), "the rows come before the button");
   assert.match(html, /Low &lt;b&gt;Orbit&lt;\/b&gt;/);

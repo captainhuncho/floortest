@@ -1,4 +1,5 @@
 import "server-only";
+import { metaJson } from "./clean-text";
 import { discardFiles } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import crypto from "node:crypto";
@@ -150,7 +151,7 @@ export async function startStemUpload(token: string, fileName: string, size: num
     key,
     ext,
     size,
-    JSON.stringify({ kind: "stem", trackId: t.id, name }),
+    metaJson({ kind: "stem", trackId: t.id, name }),
     ip,
     now(),
   );

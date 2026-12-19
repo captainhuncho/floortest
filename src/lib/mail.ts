@@ -15,14 +15,14 @@ export const APP_URL = env.appUrl;
 export type Audience = "sender" | "receiver" | "support";
 
 /**
- * Text a sender typed (their name, a title), made safe to put in our emails: web links and bare domains become
- * "[link removed]", so FloorTest's address can't be used to deliver someone's phishing link.
+ * Text a sender typed (their name, a title) as it shows in our emails: web links and bare domains become
+ * "link removed".
  */
-export function noLinks(s: string) {
+export function noLinks(s: string, max = 200) {
   return s
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "[link removed]")
-    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, "[link removed]")
-    .slice(0, 200);
+    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "link removed")
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, "link removed")
+    .slice(0, max);
 }
 
 /** Stands in for a sign-in code or private link in the stored copy of an email. */
