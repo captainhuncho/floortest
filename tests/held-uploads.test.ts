@@ -1045,9 +1045,9 @@ test("held-uploads batch: a database failure while checking a failed file never 
 
 /**
  * Runs `run` while marking these uploads as refused goes wrong: "lost" saves the mark and loses the answer, "fails"
- * saves nothing. `from`: the first try that goes wrong, for an upload refused twice in one run.
+ * saves nothing.
  */
-async function whileMarkingFails<T>(how: Record<string, "lost" | "fails">, run: () => Promise<T>, from = 1): Promise<T> {
+async function whileMarkingFails<T>(how: Record<string, "lost" | "fails">, run: () => Promise<T>): Promise<T> {
   const { q } = await import("../src/lib/db");
   const { run: real } = q;
   const tries: Record<string, number> = {};
@@ -1056,13 +1056,12 @@ async function whileMarkingFails<T>(how: Record<string, "lost" | "fails">, run: 
     const id = String(args.at(-1));
     if (!/^UPDATE uploads SET created_at = 0/.test(String(args[0])) || !how[id]) return go();
     tries[id] = (tries[id] ?? 0) + 1;
-    if (tries[id] < from) return go();
     if (how[id] === "lost") await go();
     throw new Error("Connection terminated unexpectedly");
   }) as never;
   try {
     const answer = await run();
-    for (const id of Object.keys(how)) assert.ok(tries[id] >= from, `${id}: the failure was reached`);
+    for (const id of Object.keys(how)) assert.ok(tries[id], `${id}: the failure was reached`);
     return answer;
   } finally {
     q.run = real;
@@ -1096,7 +1095,7 @@ test("held-uploads batch: a refusal whose record couldn't be marked tells the se
   }
 });
 
-test("held-uploads batch: the batch's own clean-up failing after a refusal still tells the sender once", async () => {
+test("held-uploads batch: a refusal the completion has saved isn't saved again by the batch, and the sender is told once", async () => {
   const fake = await fakeScanner();
   try {
     const { q, hold, titles, store, scanHeldUploads } = await heldDesk("mk2");
@@ -1104,9 +1103,18 @@ test("held-uploads batch: the batch's own clean-up failing after a refusal still
     await hold("n2m");
     await q.run("UPDATE uploads SET held_last_try = 1 WHERE id = 'n1m'");
     await q.run("UPDATE uploads SET held_last_try = 2 WHERE id = 'n2m'");
-    // The completion refuses and removes it; then the batch's own clean-up of the same upload fails.
-    const out = await whileMarkingFails({ n1m: "fails" }, () => scanHeldUploads(), 2);
-    assert.deepEqual(out, { delivered: 1, refused: 1, gaveUp: 0, waiting: 0 });
+    const { run: real } = q;
+    let marks = 0;
+    q.run = (async (...args: unknown[]) => {
+      if (/^UPDATE uploads SET created_at = 0/.test(String(args[0])) && args.at(-1) === "n1m") marks++;
+      return (real as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    try {
+      assert.deepEqual(await scanHeldUploads(), { delivered: 1, refused: 1, gaveUp: 0, waiting: 0 });
+    } finally {
+      q.run = real;
+    }
+    assert.equal(marks, 1);
     assert.deepEqual(await titles(), ["n2m"]);
     assert.equal(await mailsTo("n1m"), 1);
   } finally {
@@ -1163,7 +1171,7 @@ test("held-uploads batch: when nobody can say at first whether a refusal was sav
     }
     q.get = (async (...args: unknown[]) => {
       const id = String(args.at(-1));
-      if (String(args[0]) === "SELECT 1 FROM uploads WHERE id = ? AND held_at IS NOT NULL" && failing[id]) {
+      if (String(args[0]) === "SELECT held_at IS NOT NULL AS held FROM uploads WHERE id = ?" && failing[id]) {
         asked[id] = (asked[id] ?? 0) + 1;
         if (asked[id] <= failing[id]) throw new Error("Connection terminated unexpectedly");
       }

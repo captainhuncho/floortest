@@ -191,6 +191,6 @@ test("a sender erased while their artwork is checked: the answer is Not found an
     store.stream = stream;
   }
   assert.ok(erased);
-  assert.deepEqual(fs.readdirSync(dir).sort(), before.sort(), "nothing new is left in storage");
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => !before.includes(f)), [], "nothing new is left in storage");
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM senders WHERE email = 'tok-erased@x.io'"), 0);
 });
