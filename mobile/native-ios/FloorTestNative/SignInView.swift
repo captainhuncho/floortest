@@ -79,6 +79,8 @@ struct SignInView: View {
                             .accessibilityLabel("Password")
                             Button { showPassword.toggle() } label: {
                                 Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 44, height: 44)
+                                    // The largest size at which the symbol still fits its 44 pt slot, inside the box.
+                                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                             }
                             .foregroundStyle(Color.mute)
                             .accessibilityLabel(showPassword ? "Hide password" : "Show password")
