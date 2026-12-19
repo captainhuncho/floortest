@@ -62,6 +62,7 @@ export function Notifications({ items, unread, onClose }: { items: Notice[]; unr
 function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }) {
   const { name, line, track } = noticeWords(n);
   const alert = n.tone === "alert";
+  // Warnings are read in full, however long the callout's name; other rows keep to one line each.
   return (
     <li className="border-t border-line first:border-t-0">
       <Link href={n.href} onClick={onOpen} className={`${DESK_ROW} ${DESK_ROW_HOVER}`}>
@@ -76,7 +77,7 @@ function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }
         )}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className="min-w-0 truncate font-semibold">{name}</span>
+            <span className={`min-w-0 ${alert ? "break-words" : "truncate"} font-semibold`}>{name}</span>
             {n.unread && (
               <>
                 <span aria-hidden className="size-2 shrink-0 rounded-full bg-(--color-lime)" />
@@ -84,8 +85,8 @@ function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }
               </>
             )}
           </span>
-          <span className="flex text-[14px] text-mute">
-            <span className="truncate">{line}</span>
+          <span className={`${alert ? "block break-words" : "flex"} text-[14px] text-mute`}>
+            <span className={alert ? "" : "truncate"}>{line}</span>
             {hasTime(n) && <span className="shrink-0 whitespace-pre"> · {ago(n.at)}</span>}
           </span>
         </span>
