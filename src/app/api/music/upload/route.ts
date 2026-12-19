@@ -1,3 +1,5 @@
+import { plainBody } from "@/lib/submission";
+import { asNumber, asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
 import { currentDeskForChange } from "@/lib/auth";
 import { IntakeError } from "@/lib/intake";
@@ -14,16 +16,16 @@ export async function POST(req: Request) {
   if (!u) return bad("Sign in again.", 401);
   // On a team desk, adding to Projects is for the owner and admins; members listen.
   if (u.role === "member") return bad("Only the owner or an A&R / Admin can add tracks here.", 403);
-  const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const body = plainBody(await req.json().catch(() => null));
   try {
     const r = await startLibraryUpload(u, {
-      fileName: String(body.fileName ?? ""),
-      size: Number(body.size),
-      title: String(body.title ?? ""),
-      artist: String(body.artist ?? ""),
-      genre: String(body.genre ?? ""),
+      fileName: asText(body.fileName),
+      size: asNumber(body.size),
+      title: asText(body.title),
+      artist: asText(body.artist),
+      genre: asText(body.genre),
       // The project to add it to (checked as theirs in startLibraryUpload); none means in no project.
-      folderId: body.folderId == null || body.folderId === "" ? null : Number(body.folderId),
+      folderId: body.folderId == null || body.folderId === "" ? null : asNumber(body.folderId),
     });
     return NextResponse.json(r);
   } catch (e) {

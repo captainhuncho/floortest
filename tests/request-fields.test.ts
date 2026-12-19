@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDataDir } from "./test-db";
 import { form, inRequest } from "./request-scope";
+import { agreeTerms } from "./agree-terms";
 
 // Requests whose fields aren't the text or number a form or the app sends: every route answers as it does for a wrong
 // value, and spends the same limits.
@@ -71,7 +72,7 @@ test("app sign-in: an odd email, password or code is a wrong one, and counts as 
     assert.equal((await post(POST, { ...good, device: odd })).status, 200);
   }
   // With two-step on, an odd code is no code.
-  await q.run("UPDATE users SET totp_enabled_at = 1, totp_secret = 'x' WHERE id = ?", u.id);
+  await q.run("UPDATE users SET totp_enabled_at = 1, totp_secret = ? WHERE id = ?", (await import("../src/lib/totp")).sealSecret("JBSWY3DPEHPK3PXP", process.env.APP_SECRET!), u.id);
   await sameAsWrong(POST, good, { code: "" });
 });
 
@@ -179,4 +180,60 @@ test("links with a token: anything but a real token is an unknown link", async (
     }
   }
   assert.deepEqual(failed, []);
+});
+
+/** As post(), for a browser signed in on the website. */
+async function webPost(POST: unknown, jar: Map<string, string>, body: unknown, params: Record<string, string> = {}) {
+  const { q } = await import("../src/lib/db");
+  await q.run("DELETE FROM rate_events");
+  const req = new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = (await inRequest(jar, "198.51.100.9", () => (POST as Post)(req, { params: Promise.resolve(params) } as never), { dropAfter: true })).answer as Response;
+  return { status: res.status, error: ((await res.json()) as { error?: string }).error };
+}
+
+test("signed in on the website: an odd field in an upload's details is a wrong one", async () => {
+  const { q } = await import("../src/lib/db");
+  const { createSession } = await import("../src/lib/auth");
+  const own = await import("../src/app/api/collections/[id]/upload/route");
+  const music = await import("../src/app/api/music/upload/route");
+  const u = await account(5);
+  await agreeTerms(u.id);
+  const jar = new Map<string, string>();
+  await inRequest(jar, "198.51.100.9", () => createSession(u.id));
+  const id = String((await q.get<{ id: number }>("SELECT id FROM collections WHERE user_id = ?", u.id))!.id);
+  const good = { fileName: "a.wav", size: 16044, title: "T", artist: "A", genre: "House", rights: true };
+  for (const [POST, params, extra] of [[own.POST, { id }, {}], [music.POST, {}, { folderId: "nope" }]] as const) {
+    for (const body of [null, [], "x", 7]) assert.deepEqual(await webPost(POST, jar, body, params), await webPost(POST, jar, {}, params));
+    for (const [field, value] of Object.entries({ fileName: "nope", size: "nope", title: "", artist: "", genre: "", ...extra })) {
+      const expected = await webPost(POST, jar, { ...good, [field]: value }, params);
+      assert.ok(expected.status < 500, `${field}: ${expected.status}`);
+      for (const odd of ODD) assert.deepEqual(await webPost(POST, jar, { ...good, [field]: odd }, params), expected, `${field} ${JSON.stringify(odd)}`);
+    }
+  }
+});
+
+test("signed in with the app: an odd link name, code or token is a wrong one", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { issueAppSession } = await import("../src/lib/app-auth");
+  const sends = await import("../src/app/api/v1/sends/route");
+  const finish = await import("../src/app/api/v1/sends/complete/route");
+  const remove = await import("../src/app/api/v1/me/delete/route");
+  const logout = await import("../src/app/api/v1/auth/logout/route");
+  const u = await account(6);
+  await agreeTerms(u.id);
+  await q.run("INSERT INTO switches (key, on_, rule, updated_at) VALUES ('send_music', 1, NULL, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now());
+  const bearer = async () => ({ authorization: `Bearer ${(await issueAppSession(u.id, "test")).accessToken}` });
+  const auth = await bearer();
+  for (const { POST } of [sends, finish]) {
+    const expected = await post(POST, { to: "no-such-link" }, {}, auth);
+    assert.equal(expected.status, 404);
+    for (const to of ODD) assert.deepEqual(await post(POST, { to }, {}, auth), expected);
+  }
+  for (const refreshToken of ODD) assert.equal((await post(logout.POST, { refreshToken }, {}, await bearer())).status, 200);
+  await q.run("UPDATE users SET totp_enabled_at = 1, totp_secret = ? WHERE id = ?", (await import("../src/lib/totp")).sealSecret("JBSWY3DPEHPK3PXP", process.env.APP_SECRET!), u.id);
+  const ask = async (code: unknown) => post(remove.POST, { confirm: "DELETE FLOORTEST", code }, {}, await bearer());
+  const expected = await ask("");
+  assert.equal(expected.status, 403);
+  for (const code of ODD) assert.deepEqual(await ask(code), expected);
+  assert.ok(await q.get("SELECT 1 FROM users WHERE id = ? AND deletion_requested_at IS NULL AND suspended_at IS NULL", u.id), "the account is untouched");
 });

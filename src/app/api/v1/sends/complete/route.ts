@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { appPerson } from "@/lib/app-desk";
 import { canSendMusic, SEND_OFF } from "@/lib/app-send";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
   // Checked again here, so an upload started while the switch was on can't be finished after it goes off.
   if (!(await canSendMusic(u))) return fail(SEND_OFF, 403);
   const data = await body(req);
-  const receiver = await userByHandle(String(data.to ?? "").trim().toLowerCase().slice(0, 30));
+  const receiver = await userByHandle(asText(data.to).trim().toLowerCase().slice(0, 30));
   if (!receiver) return fail("No one has that link.", 404);
   try {
     const track = await completeUpload(receiver, readUploadId(data), readAnalysis(data));

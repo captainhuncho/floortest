@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { appUser, endAppSession, readAccessToken } from "@/lib/app-auth";
 import { body, json, unauthorized } from "@/lib/api-v1";
 
@@ -8,6 +9,6 @@ export async function POST(req: Request) {
   const u = await appUser(req);
   if (!u) return unauthorized();
   const session = readAccessToken(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""))?.session ?? "";
-  await endAppSession(String((await body(req)).refreshToken ?? ""), u.id, session);
+  await endAppSession(asText((await body(req)).refreshToken), u.id, session);
   return json({ ok: true });
 }

@@ -1,3 +1,4 @@
+import { asNumber, asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
 import { requireAdminQuiet } from "@/lib/admin";
 import { allow } from "@/lib/ratelimit";
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   if (!(await allow("verification-proof", String(admin.id), HOURLY, 3_600_000)))
     return NextResponse.json({ error: "Too many uploads this hour. Try again later." }, { status: 429 });
   const body = (await req.json().catch(() => null)) as { size?: unknown; name?: unknown } | null;
-  const r = await startProofUpload(admin.id, Number(body?.size), String(body?.name ?? "").slice(0, 300));
+  const r = await startProofUpload(admin.id, asNumber(body?.size), asText(body?.name).slice(0, 300));
   if (!r.ok) return NextResponse.json({ error: r.why }, { status: 400 });
   return NextResponse.json({ ticket: r.ticket, url: r.url, headers: r.headers }, { headers: { "Cache-Control": "private, no-store" } });
 }
