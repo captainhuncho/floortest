@@ -583,8 +583,8 @@ actor APIClient {
                 let wait = waits.removeFirst()
                 guard now().timeIntervalSince(started) + TimeInterval(wait) <= deadline else { throw refusal }
                 try await sleep(wait * 1_000_000_000)
-            } catch let refusal as SendRefusal where refusal.words == nil && waits.count < SendEntry.beingSavedWaits.count {
-                // An earlier ask here found it being saved, so an answer with no words settles nothing.
+            } catch let refusal as SendRefusal where waits.count < SendEntry.beingSavedWaits.count && SendEntry.leavesItOpen(refusal) {
+                // An earlier ask here found it being saved, so an answer that leaves it open stays open for the caller.
                 throw SendRefusal(status: refusal.status, words: SendEntry.beingSaved)
             }
         }
@@ -919,6 +919,8 @@ actor SessionCore {
     private var refreshing: Task<AppTokens, Error>?
     /// Bumped on every sign-in and sign-out, so a refresh that finishes afterwards can't bring an old sign-in back.
     private var generation = 0
+    /// Bumped only when the sign-in itself changes (a new one, or none).
+    private var signIns = 0
     /// True while Sign out other devices runs. Its answer replaces this phone's tokens, so other refreshes wait for it
     /// instead of sending the old refresh token (which the server has just ended).
     private var rotations = 0
@@ -987,6 +989,7 @@ actor SessionCore {
         }
         // No wait from here on: the new sign-in replaces whatever is here in one step.
         generation += 1
+        signIns += 1
         refreshing = nil
         unreadable = false
         do { try store.save(fresh) } catch { clearLocal(); throw error }
@@ -1059,7 +1062,7 @@ actor SessionCore {
     /// Other calls that need a refresh meanwhile wait for it, then use the new tokens.
     func signOutOtherDevices(password: String, code: String?) async throws -> Int {
         guard let current = tokens else { throw FloorTestError.signedOut }
-        let started = generation
+        let started = signIns
         rotations += 1
         defer { endRotation() }
         let answer: SignedOutOthers
@@ -1069,11 +1072,15 @@ actor SessionCore {
             let fresh = try await refreshOnce(from: current, duringRotation: true)
             answer = try await api.signOutOtherDevices(password: password, code: code, token: fresh.accessToken)
         }
-        // This sign-in ended here meanwhile (signed out, or another one began): its new tokens aren't this phone's any more.
-        guard generation == started else { return answer.ended }
         // The server has already ended the old tokens, so the new ones are used at once even if the Keychain can't
         // keep them; then only the next launch asks to sign in again.
         let fresh = AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn)
+        guard signIns == started else {
+            // This sign-in ended here meanwhile (signed out, or another one began): its new tokens aren't this phone's,
+            // so they're ended on the server, as far as it can be told. The sign-in here now is never touched.
+            Task { [api] in try? await api.logout(refreshToken: fresh.refreshToken, token: fresh.accessToken) }
+            return answer.ended
+        }
         generation += 1
         refreshing = nil
         tokens = fresh
@@ -1095,6 +1102,7 @@ actor SessionCore {
 
     private func clearLocal() {
         generation += 1
+        signIns += 1
         refreshing = nil
         tokens = nil
         unreadable = false
@@ -1529,6 +1537,9 @@ enum SignUpResend: Equatable {
 enum SignedOutStep: Equatable {
     case start, intro, create, choices, password, emailCode
 
+    /// Whether someone is on their way to signing in or up here.
+    var signsIn: Bool { self != .start }
+
     enum Action {
         case haveAccount, createAccount, introDone, password, emailCode, back, signInInstead
         /// Going to sign in drops any sign-up password typed earlier, so it never sits in memory while unused.
@@ -1923,6 +1934,11 @@ struct SendForm: Encodable, Equatable, Sendable {
     /// Only for a label or A&R desk: "evaluation" or "ok_to_play".
     var play: String?
     var message = ""
+
+    /// A new send to the same person: every detail of the last one goes.
+    mutating func startOver(asksPlay: Bool) {
+        self = SendForm(to: to, play: asksPlay ? "evaluation" : nil)
+    }
 }
 
 struct UploadStart: Decodable, Sendable {
@@ -2004,10 +2020,12 @@ enum SendEntry {
 
     /// After the file reached storage, whether a failed last step leaves the track's fate open (it may be on the desk
     /// already). Only the last step's own refusal, below 500 and in the server's words, is a real answer; a server error
-    /// isn't, whatever it says, because an earlier ask may have saved the track.
-    static func leavesItOpen(_ error: Error) -> Bool {
+    /// isn't, whatever it says, because an earlier ask may have saved the track. After the first ask, a 403 or 404 isn't
+    /// either: the server gives those before it looks for the track.
+    static func leavesItOpen(_ error: Error, firstAsk: Bool = false) -> Bool {
         if isCancel(error) { return false }
         guard let refusal = error as? SendRefusal, refusal.status < 500, let words = refusal.words else { return true }
+        if !firstAsk, refusal.status == 403 || refusal.status == 404 { return true }
         return words == beingSaved
     }
 
@@ -2016,10 +2034,10 @@ enum SendEntry {
     enum AfterUpload: Equatable { case stale, cancelled, open, answer }
 
     /// `sameScope`: still the desk and sign-in the send started on. A changed scope drops the notice whatever the error.
-    static func afterUpload(_ error: Error, sameScope: Bool) -> AfterUpload {
+    static func afterUpload(_ error: Error, sameScope: Bool, firstAsk: Bool = false) -> AfterUpload {
         guard sameScope else { return .stale }
         if isCancel(error) { return .cancelled }
-        return leavesItOpen(error) ? .open : .answer
+        return leavesItOpen(error, firstAsk: firstAsk) ? .open : .answer
     }
 
     /// Check again is offered for this long after the upload. Past the server's 2-hour upload window a repeat answers

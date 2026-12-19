@@ -103,7 +103,6 @@ final class SignUpFlow: ObservableObject {
 /// "Create your account" inside the app (Jessy's spec; owner 27 Nov: "1a 2a 3a 4a 5a 6a"): one scrolling form in the
 /// website's words, then the 6-digit code from the email. Shown only while the server says sign-up is open.
 struct SignUpView: View {
-    @EnvironmentObject var session: SessionStore
     @ObservedObject var flow: SignUpFlow
     let onBack: () -> Void
     /// The switch went off while the form was open: back to the page's choices.
@@ -112,13 +111,10 @@ struct SignUpView: View {
     let onSignIn: (String) -> Void
 
     var body: some View {
-        Group {
-            switch flow.step {
-            case .form: SignUpForm_(flow: flow, onBack: onBack, onChoices: onChoices)
-            case .code: SignUpCodeView(flow: flow, onSignIn: { onSignIn(flow.form.cleaned.email) })
-            }
+        switch flow.step {
+        case .form: SignUpForm_(flow: flow, onBack: onBack, onChoices: onChoices)
+        case .code: SignUpCodeView(flow: flow, onSignIn: { onSignIn(flow.form.cleaned.email) })
         }
-        .marksSignIn(session)
     }
 }
 

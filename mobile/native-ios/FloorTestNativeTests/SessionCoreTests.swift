@@ -181,8 +181,12 @@ final class SessionCoreTests: XCTestCase {
         let core = SessionCore(api: api, store: store)
         _ = await core.loadSaved()
         let asked = DispatchSemaphore(value: 0), answer = DispatchSemaphore(value: 0)
+        let ended = RequestLog()
         MockURLProtocol.handler = { request in
-            guard request.url!.path == "/api/v1/settings/security/sign-out-others" else { return Self.reply(request, 200, "{}") }
+            guard request.url!.path == "/api/v1/settings/security/sign-out-others" else {
+                ended.add("\(request.url!.path) \(request.value(forHTTPHeaderField: "Authorization") ?? "")")
+                return Self.reply(request, 503, "{}") // the server can't be told: nothing here changes
+            }
             asked.signal()
             _ = answer.wait(timeout: .now() + 5)
             return Self.reply(request, 200, #"{"ended":2,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
@@ -194,8 +198,12 @@ final class SessionCoreTests: XCTestCase {
         let next = AppTokens(accessToken: "next", refreshToken: "r-next", expiresIn: 900)
         try await core.adopt(next)
         answer.signal()
-        let ended = try await rotation.value
-        XCTAssertEqual(ended, 2)
+        let count = try await rotation.value
+        XCTAssertEqual(count, 2)
+        // The left sign-in's new tokens are ended, with their own sign-in only.
+        for _ in 0..<100 where ended.count("/api/v1/auth/logout Bearer after") == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(ended.count("/api/v1/auth/logout Bearer after"), 1)
+        XCTAssertEqual(ended.count("/api/v1/auth/logout Bearer next"), 0)
         let tokens = await core.tokens
         XCTAssertEqual(tokens, next)
         XCTAssertEqual(store.current, next)

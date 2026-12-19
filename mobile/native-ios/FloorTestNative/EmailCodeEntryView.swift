@@ -101,7 +101,6 @@ struct EmailCodeSignIn: View {
         }
         // The left-edge swipe does what the screen's own Back does (board #201).
         .edgeSwipeBack { if flow.step == .email { onBack() } else { flow.useDifferentEmail() } }
-        .marksSignIn(session)
         .sheet(isPresented: $flow.humanCheckShown, onDismiss: humanCheckDismissed) {
             HumanCheckView(url: APIClient.shared.humanCheckURL, apiHost: APIClient.shared.host) { token in
                 solvedToken = token

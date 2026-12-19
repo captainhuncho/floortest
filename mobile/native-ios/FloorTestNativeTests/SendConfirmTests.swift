@@ -237,13 +237,17 @@ final class SendConfirmTests: XCTestCase {
         }
     }
 
-    /// Found being saved, then refused with no words: still open.
-    func testAWordlessAnswerAfterBeingSavedStaysOpen() async {
+    /// Found being saved, then refused with no words, or before the server looked for the track: still open.
+    func testARefusalAfterBeingSavedStaysOpen() async {
+        for later in ["", #"{"error":"Sending is off."}"#] { await refusedAfterBeingSaved(later) }
+    }
+
+    private func refusedAfterBeingSaved(_ later: String) async {
         let bodies = Bodies()
         MockURLProtocol.handler = { request in
             let first = bodies.add(Self.body(request)) == 1
             return (HTTPURLResponse(url: request.url!, statusCode: first ? 409 : 403, httpVersion: nil, headerFields: nil)!,
-                    first ? Data(#"{"error":"This file is already being saved."}"#.utf8) : Data())
+                    Data((first ? #"{"error":"This file is already being saved."}"# : later).utf8))
         }
         do {
             _ = try await client().completeSend(to: "dj", uploadId: "u-1", desk: nil, token: "t", sleep: { _ in })

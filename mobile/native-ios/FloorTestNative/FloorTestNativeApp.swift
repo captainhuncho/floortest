@@ -103,8 +103,10 @@ final class SessionStore: ObservableObject {
     var onTeamDesk: Bool { DeskChoice.shared.current != nil }
     /// A sign-in met the Terms first: the greeting is asked for once they're ticked.
     private var greetAfterTerms = false
-    /// How many sign-in or sign-up screens are open: the saved sign-in is never read again under one.
-    var signInScreens = 0
+    /// A sign-in or sign-up screen is open: the saved sign-in is never read again under one. Only `SignedOutView` sets
+    /// it, at each move; a sign-in, sign-out or deletion clears it.
+    var signInOpen = false
+    private var signingIn: Bool { working || signInOpen }
     private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
 
@@ -115,7 +117,8 @@ final class SessionStore: ObservableObject {
             guard let self else { throw FloorTestError.signedOut }
             if !self.isSignedIn {
                 // Read only: a wake never clears the saved sign-in or the open desk. Unread, the send stays
-                // "not confirmed" for the Send screen.
+                // "not confirmed" for the Send screen. The same while someone is signing in.
+                guard !self.signingIn else { throw FloorTestError.signedOut }
                 guard await self.core.loadSaved(clearBroken: false) else { throw FloorTestError.signedOut }
                 await self.sync()
             }
@@ -142,7 +145,7 @@ final class SessionStore: ObservableObject {
 
     /// Back on screen after a launch that couldn't read the saved sign-in: read it again.
     func retrySaved() async {
-        guard await core.state.retries(launched: launched, signingIn: working || signInScreens > 0) else { return }
+        guard await core.state.retries(launched: launched, signingIn: signingIn) else { return }
         await core.loadSaved()
         await sync()
         guard isSignedIn else { return }
@@ -206,6 +209,7 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.signIn(email: email, password: password, code: code, humanToken: humanToken, deviceId: InstallID.current())
+            signInOpen = false
             forgetDesks()
             needsCode = false
             await greet()
@@ -231,6 +235,7 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.adopt(tokens)
+            signInOpen = false
             forgetDesks()
             needsCode = false
             confirmSent = nil
@@ -298,6 +303,7 @@ final class SessionStore: ObservableObject {
     /// The account was deleted: the server ended every session, so this only forgets the sign-in here (no logout call).
     func accountDeleted() async {
         SignInEnded.fire()
+        signInOpen = false
         forgetDesks()
         isSignedIn = false
         termsNeeded = false
@@ -309,6 +315,7 @@ final class SessionStore: ObservableObject {
 
     func signOut() async {
         SignInEnded.fire()
+        signInOpen = false
         forgetDesks()
         isSignedIn = false
         QueueArtLoader.clear()
@@ -336,14 +343,6 @@ final class SessionStore: ObservableObject {
             welcomeBack = nil
             greetAfterTerms = false
         }
-    }
-}
-
-extension View {
-    /// Marks a sign-in or sign-up screen while it's open.
-    func marksSignIn(_ session: SessionStore) -> some View {
-        onAppear { session.signInScreens += 1 }
-            .onDisappear { session.signInScreens -= 1 }
     }
 }
 

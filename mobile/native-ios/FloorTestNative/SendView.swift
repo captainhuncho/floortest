@@ -257,7 +257,7 @@ struct SendView: View {
                 } else {
                     NavigationLink { SentView() } label: { Text(SendEntry.seeSends) }
                         .buttonStyle(FloorButtonStyle(prominent: false))
-                    Button(SendEntry.sendAnother) { follow(state.drop()) }
+                    Button(SendEntry.sendAnother) { sendAnother() }
                         .buttonStyle(FloorButtonStyle(prominent: false))
                 }
             }
@@ -389,6 +389,15 @@ struct SendView: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { outcome = done }
     }
 
+    /// A clean form for the same person: the last track and its details are never sent again by a next tap.
+    private func sendAnother() {
+        forgetFile()
+        form.startOver(asksPlay: ready?.asksPlay == true)
+        outcome = nil
+        state.problem = nil
+        follow(state.drop())
+    }
+
     /// The file never reached storage, so no track was made.
     private func failedBeforeUpload(_ error: Error, scope: SendScope) {
         if case FloorTestError.message(let words) = error {
@@ -509,12 +518,7 @@ struct SendView: View {
             Text(doneLine(outcome)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true)
             NavigationLink { SentView() } label: { Text("See Sent receipts") }
                 .buttonStyle(FloorButtonStyle(prominent: true))
-            Button(SendEntry.sendAnother) {
-                let keep = form.to
-                form = SendForm()
-                form.to = keep
-                self.outcome = nil
-            }
+            Button(SendEntry.sendAnother) { sendAnother() }
             .buttonStyle(FloorButtonStyle(prominent: false))
         }
     }

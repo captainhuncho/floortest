@@ -445,10 +445,12 @@ final class SendScreenStateTests: XCTestCase {
         XCTAssertEqual(state.unconfirmed?.uploaded, true)
     }
 
-    /// The pending send went (two hours, say): the notice goes too, so Send works again.
-    func testTheNoticeGoesWithThePendingSend() throws {
+    /// The record went (two hours): the notice stays until the person clears it, so the same file isn't offered again.
+    func testTheNoticeOutlivesItsRecordOnTheSameDeskAndSignIn() throws {
         var (state, _) = try open()
         XCTAssertEqual(state.adopt(nil, words: nil, scope: scope), .nothing)
+        XCTAssertNotNil(state.unconfirmed)
+        XCTAssertEqual(state.adopt(nil, words: nil, scope: SendScope(desk: 7, signIn: 2)), .nothing)
         XCTAssertNil(state.unconfirmed)
     }
 
@@ -491,6 +493,28 @@ final class SendScreenStateTests: XCTestCase {
         XCTAssertEqual(state.answered(.failure(expired), for: asked, scope: scope), .clear)
         XCTAssertNil(state.unconfirmed)
         XCTAssertEqual(state.problem, expired.words)
+    }
+
+    /// The server refuses these before it looks for the track: they end it only on the first ask.
+    func testARefusalBeforeTheLookUpEndsItOnlyOnTheFirstAsk() throws {
+        for status in [403, 404] {
+            let refusal = SendRefusal(status: status, words: "Not now.")
+            XCTAssertEqual(PendingSend.phase(after: .failure(refusal)), .refused)
+            XCTAssertEqual(PendingSend.words(in: .failure(refusal)), "Not now.")
+            var (state, asked) = try open()
+            XCTAssertEqual(state.answered(.failure(refusal), for: asked, scope: scope), .nothing)
+            XCTAssertNotNil(state.unconfirmed)
+            XCTAssertNil(state.problem)
+        }
+    }
+
+    func testANewSendKeepsOnlyWhoItsFor() {
+        var form = SendForm(to: "dj", fileName: "a.wav", size: 9, title: "A", artist: "B", genre: "House", mix_status: "raw",
+                            release_status: "signed", ai_use: "none", play: "ok_to_play", message: "Hi")
+        form.startOver(asksPlay: false)
+        XCTAssertEqual(form, SendForm(to: "dj"))
+        form.startOver(asksPlay: true)
+        XCTAssertEqual(form, SendForm(to: "dj", play: "evaluation"))
     }
 
     func testAReceiptFinishesIt() throws {

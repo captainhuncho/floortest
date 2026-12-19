@@ -44,15 +44,15 @@ extension PendingSend {
         case .success(.held): return .held
         case .failure(let refusal as SendRefusal) where refusal.words == nil && refusal.status < 500: return .refused
         case .failure(let error):
-            return SendEntry.afterUpload(error, sameScope: true) == .answer ? .refused : .open
+            return SendEntry.afterUpload(error, sameScope: true, firstAsk: true) == .answer ? .refused : .open
         }
     }
 
-    /// The server's own words in a real answer, shown as they came; nil when it sent none.
+    /// The server's own words in a real answer to that first ask, shown as they came; nil when it sent none.
     static func words(in result: Result<SendOutcome, Error>) -> String? {
         switch result {
         case .success(.held(let words)): return words
-        case .failure(let refusal as SendRefusal) where !SendEntry.leavesItOpen(refusal): return refusal.words
+        case .failure(let refusal as SendRefusal) where !SendEntry.leavesItOpen(refusal, firstAsk: true): return refusal.words
         default: return nil
         }
     }
@@ -412,10 +412,11 @@ struct SendScreenState: Equatable {
     var checking = false
     private(set) var unconfirmed: Unconfirmed?
 
-    /// The pending send moved on, or went. `words`: the server's own, if they're still in memory.
+    /// The pending send moved on, or went. `words`: the server's own, if they're still in memory. A notice outlives its
+    /// record (two hours) on the same desk and sign-in, so the same file isn't offered for sending again.
     mutating func adopt(_ record: PendingSend?, words: String?, scope: SendScope = .current) -> Next {
         guard let record else {
-            unconfirmed = nil
+            if unconfirmed?.scope != scope { unconfirmed = nil }
             return .nothing
         }
         switch record.phase {
