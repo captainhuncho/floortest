@@ -2,7 +2,7 @@
  * Test runs only (SEED_TERMS_ACCEPTED=1, set by playwright.config.ts), after scripts/seed.ts: the seeded accounts have
  * accepted the current Terms, so the desk doesn't send every seeded log-in to /accept-terms. Accounts a test signs up
  * accept at sign-up as everyone does. Run with the react-server condition and the next/link placeholder, as the unit
- * tests are, because the Terms text is read from the Terms page.
+ * tests are, because the Terms text is read from the Terms page. It never updates an online database: a deploy does that.
  */
 import { getDb } from "../src/lib/db/client";
 import { currentTerms } from "../src/lib/terms-record";

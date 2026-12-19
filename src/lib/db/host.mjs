@@ -9,16 +9,24 @@ export const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 export const sameHostForm = (host) => host.trim().toLowerCase().replace("-pooler.", ".");
 
 /**
- * The host of a postgres address, or "" if it isn't exactly one. A comma, a "#" or a second "@" is refused: the
- * database driver can read a different host from those than the URL parser does.
+ * The one host an address names, or "". A comma, a "#" or a second "@" is refused: the database driver can read a
+ * different host from those than the URL parser does.
  */
-export function postgresHost(value) {
+function oneHost(value) {
   if (/[\s,#]/.test(value) || value.split("@").length !== 2) return "";
   try {
     const u = new URL(value);
-    const host = sameHostForm(u.hostname);
-    return /^postgres(ql)?:$/.test(u.protocol) && HOST.test(host) ? host : "";
+    return /^postgres(ql)?:$/.test(u.protocol) ? sameHostForm(u.hostname) : "";
   } catch {
     return "";
   }
 }
+
+/** The host of an online postgres address, or "" if it isn't exactly one. */
+export function postgresHost(value) {
+  const host = oneHost(value);
+  return HOST.test(host) ? host : "";
+}
+
+/** Whether an address means a database on this computer. One that can't be read as a single host counts as online. */
+export const isLocalAddress = (value) => ["localhost", "127.0.0.1", "[::1]"].includes(oneHost(value));

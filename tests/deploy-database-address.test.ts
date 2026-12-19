@@ -67,6 +67,17 @@ test("a pulled address for another database stops the run, and the pulled file i
   }
 });
 
+test("a pulled DATABASE_EXPECTED stops the run, whatever it holds, and the pulled file is left alone", () => {
+  for (const line of ["DATABASE_EXPECTED=live", 'DATABASE_EXPECTED="test"', 'export DATABASE_EXPECTED="[SENSITIVE]"', "DATABASE_EXPECTED="])
+    for (const [target, address] of [["production", LIVE], ["preview", PREVIEW]] as const) {
+      const r = check(target, address, `${line}\n${PULLED}`);
+      assert.equal(r.code, 1, line);
+      assert.match(r.log, new RegExp(`^DATABASE_EXPECTED is set in Vercel for ${target}\\. Take it out there`));
+      assert.equal(r.file, `${line}\n${PULLED}`);
+    }
+  assert.equal(check("preview", PREVIEW, `DATABASE_EXPECTED_OTHER="x"\n${PULLED}`).code, 0);
+});
+
 test("a missing, malformed or swapped address stops the run", () => {
   for (const bad of [undefined, ""]) assert.match(check("production", bad).log, /missing/);
   for (const bad of ["https://ep-live-1.db.example.test/app", "ep-live-1.db.example.test", `${LIVE}\n`, `"${LIVE}"`, `psql '${LIVE}'`, "postgres://localhost/x", "postgres://", LIVE.replace("@", ",other.example.test@"), LIVE.replace(".test/", ".test,other.example.test/"), LIVE.replace("p%40ss", "p@ss"), LIVE.replace("p%40ss", "p#ss"), `${LIVE}#x`]) {

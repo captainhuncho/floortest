@@ -130,7 +130,7 @@ The running app is not on the list: on an online database it never runs migratio
 
 The live database:
 
-1. Open it in the Neon console, then SQL Editor.
+1. Open it in the Neon console, then SQL Editor. Check that the branch and database names at the top of the editor are the right ones.
 2. **Make sure it's the live one. Don't skip this.** Run `select count(*) from users;` and compare the number with Ops → Accounts on the live site, with no filter, search or view chosen. A different number: stop, it's the other database. If the live and test numbers are the same, don't go on from the number alone.
 3. Copy its host name from its Connect window: only the part after `@` and before the next `/`.
 4. Paste this block, put the host name where it says HOST, change nothing else, and run it. It refuses anything that isn't one host name.
@@ -163,7 +163,7 @@ The test database: the same steps 1 to 3, comparing with Ops → Accounts on the
    end $$;
    ```
 
-**If a block shows any error, a permission one included, nothing was saved.** Stop there and tell us; don't try another login or change any setting.
+**If a block shows any error, a permission one included, nothing was saved.** Stop there and tell us; don't try another login or change any setting. If you pasted a whole address by mistake, nothing was saved in the database, but the editor may keep it in its history: stop and tell us.
 
 ## Scheduled jobs (Vercel Cron)
 

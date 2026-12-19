@@ -64,6 +64,9 @@ function check(target, file) {
   // and GitHub disagree: someone has to say which is right before anything is migrated.
   if (pulled("DATABASE_URL").some((v) => postgresHost(v) && postgresHost(v) !== host)) stop(`DATABASE_URL for ${target} names a different database in Vercel than in GitHub. Update the one that is out of date.`);
 
+  // deploy.yml alone says which database this is. Whether the build would take a pulled value over it isn't known.
+  if (pulled("DATABASE_EXPECTED").length) stop(`DATABASE_EXPECTED is set in Vercel for ${target}. Take it out there: only deploy.yml may say which database a deploy expects.`);
+
   // The build reads these two. Without them the old address's redirect and error reports would be missing, or the
   // build would fail after the migrations had run.
   const wrong = ["APP_URL", "NEXT_PUBLIC_SENTRY_DSN"].filter((name) => !pulled(name).length || !pulled(name).every(isHttps));

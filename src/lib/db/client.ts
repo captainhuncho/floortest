@@ -8,7 +8,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { postgresHost } from "./host.mjs";
+import { isLocalAddress, postgresHost } from "./host.mjs";
 import { checkMarker, type Asker } from "./marker";
 import { MIGRATIONS } from "./migrations";
 import { withConnectRetry } from "./retry";
@@ -109,7 +109,7 @@ function wrap(raw: Raw): Queryable {
 export async function openPostgres(url: string): Promise<Db> {
   const { default: postgres } = await import("postgres");
   const max = Math.max(1, Number(process.env.DB_POOL_MAX || 5));
-  const local = /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+  const local = isLocalAddress(url);
   const sql = postgres(url, {
     max,
     idle_timeout: 20,
@@ -202,8 +202,8 @@ export async function openPglite(dir: string): Promise<Db> {
 
 /** The migrations this code has and the database doesn't. A fresh database is missing all of them. */
 async function waitingMigrations(db: Queryable) {
-  const [table] = await db.all<{ there: boolean }>("select to_regclass('schema_migrations') is not null as there");
-  const done = new Set(table?.there ? (await db.all<{ id: string }>("select id from schema_migrations")).map((r) => r.id) : []);
+  const [table] = await db.all<{ there: boolean }>("select to_regclass('public.schema_migrations') is not null as there");
+  const done = new Set(table?.there ? (await db.all<{ id: string }>("select id from public.schema_migrations")).map((r) => r.id) : []);
   return MIGRATIONS.filter((m) => !done.has(m.id));
 }
 
@@ -225,12 +225,12 @@ export async function migrate(db: Db, starting?: (id: string) => void, asker: As
       if (!run) return;
     }
     if (!waiting.length) return;
-    await q.run("create table if not exists schema_migrations (id text primary key, applied_at bigint not null)");
+    await q.run("create table if not exists public.schema_migrations (id text primary key, applied_at bigint not null)");
     for (const m of waiting) {
       starting?.(m.id);
       // Multi-statement scripts: run each statement (postgres.js unsafe() takes one at a time with params).
       for (const stmt of m.sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) await q.run(stmt);
-      await q.run("insert into schema_migrations (id, applied_at) values (?, ?)", m.id, Date.now());
+      await q.run("insert into public.schema_migrations (id, applied_at) values (?, ?)", m.id, Date.now());
     }
   });
 }
@@ -241,7 +241,7 @@ export function dataDir() {
 
 type G = typeof globalThis & { __floortestDb?: Promise<Db> };
 
-/** Shared connection for this process, migrated on first use. */
+/** Shared connection for this process. A database on this computer is migrated on first use; an online one only by a deploy. */
 export function getDb(): Promise<Db> {
   const g = globalThis as G;
   if (!g.__floortestDb) {

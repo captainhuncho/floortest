@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { testDataDir } from "./test-db";
 import { migrate, openPglite, type Db } from "../src/lib/db/client";
-import { postgresHost, sameHostForm } from "../src/lib/db/host.mjs";
+import { isLocalAddress, postgresHost, sameHostForm } from "../src/lib/db/host.mjs";
 import { APP_SKIPPED, checkMarker, expectedMarker, fingerprint, MarkerStop, NOT_MARKED, type Asker } from "../src/lib/db/marker";
 import { MIGRATIONS } from "../src/lib/db/migrations";
 
@@ -82,8 +82,18 @@ test("an online address gives its connection that host, and one on this computer
     return db.host;
   };
   assert.equal(await hostOf("postgresql://o:p@ep-made-up-1-pooler.db.example.test/app"), "ep-made-up-1.db.example.test");
+  // Marked online, so its marker is checked, though no host can be read from it.
+  assert.equal(await hostOf("postgresql://o:p@ep-made-up-1.db.example.test/app?x=@localhost/"), "");
   assert.equal(await hostOf("postgresql://o:p@127.0.0.1:1/app"), undefined);
   assert.equal(await hostOf("postgresql://o:p@localhost:1/app"), undefined);
+});
+
+test("only an address whose one host is this computer counts as local", () => {
+  const at = (rest: string) => `postgresql://o:p@${rest}`;
+  for (const local of ["localhost/app", "localhost:5432/app", "127.0.0.1:1/app", "[::1]:5432/app", "localhost"]) assert.equal(isLocalAddress(at(local)), true, local);
+  const online = "ep-made-up-1.db.example.test";
+  for (const other of [`${online}/app?x=@localhost/`, `${online}/app?options=x%40localhost/`, `${online}/@localhost/app`, `${online}/app#@localhost/`, `localhost,${online}/app`, `x,${online}@localhost/app`, `localhost.example.test/app`, `${online}/app`, ""]) assert.equal(isLocalAddress(at(other)), false, other);
+  for (const unreadable of ["", "localhost", "not an address", "https://o:x@localhost/app"]) assert.equal(isLocalAddress(unreadable), false, unreadable);
 });
 
 /** An empty database that counts as online, at `host`. */
