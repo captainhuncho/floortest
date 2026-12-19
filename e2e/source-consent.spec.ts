@@ -19,10 +19,15 @@ for (const path of ["/", "/privacy"]) {
     await expect(banner).toBeVisible();
     expect(await stored(page)).toBeNull();
 
+    // The server saves the choice too (board #562): wait for that, so it can't land after the cookie is cleared below.
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/consent") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Not now" }).click();
+    await saved;
     expect(await stored(page)).toBeNull();
 
     await page.context().clearCookies({ name: "ft_consent" });
+    // A fresh start, as in a new tab: this tab would otherwise show its own last action (Not now) again.
+    await page.evaluate(() => sessionStorage.removeItem("ft_consent_last"));
     await page.goto(`${path}?utm_source=e2e&utm_medium=test`);
     await page.getByRole("button", { name: "Accept" }).click();
     await expect.poll(() => stored(page)).toBe("e2e / test");
