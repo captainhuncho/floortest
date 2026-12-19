@@ -56,6 +56,8 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* Tailwind's own transition utilities (transition, transition-colors…) use the same curve. */
   --default-transition-timing-function: var(--ease-out);
+  /* The desk's tablet step (new design, batch 1): the phone tabs give way to the slide-in menu. lg is the laptop step. */
+  --breakpoint-tab: 37.5rem;
 }
 
 /* shadcn/ui's colour names (components.json), pointed at FloorTest's own tokens, so a shadcn component wears the
@@ -227,18 +229,18 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
    layer behind both pieces), and the same shadow under the laptop bar. */
 .glass-shadow { box-shadow: 0 12px 22px var(--glass-shadow); }
 .glass.glass-float { box-shadow: inset 0 1px 0 var(--glass-hi), 0 14px 30px var(--glass-shadow); }
-/* The page fades into its own colour under the floating pieces; taps pass through. */
-.bottom-fade { pointer-events: none; background: linear-gradient(to bottom, transparent, var(--color-ink) 82%); }
 /* The pair steps aside while the on-screen keyboard is up, and the mini player rises in when a track starts. */
 [data-bottom-pair] { transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-out), visibility 0s; }
 [data-bottom-pair][data-typing] { opacity: 0; transform: translateY(16px); visibility: hidden; pointer-events: none; transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out), visibility 0s linear 120ms; }
 /* Send buttons pinned on phones (Send music, option 58 A) sit above the menu, and above the mini player when it shows,
    so the pair never covers them; while typing the pair hides and they drop to the bottom edge. */
 @media (width < 48rem) {
-  html:has([data-bottom-pair]) [data-send-bar] { --pair: 62px; z-index: 35; bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + var(--pair) + 0.5rem); }
-  html:has([data-bottom-pair]):has([data-mini-player]) [data-send-bar] { --pair: 134px; }
+  html:has([data-bottom-pair]) [data-send-bar] { --tabs: 56px; --mini: 0px; z-index: 35; bottom: calc(env(safe-area-inset-bottom) + var(--tabs) + var(--mini) + 0.5rem); }
+  html:has([data-bottom-pair]):has([data-mini-player]) [data-send-bar] { --mini: 68px; }
   html:has([data-bottom-pair][data-typing]) [data-send-bar] { bottom: 0; }
 }
+/* From 600px the menu is the slide-in one, so there are no tabs under the button. */
+@media (37.5rem <= width < 48rem) { html:has([data-bottom-pair]) [data-send-bar] { --tabs: 0px; } }
 [data-mini-player], [data-player-bar] {
   transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
   @starting-style { opacity: 0; transform: translateY(14px); }
@@ -330,7 +332,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   [data-toast][data-leaving] { transform: none; }
   [data-feedback-panel] { transform: none; transition: opacity 150ms linear !important; }
   /* The floating player and menu appear at rest: no rise, no slide. */
-  [data-bottom-pair], [data-mini-player], [data-player-bar] { transform: none !important; transition: none !important; }
+  [data-bottom-pair], [data-mini-player], [data-player-bar], [data-desk-menu] { transform: none !important; transition: none !important; }
   [data-heart] > svg { transform: none !important; transition: none; }
   /* The buffering ring holds still at half strength; the Queue badge cross-fades instead of rolling. */
   [data-buffering] [data-buffer-ring] { opacity: 0.5; }
@@ -527,6 +529,54 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
 @media (prefers-color-scheme: light) {
   html:has(.theme-system), html:has(.theme-system) body { background: #fafaf6; }
+}
+
+/* The new website design (batch 1, 19 Dec: the frame and the Floor). The same colour names as above with the new values,
+   only inside .desk-look, so a page wears the new look by carrying the class and every other page keeps today's. The
+   --desk-* names are the new look's own: fill (counts), pri and sec (buttons), banner, knob. The variables on
+   .theme-root are the page's own background, for pages marked data-desk-page. */
+.desk-look {
+  --color-ink: #101010; --color-ink-2: #171717; --color-ink-3: #1d1d1d; --color-ink-4: #292929;
+  --color-card: #1d1d1d; --color-well: #292929; --color-line: #2c2c2c; --color-line-2: #6a6a6a;
+  --color-bone: #efefef; --color-mute: #a1a1a1; --color-faint: #939393; --color-field: #6a6a6a; --color-wave: #6a6a6a;
+  --color-lime: #d5ff48; --color-danger: #ff6b5a;
+  --desk-fill: #d5ff48; --desk-on-fill: #0d0d0d; --desk-amber: #d98a2b; --desk-pri: #efefef; --desk-on-pri: #0d0d0d;
+  --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-sec: #292929; --desk-knob: #101010;
+  --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
+  color: var(--color-bone); font-size: 16px; line-height: 1.45;
+}
+.theme-root { --desk-page: #101010; }
+.theme-day { --desk-page: #f9f9f9; }
+.theme-day .desk-look {
+  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3;
+  --color-card: #ffffff; --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #6a6a6a;
+  --color-bone: #0d0d0d; --color-mute: #4b4b4b; --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a;
+  --color-lime: #4a6400; --color-danger: #c2331f;
+  --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-amber: #9a5a0c; --desk-pri: #0d0d0d; --desk-on-pri: #ffffff;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-sec: #e6e6e1; --desk-knob: #ffffff;
+  --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
+}
+@media (prefers-color-scheme: light) {
+.theme-system { --desk-page: #f9f9f9; }
+.theme-system .desk-look {
+  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3;
+  --color-card: #ffffff; --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #6a6a6a;
+  --color-bone: #0d0d0d; --color-mute: #4b4b4b; --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a;
+  --color-lime: #4a6400; --color-danger: #c2331f;
+  --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-amber: #9a5a0c; --desk-pri: #0d0d0d; --desk-on-pri: #ffffff;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-sec: #e6e6e1; --desk-knob: #ffffff;
+  --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
+}
+}
+.theme-root:has([data-desk-page]) { background: var(--desk-page); }
+/* Pop-ups opened from a new-look piece: the panel colour and the drawing's corners. */
+.desk-look .ft-dialog { border-radius: 18px; }
+@media (max-width: 39.99rem) { .desk-look .ft-dialog { border-radius: 20px 20px 0 0; } }
+.desk-look input[type="range"] { accent-color: var(--color-bone); }
+/* The tablet's menu slides in from the left; from 1024px it is always open and this does not apply. */
+@media (max-width: 63.99rem) {
+  [data-desk-menu] { translate: -102% 0; visibility: hidden; transition: translate 220ms var(--ease-out), visibility 0s linear 220ms; }
+  [data-desk-menu][data-open] { translate: 0 0; visibility: visible; transition: translate 220ms var(--ease-out), visibility 0s; }
 }
 
 /* iOS Safari zooms into any field under 16px when it's focused. Zoom stays unlocked, so touch screens get 16px fields instead. */

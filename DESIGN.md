@@ -140,6 +140,8 @@ Words are set in the device's own sans and figures in a monospaced face, which g
 - Dense, scannable rows; decision-time actions always visible.
 - Night is the default; the navigation stays dark in both themes.
 
+**New look, page by page (19 Dec).** The desk's frame, the Floor, Search and the first Settings page wear the new website design: the `.desk-look` colours, light or black main buttons instead of lime, and the widths in `docs/04-design.md` ("The new website design"). The rest of this file describes the pages that have not moved yet.
+
 ## Colors
 
 Booth Black and Bone carry almost everything; Cue Lime is the one light.
@@ -241,8 +243,10 @@ Tactile and plain: they say what you get ("Download kept", "Clear kept").
 - **Labels and help:** labels above in 11px caps; help text 11px Faint below; field borders use Field; required fields marked "Req". On touch screens inputs are 16px text so phones don't zoom.
 
 ### Navigation
-- **Desktop:** a dark rail that stays dark in both themes; items in 12px uppercase with 0.5px tracking, icons at 18px, the current item raised with an inset highlight, lime count badges.
-- **Phones:** a floating glass menu (22px radius) with the mini player (18px) floating 8px above it as one pair; the current tab sits on a darker 16px pill in the accent colour. It follows Night and Day.
+- **Laptop (1024px up):** a menu that is always open, 248px wide, on the panel colour, in Night and Day. Five places (Floor, Collections, Queue, Prepare, Send), then the five newest callouts and projects with their covers. The current place is lime on a raised row; the Queue count is a quiet mono figure.
+- **Tablet (600 to 1023px):** the same menu, 272px, sliding in from the Menu button over a dimmed page.
+- **Phones:** a flat bar across the bottom with the same five places, and the small player above it. The current place is lime.
+- **Every width:** Search, Notifications and Settings are three round buttons at the top right.
 
 ### Dialogs and Sheets
 One shell: Booth Panel, 16px radius, Pop shadow, a scrim behind modal ones. Escape closes, focus is trapped and starts on the first control. Phones get a bottom sheet, desktop a centred box.

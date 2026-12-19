@@ -44,7 +44,7 @@ test("desk: the tapped menu item lights up within 100 ms, with the line at the t
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/floor");
   await holdBack(page, "/dashboard/review");
-  const queue = page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).first().getByRole("link", { name: /^Review Queue/ });
+  const queue = page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).first().getByRole("link", { name: /^Queue/ });
   expect(await msUntilCurrent(page, queue)).toBeLessThan(100);
   await expect(progress(page)).toBeAttached();
   await expect(page.getByRole("heading", { level: 1, name: "Review Queue" })).toBeVisible({ timeout: 20_000 });

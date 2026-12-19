@@ -95,7 +95,7 @@ export function AddMenu({ tab, folder, canEdit, canCreate = canEdit }: { tab: Ad
   };
 
   // Phones: fixed above the bottom pair and the safe area. From md: in the tab header.
-  const lift = { "--add-lift": `calc(${pair}px + max(0.75rem, env(safe-area-inset-bottom)) + ${GAP}px)` } as React.CSSProperties;
+  const lift = { "--add-lift": `calc(max(${pair}px, env(safe-area-inset-bottom)) + ${GAP}px)` } as React.CSSProperties;
 
   return (
     <div className="md:relative" style={lift}>
