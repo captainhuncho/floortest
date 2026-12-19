@@ -25,12 +25,16 @@ struct SendView: View {
     /// Your own sends for "Sent to before" and "Your latest sends" (nil while loading).
     @State private var sends: [SentTrack]?
     @State private var sendsFailed = false
+    /// Whether this screen is the one showing, with the app open and unlocked: only then has a result been seen.
+    @State private var onScreen = false
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var appLock = AppLockController.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ready: Receiver? { receiver.flatMap { $0.found && $0.accepting ? $0 : nil } }
     private var canSend: Bool {
         guard let ready else { return false }
-        return sending == nil && unconfirmed == nil && uploads.pending == nil
+        return sending == nil && !state.notice && uploads.pending == nil
             && SendEntry.isComplete(form, asksPlay: ready.asksPlay)
     }
 
@@ -47,7 +51,9 @@ struct SendView: View {
     private var unconfirmed: SendScreenState.Unconfirmed? { state.unconfirmed }
 
     /// A send carried on from before the app was closed: there's no form to show it in.
-    private var carriedOn: Bool { ready == nil && (sending != nil || unconfirmed != nil) }
+    private var carriedOn: Bool { ready == nil && (sending != nil || state.notice) }
+
+    private var visible: Bool { onScreen && scenePhase == .active && !appLock.lock.covering }
 
     var body: some View {
         ScrollView {
@@ -62,8 +68,8 @@ struct SendView: View {
                         if let sending { sendingLine(sending) }
                         if let problem = state.problem { problemLine(problem) }
                     }
-                    if unconfirmed != nil { confirmNotice }
-                    if sending == nil, unconfirmed == nil { history }
+                    if state.notice { confirmNotice }
+                    if sending == nil, !state.notice { history }
                 }
             }
             .padding(.horizontal, 16)
@@ -81,16 +87,23 @@ struct SendView: View {
         .task { if sends == nil { await loadSends() } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
         .onChange(of: state.problem) { p in if let p { UIAccessibility.post(notification: .announcement, argument: p) } }
-        .onChange(of: unconfirmed != nil) { open in if open { announceNotice() } }
+        .onChange(of: state.notice) { open in if open { announceNotice() } }
         .onChange(of: state.checking) { _ in if unconfirmed != nil { announceNotice() } }
         .onAppear {
+            onScreen = true
             uploads.sweep()
             uploads.endOrphan()
             follow(state.dropIfStale())
             follow(state.adopt(uploads.pending, words: uploads.words))
         }
-        .onChange(of: uploads.pending) { follow(state.adopt($0, words: uploads.words)) }
+        .onChange(of: uploads.pending) {
+            follow(state.adopt($0, words: uploads.words))
+            tell()
+        }
+        .onChange(of: visible) { _ in tell() }
         .onDisappear {
+            onScreen = false
+            state.left()
             work.stop()
             forgetFile()
         }
@@ -109,7 +122,7 @@ struct SendView: View {
                         .font(.system(.body, design: .monospaced))
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .submitLabel(.done)
-                        .disabled(sending != nil || unconfirmed != nil)
+                        .disabled(sending != nil || state.notice)
                         .accessibilityLabel("Their FloorTest link")
                 }
             }
@@ -218,7 +231,7 @@ struct SendView: View {
             .disabled(!canSend)
             .accessibilityValue(sending.map { "\(Int($0 * 100)) percent" } ?? "")
         }
-        .disabled(sending != nil || unconfirmed != nil)
+        .disabled(sending != nil || state.notice)
     }
 
     private func problemLine(_ words: String) -> some View {
@@ -265,7 +278,7 @@ struct SendView: View {
     }
 
     private func noticeWords(canCheck: Bool) -> String {
-        SendEntry.notice(uploaded: unconfirmed?.uploaded ?? false, checking: state.checking, canCheck: canCheck)
+        SendEntry.notice(uploaded: unconfirmed?.uploaded ?? state.earlier?.uploaded ?? false, checking: state.checking, canCheck: canCheck)
     }
 
     /// VoiceOver hears the words that are on screen now, again each time checking starts or stops.
@@ -368,9 +381,17 @@ struct SendView: View {
         switch next {
         case .nothing: return
         case .clear: uploads.clear()
+        case .refused: if visible { uploads.clear() } else { uploads.clearUnseenRefusal() }
         case .finished(let done): finish(done)
         case .ask(let pending): work.start(Task { await confirmOpen(pending) })
         }
+    }
+
+    /// Once this screen can be seen: shows the note an earlier send left, and remembers that its result has been told.
+    private func tell() {
+        guard visible else { return }
+        if unconfirmed == nil, outcome == nil, uploads.pending == nil, let note = uploads.note() { state.show(note) }
+        if state.tellsResult { uploads.markShown() }
     }
 
     /// The last step: the server checks the file and puts the track on the desk. Asking it again for the same upload

@@ -32,6 +32,45 @@ struct PendingSend: Codable, Equatable, Sendable {
     let fileName: String
     let started: SendClock.Stamp
     var phase: Phase
+    /// The Send screen has said it isn't confirmed, so it leaves no note when it goes. Nil counts as no.
+    var shown: Bool?
+}
+
+/// What's left of a send that failed or was never confirmed, when its record goes before the Send screen could say so
+/// (board #576). Nothing in it can finish or repeat a send, or says who it was for.
+struct SendNote: Codable, Equatable, Sendable {
+    enum Result: String, Codable, Sendable {
+        case refused
+        /// The file is up, but the last step wasn't confirmed.
+        case uploaded
+        /// The upload's end wasn't seen, or the upload was stopped.
+        case unseen
+    }
+
+    let signInMark: String
+    let desk: Int?
+    let started: SendClock.Stamp
+    let result: Result
+
+    /// The note a record leaves: none once it was shown, or when the track arrived.
+    init?(_ pending: PendingSend) {
+        guard pending.shown != true else { return nil }
+        switch pending.phase {
+        case .refused: result = .refused
+        case .open, .uploaded: result = .uploaded
+        case .uploading, .unseen: result = .unseen
+        case .sent, .held: return nil
+        }
+        signInMark = pending.signInMark
+        desk = pending.desk
+        started = pending.started
+    }
+
+    /// Kept only under its own sign-in, and while the clock can be trusted.
+    func isCurrent(mark: String?, now: SendClock.Now) -> Bool {
+        guard mark == signInMark, let age = SendClock.elapsed(since: started, now: now) else { return false }
+        return age < PendingSendStore.noteMaxAge
+    }
 }
 
 extension PendingSend {
@@ -230,11 +269,14 @@ enum SignInMark {
 }
 
 /// The folder that holds the one pending send: its record and its file copy, protected until the first unlock (so the
-/// upload can finish in the background) and kept out of backups. Everything in it is deleted on finish, failure,
-/// sign-out, account deletion, a desk change, a new send, or once it is two hours old (the server's upload window).
+/// upload can finish in the background) and kept out of backups. Both are deleted on finish, failure, sign-out, account
+/// deletion, a desk change, a new send, or once they are two hours old (the server's upload window). A result the Send
+/// screen hasn't shown by then leaves a `SendNote`, until it's shown, a sign-out, a new send, or seven days.
 final class PendingSendStore: @unchecked Sendable {
     static let maxAge: TimeInterval = 2 * 60 * 60
+    static let noteMaxAge: TimeInterval = 7 * 24 * 60 * 60
     static let recordName = "send.json"
+    static let noteName = "note.json"
 
     let folder: URL
     private let fm = FileManager.default
@@ -248,6 +290,7 @@ final class PendingSendStore: @unchecked Sendable {
     }
 
     private var recordURL: URL { folder.appendingPathComponent(Self.recordName) }
+    private var noteURL: URL { folder.appendingPathComponent(Self.noteName) }
 
     func fileURL(_ pending: PendingSend) -> URL { folder.appendingPathComponent(pending.fileName) }
 
@@ -300,26 +343,62 @@ final class PendingSendStore: @unchecked Sendable {
         wipeLocked()
     }
 
-    /// What the folder holds after a check.
-    enum Check: Equatable {
+    /// The pending send is finished with: its record and copy go. A note of an earlier one stays.
+    func wipeSend() {
+        lock.lock(); defer { lock.unlock() }
+        wipeLocked(keepingNote: true)
+    }
+
+    /// The pending send goes before its result was shown: it leaves a note, if it's this sign-in's. `latest` is the one
+    /// in memory, which can be newer than the saved one.
+    func forget(_ latest: PendingSend? = nil, mark: String?, now: SendClock.Now = SendClock.now()) {
+        lock.lock(); defer { lock.unlock() }
+        guard case .kept(let saved) = readLocked() else { return wipeLocked(keepingNote: true) }
+        forgetLocked(newer(latest, saved), mark: mark, now: now)
+    }
+
+    /// The note to show now: this sign-in's, on the desk it belongs to.
+    func note(mark: String?, desk: Int?, now: SendClock.Now = SendClock.now()) -> SendNote? {
+        lock.lock(); defer { lock.unlock() }
+        guard case .kept(let note) = read(SendNote.self, at: noteURL), note.isCurrent(mark: mark, now: now),
+              note.desk == desk else { return nil }
+        return note
+    }
+
+    func dropNote() {
+        lock.lock(); defer { lock.unlock() }
+        try? fm.removeItem(at: noteURL)
+    }
+
+    /// What one of the folder's files holds.
+    enum Saved<Value: Equatable>: Equatable {
         case none
-        case kept(PendingSend)
-        /// There's a record, but it can't be read right now: it's left alone.
+        case kept(Value)
+        /// It's there, but it can't be read right now: it's left alone.
         case unreadable
     }
 
+    typealias Check = Saved<PendingSend>
+
     /// Keeps the pending send if it still belongs here: the same sign-in and desk, and under two hours old. Anything
-    /// else, and any stray file with no record, is deleted. Runs at launch, on every background wake and when Send opens.
-    func check(mark: String?, desk: Int?, now: SendClock.Now = SendClock.now()) -> Check {
+    /// else, and any stray file with no record, is deleted; a result not shown yet leaves a note. `latest` is the one in
+    /// memory. Runs at launch, on every background wake and when Send opens.
+    func check(mark: String?, desk: Int?, latest: PendingSend? = nil, now: SendClock.Now = SendClock.now()) -> Check {
         lock.lock(); defer { lock.unlock() }
         let found = readLocked()
-        if found == .unreadable { return .unreadable }
-        guard case .kept(let pending) = found, let age = SendClock.elapsed(since: pending.started, now: now),
-              age < Self.maxAge, pending.belongs(mark: mark, desk: desk) else {
-            wipeLocked()
+        switch found {
+        case .unreadable:
+            return .unreadable
+        case .none:
+            dropOldNoteLocked(mark: mark, now: now)
+            wipeLocked(keepingNote: true)
+            return .none
+        case .kept(let pending):
+            if let age = SendClock.elapsed(since: pending.started, now: now), age < Self.maxAge,
+               pending.belongs(mark: mark, desk: desk) { return found }
+            forgetLocked(newer(latest, pending), mark: mark, now: now)
             return .none
         }
-        return found
     }
 
     /// `check`, for callers that only need the pending send.
@@ -335,33 +414,57 @@ final class PendingSendStore: @unchecked Sendable {
         return pending
     }
 
-    /// No record and a broken one are both `.none`; a record the phone won't open right now is `.unreadable`.
-    private func readLocked() -> Check {
+    private func readLocked() -> Check { read(PendingSend.self, at: recordURL) }
+
+    /// No file and a broken one are both `.none`; a file the phone won't open right now is `.unreadable`.
+    private func read<Value: Decodable>(_ type: Value.Type, at url: URL) -> Saved<Value> {
         let data: Data
         do {
-            data = try Data(contentsOf: recordURL)
+            data = try Data(contentsOf: url)
         } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
             return .none
         } catch {
             return .unreadable
         }
-        return (try? JSONDecoder().decode(PendingSend.self, from: data)).map(Check.kept) ?? .none
+        return (try? JSONDecoder().decode(type, from: data)).map(Saved.kept) ?? .none
     }
 
-    private func writeLocked(_ pending: PendingSend) throws {
+    private func writeLocked(_ pending: PendingSend) throws { try write(pending, to: recordURL) }
+
+    private func write<Value: Encodable>(_ value: Value, to url: URL) throws {
         try makeFolder()
-        let data = try JSONEncoder().encode(pending)
+        let data = try JSONEncoder().encode(value)
         #if os(iOS)
-        try data.write(to: recordURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
-        try data.write(to: recordURL, options: .atomic)
+        try data.write(to: url, options: .atomic)
         #endif
-        try protect(recordURL)
+        try protect(url)
     }
 
-    private func wipeLocked() {
+    private func wipeLocked(keepingNote: Bool = false) {
         guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        for item in items { try? fm.removeItem(at: item) }
+        for item in items where !(keepingNote && item.lastPathComponent == Self.noteName) { try? fm.removeItem(at: item) }
+    }
+
+    /// The one in memory when it's the same send, else the saved one.
+    private func newer(_ latest: PendingSend?, _ saved: PendingSend) -> PendingSend {
+        latest.flatMap { $0.uploadId == saved.uploadId ? $0 : nil } ?? saved
+    }
+
+    /// The note is written first, then the record and copy go, even if it couldn't be written.
+    private func forgetLocked(_ pending: PendingSend, mark: String?, now: SendClock.Now) {
+        dropOldNoteLocked(mark: mark, now: now)
+        if let note = SendNote(pending), note.isCurrent(mark: mark, now: now) { try? write(note, to: noteURL) }
+        wipeLocked(keepingNote: true)
+    }
+
+    private func dropOldNoteLocked(mark: String?, now: SendClock.Now) {
+        switch read(SendNote.self, at: noteURL) {
+        case .unreadable: return
+        case .kept(let note) where note.isCurrent(mark: mark, now: now): return
+        case .none, .kept: try? fm.removeItem(at: noteURL)
+        }
     }
 
     private func makeFolder() throws {
@@ -403,14 +506,48 @@ struct SendScreenState: Equatable {
         case nothing
         /// The pending send is finished with.
         case clear
+        /// Nothing was sent, and `problem` says so: the pending send is finished with once that has been seen.
+        case refused
         case finished(SendOutcome)
         /// Ask the last step again a few times.
         case ask(Unconfirmed)
     }
 
+    /// A note shown from a send whose record has gone.
+    struct Earlier: Equatable {
+        let uploaded: Bool
+        let scope: SendScope
+    }
+
     var problem: String?
     var checking = false
     private(set) var unconfirmed: Unconfirmed?
+    private(set) var earlier: Earlier?
+    /// The problem a refused send set, to tell it from any other.
+    private var refusal: String?
+
+    /// The "not confirmed" notice is up: nothing can be sent until it's answered.
+    var notice: Bool { unconfirmed != nil || earlier != nil }
+    /// The screen says how a send ended.
+    var tellsResult: Bool { notice || (refusal != nil && problem == refusal) }
+
+    /// A note from an earlier send. A refusal already on screen keeps its own words.
+    mutating func show(_ note: SendNote, scope: SendScope = .current) {
+        guard !tellsResult else { return }
+        switch note.result {
+        case .refused: refuse(SendEntry.refusedEarlier)
+        case .uploaded, .unseen: earlier = Earlier(uploaded: note.result == .uploaded, scope: scope)
+        }
+    }
+
+    /// The person left Send: a note is shown once.
+    mutating func left() { earlier = nil }
+
+    private mutating func refuse(_ words: String) {
+        unconfirmed = nil
+        refusal = words
+        problem = words
+    }
 
     /// The pending send moved on, or went. `words`: the server's own, if they're still in memory. A notice outlives its
     /// record (two hours) on the same desk and sign-in, so the same file isn't offered for sending again.
@@ -429,9 +566,8 @@ struct SendScreenState: Equatable {
             unconfirmed = nil
             return .finished(.held(words ?? SendEntry.heldEarlier))
         case .refused:
-            unconfirmed = nil
-            problem = words ?? SendEntry.refusedEarlier
-            return .clear
+            refuse(words ?? SendEntry.refusedEarlier)
+            return .refused
         case .open, .unseen:
             let uploaded = record.phase == .open
             if unconfirmed?.record.uploadId == record.uploadId {
@@ -459,15 +595,15 @@ struct SendScreenState: Equatable {
             case .stale:
                 return drop()
             case .answer:
-                unconfirmed = nil
-                problem = (error as? SendRefusal)?.words ?? FloorTestError.noWords
-                return .clear
+                refuse((error as? SendRefusal)?.words ?? FloorTestError.noWords)
+                return .refused
             }
         }
     }
 
     /// The notice belongs to the desk and sign-in the send started on; anywhere else it goes, with nothing claimed.
     mutating func dropIfStale(scope: SendScope = .current) -> Next {
+        if earlier?.scope != scope { earlier = nil }
         guard let unconfirmed, unconfirmed.scope != scope else { return .nothing }
         return drop()
     }
@@ -475,6 +611,7 @@ struct SendScreenState: Equatable {
     /// The notice goes, with nothing claimed.
     mutating func drop() -> Next {
         unconfirmed = nil
+        earlier = nil
         return .clear
     }
 }

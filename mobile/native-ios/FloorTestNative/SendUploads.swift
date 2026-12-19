@@ -52,7 +52,7 @@ final class SendUploads: ObservableObject {
     /// Touching the session here reconnects it, so iOS can deliver what happened while the app was closed.
     func sweep() {
         connect()
-        switch store.check(mark: SignInMark.peek(), desk: DeskChoice.shared.current) {
+        switch store.check(mark: SignInMark.peek(), desk: DeskChoice.shared.current, latest: pending) {
         case .unreadable:
             return
         case .none:
@@ -128,15 +128,41 @@ final class SendUploads: ObservableObject {
 
     /// The Send screen has shown the result: the pending send is finished with.
     func clear() {
-        cancelUploads()
-        store.wipe()
+        store.wipeSend()
+        gone()
+    }
+
+    /// Nothing was sent, but the Send screen couldn't show it yet (the app is in the background, say): a note stays.
+    func clearUnseenRefusal() {
+        var refused = pending
+        refused?.phase = .refused
+        store.forget(refused, mark: SignInMark.peek())
+        gone()
+    }
+
+    /// Another desk opened: nothing started on the old one goes anywhere. A result not shown yet leaves a note there.
+    func deskChanged() {
+        store.forget(pending, mark: SignInMark.peek())
+        gone()
+    }
+
+    private func gone() {
         words = nil
         pending = nil
         progress = nil
+        cancelUploads()
     }
 
-    /// Another desk opened: nothing started on the old one goes anywhere.
-    func deskChanged() { clear() }
+    /// A note for the Send screen on this desk, if an earlier send left one.
+    func note() -> SendNote? { store.note(mark: SignInMark.peek(), desk: DeskChoice.shared.current) }
+
+    /// The Send screen has said how the send stands: it isn't said again from a note.
+    func markShown() {
+        store.dropNote()
+        guard var current = pending, current.phase == .open || current.phase == .unseen, current.shown != true else { return }
+        current.shown = true
+        pending = store.save(current)
+    }
 
     /// iOS's handler for a wake: called once, when the work is done or after the fallback, whatever order things come in.
     func setWakeDone(_ handler: @escaping () -> Void) {
@@ -229,7 +255,8 @@ final class SendUploads: ObservableObject {
     }
 
     private func signInEnded() {
-        clear()
+        store.wipe()
+        gone()
         SignInMark.clear()
     }
 }

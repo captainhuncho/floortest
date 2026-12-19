@@ -157,6 +157,125 @@ final class PendingSendStoreTests: XCTestCase {
         XCTAssertNil(store.save(pending))
     }
 
+    // MARK: The note an unshown result leaves (board #576)
+
+    private let twoHours: TimeInterval = 2 * 60 * 60
+    private let day: TimeInterval = 24 * 60 * 60
+
+    /// A send in `phase`, gone at two hours on its own desk; answers the note left.
+    @discardableResult
+    private func expire(_ phase: PendingSend.Phase, shown: Bool? = nil, mark: String? = "m1", desk: Int? = nil) throws -> SendNote? {
+        var pending = try begin(desk: desk)
+        pending.phase = phase
+        pending.shown = shown
+        store.save(pending)
+        XCTAssertEqual(store.check(mark: mark, desk: desk, now: now(stamp, plus: twoHours)), .none)
+        return store.note(mark: "m1", desk: desk, now: now(stamp, plus: twoHours))
+    }
+
+    func testAnUnshownResultLeavesANoteAndNothingElse() throws {
+        let results: [(PendingSend.Phase, SendNote.Result)] = [(.refused, .refused), (.open, .uploaded), (.uploaded, .uploaded),
+                                                               (.unseen, .unseen), (.uploading, .unseen)]
+        for (phase, result) in results {
+            XCTAssertEqual(try expire(phase)?.result, result)
+            XCTAssertEqual(files(), [PendingSendStore.noteName])
+        }
+    }
+
+    func testAnArrivedOrShownSendLeavesNoNote() throws {
+        XCTAssertNil(try expire(.sent))
+        XCTAssertNil(try expire(.held))
+        XCTAssertNil(try expire(.open, shown: true))
+        XCTAssertEqual(files(), [])
+    }
+
+    func testAnotherSignInsRecordLeavesNoNote() throws {
+        try expire(.refused, mark: "m2")
+        XCTAssertEqual(files(), [])
+        try expire(.refused, mark: nil)
+        XCTAssertEqual(files(), [])
+    }
+
+    func testTheNoteHoldsOnlyFourThings() throws {
+        try expire(.open, desk: 7)
+        let url = folder.appendingPathComponent(PendingSendStore.noteName)
+        let keys = Set((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] ?? [:]).keys)
+        XCTAssertEqual(keys, ["signInMark", "desk", "started", "result"])
+        XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testTheNoteIsHiddenOnAnotherDeskAndShownOnReturn() throws {
+        try expire(.refused, desk: 7)
+        let later = now(stamp, plus: twoHours + 60)
+        XCTAssertEqual(store.check(mark: "m1", desk: nil, now: later), .none)
+        XCTAssertNil(store.note(mark: "m1", desk: nil, now: later))
+        XCTAssertNotNil(store.note(mark: "m1", desk: 7, now: later))
+        store.dropNote()
+        XCTAssertNil(store.note(mark: "m1", desk: 7, now: later))
+    }
+
+    func testADeskChangeLeavesANoteBeforeTwoHours() throws {
+        let pending = try begin(desk: 7)
+        store.forget(mark: "m1", now: now(stamp, plus: 60))
+        XCTAssertEqual(store.note(mark: "m1", desk: 7, now: now(stamp, plus: 60))?.result, .unseen)
+        XCTAssertEqual(files(), [PendingSendStore.noteName])
+        // The one in memory is newer than the saved one.
+        _ = try begin(desk: 7)
+        var refused = pending
+        refused.phase = .refused
+        store.forget(refused, mark: "m1", now: now(stamp, plus: 60))
+        XCTAssertEqual(store.note(mark: "m1", desk: 7, now: now(stamp, plus: 60))?.result, .refused)
+        // Finishing with a send never takes the note; a sign-out does.
+        store.wipeSend()
+        XCTAssertEqual(files(), [PendingSendStore.noteName])
+        store.wipe()
+        XCTAssertEqual(files(), [])
+    }
+
+    func testANewSendOnAnyDeskReplacesTheNote() throws {
+        try expire(.refused, desk: 7)
+        _ = try begin(desk: nil)
+        XCTAssertFalse(files().contains(PendingSendStore.noteName))
+    }
+
+    func testTheNoteGoesAfterSevenDaysOrAnotherSignIn() throws {
+        try expire(.refused)
+        XCTAssertEqual(store.check(mark: "m1", desk: nil, now: now(stamp, plus: 7 * day - 1)), .none)
+        XCTAssertEqual(files(), [PendingSendStore.noteName])
+        XCTAssertNil(store.note(mark: "m1", desk: nil, now: now(stamp, plus: 7 * day)))
+        _ = store.check(mark: "m1", desk: nil, now: now(stamp, plus: 7 * day))
+        XCTAssertEqual(files(), [])
+        try expire(.refused)
+        _ = store.check(mark: "m2", desk: nil, now: now(stamp, plus: day))
+        XCTAssertEqual(files(), [])
+    }
+
+    func testARestartKeepsTheNoteUnlessTheClockWentBack() throws {
+        func restarted(_ seconds: TimeInterval) -> SendClock.Now {
+            SendClock.Now(wall: stamp.wall.addingTimeInterval(seconds), monotonic: 10, boot: "boot-b")
+        }
+        try expire(.refused)
+        _ = store.check(mark: "m1", desk: nil, now: restarted(day))
+        XCTAssertNotNil(store.note(mark: "m1", desk: nil, now: restarted(day)))
+        _ = store.check(mark: "m1", desk: nil, now: restarted(-60))
+        XCTAssertEqual(files(), [])
+        // The same for a record: an untrusted clock leaves no note.
+        _ = try begin()
+        _ = store.check(mark: "m1", desk: nil, now: restarted(-60))
+        XCTAssertEqual(files(), [])
+    }
+
+    /// A folder where the note should go makes the write fail: the record and copy go all the same.
+    func testANoteThatCannotBeWrittenStillLetsTheSendGo() throws {
+        let pending = try begin()
+        let blocked = folder.appendingPathComponent(PendingSendStore.noteName)
+        try FileManager.default.createDirectory(at: blocked.appendingPathComponent("x"), withIntermediateDirectories: true)
+        _ = store.check(mark: "m1", desk: nil, now: now(stamp, plus: twoHours))
+        XCTAssertNil(store.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL(pending).path))
+        XCTAssertNil(store.note(mark: "m1", desk: nil, now: now(stamp, plus: twoHours)))
+    }
+
     func testWipeDeletesEverything() throws {
         _ = try begin()
         store.wipe()
@@ -463,10 +582,10 @@ final class SendScreenStateTests: XCTestCase {
 
     func testARefusalShowsItsWordsAndOutlivesThePendingSend() {
         var state = SendScreenState()
-        XCTAssertEqual(state.adopt(record(.refused), words: "Too long.", scope: scope), .clear)
+        XCTAssertEqual(state.adopt(record(.refused), words: "Too long.", scope: scope), .refused)
         XCTAssertEqual(state.adopt(nil, words: nil, scope: scope), .nothing)
         XCTAssertEqual(state.problem, "Too long.")
-        XCTAssertEqual(state.adopt(record(.refused), words: nil, scope: scope), .clear)
+        XCTAssertEqual(state.adopt(record(.refused), words: nil, scope: scope), .refused)
         XCTAssertEqual(state.problem, SendEntry.refusedEarlier)
     }
 
@@ -490,7 +609,7 @@ final class SendScreenStateTests: XCTestCase {
             XCTAssertNotNil(state.unconfirmed)
             XCTAssertNil(state.problem)
         }
-        XCTAssertEqual(state.answered(.failure(expired), for: asked, scope: scope), .clear)
+        XCTAssertEqual(state.answered(.failure(expired), for: asked, scope: scope), .refused)
         XCTAssertNil(state.unconfirmed)
         XCTAssertEqual(state.problem, expired.words)
     }
@@ -515,6 +634,42 @@ final class SendScreenStateTests: XCTestCase {
         XCTAssertEqual(form, SendForm(to: "dj"))
         form.startOver(asksPlay: true)
         XCTAssertEqual(form, SendForm(to: "dj", play: "evaluation"))
+    }
+
+    private func note(_ phase: PendingSend.Phase) -> SendNote {
+        SendNote(PendingSend(handle: "dj", uploadId: "u", signInMark: "m1", desk: nil, fileName: "a.wav",
+                             started: SendClock.stamp(), phase: phase))!
+    }
+
+    func testANoteShowsItsResultOnce() {
+        var state = SendScreenState()
+        XCTAssertFalse(state.tellsResult)
+        state.show(note(.open), scope: scope)
+        XCTAssertEqual(state.earlier?.uploaded, true)
+        XCTAssertTrue(state.notice && state.tellsResult)
+        state.left()
+        XCTAssertFalse(state.notice)
+        state.show(note(.unseen), scope: scope)
+        XCTAssertEqual(state.earlier?.uploaded, false)
+        XCTAssertEqual(state.dropIfStale(scope: SendScope(desk: 9, signIn: 1)), .nothing)
+        XCTAssertFalse(state.notice)
+        state.show(note(.refused), scope: scope)
+        XCTAssertEqual(state.problem, SendEntry.refusedEarlier)
+        XCTAssertTrue(state.tellsResult)
+        XCTAssertFalse(state.notice)
+    }
+
+    /// Another problem (a wrong file, say) isn't a send's result, and a refusal on screen keeps the server's words.
+    func testANoteNeverHidesBehindAnotherProblemOrReplacesTheServersWords() {
+        var state = SendScreenState()
+        state.problem = SendEntry.wrongType
+        XCTAssertFalse(state.tellsResult)
+        state.show(note(.refused), scope: scope)
+        XCTAssertEqual(state.problem, SendEntry.refusedEarlier)
+        var refused = SendScreenState()
+        XCTAssertEqual(refused.adopt(record(.refused), words: "Too long.", scope: scope), .refused)
+        refused.show(note(.refused), scope: scope)
+        XCTAssertEqual(refused.problem, "Too long.")
     }
 
     func testAReceiptFinishesIt() throws {
