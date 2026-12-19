@@ -122,7 +122,7 @@ Each online database carries a marker the owner sets once: the word `live` or `t
 | Restore from a backup file (`scripts/restore-drill-pg.ts`) | An empty database with no marker of its own | Refuses a database marked for its own address |
 | `npm run db:migrate` by hand | Nobody has said, unless `DATABASE_EXPECTED` is `live` or `test` | Stops if a migration is waiting |
 
-The running app is not on the list: on an online database it never runs migrations, whatever `DB_AUTO_MIGRATE` says, and a marker can't stop it. If a deploy skipped them, the email job raises one urgent incident a day ("The database is missing … update(s) this version needs") and the detailed `/api/health` lists it. Deploy again through GitHub. A database on this computer has no marker and isn't checked.
+The running app is not on the list: on an online database it never runs migrations, whatever `DB_AUTO_MIGRATE` says, and a marker can't stop it. If a deploy skipped them, the email job raises one urgent incident a day ("The database is missing 2 updates that this version needs.") and the detailed `/api/health` lists it. Deploy again through GitHub. A database on this computer has no marker and isn't checked.
 
 **What the deploy log says:** "marked for the other environment": the saved addresses are probably swapped; compare them before anything else. "Made for a different database": a copy, a restore, or a changed host name; check which database it is, then mark it. "No marker": mark it.
 

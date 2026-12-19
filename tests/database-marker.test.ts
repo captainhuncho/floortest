@@ -183,17 +183,29 @@ test("a deploy that skipped its migrations: one incident however often it's noti
   const incidents = () => q.count("SELECT COUNT(*) AS n FROM incidents WHERE message LIKE 'The database is missing%'");
   assert.equal(await incidents(), 0);
 
-  const last = MIGRATIONS.at(-1)!.id;
-  const row = await q.get<{ applied_at: number }>("SELECT applied_at FROM schema_migrations WHERE id = ?", last);
+  // During a deploy the old version meets a database that is ahead of it: nothing it needs is missing.
+  await q.run("INSERT INTO schema_migrations (id, applied_at) VALUES ('9999_from_a_newer_version', 1)");
+  await reportMissingUpdates();
+  assert.equal(await incidents(), 0);
+  await q.run("DELETE FROM schema_migrations WHERE id = '9999_from_a_newer_version'");
+
+  const [before, last] = MIGRATIONS.slice(-2).map((m) => m.id);
+  const rows = await q.all<{ id: string; applied_at: number }>("SELECT id, applied_at FROM schema_migrations WHERE id IN (?, ?)", before, last);
   await q.run("DELETE FROM schema_migrations WHERE id = ?", last);
   try {
-    const said = "The database is missing 1 update(s) this version needs.";
+    const said = "The database is missing 1 update that this version needs.";
     assert.deepEqual(await missingUpdates(), [said]);
     await Promise.all(Array.from({ length: 5 }, () => reportMissingUpdates()));
     assert.equal(await incidents(), 1);
+    assert.equal((await q.get<{ detail: string }>("SELECT detail FROM incidents WHERE message = ?", said))?.detail, "Run a deploy to add it. Steps: docs/operations.md, Database markers.");
     assert.ok((await health("Bearer cron-test-secret")).body.problems?.includes(said));
     assert.deepEqual(await health(), open, "the public answer is the same");
+
+    await q.run("DELETE FROM schema_migrations WHERE id = ?", before);
+    await q.run("UPDATE app_state SET updated_at = 0 WHERE key = 'once:migrations_missing'"); // The next day.
+    await reportMissingUpdates();
+    assert.equal((await q.get<{ detail: string }>("SELECT detail FROM incidents WHERE message = 'The database is missing 2 updates that this version needs.'"))?.detail, "Run a deploy to add them. Steps: docs/operations.md, Database markers.");
   } finally {
-    await q.run("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)", last, Number(row!.applied_at));
+    for (const r of rows) await q.run("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?) ON CONFLICT DO NOTHING", r.id, Number(r.applied_at));
   }
 });
