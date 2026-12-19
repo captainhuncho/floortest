@@ -99,7 +99,7 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await logIn(page, "listener@floortest.test");
   await page.goto("/dashboard/settings");
   await page.getByRole("button", { name: /^Switch desk/ }).click();
-  await page.getByRole("button", { name: /Tia Teams/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Tia Teams/ }).click();
   await expect(page.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
   // The Floor's rows for a member: no Analytics, which is for the owner and A&R / Admins, and no switch for the link.
   await page.goto("/dashboard/floor");
@@ -213,7 +213,7 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
     await logIn(lena, "listener@floortest.test");
     await lena.goto("/dashboard/settings");
     await lena.getByRole("button", { name: /^Switch desk/ }).click();
-    await lena.getByRole("button", { name: /Tia Teams/ }).click();
+    await lena.getByRole("dialog").getByRole("button", { name: /Tia Teams/ }).click();
     await expect(lena.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
     await lena.goto("/dashboard/collections");
     // + Add offers a ticked member a callout and nothing else: no folder.

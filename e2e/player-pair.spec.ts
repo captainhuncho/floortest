@@ -92,7 +92,7 @@ test("phone: a member on a team desk has no Send tab", async ({ page }) => {
   await logIn(page, "listener@floortest.test");
   await page.goto("/dashboard/settings");
   await page.getByRole("button", { name: /^Switch desk/ }).click();
-  await page.getByRole("button", { name: /Tia Teams/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Tia Teams/ }).click();
   await expect(page.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
   await expect(page.locator("[data-tabbar]").getByRole("link")).toHaveText([/^Floor/, /^Collections/, /^Queue/, /^Prepare/]);
 });
