@@ -126,7 +126,7 @@ test("only our own addresses are links in an email, unless staff wrote it", asyn
   const body = `Hi,\n\nSee ${OUTSIDE} and ${env.appUrl}/sent\n\n• ${OUTSIDE}\n  ${OUTSIDE}`;
   const html = emailHtml("Hi", body, PLAIN_KIND);
   assert.doesNotMatch(html, /href="[^"]*music\.example\.com/);
-  assert.equal(html.split(OUTSIDE).length - 1, 3, "shown as text");
+  assert.equal(html.split(OUTSIDE).length - 1, 4, "shown as text: three in the email and once in the inbox preview");
   assert.ok(html.includes(`href="${env.appUrl}/sent"`));
   assert.ok(emailHtml("News", body, { ...PLAIN_KIND, outsideLinks: true }).includes(`href="${OUTSIDE}"`));
 });
@@ -182,7 +182,7 @@ test("an old name with a double space keeps the Verified mark when nothing is ch
   assert.notEqual(await status(app.id), "verified");
 });
 
-test("a pause message, feedback and a waitlist entry are saved as plain text", async () => {
+test("a pause message, feedback, a waitlist entry, a newsletter sign-up and a cue label are saved as plain text", async () => {
   const q = await db();
   const d = await desk();
   const { pauseDesk } = await import("../src/lib/link-pause");
@@ -193,6 +193,11 @@ test("a pause message, feedback and a waitlist entry are saved as plain text", a
   const { addToWaitlist } = await import("../src/lib/waitlist");
   await addToWaitlist({ email: "everywait@example.test", name: "Ada", role: "D\u0000J", link: "https://a\u0000.example", note: "Hi\u0000\nthere", source: "ba\u0000r" });
   assert.deepEqual(await q.get("SELECT role, link, note, source FROM waitlist WHERE email = 'everywait@example.test'"), { role: "DJ", link: "https://a.example", note: "Hi\nthere", source: "bar" });
+  const { subscribe } = await import("../src/lib/newsletter");
+  await subscribe("everynews@example.test", false, "ho\u0000me");
+  assert.deepEqual(await q.get("SELECT source FROM newsletter_subscribers WHERE email = 'everynews@example.test'"), { source: "home" });
+  const { parseCues } = await import("../src/lib/cues");
+  assert.deepEqual(parseCues(JSON.stringify([{ at: 1, label: " Dr\u0000op\u0007 " }])), [{ at: 1, label: "Drop" }]);
 });
 
 test("the contact form refuses an email address with a slash or a colon", async () => {

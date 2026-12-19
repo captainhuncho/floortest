@@ -1,4 +1,4 @@
-import { asText } from "@/lib/clean-text";
+import { asText, cleanText } from "@/lib/clean-text";
 import { body, fail, json } from "@/lib/api-v1";
 import { appEmailSlot, isDeviceId, sendAppCode } from "@/lib/app-email-code";
 import { hashPassword } from "@/lib/auth";
@@ -51,10 +51,10 @@ export async function POST(req: Request) {
   // invite field is passed: never "team" or a proven email, so team invites finish on the website.
   const invite = typeof b.invite === "string" ? b.invite.trim().slice(0, APP_INVITE_MAX) : "";
   if (!invite && !(await switchOn("open_signup").catch(() => false))) return fail(INVITE_ONLY, 400);
-  const firstName = text(b.firstName, 60);
-  const lastName = text(b.lastName, 60);
+  const firstName = cleanText(b.firstName, 60);
+  const lastName = cleanText(b.lastName, 60);
   const handle = asText(b.handle).trim().toLowerCase();
-  const name = text(b.name, 80) || handle;
+  const name = cleanText(b.name, 80) || handle;
   const password = asText(b.password).slice(0, 200);
   if (!password) return fail("Choose a password.", 400);
   const strength = passwordStrength(password, [name, firstName, lastName, email, handle]);
