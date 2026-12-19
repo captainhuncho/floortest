@@ -149,7 +149,7 @@ The live database:
 
 5. Read it back: `select obj_description('public'::regnamespace);` must start with `floortest live`.
 
-The test database: the same steps 1 to 3, comparing with Ops → Accounts on the test link. Then this block, and the last line must start with `floortest test`:
+The test database: the same steps 1 to 3, comparing with Ops → Accounts on the test link. Then this block, and read it back as in step 5: here it must start with `floortest test`.
 
    ```sql
    do $$
