@@ -8,7 +8,7 @@ import { audit } from "./audit";
 import { createSession } from "./auth";
 import { now, q } from "./db";
 import { env } from "./env";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { requestIp } from "./ratelimit";
 import { matchRecovery, openSecret, verifyTotp } from "./totp";
 import { hashToken } from "./token-hash";
@@ -63,7 +63,7 @@ async function signInAlert(userId: number, how: string, fixedDevice?: string) {
     reserved: true,
     subject: "New sign-in to FloorTest",
     body: [
-      `Hi ${u.name.split(/\s+/)[0]},`,
+      `Hi ${greetName({ name: u.name })},`,
       "",
       `Your FloorTest account was just signed in to.`,
       "",
@@ -122,7 +122,7 @@ export async function sendEmailVerification(userId: number) {
     to: u.email,
     secrets: [token],
     subject: "Confirm your email for FloorTest",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nConfirm this is your email so password resets and alerts reach you:\n${APP_URL}/verify-email/${token}\n\nThe link works for 48 hours. After that, send a fresh one from your desk.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name })},\n\nConfirm this is your email so password resets and alerts reach you:\n${APP_URL}/verify-email/${token}\n\nThe link works for 48 hours. After that, send a fresh one from your desk.\n\n— FloorTest`,
   });
   return true;
 }

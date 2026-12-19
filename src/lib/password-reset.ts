@@ -2,7 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { now, q } from "./db";
 import { accountEmailAllowed } from "./email-budget";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { breachedError } from "./breached";
 import { hashPassword } from "./password-hash";
 import { allow } from "./ratelimit";
@@ -93,7 +93,7 @@ export async function mailResetLink(user: { id: number; name: string }, email: s
     to: email,
     secrets: [token],
     subject: "Reset your FloorTest password",
-    body: `Hi ${user.name.split(/\s+/)[0]},\n\nUse this link within an hour to choose a new password:\n${APP_URL}/reset/${token}\n\nIf you didn't ask for this, ignore this email. Your password hasn't changed.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: user.name })},\n\nUse this link within an hour to choose a new password:\n${APP_URL}/reset/${token}\n\nIf you didn't ask for this, ignore this email. Your password hasn't changed.\n\n— FloorTest`,
   });
 }
 
@@ -105,6 +105,6 @@ export async function mailPasswordChanged(user: { id: number; name: string; emai
     to: user.email,
     reserved: true,
     subject: "Your FloorTest password was changed",
-    body: `Hi ${user.name.split(/\s+/)[0]},\n\nYour FloorTest password was just changed and every other device was signed out.\n\nIf this wasn't you, reset your password now from the log-in page and contact us.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: user.name })},\n\nYour FloorTest password was just changed and every other device was signed out.\n\nIf this wasn't you, reset your password now from the log-in page and contact us.\n\n— FloorTest`,
   });
 }

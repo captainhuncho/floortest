@@ -4,8 +4,8 @@ import { agreeTerms } from "./agree-terms";
 import { testDataDir } from "./test-db";
 import { form, inRequest } from "./request-scope";
 
-// A desk's or callout's name in a team invite or share email (owner, 19 Dec): a full web address shows as "link removed", a name like
-// "Label.co" stays as typed, and no name is refused.
+// A desk's or callout's name in a team invite, a share email, a reply or a stems request (owner, 19 Dec): a full web
+// address shows as "link removed", a name like "Label.co" stays as typed, and no name is refused.
 process.env.DATA_DIR = testDataDir("ft-desk-name-links-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
@@ -110,5 +110,65 @@ test("shared collections: the desk's name in the share email and in the answer t
       assert.equal(answer.subject, subject);
       assert.ok(!EVIL.test(answer.body), answer.body);
     }
+  }
+});
+
+test("a reply to a sender and a request for stems: the desk's name in the subject and the email", async () => {
+  const { q } = await import("../src/lib/db");
+  await q.run("INSERT INTO feature_switches (feature, plans, users, updated_at) VALUES ('stems', '[\"team\"]', '[]', ?) ON CONFLICT (feature) DO UPDATE SET plans = excluded.plans", Date.now());
+  const { reply } = await import("../src/lib/review");
+  const { requestStems } = await import("../src/lib/stems");
+  for (const [saved, shown] of NAMES) {
+    const id = await user(saved);
+    const desk = { id, name: saved, plan: "team", actor_id: id } as never;
+    const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, 'Inbox', ?) RETURNING id", id, Date.now()))!.id;
+    const to = `sender${id}@example.test`;
+    const sender = (await q.get("INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, 'S', ?) RETURNING *", id, to, Date.now())) as never as { id: number };
+    const track = (await q.get(
+      "INSERT INTO tracks (user_id, sender_id, collection_id, title, artist, message, token, file_key, original_name, mime, size, created_at) VALUES (?,?,?,'Low Orbit','A','',?,?,'t.wav','audio/wav',1,?) RETURNING *",
+      id, sender.id, col, `tok-${id}`, `audio/${id}.wav`, Date.now(),
+    )) as never;
+
+    await reply(desk, sender as never, track, "Love it");
+    const answered = await mailTo(to);
+    assert.equal(answered.subject, `${shown} replied about "Low Orbit"`);
+    assert.ok(answered.body.includes(`\n\n— ${shown}\n`) && !EVIL.test(answered.body), answered.body);
+
+    await reply(desk, sender as never, undefined, "Hello");
+    const message = await mailTo(to);
+    assert.equal(message.subject, `Message from ${shown}`);
+    assert.ok(!EVIL.test(message.body), message.body);
+
+    await requestStems(desk, track);
+    const stems = await mailTo(to);
+    assert.equal(stems.subject, `${shown} asked for the stems of "Low Orbit"`);
+    assert.ok(stems.body.startsWith(`${shown} liked "Low Orbit" and asked for the stems.`) && !EVIL.test(stems.body), stems.body);
+  }
+});
+
+test("the name an email starts with: the first word, or \"there\" when it holds a full web address", async () => {
+  const { greetName } = await import("../src/lib/mail");
+  for (const [name, shown] of [
+    ["Ama Mensah", "Ama"],
+    ["  Ama", "Ama"],
+    ["Label.co Records", "Label.co"],
+    ["Nova https://evil.example/x", "Nova"],
+    ["https://evil.example/x Nova", "there"],
+    ["xwww.evil.example Nova", "there"],
+    ["", "there"],
+  ]) assert.equal(greetName({ name }), shown, name);
+  assert.equal(greetName({ name: "Crew", first_name: "Mary Ann" }), "Mary Ann");
+  assert.equal(greetName({ name: "Crew", first_name: "Ama https://evil.example" }), "there");
+  assert.equal(greetName({ name: "Nova Crew", first_name: "" }), "Nova");
+
+  // The first email an address gets, before anyone has shown it's theirs.
+  const { q } = await import("../src/lib/db");
+  const { sendEmailVerification } = await import("../src/lib/security");
+  for (const [name, shown] of [["https://evil.example/x Nova", "there"], ["Nova https://evil.example/x", "Nova"], ["Label.co", "Label.co"], ["Ama Mensah", "Ama"]]) {
+    const id = await user(name);
+    await q.run("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+    assert.equal(await sendEmailVerification(id), true);
+    const { body } = await mailTo((await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", id))!.email);
+    assert.ok(body.startsWith(`Hi ${shown},\n\nConfirm this is your email`) && !EVIL.test(body), body);
   }
 });

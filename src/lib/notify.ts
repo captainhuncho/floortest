@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { now, q, type Queryable } from "./db";
-import { APP_URL, deliverLater, noLinks, queueMail, sendMail } from "./mail";
+import { APP_URL, deliverLater, greetName, noLinks, queueMail, sendMail } from "./mail";
 import { oneLine } from "./clean-text";
 import { quoted } from "./email-html";
 import { recordIncident } from "./incidents";
@@ -294,7 +294,7 @@ export async function sendDigest(userId: number) {
         audience: "receiver",
         to: p.email,
         subject: items.length ? `${plural(items.length, "new track")} waiting on FloorTest` : "New activity on your FloorTest links",
-        body: [`Hi ${p.name.split(/\s+/)[0]},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
+        body: [`Hi ${greetName({ name: p.name })},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
       },
       db,
     );

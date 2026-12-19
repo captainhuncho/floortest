@@ -2,7 +2,7 @@ import "server-only";
 import { env } from "./env";
 import { now, q } from "./db";
 import { oneLine } from "./clean-text";
-import { APP_URL, queueMail, sendMail } from "./mail";
+import { APP_URL, greetName, queueMail, sendMail } from "./mail";
 
 const DAY = 86_400_000;
 
@@ -40,7 +40,7 @@ export async function runNudges(at = now()) {
           audience: "receiver",
           to: u.email,
           subject: `${list.length} track${list.length === 1 ? "" : "s"} still waiting on FloorTest`,
-          body: [`Hi ${u.name.split(/\s+/)[0]},`, "", "These have been on your desk for two weeks without a listen:", "", ...lines, "", `Give them a spin: ${APP_URL}/dashboard?view=queue`, "", "You'll only be reminded once per track.", "", "— FloorTest"].join("\n"),
+          body: [`Hi ${greetName({ name: u.name })},`, "", "These have been on your desk for two weeks without a listen:", "", ...lines, "", `Give them a spin: ${APP_URL}/dashboard?view=queue`, "", "You'll only be reminded once per track.", "", "— FloorTest"].join("\n"),
         },
         db,
       );

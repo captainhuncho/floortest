@@ -27,7 +27,7 @@ import { APP_URL } from "@/lib/mail";
 import { env } from "@/lib/env";
 import { waitlistEmailHasAccount } from "@/lib/waitlist-account";
 import { waitlistInviteMail } from "@/lib/waitlist-no-thanks";
-import { HIDDEN, sendMail, sendMailHeld } from "@/lib/mail";
+import { greetName, HIDDEN, sendMail, sendMailHeld } from "@/lib/mail";
 import { readUndo, signUndo, takeBack, type UndoItem } from "@/lib/ops-undo";
 import { approvePendingIdentity, rejectPendingIdentity } from "@/lib/identity-approve";
 import { isAdminEmail, logAdmin, requireAdminAction } from "@/lib/admin";
@@ -695,7 +695,7 @@ export async function revokeIdentity(userId: number, form: FormData): Promise<Op
     audience: "receiver",
     to: u.email,
     subject: "Your FloorTest verification was removed",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nWe've removed the Verified mark from your FloorTest page: ${note}\n\nYou can apply again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\nIf you think this is a mistake, reply to this email.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name })},\n\nWe've removed the Verified mark from your FloorTest page: ${note}\n\nYou can apply again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\nIf you think this is a mistake, reply to this email.\n\n— FloorTest`,
   });
   await logAdmin(a.id, "revoked verification", `@${u.handle}`, note);
   const item = { user: userId, at: u.before.identity_verified_at, note: u.before.identity_note };
@@ -713,7 +713,7 @@ export async function rejectIdentity(userId: number, form: FormData): Promise<Op
     audience: "receiver",
     to: u.email,
     subject: "About your FloorTest verification",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nWe couldn't verify your profiles yet${note ? `: ${note}` : "."}\n\nYou can fix it and send it again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name })},\n\nWe couldn't verify your profiles yet${note ? `: ${note}` : "."}\n\nYou can fix it and send it again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\n— FloorTest`,
   });
   await logAdmin(a.id, "rejected identity", `@${u.handle}`, note);
   const item = { user: userId, prev: u.before.identity_status, note: u.before.identity_note };
@@ -1428,7 +1428,7 @@ export async function approvePlanRequest(id: number, form: FormData): Promise<Op
     userId: r.user_id,
     to: r.email,
     subject: `You're on ${plan.name} — FloorTest`,
-    body: `Hi ${r.name.split(/\s+/)[0] || r.name},\n\nYou're on ${plan.name} now, free for the rest of the beta: room for ${plan.limit.toLocaleString("en")} active tracks.${plan.id !== r.plan ? ` (You asked for ${r.plan}; ${plan.name} fits how you work better for now. Reply if you think otherwise.)` : ""}${note ? `\n\n${note}` : ""}\n\nSee it: ${APP_URL}/dashboard/plans\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: r.name })},\n\nYou're on ${plan.name} now, free for the rest of the beta: room for ${plan.limit.toLocaleString("en")} active tracks.${plan.id !== r.plan ? ` (You asked for ${r.plan}; ${plan.name} fits how you work better for now. Reply if you think otherwise.)` : ""}${note ? `\n\n${note}` : ""}\n\nSee it: ${APP_URL}/dashboard/plans\n\n— FloorTest`,
   });
   return okUndo(`@${r.handle} is on ${plan.name}`, signUndo({ kind: "plan_approve", items: [{ ref: id, user: r.user_id, prev: r.current }], mail: [mail], admin: a.id }));
 }
@@ -1447,7 +1447,7 @@ export async function declinePlanRequest(id: number, form: FormData): Promise<Op
     userId: r.user_id,
     to: r.email,
     subject: "About your FloorTest plan request",
-    body: `Hi ${r.name.split(/\s+/)[0] || r.name},\n\nThanks for asking for ${r.plan}. We're not moving you for now:\n\n${reason}\n\nYou keep everything on your current plan, and you can ask again any time from Account → Plans.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: r.name })},\n\nThanks for asking for ${r.plan}. We're not moving you for now:\n\n${reason}\n\nYou keep everything on your current plan, and you can ask again any time from Account → Plans.\n\n— FloorTest`,
   });
   return okUndo(`Declined @${r.handle}'s request`, signUndo({ kind: "plan_decline", items: [{ ref: id }], mail: [mail], admin: a.id }));
 }

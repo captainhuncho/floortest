@@ -10,7 +10,7 @@ import { newEmail, normalEmail } from "@/lib/email-normal";
 import { isProtectedHandle } from "@/lib/identity";
 import { recordIncident } from "@/lib/incidents";
 import { claimPersonalInvite, resolveInvite } from "@/lib/invites";
-import { afterResponse, APP_URL, sendMail } from "@/lib/mail";
+import { afterResponse, APP_URL, greetName, sendMail } from "@/lib/mail";
 import { maskEmail } from "@/lib/mask-email";
 import { RESERVED_HANDLES } from "@/lib/plans";
 import { allow, claim, handBack, recentCount, record, requestIp } from "@/lib/ratelimit";
@@ -123,7 +123,7 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
         to: a.email,
         reserved: true,
         subject: "Someone tried to sign up with your email",
-        body: `Hi ${owner.name.split(/\s+/)[0]},\n\nSomeone just tried to create a FloorTest account with this email address. You already have one, so nothing was created.\n\nIf it was you, log in here: ${APP_URL}/login (forgot your password? ${APP_URL}/forgot)\n\nIf it wasn't you, you don't need to do anything.\n\n— FloorTest`,
+        body: `Hi ${greetName({ name: owner.name })},\n\nSomeone just tried to create a FloorTest account with this email address. You already have one, so nothing was created.\n\nIf it was you, log in here: ${APP_URL}/login (forgot your password? ${APP_URL}/forgot)\n\nIf it wasn't you, you don't need to do anything.\n\n— FloorTest`,
       });
     }, "[signup] existing-account notice failed");
     return { error: TAKEN };

@@ -9,7 +9,7 @@ import { EMAIL_HARD } from "./email-request-limits";
 import { changePasswordTo, mailPasswordChanged } from "./password-reset";
 import { liveSignInCode, spendSignInCodeTelling, storeSignInCode } from "./sign-in-code";
 import { accountEmailAllowed } from "./email-budget";
-import { afterResponse, sendMail } from "./mail";
+import { afterResponse, greetName, sendMail } from "./mail";
 import { passwordStrength } from "./password-strength";
 import { allow, recentCount, record } from "./ratelimit";
 import { listPasskeys, MAX_PASSKEYS } from "./passkeys";
@@ -215,7 +215,7 @@ export async function sendAppSetPasswordCode(u: Pick<User, "id" | "name" | "emai
         to: u.email,
         secrets: [code],
         subject: `${code} is your FloorTest code to set a password`,
-        body: `Hi ${u.name.split(/\s+/)[0]},\n\nYour code to set a password in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, on the phone you asked for it on. Setting a password signs out every other device.\n\nIf you didn't ask for this, ignore this email. Nothing has changed.\n\n— FloorTest`,
+        body: `Hi ${greetName({ name: u.name })},\n\nYour code to set a password in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, on the phone you asked for it on. Setting a password signs out every other device.\n\nIf you didn't ask for this, ignore this email. Nothing has changed.\n\n— FloorTest`,
       });
     }, "[app] set-password code email failed");
   }

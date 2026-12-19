@@ -1,6 +1,6 @@
 import "server-only";
 import { now, q } from "./db";
-import { afterResponse, APP_URL, sendMail } from "./mail";
+import { afterResponse, APP_URL, greetName, sendMail } from "./mail";
 import { allow, recentCount } from "./ratelimit";
 import { opsAccessFor } from "./ops-access";
 import type { Hold, SignIn } from "./login-limits";
@@ -39,7 +39,7 @@ export function alertGuessedAccount(email: string, hold: Hold, kind: SignIn = "l
         to: u.email,
         subject: "Failed sign-ins to FloorTest ops with your email",
         body: [
-          `Hi ${u.name.split(/\s+/)[0] || "there"},`,
+          `Hi ${greetName({ name: u.name })},`,
           "",
           `Someone tried to sign in to FloorTest ops with your email several times and failed, so we've paused ops sign-in from that device until ${until}.`,
           `When: ${when}`,
@@ -58,7 +58,7 @@ export function alertGuessedAccount(email: string, hold: Hold, kind: SignIn = "l
         to: u.email,
         subject: "Your FloorTest password was used, but the two-step code was wrong",
         body: [
-          `Hi ${u.name.split(/\s+/)[0] || "there"},`,
+          `Hi ${greetName({ name: u.name })},`,
           "",
           `Someone signed in to your FloorTest account with your password, then typed the wrong two-step code several times. Two-step sign-in is paused until ${until}.`,
           `When: ${when}`,
@@ -77,7 +77,7 @@ export function alertGuessedAccount(email: string, hold: Hold, kind: SignIn = "l
       to: u.email,
       subject: "Wrong passwords on your FloorTest account",
       body: [
-        `Hi ${u.name.split(/\s+/)[0] || "there"},`,
+        `Hi ${greetName({ name: u.name })},`,
         "",
         `Someone typed the wrong password for your FloorTest account several times, so we've paused password tries from that device until ${until}.`,
         `When: ${when}`,

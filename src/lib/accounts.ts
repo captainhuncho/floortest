@@ -2,7 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { now, q } from "./db";
 import { isProtectedHandle } from "./identity";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { RESERVED_HANDLES } from "./plans";
 import { revokeAllSessions } from "./sessions";
 import { hashToken } from "./token-hash";
@@ -140,7 +140,7 @@ export async function requestEmailChange(userId: number, next: string, by: "user
   // Ops (admin) sees the real reason.
   const taken = await emailTaken(email, userId);
   if (taken && by === "admin") return "Another account already uses that email.";
-  const first = u.name.split(/\s+/)[0];
+  const first = greetName({ name: u.name });
   if (!taken) {
     const token = crypto.randomBytes(24).toString("base64url");
     await q.run("UPDATE users SET pending_email = ?, pending_email_token = ?, pending_email_at = ? WHERE id = ?", email, hashToken(token), now(), userId);

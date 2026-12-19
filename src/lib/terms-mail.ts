@@ -1,5 +1,5 @@
 import "server-only";
-import { sendMail } from "./mail";
+import { greetName, sendMail } from "./mail";
 import { allow } from "./ratelimit";
 
 /** Copies emailed to one address in a day, whatever asks: a backstop under the once-per-new-tick rule (Safety M3). */
@@ -16,7 +16,7 @@ export async function termsPdfMail(o: { userId: number | null; email: string; na
     audience: o.userId ? "receiver" : "sender",
     to: o.email,
     subject: "Your copy of the FloorTest Terms",
-    body: `Hi ${o.name.split(/\s+/)[0] || "there"},\n\nAttached is a copy of the FloorTest Terms you accepted, stamped with your name, email, the time (UTC) and the Terms version. Keep it for your records.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: o.name })},\n\nAttached is a copy of the FloorTest Terms you accepted, stamped with your name, email, the time (UTC) and the Terms version. Keep it for your records.\n\n— FloorTest`,
     reserved: true,
     termsPdf: { acceptanceId: o.acceptanceId, email: o.email },
   });

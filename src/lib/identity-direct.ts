@@ -2,10 +2,11 @@ import "server-only";
 import { likeContains, q } from "./db";
 import { env } from "./env";
 import { emailText, VERIFIED_HOW } from "./email-copy";
+import { greetName } from "./mail";
 
 /** The "verified" email (Admin → Site content → Emails), with the line for how the mark was added. */
 export const verifiedEmail = (u: { name: string; handle: string }, how: keyof typeof VERIFIED_HOW) =>
-  emailText("verified", { first_name: u.name.split(/\s+/)[0], link: `${env.appUrl}/${u.handle}`, how_line: VERIFIED_HOW[how] });
+  emailText("verified", { first_name: greetName({ name: u.name }), link: `${env.appUrl}/${u.handle}`, how_line: VERIFIED_HOW[how] });
 
 /**
  * Verifying someone without a request (owner, 1 Nov) now needs a reason and proof, and the permission

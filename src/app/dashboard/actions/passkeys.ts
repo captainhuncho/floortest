@@ -5,7 +5,7 @@ import { requireRole } from "@/lib/auth";
 import { allow } from "@/lib/ratelimit";
 import { stepUp } from "@/lib/step-up";
 import { addOptions, addPasskey, removePasskey } from "@/lib/passkeys";
-import { sendMail } from "@/lib/mail";
+import { greetName, sendMail } from "@/lib/mail";
 import { audit } from "@/lib/audit";
 import { done } from "./common";
 
@@ -36,7 +36,7 @@ export async function finishAddPasskey(answer: unknown): Promise<{ ok: true } | 
     to: u.email,
     reserved: true,
     subject: "A passkey was added to your FloorTest account",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nA passkey (${r.name}) was just added to your FloorTest account. It can sign you in without a password.\n\nIf this wasn't you, remove it in Settings → Security, change your password and contact us.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name })},\n\nA passkey (${r.name}) was just added to your FloorTest account. It can sign you in without a password.\n\nIf this wasn't you, remove it in Settings → Security, change your password and contact us.\n\n— FloorTest`,
   });
   done();
   return { ok: true };
@@ -56,7 +56,7 @@ export async function deletePasskey(id: number, password: string, code: string):
     to: u.email,
     reserved: true,
     subject: "A passkey was removed from your FloorTest account",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nThe passkey ${name} was just removed from your FloorTest account. It can no longer sign you in.\n\nIf this wasn't you, change your password now and contact us.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name })},\n\nThe passkey ${name} was just removed from your FloorTest account. It can no longer sign you in.\n\nIf this wasn't you, change your password now and contact us.\n\n— FloorTest`,
   });
   done();
   return { ok: true };

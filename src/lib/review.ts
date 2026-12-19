@@ -6,7 +6,7 @@ import { viewingAdminFor } from "./audit";
 import { emailText } from "./email-copy";
 import { drainNow, retireTrackFiles } from "./deletion";
 import { isDecision, logEvent, logEvents, now, q, type Decision, type Sender, type Track, type User } from "./db";
-import { APP_URL, deliverLater, noLinks, queueMail } from "./mail";
+import { APP_URL, deliverLater, noFullLinks, noLinks, queueMail } from "./mail";
 import { alertIfFull } from "./notify";
 import { LISTEN_BEAT_CAP_MS, listenThreshold } from "./plans";
 import { capacity, reopenCallouts } from "./desk";
@@ -230,6 +230,7 @@ const REPLY_MAX = 4000;
 
 export async function reply(user: User, s: Sender, t: Track | undefined, body: string) {
   const text = cleanLines(body, REPLY_MAX);
+  const desk = noFullLinks(oneLine(user.name));
   // The email, the track's "replied" mark and the log entry together (Codex review, phase B item 4).
   const id = await q.tx(async (db) => {
     // Never emails about a copy added from Projects (board #406); the callers refuse first, this is the backstop.
@@ -241,10 +242,9 @@ export async function reply(user: User, s: Sender, t: Track | undefined, body: s
         userId: user.id,
         to: s.email,
         secrets: [t ? receiptToken(t) : null],
-        // The desk's own name stays as they wrote it; the title is the sender's.
-        subject: t ? `${user.name} replied about "${noLinks(t.title)}"` : `Message from ${user.name}`,
+        subject: t ? `${desk} replied about "${noLinks(t.title)}"` : `Message from ${desk}`,
         // The reply as one quoted block. Addresses in it stay, as text (owner, 19 Dec).
-        body: `${quoted(text)}\n\n— ${oneLine(user.name)}${t ? `\n\nYour receipt: ${receiptUrl(t)}` : ""}\n\nSent via FloorTest`,
+        body: `${quoted(text)}\n\n— ${desk}${t ? `\n\nYour receipt: ${receiptUrl(t)}` : ""}\n\nSent via FloorTest`,
       },
       db,
     );

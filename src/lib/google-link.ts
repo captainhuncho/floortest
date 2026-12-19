@@ -1,9 +1,7 @@
 import "server-only";
 import { audit } from "./audit";
 import { now, q } from "./db";
-import { sendMail } from "./mail";
-
-const first = (name: string) => name.split(/\s+/)[0];
+import { greetName, sendMail } from "./mail";
 
 /** Pins a Google account to `userId` (only if none is pinned yet) and emails the owner. False if it couldn't. */
 export async function pinGoogle(userId: number, sub: string): Promise<boolean> {
@@ -25,7 +23,7 @@ export async function pinGoogle(userId: number, sub: string): Promise<boolean> {
       to: u.email,
       reserved: true,
       subject: "Google sign-in was added to your account",
-      body: `Hi ${first(u.name)},\n\nYou can now sign in to FloorTest with your Google account (${u.email}).\n\nIf this wasn't you, remove it in Settings → Security, change your password, and turn on two-step sign-in.\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name })},\n\nYou can now sign in to FloorTest with your Google account (${u.email}).\n\nIf this wasn't you, remove it in Settings → Security, change your password, and turn on two-step sign-in.\n\n— FloorTest`,
     });
   return true;
 }
@@ -43,6 +41,6 @@ export async function unpinGoogle(userId: number) {
       to: u.email,
       reserved: true,
       subject: "Google sign-in was removed from your account",
-      body: `Hi ${first(u.name)},\n\nGoogle sign-in was just removed from your FloorTest account. You can still sign in with your password or an email code.\n\nIf this wasn't you, change your password now.\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name })},\n\nGoogle sign-in was just removed from your FloorTest account. You can still sign in with your password or an email code.\n\nIf this wasn't you, change your password now.\n\n— FloorTest`,
     });
 }
