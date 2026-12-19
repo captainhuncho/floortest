@@ -253,6 +253,12 @@ test("signed in with the app: an odd link name, code or token is a wrong one", a
     assert.equal(expected.status, 404);
     for (const to of ODD) assert.deepEqual(await post(POST, { to }, {}, auth), expected);
   }
+  // A listen with anything but an object for its body is a blank one.
+  const listened = await import("../src/app/api/v1/tracks/[id]/listened/route");
+  for (const body of [null, [], "x", 7]) {
+    const r = await post(listened.POST, body, { id: "1" }, auth);
+    assert.deepEqual([r.status, r.error], [400, "Choose play or beat."], JSON.stringify(body));
+  }
   for (const refreshToken of ODD) assert.equal((await post(logout.POST, { refreshToken }, {}, await bearer())).status, 200);
   await q.run("UPDATE users SET totp_enabled_at = 1, totp_secret = ? WHERE id = ?", (await import("../src/lib/totp")).sealSecret("JBSWY3DPEHPK3PXP", process.env.APP_SECRET!), u.id);
   const ask = async (code: unknown) => post(remove.POST, { confirm: "DELETE FLOORTEST", code }, {}, await bearer());
