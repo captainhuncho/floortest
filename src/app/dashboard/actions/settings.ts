@@ -115,9 +115,11 @@ export async function updateSettings(_: SettingsState, form: FormData): Promise<
   // As the person (B8): only their own row, only these columns (src/lib/settings-save.ts).
   const unsaved = await saveProfile(u.actor_id, u.id, { name, firstName, lastName, kind, kindNote, tools });
   if (unsaved) return { error: unsaved };
+  // Against the saved name as it would be saved today, so an old name with a double space isn't a new name.
+  const renamed = name !== (cleanText(u.name, 80) || u.handle);
   // Clearing the Verified mark writes identity columns, which are never the person's to write: the app does it.
-  if (name !== u.name) await resetVerified(q, u.id);
-  if (name !== u.name || handle !== u.handle) await audit(u.id, "settings_updated", handle !== u.handle ? `link is now /${handle}` : name);
+  if (renamed) await resetVerified(q, u.id);
+  if (renamed || handle !== u.handle) await audit(u.id, "settings_updated", handle !== u.handle ? `link is now /${handle}` : name);
   done();
   return { ok: true };
 }

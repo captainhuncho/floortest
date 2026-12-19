@@ -16,6 +16,7 @@ import {
   setTeamRole,
   TeamError,
 } from "@/lib/account-members";
+import { cleanLines } from "@/lib/clean-text";
 import { q } from "@/lib/db";
 import { ownedSender, ownedTrack } from "@/lib/desk";
 import { mailTeamInvite } from "@/lib/team-invite-mail";
@@ -109,13 +110,14 @@ export async function saveReplyApproval(_prev: TeamState, form: FormData): Promi
 /** The approver (or the owner or an A&R / Admin) sends a held reply, edited if they like, or turns it down. */
 export async function answerHeldReply(heldId: number, send: boolean, form: FormData) {
   const u = await requireUser();
+  // Read and cleaned before the reply is marked sent, so nothing about the text can fail after that.
+  const edited = cleanLines(form.get("body"), 4000);
   const h = await decideHeld(u, heldId, send ? "sent" : "rejected").catch(() => undefined);
   if (!h) return done();
   const s = await ownedSender(u, h.sender_id);
   if (send && s) {
     const t = h.track_id ? await ownedTrack(u, h.track_id) : undefined;
-    const body = String(form.get("body") || "").trim().slice(0, 4000) || h.body;
-    await reply(u, s, t, body);
+    await reply(u, s, t, edited || h.body);
   }
   await audit(u.id, send ? "reply_approved" : "reply_rejected", s?.name ?? "", h.track_id);
   done();

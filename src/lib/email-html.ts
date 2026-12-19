@@ -2,26 +2,29 @@
  * The designed version of every email (Figma "Emails · 29 Oct", v2): a receipt, not a newsletter. It is drawn from the
  * same plain text that goes out as the text part, so wording edited in Admin → Site content → Emails needs no second
  * copy. Light by default, dark where the mail app asks for it; one small image (the app icon), at most one button, the
- * rest plain links whose text is the address they go to. Everything a sender typed is escaped.
+ * rest plain links whose text is the address they go to. Only our own addresses become links, unless the email says
+ * `outsideLinks` (staff announcements): any other address stays as text. Everything a sender typed is escaped.
  *
  * How the text becomes the layout:
  *   the subject                          → the headline
  *   "• line" (and indented lines under)  → a list
  *   a line that is only a code           → the code block (sign-in and email codes)
  *   the first short "Label: https://floortest…" line → the button, with the address written out under it
- *   any other address                    → a link showing that address
+ *   any other address of ours            → a link showing that address
  *   "— FloorTest" at the end             → dropped (the brand line sits at the top)
  *   "Stop these emails: …" (added by mail.ts) → the footer link
  *   (always)                             → the footer: why it came, Privacy · Terms · Privacy choices · Contact ·
  *                                          Instagram (not on security emails), © FloorTest Labs
  *   `details` passed with the email (Delivered: Track, Artist, Sent to, File, Sent) → receipt rows above the button (or after a send's track list)
  */
+import { cutText } from "./clean-text";
 import { env } from "./env";
 import { INSTAGRAM_URL, footerGroups } from "./site";
 
 const APP_URL = env.appUrl;
 
-type Kind = { optional: boolean; reserved: boolean };
+/** `outsideLinks`: staff wrote this email, so addresses outside our own site are links too. */
+type Kind = { optional: boolean; reserved: boolean; outsideLinks?: boolean };
 
 const C = {
   light: { bg: "#ffffff", text: "#0d0e0b", mute: "#4c4f45", faint: "#66695e", line: "#e3e6d8", panel: "#f1f3e8", link: "#4a6400", btn: "#10110f", btnText: "#ffffff" },
@@ -38,23 +41,27 @@ const CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,15}$/;
 export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-/** True for the app's own address. */
-export function ownLink(url: string) {
+/** True for an address on `site`: the app's own, unless told otherwise. */
+export function ownLink(url: string, site = APP_URL) {
   try {
     const u = new URL(url);
-    return u.origin === new URL(APP_URL).origin && !u.username && !u.password;
+    return u.origin === new URL(site).origin && !u.username && !u.password;
   } catch {
     return false;
   }
 }
 
+/** Addresses that become links: the app's and the admin area's. */
+const ourLink = (url: string) => ownLink(url) || ownLink(url, env.opsUrl);
+
 const shown = (url: string) => url.replace(/^https?:\/\//, "");
 
-/** Escapes a line and turns each address in it into a link that shows that address. */
-function inline(line: string) {
+/** Escapes a line and turns each of our own addresses in it (every address with `outside`) into a link that shows that address. */
+function inline(line: string, outside = false) {
   let out = "";
   let last = 0;
   for (const m of line.matchAll(URL_RE)) {
+    if (!outside && !ourLink(m[0])) continue;
     out += escapeHtml(line.slice(last, m.index));
     out += `<a href="${escapeHtml(m[0])}" class="ft-link" style="color:${L.link};text-decoration:underline">${escapeHtml(shown(m[0]))}</a>`;
     last = m.index! + m[0].length;
@@ -127,15 +134,15 @@ export function parseBody(body: string) {
 
 const P_STYLE = `margin:0 0 16px;font-size:15px;line-height:23px;color:${L.text}`;
 
-function renderList(lines: string[]) {
+function renderList(lines: string[], outside: boolean) {
   const items: string[][] = [];
   for (const line of lines) {
     if (line.startsWith("• ")) items.push([line.slice(2)]);
     else if (items.length) items[items.length - 1].push(line.trim());
   }
   const rows = items.map(([first, ...more]) => {
-    const sub = more.map((m) => `<br><span class="ft-mute" style="color:${L.mute};font-size:14px">${inline(m)}</span>`).join("");
-    return `<tr><td class="ft-line ft-text" style="padding:10px 0;border-bottom:1px solid ${L.line};font-size:15px;line-height:22px;color:${L.text}">${inline(first)}${sub}</td></tr>`;
+    const sub = more.map((m) => `<br><span class="ft-mute" style="color:${L.mute};font-size:14px">${inline(m, outside)}</span>`).join("");
+    return `<tr><td class="ft-line ft-text" style="padding:10px 0;border-bottom:1px solid ${L.line};font-size:15px;line-height:22px;color:${L.text}">${inline(first, outside)}${sub}</td></tr>`;
   });
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="ft-line" style="margin:0 0 20px;border-top:1px solid ${L.line}">${rows.join("")}</table>`;
 }
@@ -160,15 +167,15 @@ function renderCode(code: string) {
     `<p class="ft-mute" style="margin:0 0 20px;font-size:14px;line-height:20px;color:${L.mute}">Code to copy: <span class="ft-text" style="font-family:${MONO};font-size:15px;font-weight:600;letter-spacing:1px;color:${L.text};-webkit-user-select:all;user-select:all">${escapeHtml(code)}</span></p>`;
 }
 
-function renderBlock(b: Block) {
+function renderBlock(b: Block, outside: boolean) {
   if (b.kind === "code") return renderCode(b.lines[0]);
   if (b.kind === "button")
     return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 10px"><tr><td class="ft-btn" style="background:${L.btn};border-radius:8px"><a href="${escapeHtml(b.url!)}" class="ft-btn-text" style="display:inline-block;padding:11px 18px;font-size:15px;line-height:20px;font-weight:600;color:${L.btnText};text-decoration:none">${escapeHtml(b.lines[0])}</a></td></tr></table>` +
       `<p class="ft-mute" style="margin:0 0 20px;font-size:13px;line-height:19px;color:${L.mute}">Or open ${inline(b.url!)}</p>`;
-  if (b.kind === "list") return renderList(b.lines);
+  if (b.kind === "list") return renderList(b.lines, outside);
   if (b.kind === "quote")
-    return `<p class="ft-text" style="${P_STYLE};padding-left:12px;border-left:3px solid ${L.line}">${b.lines.map(escapeHtml).join("<br>")}</p>`;
-  return `<p style="${P_STYLE}">${b.lines.map(inline).join("<br>")}</p>`;
+    return `<p class="ft-text" style="${P_STYLE};padding-left:12px;border-left:3px solid ${L.line};white-space:pre-wrap">${b.lines.map(escapeHtml).join("<br>")}</p>`;
+  return `<p style="${P_STYLE}">${b.lines.map((l) => inline(l, outside)).join("<br>")}</p>`;
 }
 
 function footerLine({ optional, reserved }: Kind, unsub: string | null) {
@@ -231,14 +238,16 @@ function renderDetails(details: [string, string][]) {
 /** The HTML part for an email whose text part is `body`. `details`, if any, sit above the button or after the list. */
 export function emailHtml(subject: string, body: string, kind: Kind, details?: [string, string][]) {
   const { blocks, unsub } = parseBody(body);
-  const parts = blocks.map(renderBlock);
+  const parts = blocks.map((b) => renderBlock(b, !!kind.outsideLinks));
   if (details?.length) {
     // Above the button; with no button, straight after the first list (a send's tracks); else at the end.
     const button = blocks.findIndex((b) => b.kind === "button");
     const list = blocks.findIndex((b) => b.kind === "list");
     parts.splice(button >= 0 ? button : list >= 0 ? list + 1 : parts.length, 0, renderDetails(details));
   }
-  const preheader = blocks.find((b) => b.kind === "p" && !/^(Hi|Hello)\b[^.]*,$/.test(b.lines[0]))?.lines.join(" ").slice(0, 140) ?? "";
+  // The inbox preview: the first words that aren't a greeting, a reply's own words included.
+  const opening = blocks.find((b) => b.kind === "quote" || (b.kind === "p" && !/^(Hi|Hello)\b[^.]*,$/.test(b.lines[0])));
+  const preheader = cutText(opening?.lines.join(" ") ?? "", 140);
   // A code shown in its own block isn't repeated in the headline. Code subjects lead with the code ("123456 is your…")
   // so iPhone Mail's AutoFill offers the code, not a word (owner, 25 Nov; on 29 Oct they had been left out of subjects).
   const code = blocks.find((b) => b.kind === "code")?.lines[0];

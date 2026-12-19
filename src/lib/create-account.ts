@@ -3,6 +3,7 @@ import "server-only";
 import { inviteBySecret, inviteForEmail } from "@/lib/account-members";
 import { isAccountType } from "@/lib/account-types";
 import { handleHeld } from "@/lib/accounts";
+import { cleanText } from "@/lib/clean-text";
 import { now, q } from "@/lib/db";
 import { accountEmailAllowed } from "@/lib/email-budget";
 import { normalEmail } from "@/lib/email-normal";
@@ -64,7 +65,9 @@ export type NewAccount = { email: string; firstName: string; lastName: string; h
  * Everything both sign-ups (password and Google) check and do once the person is known: the invite (unless sign-up
  * is open), terms, the link name, the rate limit, and creating the account with its Inbox. Returns the new id or an error.
  */
-export async function createAccount(form: FormData, a: NewAccount, opts: { googleEmail?: boolean; unchecked?: boolean; /** An extra budget the owner's heads-up must fit (app sign-ups share the app's email budget). */ noticeBudget?: () => Promise<boolean> } = {}): Promise<{ id: number; teamAccount?: number } | { error: string }> {
+export async function createAccount(form: FormData, details: NewAccount, opts: { googleEmail?: boolean; unchecked?: boolean; /** An extra budget the owner's heads-up must fit (app sign-ups share the app's email budget). */ noticeBudget?: () => Promise<boolean> } = {}): Promise<{ id: number; teamAccount?: number } | { error: string }> {
+  // Cleaned here, so the website, Google and the app save the same plain names.
+  const a = { ...details, firstName: cleanText(details.firstName, 60), lastName: cleanText(details.lastName, 60), name: cleanText(details.name, 80) || details.handle };
   if (form.get("agree") !== "on") return { error: "Please confirm you're 18 or over and agree to the Terms to create an account." };
   const open = await switchOn("open_signup");
   // The invite code is what proves the email while sign-up is closed, so wrong guesses are counted (per email and per
@@ -148,7 +151,7 @@ export async function createAccount(form: FormData, a: NewAccount, opts: { googl
         invite.referrerId,
         invite.valid ? invite.code : null,
         validTz(String(form.get("tz") || "UTC")),
-        String(form.get("source") || "").trim().slice(0, 200),
+        cleanText(form.get("source"), 200),
         isAccountType(form.get("kind")) ? form.get("kind") : null,
         now(),
         terms,

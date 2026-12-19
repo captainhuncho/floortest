@@ -54,7 +54,8 @@ export async function POST(req: Request) {
     const kindNote = cleanText(noteIn ?? u.kind_note ?? "", 80);
     const unsaved = await saveProfile(u.actor_id, u.id, { name, firstName, lastName, kind, kindNote, tools: u.tools });
     if (unsaved) return fail(unsaved, 500);
-    if (name !== u.name) {
+    // As updateSettings: an old name that only lost a double space isn't a new name.
+    if (name !== (cleanText(u.name, 80) || u.handle)) {
       await resetVerified(q, u.id);
       await audit(u.id, "settings_updated", name);
     }

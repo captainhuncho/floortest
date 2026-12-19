@@ -1,3 +1,4 @@
+import { cutText } from "./clean-text";
 import { parseCues } from "./cues";
 import type { Track } from "./db";
 
@@ -9,7 +10,7 @@ export const xmlEsc = (s: string) =>
 
 /** A file or folder name: no path characters, and never "." or "..", which would step up a folder in the ZIP. */
 export const safeName = (s: string) => {
-  const name = s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+  const name = cutText(s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\p{Cs}/gu, "").replace(/\s+/g, " ").trim(), 120);
   return /^[.\s]*$/.test(name) ? "Untitled" : name;
 };
 

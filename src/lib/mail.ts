@@ -37,13 +37,14 @@ export const HIDDEN = "•••••• (hidden)";
  * two-step, passkey or Google sign-in changed, new sign-in, account deleted). Only these may use the part of
  * the day's send limit kept back (MAIL_RESERVED_SHARE), so receipts and notifications can never starve them.
  * `expires`: worthless by tomorrow (a 10-minute code). Past the day's shared part it's dropped, not held for midnight.
+ * `outsideLinks`: staff wrote the whole email (an announcement), so addresses outside our own site are links in it too.
  * `details`: receipt lines ([label, value]) for the designed version only (src/lib/email-html.ts); the text is unchanged.
  */
 export type Details = [string, string][];
 /** Attach the stamped PDF of the Terms this acceptance points at (built when the email goes out, never stored). */
 type TermsPdf = { acceptanceId: number; email: string };
-type MailOpts = { userId: number | null; to: string; subject: string; body: string; audience?: Audience; unsubscribe?: UnsubKind; secrets?: (string | null | undefined)[]; reserved?: boolean; expires?: boolean; details?: Details; termsPdf?: TermsPdf };
-type Payload = { to: string; subject: string; body: string; unsub: string | null; expires?: boolean; details?: Details; termsPdf?: TermsPdf };
+type MailOpts = { userId: number | null; to: string; subject: string; body: string; audience?: Audience; unsubscribe?: UnsubKind; secrets?: (string | null | undefined)[]; reserved?: boolean; expires?: boolean; outsideLinks?: boolean; details?: Details; termsPdf?: TermsPdf };
+type Payload = { to: string; subject: string; body: string; unsub: string | null; expires?: boolean; outsideLinks?: boolean; details?: Details; termsPdf?: TermsPdf };
 
 /*
  * The outbox is also the send queue (Codex review, phase B item 4; 24 Oct). Every email is written to `outbox` before
@@ -93,7 +94,7 @@ export async function queueMail(raw: MailOpts, db: Queryable = q, { holdMs = 0 }
   const secrets = [...(opts.secrets ?? []), unsub].filter((s): s is string => !!s && s.length >= 4);
   const hide = (s: string) => secrets.reduce((out, x) => out.split(x).join(HIDDEN), s);
   const body = unsub ? `${opts.body}\n\n—\nStop these emails: ${APP_URL}/unsubscribe/${unsub}` : opts.body;
-  const payload: Payload = { to: opts.to, subject: opts.subject, body, unsub, ...(opts.expires ? { expires: true } : {}), ...(opts.details?.length ? { details: opts.details } : {}), ...(opts.termsPdf ? { termsPdf: opts.termsPdf } : {}) };
+  const payload: Payload = { to: opts.to, subject: opts.subject, body, unsub, ...(opts.expires ? { expires: true } : {}), ...(opts.outsideLinks ? { outsideLinks: true } : {}), ...(opts.details?.length ? { details: opts.details } : {}), ...(opts.termsPdf ? { termsPdf: opts.termsPdf } : {}) };
   const at = now();
   const row = await db.get<{ id: number }>(
     `INSERT INTO outbox (user_id, to_email, subject, body, status, audience, created_at, payload, idem_key, attempts, next_at, optional, reserved)
@@ -347,7 +348,7 @@ export async function deliver(id: number, { retry = true } = {}): Promise<string
           to,
           subject,
           text: p.body,
-          html: emailHtml(p.subject, p.body, { optional: !!row.optional, reserved: !!row.reserved }, p.details),
+          html: emailHtml(p.subject, p.body, { optional: !!row.optional, reserved: !!row.reserved, outsideLinks: !!p.outsideLinks }, p.details),
           ...(env.email.replyTo ? { reply_to: env.email.replyTo } : {}),
           ...(attachments.length ? { attachments } : {}),
           ...(p.unsub

@@ -1,5 +1,5 @@
 import "server-only";
-import { metaJson } from "./clean-text";
+import { cleanText, metaJson, oneLine } from "./clean-text";
 import { discardFiles } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import crypto from "node:crypto";
@@ -66,7 +66,7 @@ export async function requestStems(user: User, t: Track) {
     secrets: [receiptToken(t)],
     subject: `${user.name} asked for the stems of "${t.title}"`,
     body: [
-      `${user.name} liked "${t.title}" and asked for the stems.`,
+      `${oneLine(user.name)} liked "${oneLine(t.title)}" and asked for the stems.`,
       "",
       `Upload them here as WAV or MP3 files (one file per stem, up to ${MAX_STEMS}): ${receiptUrl(t)}`,
       "",
@@ -143,7 +143,7 @@ export async function startStemUpload(token: string, fileName: string, size: num
 
   const id = crypto.randomBytes(24).toString("base64url");
   const key = `stems/${t.user_id}/${t.id}/${crypto.randomUUID()}${ext}`;
-  const name = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").trim().slice(0, 150);
+  const name = cleanText(fileName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " "), 150);
   await q.run(
     "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)",
     id,
@@ -291,7 +291,7 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
         audience: "receiver",
         to: r.email,
         subject: `Stems are arriving for "${t.title}"`,
-        body: `${t.artist} is uploading the stems you asked for.\n\nThey'll be on the track here: ${APP_URL}/dashboard?view=queue&s=all&t=${t.id}`,
+        body: `${oneLine(t.artist)} is uploading the stems you asked for.\n\nThey'll be on the track here: ${APP_URL}/dashboard?view=queue&s=all&t=${t.id}`,
       });
   }
   return stem;

@@ -33,7 +33,7 @@ test("callout names and link labels are cleaned; a blank-looking callout name is
   assert.equal(calloutName("\u3164\u3164"), "");
 });
 
-test("JSON routes read their body through the shared size cap", async () => {
+test("every route reads its body through the shared size cap", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
   const { join } = await import("node:path");
   const bare: string[] = [];
@@ -41,14 +41,40 @@ test("JSON routes read their body through the shared size cap", async () => {
     for (const f of readdirSync(dir)) {
       const p = join(dir, f);
       if (statSync(p).isDirectory()) walk(p);
-      else if (f === "route.ts" && /\b(req|request)\.json\(\)/.test(readFileSync(p, "utf8"))) bare.push(p);
+      else if (f === "route.ts" && /\b(req|request)\.(json|text|formData|arrayBuffer|blob)\(/.test(readFileSync(p, "utf8"))) bare.push(p);
     }
   };
-  walk("src/app/api");
-  assert.deepEqual(bare.filter((p) => !p.includes("/v1/")), []);
+  walk("src/app");
+  assert.deepEqual(bare, []);
 });
 
 test("waitlist names are saved as plain text", async () => {
   const { waitlistName } = await import("../src/lib/waitlist");
   assert.equal(waitlistName("A\u200Bd\uFEFFa\u202E\u0000 M"), "Ada M");
+});
+
+/** A black flag spelled out with hidden tag letters, as phones type the flags of England, Scotland and Wales. */
+const flag = (region: string) => "\u{1F3F4}" + [...region].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("") + "\u{E007F}";
+
+test("the flags of England, Scotland and Wales stay whole; loose tag characters go", async () => {
+  const { cleanLines, cleanText } = await import("../src/lib/clean-text");
+  for (const region of ["gbeng", "gbsct", "gbwls"]) {
+    const f = flag(region);
+    assert.equal(cleanText(`Ada ${f}`, 100), `Ada ${f}`, region);
+    assert.equal(cleanLines(`Ada ${f}\n${f}`, 100), `Ada ${f}\n${f}`, region);
+    assert.equal(cleanText(`Ada ${f}`, 10), "Ada", `${region}: never cut in half`);
+  }
+  assert.equal(cleanText("Ada\u{E0067}\u{E0062}", 100), "Ada");
+});
+
+test("a message keeps indentation, repeated spaces and tabs", async () => {
+  const { cleanLines } = await import("../src/lib/clean-text");
+  assert.equal(cleanLines("Set:\r\n  1.  Nova   Rios  \n\t2.  B\u0000\n\u200B\nend \n", 100), "Set:\n  1.  Nova   Rios\n\t2.  B\n\nend");
+  assert.equal(cleanLines(" \n\u3164\n\t", 100), "");
+});
+
+test("a file name never ends in half an emoji", async () => {
+  const { safeName } = await import("../src/lib/rekordbox");
+  assert.equal(safeName(`${"a".repeat(119)}😀`), "a".repeat(119));
+  assert.doesNotThrow(() => encodeURIComponent(safeName(`old \uD83D name ${"b".repeat(200)}`)));
 });

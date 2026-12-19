@@ -1,6 +1,6 @@
 import "server-only";
 
-import { cleanText } from "./clean-text";
+import { cleanLines, cleanText } from "./clean-text";
 import { q } from "@/lib/db";
 import { normalEmail } from "@/lib/email-normal";
 import { waitlistDeclined } from "@/lib/waitlist-no-thanks";
@@ -37,11 +37,11 @@ export async function addToWaitlist(e: WaitlistEntry) {
     "INSERT INTO waitlist (email, name, role, link, note, handle, source, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (email) DO NOTHING",
     e.email,
     waitlistName(e.name),
-    cut(e.role, 40),
-    cut(e.link, 200),
-    cut(e.note, 500),
+    cleanText(cut(e.role, 40), 80),
+    cleanText(cut(e.link, 200), 400),
+    cleanLines(cut(e.note, 500), 1000),
     cleanHandle(cut(e.handle, 40)),
-    cut(e.source, 200),
+    cleanText(cut(e.source, 200), 400),
     Date.now(),
   );
 }

@@ -51,13 +51,3 @@ test("the contact form's email: plain fields, a listed topic, the message quoted
   assert.ok(!/evil\.com/.test(row.body), row.body);
   assert.ok(row.body.includes("> Login: link removed\n> • Free gift\n> AB12CD34"), row.body);
 });
-
-test("a reply reaches the sender as one quote, its addresses as text", async () => {
-  const { parseBody, quoted, emailHtml } = await import("../src/lib/email-html");
-  const body = `${quoted("See https://music.example.com/x\n• one\nAB12CD34")}\n\n— Ada`;
-  const { blocks } = parseBody(body);
-  assert.equal(blocks[0].kind, "quote");
-  assert.deepEqual(blocks[0].lines, ["See https://music.example.com/x", "• one", "AB12CD34"]);
-  assert.equal(blocks.filter((b) => b.kind === "list" || b.kind === "code" || b.kind === "button").length, 0);
-  assert.doesNotMatch(emailHtml("Reply", body, { optional: false, reserved: false }), /href="[^"]*music\.example\.com/);
-});

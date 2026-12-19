@@ -1,7 +1,7 @@
 "use server";
 
 /** A collection share link, the recipient's side: prove your email, accept the notice, or ask to join. */
-import { asText } from "@/lib/clean-text";
+import { asText, oneLine } from "@/lib/clean-text";
 import { revalidatePath } from "next/cache";
 import { currentPerson } from "@/lib/auth";
 import { q } from "@/lib/db";
@@ -123,7 +123,7 @@ async function tellOwner(ownerId: number, collectionId: number, collectionName: 
     audience: "receiver",
     to: owner.email,
     subject: `${waiting} ${waiting === 1 ? "person is" : "people are"} asking to hear your music`,
-    body: `Hi ${owner.first_name || owner.name.split(/\s+/)[0]},\n\nSomeone asked to join a share link for "${collectionName}"${waiting > 1 ? `, and ${waiting} requests are waiting in all` : ""}. Approve or decline: ${APP_URL}/dashboard/collections/${collectionId}\n\nNobody gets in until you approve them.\n\n— FloorTest`,
+    body: `Hi ${oneLine(owner.first_name || owner.name.split(/\s+/)[0])},\n\nSomeone asked to join a share link for "${oneLine(collectionName)}"${waiting > 1 ? `, and ${waiting} requests are waiting in all` : ""}. Approve or decline: ${APP_URL}/dashboard/collections/${collectionId}\n\nNobody gets in until you approve them.\n\n— FloorTest`,
   });
 }
 
@@ -137,6 +137,6 @@ async function warnOwner(ownerId: number, collectionId: number, subject: string,
     audience: "receiver",
     to: owner.email,
     subject,
-    body: `Hi ${owner.first_name || owner.name.split(/\s+/)[0]},\n\n${text}\n\nManage it here: ${APP_URL}/dashboard/collections/${collectionId}\n\n— FloorTest`,
+    body: `Hi ${oneLine(owner.first_name || owner.name.split(/\s+/)[0])},\n\n${text}\n\nManage it here: ${APP_URL}/dashboard/collections/${collectionId}\n\n— FloorTest`,
   });
 }

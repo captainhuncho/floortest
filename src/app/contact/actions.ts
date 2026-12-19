@@ -23,7 +23,7 @@ export async function sendContact(_: ContactState, form: FormData): Promise<Cont
   const topic = CONTACT_TOPICS.find((t) => t === rawTopic) ?? "General";
   const message = cleanLines(form.get("message"), 5000);
   if (!name || !message) return { error: "Add your name and a message." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email so we can reply." };
+  if (!/^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(email)) return { error: "Enter a valid email so we can reply." };
 
   const user = await currentPerson();
   // Kept in the admin inbox whether or not SUPPORT_EMAIL is set.

@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { now, q, type Queryable } from "./db";
 import { APP_URL, deliverLater, noLinks, queueMail, sendMail } from "./mail";
+import { oneLine } from "./clean-text";
 import { quoted } from "./email-html";
 import { recordIncident } from "./incidents";
 import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "./plans";
@@ -56,7 +57,7 @@ export type NewTrack = { id: number; title: string; artist: string; message: str
 /** The receiver's email about new tracks: one track keeps its own wording; a send of several lists them in one email. */
 export function newTracksMail(p: Pick<NotifyPrefs, "id" | "email">, raw: NewTrack[]) {
   // Names and messages show as plain text; the button is the Listen line.
-  const tracks = raw.map((x) => ({ ...x, title: noLinks(x.title), artist: noLinks(x.artist), sender: noLinks(x.sender), message: noLinks(x.message ?? "", 2000) }));
+  const tracks = raw.map((x) => ({ ...x, title: noLinks(oneLine(x.title)), artist: noLinks(oneLine(x.artist)), sender: noLinks(oneLine(x.sender)), collection: x.collection && oneLine(x.collection), message: noLinks(x.message ?? "", 2000) }));
   const [t] = tracks;
   const many = tracks.length > 1;
   const to = t.collection ? ` to ${t.collection}` : "";
@@ -187,7 +188,7 @@ export async function warnExpiring(at = now()) {
           body: [
             `These tracks are deleted automatically in about ${WARN_DAYS} days:`,
             "",
-            ...list.slice(0, 20).map((r) => `- ${r.artist} – ${r.title}${r.decision ? " (Not for me)" : ""}`),
+            ...list.slice(0, 20).map((r) => `- ${oneLine(r.artist)} – ${oneLine(r.title)}${r.decision ? " (Not for me)" : ""}`),
             list.length > 20 ? `…and ${list.length - 20} more.` : "",
             "",
             undecided
@@ -263,7 +264,7 @@ export async function sendDigest(userId: number) {
     return 0;
   }
   const marks = items.map(() => "?").join(",");
-  const lines = items.slice(0, 25).map((t) => `• ${t.artist} – ${t.title} (from ${t.sender})`);
+  const lines = items.slice(0, 25).map((t) => `• ${oneLine(t.artist)} – ${oneLine(t.title)} (from ${oneLine(t.sender)})`);
   if (items.length > 25) lines.push(`• …and ${items.length - 25} more`);
   if (activity.length) lines.push(...(lines.length ? [""] : []), ...activity);
   return q.tx(async (db) => {

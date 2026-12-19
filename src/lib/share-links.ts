@@ -1,5 +1,5 @@
 import "server-only";
-import { cleanText } from "./clean-text";
+import { cleanLines, cleanText } from "./clean-text";
 import { CODE_EMAIL_TTL_MS } from "./code-mail";
 import crypto from "node:crypto";
 import { asPerson, now, q, type Collection, type Queryable, type Track, type User } from "./db";
@@ -430,7 +430,7 @@ export async function requestAccess(link: Link, who: { email: string; userId: nu
   if (!(await allow("link_request_email", email, REQUESTS_PER_EMAIL_PER_DAY, DAY))) throw new LinkError("Too many requests. Try again tomorrow.");
   await q.run(
     "INSERT INTO link_requests (link_id, collection_id, email, user_id, name, note, status, created_at) VALUES (?,?,?,?,?,?, 'pending', ?)",
-    link.id, link.collection_id, email, who.userId, who.name.trim().slice(0, 80), who.note.trim().slice(0, 300), now(),
+    link.id, link.collection_id, email, who.userId, cleanText(who.name, 80), cleanLines(who.note, 300), now(),
   );
   await logLinkEvent(link.id, "requested", { email, userId: who.userId });
   // A pile of waiting requests suggests the address got out: stop taking more and let the owner decide.
