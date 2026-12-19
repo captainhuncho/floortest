@@ -97,6 +97,7 @@ export const HELD_MISSES_ALERT = 5;
  * counts only when the running scanner failed on this file. `analysis` null keeps what's stored. The claim is let go.
  * `asleep`: held only because the scanner sleeps, so an earlier budget or file reason (and its clock) is kept.
  * `answered`: the scanner answered for this file without a verdict; counted in held_misses for the batch's backoff.
+ * False when the record is gone (the sender was erased during the scan): nothing is held.
  */
 export async function holdUpload(uploadId: string, reason: HoldReason, analysis: Analysis | null = null, { asleep = false, answered = false } = {}) {
   const heldAt = reason === "scanner" ? "COALESCE(held_at, ?)" : "CASE WHEN held_at IS NULL OR COALESCE(held_reason, 'scanner') = 'scanner' THEN ? ELSE held_at END";
@@ -113,6 +114,7 @@ export async function holdUpload(uploadId: string, reason: HoldReason, analysis:
   );
   if (answered && Number(row?.held_misses ?? 0) === HELD_MISSES_ALERT + 1)
     await recordIncident("upload_failed", `The virus scanner has answered without a verdict more than ${HELD_MISSES_ALERT} times for one held upload`, `receiver #${row!.receiver_id}`, "held uploads");
+  return !!row;
 }
 
 /** Why a scan that didn't answer holds the upload: everyone's or this sender's budget, this one file, or the scanner. */
@@ -122,13 +124,15 @@ export const holdReason = (charge: ScanCharge | null, file: boolean | undefined)
 /**
  * Holds an upload whose scan gave no verdict, and hands back the scan's charge when the scanner gave no usable answer
  * (src/lib/scan-budget.ts). The hold is written first: a failed refund never leaves the upload unheld. Returns the
- * UploadHeld for the caller to throw (after its own incident).
+ * UploadHeld for the caller to throw (after its own incident). Throws UnknownUpload when the record is gone: whoever
+ * removed it queued its file too.
  */
 export async function holdUnscanned(uploadId: string, charge: ScanCharge | null, scan: Extract<ScanResult, { verdict: "unavailable" }>, asleep: boolean, analysis: Analysis | null = null) {
   const reason = holdReason(charge, scan.file);
   const answered = reason === "scanner" && scan.answered === true;
-  await holdUpload(uploadId, reason, analysis, { asleep, answered });
+  const held = await holdUpload(uploadId, reason, analysis, { asleep, answered });
   if (reason === "scanner") await refundScanner(charge).catch((e) => console.error("[intake] couldn't hand back a scanner charge", e));
+  if (!held) throw new UnknownUpload();
   return new UploadHeld(reason, answered, answered && scan.stop === true);
 }
 /** How many times a running scanner may fail to check one file before it's refused (uploads.held_tries). */
@@ -411,17 +415,20 @@ export const releaseUpload = (uploadId: string) => q.run("UPDATE uploads SET cla
  * for the nightly clean-up. Never the other way round: the upload must never point at a deleted file.
  * If the step fails, nothing may point at the sealed copy, and it isn't deleted here: the step can have been saved with
  * only its answer lost. An incident names it instead, or the server's log when the incident can't be saved either.
+ * If the record is gone (the sender was erased meanwhile), both files are queued and deleted, and this throws UnknownUpload.
  */
 export async function pointAtSealed(uploadId: string, original: string, sealed: string) {
-  await q.tx(async (db) => {
-    await db.run("UPDATE uploads SET file_key = ? WHERE id = ?", sealed, uploadId);
-    await queueDeletion(db, [original], "upload sealed", now());
+  const gone = await q.tx(async (db) => {
+    const { changes } = await db.run("UPDATE uploads SET file_key = ? WHERE id = ?", sealed, uploadId);
+    await queueDeletion(db, changes ? [original] : [original, sealed], "upload sealed", now());
+    return !changes;
   }).catch(async (e) => {
     const told = await recordIncident("server_error", "A sealed upload may have no record", `${sealed}\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
     if (!told) console.error("[intake] a sealed upload may have no record", sealed);
     throw e;
   });
-  await discardFiles([original], "upload sealed", { linkLive: true });
+  await discardFiles(gone ? [original, sealed] : [original], "upload sealed", { linkLive: true });
+  if (gone) throw new UnknownUpload();
 }
 
 /**
@@ -449,8 +456,11 @@ export class SaveUnknown extends Error {
   }
 }
 
-/** `onScanned`: called once the scanner has given a real answer for the file (a verdict, or that it can't check it). */
-export type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number; onScanned?: () => void };
+/**
+ * `onScanned`: called once the scanner has given a real answer for the file (a verdict, or that it can't check it).
+ * `onEnded`: called when the completion itself refused the upload and ended its record, so its sender can be told.
+ */
+export type CompleteOpts = { from?: "request" | "batch"; scanDeadlineMs?: number; onScanned?: () => void; onEnded?: () => void };
 
 /** A real answer from the scanner about this file: a verdict, or that it can't check it. */
 export const scannerAnswered = (scan: ScanResult) => scan.verdict === "clean" || scan.verdict === "infected" || (scan.verdict === "unavailable" && scan.file === true);
@@ -505,7 +515,9 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
   const store = await storage();
   const sharing = await switchOn("sharing");
   let fileKey = up.file_key;
-  const discard = () => discardUpload(up.id, [fileKey, up.file_key], "upload discarded", { linkLive: true });
+  const discard = async () => {
+    if (await discardUpload(up.id, [fileKey, up.file_key], "upload discarded", { linkLive: true })) opts.onEnded?.();
+  };
 
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);
@@ -531,8 +543,7 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
   // "Pause all uploads" never refuses a good file that has already arrived: it's held until the switch is off, as while
   // the scanner sleeps (an earlier hold keeps its reason). Only here or later: by now the file is sealed and checked.
   const holdForPause = async () => {
-    await holdUpload(up.id, "scanner", analysis, { asleep: true });
-    return new UploadHeld();
+    return (await holdUpload(up.id, "scanner", analysis, { asleep: true })) ? new UploadHeld() : new UnknownUpload();
   };
   const meta = JSON.parse(up.meta) as SubmissionMeta;
   // Before the scan, so a pause costs none. The owner's own uploads aren't stopped by the switch.

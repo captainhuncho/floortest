@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { discardUpload } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import { now, q, type Track } from "@/lib/db";
-import { pointAtSealed } from "@/lib/intake";
+import { pointAtSealed, UnknownUpload } from "@/lib/intake";
 import { optimizeImage, STORED_QUALITY, STORED_SIDE } from "@/lib/image-optimize";
 import { imageKind, IMAGE_TYPES as TYPES, type ImageKind } from "@/lib/images";
 import { trackArtEnabled } from "@/lib/plan-store";
@@ -49,6 +49,14 @@ const sentTrack = (token: string) => {
  * makes a re-encoded copy of it the track's artwork: a sender can't swap the picture after it's been checked (Codex review, 19 Oct).
  */
 export async function attachTrackArt(ref: string, body: { type?: string; size?: number; done?: boolean }): Promise<Reply> {
+  return attach(ref, body).catch((e) => {
+    // The upload's record went while it was being checked (the sender was erased): its files are dealt with.
+    if (e instanceof UnknownUpload) return err("Not found", 404);
+    throw e;
+  });
+}
+
+async function attach(ref: string, body: { type?: string; size?: number; done?: boolean }): Promise<Reply> {
   const t = await sentTrack(ref);
   // A closed receipt answers as an unknown one; a read-only one (played out within the hour) takes nothing new.
   const life = t ? receiptLife(t) : "closed";

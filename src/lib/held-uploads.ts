@@ -84,27 +84,28 @@ const couldntFinish = (e: unknown, message = "A held upload couldn't be finished
 const NOT_SURE_TOLD = "A held upload couldn't be finished, and its sender may not have been told";
 
 /**
- * Refuses a held upload. True once it's over: its record is gone or no longer held, so its sender can be told. False
- * when refusing it failed and it's still held: the next run tries again, and no one is told yet. False too when nobody
- * can say, even asked twice: no later run comes back to it if it was in fact refused, so the incident says its sender
- * may not have been told. Never throws, so one failure doesn't end the run.
+ * Refuses a held upload. "over" once its record is gone or no longer held, so its sender can be told. "gone" when
+ * someone else had already removed the record (the sender was erased, or another request finished it): no one is told.
+ * "held" when refusing it failed and it's still held: the next run tries again, and no one is told yet. "held" too when
+ * nobody can say, even asked twice: no later run comes back to it if it was in fact refused, so the incident says its
+ * sender may not have been told. Never throws, so one failure doesn't end the run.
  */
-async function drop(up: Held, reason: string) {
+async function drop(up: Held, reason: string): Promise<"over" | "gone" | "held"> {
   try {
-    await discardUpload(up.id, [up.file_key], reason, { linkLive: true });
-    return true;
+    return (await discardUpload(up.id, [up.file_key], reason, { linkLive: true })) ? "over" : "gone";
   } catch (e) {
-    const held = await isHeld(up.id).catch(() => null);
-    await couldntFinish(e, held === null ? NOT_SURE_TOLD : undefined);
-    return held === false;
+    const state = await stateOf(up.id).catch(() => null);
+    await couldntFinish(e, state === null ? NOT_SURE_TOLD : undefined);
+    return state ?? "held";
   }
 }
 
-/** Whether an upload still waits for a later run. A refused one can keep its record for a while, no longer held. Asked
- * again if the first look fails, since it's often the connection that just dropped. */
-const isHeld = async (id: string) => {
-  const look = () => q.get("SELECT 1 FROM uploads WHERE id = ? AND held_at IS NOT NULL", id);
-  return !!(await look().catch(look));
+/** Whether an upload still waits for a later run ("held"), was refused and keeps its record for a while ("over"), or has
+ * no record ("gone"). Asked again if the first look fails, since it's often the connection that just dropped. */
+const stateOf = async (id: string) => {
+  const look = () => q.get<{ held: boolean }>("SELECT held_at IS NOT NULL AS held FROM uploads WHERE id = ?", id);
+  const row = await look().catch(look);
+  return row ? (row.held ? "held" : "over") : "gone";
 };
 
 export type ScanDelivery = { kind: "track" | "stem" | "project"; id: number; deskId: number };
@@ -135,10 +136,9 @@ export async function scanHeldUploads(
     }
     const receiver = await q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, up.receiver_id);
     const d = receiver ? await describe(up, receiver) : null;
-    if (!(await drop(up, "held upload never scanned"))) {
-      out.waiting++;
-      continue;
-    }
+    const dropped = await drop(up, "held upload never scanned");
+    if (dropped === "held") out.waiting++;
+    if (dropped !== "over") continue;
     if (receiver && d)
       await mailSender(
         receiver,
@@ -215,8 +215,8 @@ export async function scanHeldUploads(
     const receiver = await q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, up.receiver_id);
     const d = receiver ? await describe(up, receiver) : null;
     if (!receiver || !d || (d.kind === "stem" && !d.token)) {
-      if (await drop(up, "held upload for a removed account or track")) out.refused++;
-      else out.waiting++;
+      if ((await drop(up, "held upload for a removed account or track")) === "held") out.waiting++;
+      else out.refused++;
       continue;
     }
     if (!woken) {
@@ -238,10 +238,12 @@ export async function scanHeldUploads(
     }
     const analysis = JSON.parse(up.held_analysis ?? "null") as Analysis | null;
     await tried(up.id);
+    // Set when the completion itself refused the upload: its sender is told. Otherwise it's refused here.
+    let ended = false;
     try {
       // A scan that runs into the end of the run counts as "no scanner": the file stays held, it isn't refused.
       const scanDeadlineMs = left() - HELD_FINISH_MS;
-      const opts = { from: "batch" as const, scanDeadlineMs, onScanned };
+      const opts = { from: "batch" as const, scanDeadlineMs, onScanned, onEnded: () => (ended = true) };
       const audio = analysis ?? { duration: null, bpm: null, peaks: null };
       const kind = d.kind === "stem" ? "stem" : "library" in d ? "project" : "track";
       const saved =
@@ -273,11 +275,10 @@ export async function scanHeldUploads(
       // The sender's own retry got there first: leave it to that request.
       if (e instanceof IntakeError && e.message === BEING_SAVED) continue;
       if (e instanceof IntakeError) {
-        // The completion has already discarded a flagged file; anything else it refused is discarded here.
-        if (e.status !== 422 && !(await drop(up, "held upload refused"))) {
-          out.waiting++;
-          continue;
-        }
+        const dropped = ended ? "over" : await drop(up, "held upload refused");
+        if (dropped === "held") out.waiting++;
+        if (dropped === "gone") out.refused++;
+        if (dropped !== "over") continue;
         if ("library" in d) await mailSender(receiver, d, `Your track wasn't added to Projects: ${d.label}`, e.status === 422 ? `"${d.label}": ${SCAN_REFUSED}` : `"${d.label}" wasn't added to Projects: ${e.message}`);
         else await mailSender(receiver, d, `Your ${d.kind} wasn't sent: ${d.label}`, e.status === 422 ? `"${d.label}" for ${receiver.name}: ${SCAN_REFUSED}` : `"${d.label}" for ${receiver.name} wasn't sent: ${e.message}`);
         out.refused++;
@@ -291,7 +292,7 @@ export async function scanHeldUploads(
       }
       // A failure after saving still counts when the destination record exists.
       let saved: { id: number } | undefined;
-      let stillHeld: boolean;
+      let state: Awaited<ReturnType<typeof stateOf>> = "gone";
       try {
         saved =
           d.kind === "stem"
@@ -299,7 +300,7 @@ export async function scanHeldUploads(
             : "library" in d
               ? await libraryForUpload(receiver.id, up.id)
               : await trackForUpload(receiver.id, up.id);
-        stillHeld = !saved && (await isHeld(up.id));
+        if (!saved) state = await stateOf(up.id);
       } catch (err) {
         // As above: nobody can say yet, so it stays for the next run.
         console.error("[held-uploads] couldn't look for a failed upload's record", err);
@@ -313,9 +314,14 @@ export async function scanHeldUploads(
         out.delivered++;
         continue;
       }
-      // No track and no upload waiting any more: the file is lost or was refused. Never counted as delivered; the sender
-      // is told to send again.
-      if (!stillHeld) {
+      // No track and no record: it was removed on purpose meanwhile (the sender was erased), so no one is emailed.
+      if (state === "gone" && !ended) {
+        await recordIncident("upload_failed", "A held upload's record was gone before its track was made; no one was emailed", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
+        out.refused++;
+        continue;
+      }
+      // No track and no upload waiting any more: it was refused. Never counted as delivered; the sender is told to send again.
+      if (state !== "held") {
         if ("library" in d) await mailSender(receiver, d, `Your track wasn't added to Projects: ${d.label}`, `"${d.label}" wasn't added to Projects. Please upload it again: ${d.resend}`);
         else await mailSender(receiver, d, `Your ${d.kind} wasn't sent: ${d.label}`, `"${d.label}" for ${receiver.name} wasn't sent. Please send it again: ${d.resend}`);
         await recordIncident("upload_failed", "A held upload was lost before its track was made; its sender was told to send again", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");

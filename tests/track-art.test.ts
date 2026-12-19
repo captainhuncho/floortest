@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { testDataDir } from "./test-db";
 
 // A throwaway local database and file storage for this test only, set before the app's modules load.
@@ -156,4 +158,39 @@ test("a re-encoded copy that couldn't be recorded is named in an incident, and t
   assert.ok(await q.get("SELECT 1 FROM incidents WHERE message = 'A sealed upload may have no record' AND detail LIKE 'track-art/%.webp%'"));
   assert.equal((await call({ done: true })).status, 200, "a retry finishes it");
   assert.ok(isWebp(await store.read((await artKey())!, 0, 11)));
+});
+
+test("a sender erased while their artwork is checked: the answer is Not found and no picture is kept", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage, localStoragePath } = await import("../src/lib/storage");
+  const { eraseSender } = await import("../src/lib/privacy");
+  const store = await storage();
+  const { call, pending } = await track("tok-erased");
+  const PNG = await realPng();
+  await call({ type: "image/png", size: PNG.length });
+  const staging = (await pending())!;
+  await store.put(staging, PNG, "image/png");
+  const dir = path.dirname(localStoragePath(staging));
+  const before = fs.readdirSync(dir).filter((f) => localStoragePath(staging) !== path.join(dir, f));
+  // Erased after the first check copy is recorded, before the picture itself is written.
+  const { stream } = store;
+  let erased = false;
+  store.stream = (async (...args: Parameters<typeof stream>) => {
+    const answer = await stream.apply(store, args);
+    if (!erased && args[1] === undefined) {
+      const bytes = new Uint8Array(await new Response(answer.body).arrayBuffer());
+      erased = true;
+      await eraseSender("tok-erased@x.io");
+      return { ...answer, body: new Response(bytes).body! };
+    }
+    return answer;
+  }) as typeof stream;
+  try {
+    assert.deepEqual(await call({ done: true }), { status: 404, body: { error: "Not found" } });
+  } finally {
+    store.stream = stream;
+  }
+  assert.ok(erased);
+  assert.deepEqual(fs.readdirSync(dir).sort(), before.sort(), "nothing new is left in storage");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM senders WHERE email = 'tok-erased@x.io'"), 0);
 });

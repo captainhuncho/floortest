@@ -94,3 +94,126 @@ test("erasing a sender leaves nothing with their address: emails, newsletter, wa
   assert.equal(await left("SELECT COUNT(*) AS n FROM senders WHERE lower(email) = ?"), 0);
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM outbox WHERE to_email = 'keep@erase.io'"), 1, "other people's emails stay");
 });
+
+/** An upload that isn't a track yet, with its file in storage. */
+async function upload(id: string, receiver: number, meta: object | string, held = false) {
+  const { q } = await import("../src/lib/db");
+  const key = `audio/${receiver}/${id}.wav`;
+  const there = await stored(key);
+  await q.run(
+    "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason) VALUES (?, ?, ?, '.wav', 3, ?, 'x', ?, ?, ?)",
+    id, receiver, key, typeof meta === "string" ? meta : JSON.stringify(meta), Date.now(), held ? Date.now() : null, held ? "scanner" : null,
+  );
+  return there;
+}
+
+async function sentTrack(receiver: number, email: string, token: string, accountId: number | null = null) {
+  const { q } = await import("../src/lib/db");
+  const s = (await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, account_id, created_at) VALUES (?, ?, 'S', ?, ?) RETURNING id", receiver, email, accountId, t))!.id;
+  const there = await stored(`audio/${token}.wav`);
+  const id = (await q.get<{ id: number }>(
+    "INSERT INTO tracks (user_id, sender_id, title, artist, token, file_key, original_name, mime, size, created_at) VALUES (?,?,?,'A',?,?,'t.wav','audio/wav',1,?) RETURNING id",
+    receiver, s, token, token, `audio/${token}.wav`, t,
+  ))!.id;
+  return { id: Number(id), there };
+}
+
+test("erasing a sender leaves their own desk as it was: the tracks and uploads they added to it stay", async () => {
+  const { q } = await import("../src/lib/db");
+  const { eraseSender, unfinishedUploads } = await import("../src/lib/privacy");
+  const own = await desk("ownerdesk");
+  const other = await desk("otherdesk");
+  const e = "ownerdesk@erase.io";
+  const kept = await sentTrack(own, e, "own-added", own);
+  const sent = await sentTrack(other, e, "own-sent");
+  // Added under an address the account has changed since: still the account's own.
+  const before = await sentTrack(own, "older@erase.io", "own-older", own);
+  const added = await upload("own-up", own, { email: e, title: "T", ownerCollectionId: 1, accountId: own }, true);
+  const project = await upload("own-project", own, { kind: "library", email: e, title: "T" }, true);
+
+  assert.equal(await unfinishedUploads(e), 0);
+  await eraseSender(e);
+  await eraseSender("older@erase.io");
+  assert.deepEqual((await q.all<{ title: string }>("SELECT title FROM tracks WHERE user_id IN (?, ?) ORDER BY title", own, other)).map((r) => r.title), ["own-added", "own-older"]);
+  assert.deepEqual([kept.there(), before.there(), sent.there(), added(), project()], [true, true, false, true, true]);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id IN ('own-up', 'own-project')"), 2);
+});
+
+test("erasing a sender removes the uploads they haven't finished, on every desk, and nobody else's", async () => {
+  const { q } = await import("../src/lib/db");
+  const { eraseSender, unfinishedUploads } = await import("../src/lib/privacy");
+  const a = await desk("unfina");
+  const b = await desk("unfinb");
+  const e = "leaving@erase.io";
+  const track = await sentTrack(a, e, "unfin-sent");
+  const others = await sentTrack(a, "staying@erase.io", "unfin-stays");
+  const gone = [
+    await upload("uf-held", a, { email: e, title: "T" }, true),
+    await upload("uf-open", b, { email: "Leaving@Erase.io", title: "T" }),
+    await upload("uf-stem", a, { kind: "stem", trackId: track.id, name: "s.wav" }, true),
+    await upload("uf-art", a, { kind: "track_art", trackId: track.id }),
+  ];
+  const stays = [
+    await upload("uf-other", a, { email: "staying@erase.io", title: "T", message: `sent with ${e}` }, true),
+    await upload("uf-longer", a, { email: `x${e}`, title: "T" }, true),
+    await upload("uf-otherstem", a, { kind: "stem", trackId: others.id, name: "s.wav" }, true),
+    // Details nobody can read never stop an erase.
+    await upload("uf-broken", a, `{"email":"${e}`, true),
+  ];
+  assert.equal(await unfinishedUploads(" Leaving@Erase.io "), 4);
+
+  const r = await eraseSender(e);
+  assert.deepEqual([r.senders, r.uploads], [1, 4]);
+  assert.deepEqual((await q.all<{ id: string }>("SELECT id FROM uploads WHERE id LIKE 'uf-%' ORDER BY id")).map((u) => u.id), ["uf-broken", "uf-longer", "uf-other", "uf-otherstem"]);
+  assert.deepEqual([...gone, track.there].map((there) => there()), [false, false, false, false, false]);
+  assert.deepEqual([...stays, others.there].map((there) => there()), [true, true, true, true, true]);
+  assert.equal(await unfinishedUploads(e), 0);
+
+  // Put back through the upload link that was still open: deleted again once the link has run out.
+  const back = await stored(`audio/${b}/uf-open.wav`);
+  const { drainNow } = await import("../src/lib/deletion");
+  await drainNow();
+  assert.equal(back(), true, "not due yet");
+  await q.run("UPDATE storage_deletions SET not_before = ? WHERE reason = 'sender erased'", Date.now() - 1);
+  await drainNow();
+  assert.equal(back(), false);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM storage_deletions"), 0);
+
+  // A second time there's nothing left to do.
+  assert.deepEqual(await eraseSender(e), { senders: 0, files: 0, uploads: 0 });
+});
+
+test("a file that can't be deleted while a sender is erased stays queued, and the next clean-up removes it", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { drainNow } = await import("../src/lib/deletion");
+  const { eraseSender } = await import("../src/lib/privacy");
+  const uid = await desk("erasestuck");
+  const there = await upload("es-1", uid, { email: "stuck@erase.io", title: "T" }, true);
+  const store = await storage();
+  const remove = store.delete;
+  store.delete = async () => {
+    throw new Error("storage is down");
+  };
+  try {
+    await eraseSender("stuck@erase.io");
+  } finally {
+    store.delete = remove;
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = 'es-1'"), 0);
+  assert.equal(there(), true);
+  const queued = await q.get<{ attempts: number }>("SELECT attempts FROM storage_deletions WHERE file_key = ?", `audio/${uid}/es-1.wav`);
+  assert.ok(queued && Number(queued.attempts) > 0, "the failed try is counted: staff are told after five");
+  await drainNow();
+  assert.equal(there(), false);
+});
+
+test("a save that seals its file after the upload has gone leaves no copy behind", async () => {
+  const { q } = await import("../src/lib/db");
+  const { pointAtSealed, UnknownUpload } = await import("../src/lib/intake");
+  const original = await stored("audio/late/original.wav");
+  const sealed = await stored("audio/late/sealed.wav");
+  await assert.rejects(pointAtSealed("no-such-upload", "audio/late/original.wav", "audio/late/sealed.wav"), (e: unknown) => e instanceof UnknownUpload);
+  assert.deepEqual([original(), sealed()], [false, false]);
+  await q.run("DELETE FROM storage_deletions WHERE file_key LIKE 'audio/late/%'");
+});

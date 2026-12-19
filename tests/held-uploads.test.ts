@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { testDataDir } from "./test-db";
 import type { AddressInfo } from "node:net";
 
@@ -257,7 +259,8 @@ test("hold and scan: a database failure in the batch is never counted as deliver
     assert.ok(row && (await store.head(row.file_key)), "still held, file kept, for the next run");
     assert.equal(await incidents(), before + 1);
 
-    // 2. The upload vanished and no track was made: counted as lost, with an incident and an email to the sender.
+    // 2. The upload's record was removed meanwhile and no track was made: an incident, and no email. Only an erase or
+    // a deleted account removes it, so its sender isn't written to.
     await q.run("UPDATE uploads SET claimed_at = NULL WHERE id = 'd1'");
     restore = failOnce(q as never, /INSERT INTO tracks/);
     const { run } = q;
@@ -272,7 +275,7 @@ test("hold and scan: a database failure in the batch is never counted as deliver
     assert.equal(out.delivered, 0, "a vanished upload with no track is not 'delivered'");
     assert.equal(out.refused, 1);
     assert.equal(await incidents(), before + 2);
-    assert.match((await q.get<{ subject: string }>("SELECT subject FROM outbox WHERE to_email = 'd1@sender.io' ORDER BY id DESC LIMIT 1"))?.subject ?? "", /wasn't sent: d1/);
+    assert.equal(await mailsTo("d1"), 0);
 
     // 3. Not enough time left in the run: nothing is started, the scanner isn't woken, both wait for the next run.
     fake.state.awake = false;
@@ -1505,6 +1508,115 @@ test("a desk's own pause, and a full or a closed callout, still refuse a finishi
     await arrive("ph3");
     await assert.rejects(finish("ph3"), refused);
     for (const id of ["ph1", "ph2", "ph3"]) assert.equal(await row(id), undefined, `${id} is refused, not held`);
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+/** Nothing about `id`'s sender is left: no track, sender, upload, email, or address in an incident. */
+async function nothingLeft(id: string, uid: number) {
+  const { q } = await import("../src/lib/db");
+  const { localStoragePath } = await import("../src/lib/storage");
+  const e = `${id}@sender.io`;
+  assert.deepEqual(
+    [
+      await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ? AND title = ?", uid, id),
+      await q.count("SELECT COUNT(*) AS n FROM senders WHERE email = ?", e),
+      await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ?", id),
+      await mailsTo(id),
+      await q.count("SELECT COUNT(*) AS n FROM incidents WHERE message || detail LIKE ?", `%${e}%`),
+    ],
+    [0, 0, 0, 0, 0],
+  );
+  const dir = path.dirname(localStoragePath(`audio/${uid}/x.wav`));
+  assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.startsWith(".")) : [], [], "no file is left for this desk");
+}
+
+test("a sender erased while their held upload is scanned: no track, no email and no file, whatever the scan says", async () => {
+  const { eraseSender } = await import("../src/lib/privacy");
+  const desk = await pauseDesk("er");
+  for (const answer of ["clean", "infected", "noverdict"] as const) {
+    const fake = await fakeScanner();
+    const id = `er${answer}`;
+    try {
+      fake.state.awake = false;
+      const key = await desk.hold(id);
+      if (answer === "infected") fake.state.answer = "infected";
+      if (answer === "noverdict") fake.state.failKey = key;
+      fake.state.onScan = async () => void (await eraseSender(`${id}@sender.io`));
+      const out = await desk.scanHeldUploads();
+      assert.equal(fake.state.scanned.length, 1, answer);
+      assert.equal(out.delivered, 0, answer);
+      await nothingLeft(id, desk.uid);
+    } finally {
+      fake.close();
+      delete process.env.SCAN_URL;
+    }
+  }
+});
+
+test("a sender erased while their own request is being scanned is told the upload is gone, and nothing is kept", async () => {
+  const { eraseSender } = await import("../src/lib/privacy");
+  const { IntakeError } = await import("../src/lib/intake");
+  const desk = await pauseDesk("es");
+  for (const answer of ["clean", "noverdict"] as const) {
+    const fake = await fakeScanner();
+    const id = `es${answer}`;
+    try {
+      fake.state.awake = true;
+      // Every file of this desk: the sealed copy's name isn't known beforehand.
+      if (answer === "noverdict") fake.state.failKey = `audio/${desk.uid}/`;
+      fake.state.onScan = async () => void (await eraseSender(`${id}@sender.io`));
+      await desk.arrive(id);
+      await assert.rejects(desk.finish(id), (e: unknown) => e instanceof IntakeError);
+      await nothingLeft(id, desk.uid);
+    } finally {
+      fake.close();
+      delete process.env.SCAN_URL;
+    }
+  }
+});
+
+test("a held upload that ran out and whose sender is erased before the job ends it: no one is emailed", async () => {
+  const { eraseSender } = await import("../src/lib/privacy");
+  const fake = await fakeScanner();
+  const { q, uid, hold, scanHeldUploads } = await pauseDesk("et");
+  const old = Date.now() - 31 * 24 * 3_600_000;
+  const { all } = q;
+  try {
+    await hold("et1");
+    await q.run("UPDATE uploads SET created_at = ? WHERE id = 'et1'", old);
+    // The erase lands just after the job has read its list.
+    let erased = false;
+    q.all = (async (...args: unknown[]) => {
+      const rows = await (all as (...a: unknown[]) => Promise<unknown>).apply(q, args);
+      if (!erased && /FROM uploads WHERE held_at IS NOT NULL AND/.test(String(args[0]))) {
+        erased = true;
+        await eraseSender("et1@sender.io");
+      }
+      return rows;
+    }) as never;
+    assert.equal((await scanHeldUploads(undefined, { until: Date.now() })).gaveUp, 0);
+    assert.ok(erased);
+    await nothingLeft("et1", uid);
+  } finally {
+    q.all = all;
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("a held file that turns out not to be audio is still refused with one email to its sender", async () => {
+  const fake = await fakeScanner();
+  const { hold, row, store, scanHeldUploads } = await pauseDesk("eu");
+  try {
+    const key = await hold("eu1");
+    await store.put(key, new Uint8Array(wav().length).fill(7), "audio/wav");
+    assert.equal((await scanHeldUploads()).refused, 1);
+    await scanHeldUploads();
+    assert.equal(await row("eu1"), undefined);
+    assert.equal(await mailsTo("eu1"), 1);
   } finally {
     fake.close();
     delete process.env.SCAN_URL;

@@ -1,7 +1,7 @@
 import { requireAdmin } from "@/lib/admin";
 import Link from "next/link";
 import { q } from "@/lib/db";
-import { dataFor } from "@/lib/privacy";
+import { dataFor, unfinishedUploads } from "@/lib/privacy";
 import { adminDeleteAccount, adminEraseSender } from "../actions";
 import { normalEmail } from "@/lib/email-normal";
 
@@ -11,6 +11,7 @@ export default async function Privacy({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const email = normalEmail(sp.email || "").slice(0, 200);
   const d = email.includes("@") ? await dataFor(email) : null;
+  const uploads = d ? await unfinishedUploads(email) : 0;
   const requests = await q.all<{ id: number; email: string; message: string; created_at: number; handled_at: number | null }>(
     "SELECT id, email, message, created_at, handled_at FROM contact_messages WHERE topic = 'Privacy request' ORDER BY handled_at IS NULL DESC, created_at DESC LIMIT 20",
   );
@@ -56,6 +57,7 @@ export default async function Privacy({ searchParams }: { searchParams: Promise<
           <ul className="grid gap-1 text-sm">
             <li>Account: {d.account ? <Link href={`/admin/accounts/${d.account.id}`} className="underline">@{String(d.account.handle)}</Link> : <span className="text-mute">none</span>}</li>
             <li>As a sender: {tracks} track{tracks === 1 ? "" : "s"} to {receivers} receiver{receivers === 1 ? "" : "s"}</li>
+            {uploads > 0 && <li>Uploads not finished: {uploads}</li>}
             <li>Messages to us: {d.messages.length} · Emails we sent them: {d.emails.length}{d.waitlist ? " · On the waitlist" : ""}</li>
             <li>Teams: on {d.teams.memberOf.length} · invites to this address {d.teams.invites.length} · replies held for approval {d.teams.heldReplies.length}</li>
             <li>Verification proposals about the account: {d.verification.length}</li>
@@ -72,11 +74,14 @@ export default async function Privacy({ searchParams }: { searchParams: Promise<
               </div>
             </form>
           )}
-          {(d.sent.length > 0 || d.messages.length > 0 || d.waitlist) && (
+          {(d.sent.length > 0 || uploads > 0 || d.messages.length > 0 || d.waitlist) && (
             <form action={adminEraseSender} className="space-y-2 rounded-md border border-danger/30 p-4">
               <input type="hidden" name="email" value={email} />
               <p className="text-sm font-bold text-danger">Erase them as a sender</p>
-              <p className="text-xs text-mute">Removes their sender records and the tracks they sent from every receiver&apos;s desk, with the files, plus their messages and waitlist entry. Can&apos;t be undone.</p>
+              <p className="text-xs text-mute">
+                Removes their sender records, the tracks they sent from every receiver&apos;s desk, and their uploads that haven&apos;t finished, with the files. Also their messages to us, our emails to them, their waitlist, newsletter and reopen requests, and their place on shared links.
+                {d.account ? " Their own desk and the tracks they added to it stay." : ""} Can&apos;t be undone.
+              </p>
               <div className="flex flex-wrap gap-2">
                 <input name="confirm" required className="input min-w-0 flex-1" placeholder={`Type ${email} to confirm`} autoComplete="off" />
                 <button className="btn-sm rounded-md border border-danger/50 px-4 text-danger hover:bg-danger/10">Erase</button>

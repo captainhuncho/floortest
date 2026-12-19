@@ -284,7 +284,9 @@ async function completeOnce(desk: Pick<User, "id">, uploadId: string, analysis: 
 async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMeta, uploadId: string, analysis: Analysis, opts: CompleteOpts) {
   const store = await storage();
   let fileKey = up.file_key;
-  const discard = () => discardUpload(up.id, [fileKey, up.file_key], "library upload discarded", { linkLive: true });
+  const discard = async () => {
+    if (await discardUpload(up.id, [fileKey, up.file_key], "library upload discarded", { linkLive: true })) opts.onEnded?.();
+  };
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);
     throw new IntakeError("The file didn't finish uploading. Check your signal and upload it again.", 400);
