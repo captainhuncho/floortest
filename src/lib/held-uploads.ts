@@ -1,7 +1,7 @@
 import "server-only";
 import { discardFiles } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
-import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, HELD_LIVE, heldCutoffs, IntakeError, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
+import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, HELD_LIVE, heldCutoffs, IntakeError, SaveUnknown, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
 import { recordIncident, recordIncidentOnce } from "./incidents";
 import { APP_URL, sendMailLater } from "./mail";
 import { SCAN_REFUSED, wakeScanner } from "./scan";
@@ -242,6 +242,13 @@ export async function scanHeldUploads(
         if ("library" in d) await mailSender(receiver, d, `Your track wasn't added to Projects: ${d.label}`, e.status === 422 ? `"${d.label}": ${SCAN_REFUSED}` : `"${d.label}" wasn't added to Projects: ${e.message}`);
         else await mailSender(receiver, d, `Your ${d.kind} wasn't sent: ${d.label}`, e.status === 422 ? `"${d.label}" for ${receiver.name}: ${SCAN_REFUSED}` : `"${d.label}" for ${receiver.name} wasn't sent: ${e.message}`);
         out.refused++;
+        continue;
+      }
+      // Nobody can say yet whether this one was saved: it stays for the next run, and the rest of the batch goes on.
+      if (e instanceof SaveUnknown) {
+        const first = e.cause;
+        await recordIncident("upload_failed", "A held upload couldn't be finished", first instanceof Error ? `${first.message}\n${first.stack ?? ""}` : String(first), "held uploads");
+        out.waiting++;
         continue;
       }
       // A failure after saving still counts when the destination record exists.

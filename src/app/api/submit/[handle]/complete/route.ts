@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { completeUpload, IntakeError, UploadHeld } from "@/lib/intake";
+import { completeUpload, IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
 import { userByHandle } from "@/lib/desk";
 import { recordIncident } from "@/lib/incidents";
 import { readAnalysis } from "@/lib/submission";
@@ -30,7 +30,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
     const res = NextResponse.json({ token: track.token });
     // The browser it was sent from may see the whole receipt for 30 days (src/lib/receipt-proof.ts): only this upload's
     // owner reaches here (the upload id is its secret, and starting it needed the confirmed email or the account).
-    const sender = await q.get<{ id: number; email: string }>("SELECT id, email FROM senders WHERE id = ?", track.sender_id);
+    // The track is saved, so a failure here only leaves the cookie out.
+    const sender = await q
+      .get<{ id: number; email: string }>("SELECT id, email FROM senders WHERE id = ?", track.sender_id)
+      .catch((e) => void console.error("[submit:complete] couldn't read the sender for the receipt cookie", e));
     if (sender) res.cookies.set(RECEIPT_COOKIE, rememberedValue((await cookies()).get(RECEIPT_COOKIE)?.value, sender), RECEIPT_COOKIE_OPTIONS);
     return res;
   } catch (e) {
@@ -42,7 +45,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
       return bad(e.message, e.status);
     }
     console.error("[submit:complete]", e);
-    await recordIncident("upload_failed", `Upload to @${receiver.handle} failed`, e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "/api/submit/complete");
+    const first = e instanceof SaveUnknown ? e.cause : e;
+    await recordIncident("upload_failed", `Upload to @${receiver.handle} failed`, first instanceof Error ? `${first.message}\n${first.stack ?? ""}` : String(first), "/api/submit/complete");
+    if (e instanceof SaveUnknown) return bad(e.message, 500);
     return bad("Your track arrived but couldn't be saved, so nothing was sent. Press Send again: your details are still here.", 500);
   }
 }
