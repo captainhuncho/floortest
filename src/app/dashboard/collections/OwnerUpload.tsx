@@ -38,6 +38,9 @@ const asFields = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record
 /** The server's own words for what went wrong; undefined when the answer has none (an error page, a cut-off answer). */
 const said = (data: Record<string, unknown>) => (typeof data.error === "string" && data.error ? data.error : undefined);
 
+/** Sent, and added or about to be: the answer was lost, or the track is being prepared. */
+const mayBeAdded = (it: Item) => !!it.held || !!it.uploadId;
+
 /**
  * The owner adds their own files (promos that came by email, a USB stick, their own music). Same safe path as a send:
  * straight to storage, checked as real audio, then added. `api` is the upload route (`${api}` starts, `${api}/complete`
@@ -97,7 +100,7 @@ export function OwnerUpload({
         setNewProject(null);
       }
       // Rows kept from before Close have their own project already, so a folder dropped beside them still gets its own.
-      const fresh = finished || (madeProject.current === null && items.every((it) => it.uploadId));
+      const fresh = finished || (madeProject.current === null && items.every(mayBeAdded));
       // 60: the longest name the server keeps for a folder, so the heading matches what's saved.
       if (pageDrop === "project" && d.folder && fresh) setNewProject(d.folder.slice(0, 60));
       pick(d.audio, finished);
@@ -128,7 +131,7 @@ export function OwnerUpload({
     const chosen = Array.from(files ?? []).filter((f) => /\.(wav|mp3)$/i.test(f.name));
     if (!chosen.length) return setError("Choose WAV or MP3 files.");
     const fresh: Item[] = chosen.map((file) => ({ file, title: file.name.replace(/\.(wav|mp3)$/i, ""), artist: "", status: "ready", progress: 0 }));
-    setItems((list) => [...(replace ? [] : list), ...fresh]);
+    setItems((list) => [...(replace ? list.filter(mayBeAdded) : list), ...fresh]);
     // Fills only what the owner hasn't changed while the file was being read (src/lib/tags.ts fillFromFile), and nothing
     // once the row is sent: the server wouldn't have it.
     fresh.forEach((it) =>
@@ -230,10 +233,10 @@ export function OwnerUpload({
     if (last >= 200 && last < 500 && last !== 401 && last !== 403) router.refresh();
   }
 
-  /** Rows that may be added already stay, so the same file isn't picked and added a second time. */
+  /** Rows that may be added already, or will be once prepared, stay, so the same file isn't picked and added a second time. */
   function close() {
     setOpen(false);
-    setItems(items.filter((it) => it.uploadId));
+    setItems(items.filter(mayBeAdded));
     setSkipped("");
     setNewProject(null);
     madeProject.current = null;

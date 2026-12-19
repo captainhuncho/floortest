@@ -6,6 +6,7 @@ import { expect, hydrated, logIn, test, wav } from "./fixtures";
  * called "not added", and trying again asks about the same upload instead of adding a second copy.
  */
 const UNKNOWN = "We couldn't check whether your track was added. Try again. It won't be added twice.";
+const PREPARING = "Preparing… It appears here once it's added.";
 const FINISH = "**/api/music/upload/complete";
 const START = "**/api/music/upload";
 
@@ -205,7 +206,7 @@ test("a track waiting for its check says it's being prepared", async ({ page }) 
   const held = { status: 202, json: { held: true, message: "" } };
   await firstTime(page, FINISH, (route) => route.fulfill(held));
   await page.getByRole("button", { name: "Add 2 tracks" }).click();
-  await expect(page.getByText("Preparing… It appears here once it's added.")).toBeVisible();
+  await expect(page.getByText(PREPARING)).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /^Added$/ })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Preparing…", exact: true }), "not every track is added yet").toBeDisabled();
   await expect(page.getByRole("button", { name: "All added" })).toHaveCount(0);
@@ -231,6 +232,60 @@ test("closing the panel keeps a track that may be added already: opening it agai
   expect(seen.starts, "the file isn't sent again").toBe(2);
   expect(seen.finished[2], "the same upload is asked about again").toBe(seen.finished[0]);
   await expect(await tracksCalled(page, "Closed Then Opened")).toHaveCount(1);
+});
+
+/** One track that's waiting for its check, then the panel closed and opened again from the menu. */
+async function closedWhilePreparing(page: Page, title: string) {
+  await choose(page, title);
+  const seen = watch(page);
+  await firstTime(page, FINISH, (route) => route.fulfill({ status: 202, json: { held: true, message: "" } }));
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByText(PREPARING)).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText(PREPARING)).toHaveCount(0);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /Import/ }).click();
+  return seen;
+}
+
+test("closing the panel keeps a track that's being prepared, and nothing is sent again", async ({ page }) => {
+  const seen = await closedWhilePreparing(page, "Closed While Preparing");
+  await expect(page.getByText(PREPARING)).toBeVisible();
+  await expect(page.getByLabel("Title for Closed While Preparing.wav")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Preparing…", exact: true })).toBeDisabled();
+  expect(seen.starts).toBe(1);
+  expect(seen.finished).toHaveLength(1);
+});
+
+test("a folder dropped beside a track that's being prepared still gets its own project", async ({ page }) => {
+  await closedWhilePreparing(page, "Prepared Beside A Folder");
+  await expect(page.getByText(PREPARING)).toBeVisible();
+  // A scripted drop has no real folder, so the browser's own folder reader is stood in for.
+  const dt = await page.evaluateHandle((b64) => {
+    const file = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], "Inside The Folder.wav", { type: "audio/wav" });
+    const inside = { name: file.name, isFile: true, isDirectory: false, file: (ok: (f: File) => void) => ok(file) };
+    const folder = () => {
+      const batches = [[inside], []];
+      return { name: "Dropped Beside", isFile: false, isDirectory: true, createReader: () => ({ readEntries: (ok: (b: unknown[]) => void) => ok(batches.shift() ?? []) }) };
+    };
+    DataTransferItem.prototype.webkitGetAsEntry = folder as unknown as DataTransferItem["webkitGetAsEntry"];
+    const t = new DataTransfer();
+    t.items.add(file);
+    return t;
+  }, wav(2).toString("base64"));
+  await page.dispatchEvent("main", "drop", { dataTransfer: dt });
+  await expect(page.getByRole("heading", { name: "New project: Dropped Beside" })).toBeVisible();
+  const start = page.waitForRequest((q) => q.method() === "POST" && q.url().endsWith("/api/music/upload"));
+  // The box may be ticked still: closing the panel keeps it.
+  await page.getByRole("checkbox", { name: /I own these recordings/ }).check();
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  expect((await start).postDataJSON(), "the dropped track goes to the new project").toMatchObject({ fileName: "Inside The Folder.wav", folderId: expect.any(Number) });
+  await expect(page.getByRole("status").filter({ hasText: /^Added$/ })).toHaveCount(1);
+  // The next drop starts a fresh list: the added row goes, the one still being prepared stays.
+  await page.dispatchEvent("main", "drop", { dataTransfer: dt });
+  await expect(page.getByRole("button", { name: "Add 1 track" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Added$/ })).toHaveCount(0);
+  await expect(page.getByText(PREPARING)).toBeVisible();
 });
 
 test("a file refused on the second try shows the server's words and isn't sent again in the same press", async ({ page }) => {
