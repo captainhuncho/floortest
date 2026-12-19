@@ -62,6 +62,26 @@ test("the Vercel token reaches only the steps that talk to Vercel, never install
   }
 });
 
+test("the database address reaches only the check and the build, and the build is searched for it before the upload", () => {
+  const all = steps();
+  const CHECK = "Check the database address is there (never printed)";
+  const BUILD = "Build (runs the migrations)";
+  for (const s of all) {
+    const has = /secrets\.DATABASE_URL/.test(s.text);
+    assert.equal(has, s.name === CHECK || s.name === BUILD, s.name);
+    if (has) assert.match(s.env, /DATABASE_URL: \$\{\{ secrets\.DATABASE_URL \}\}/);
+    assert.equal(/secrets\.PRODUCTION_DATABASE_HOST/.test(s.text), s.name === CHECK, s.name);
+  }
+  const jobEnv = code.slice(0, code.indexOf("\n    steps:\n"));
+  assert.doesNotMatch(jobEnv, /secrets\./, "nothing secret at workflow or job level");
+  const at = (name: string) => all.findIndex((s) => s.name === name);
+  assert.equal(at(CHECK), at("Mask every pulled value in the log") + 1);
+  assert.equal(at(BUILD), at(CHECK) + 1);
+  assert.equal(at("Upload the finished build"), at(BUILD) + 1);
+  assert.match(all[at(CHECK)].run, /database-address\.mjs check "\$TARGET"/);
+  assert.match(all[at(BUILD)].run, /"\$VERCEL" build \$PROD_FLAG\n\s*node \S+database-address\.mjs built \.vercel\/output \.next/);
+});
+
 test("actions are pinned to commit SHAs and the Vercel CLI to its own lockfile, installed without scripts", () => {
   const uses = lines.filter((l) => /\buses:/.test(l));
   assert.ok(uses.length > 0);
