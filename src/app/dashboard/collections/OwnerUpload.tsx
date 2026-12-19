@@ -33,6 +33,9 @@ const post = (url: string, body: object) =>
  * straight to storage, checked as real audio, then added. `api` is the upload route (`${api}` starts, `${api}/complete`
  * finishes): a collection's (/api/collections/[id]/upload) or Projects's (/api/music/upload). `elsewhere` names where the
  * tracks land when that isn't the page it's on (a collection's Add tracks goes to Projects, owner 13 Nov).
+ * Only the Projects route is used today. Before using a collection's: its look-up for an already saved track goes back
+ * two hours only (trackForUpload, src/lib/intake.ts), so a later retry here could add a second copy, and SAVE_UNKNOWN
+ * names Projects.
  */
 export function OwnerUpload({
   api,
