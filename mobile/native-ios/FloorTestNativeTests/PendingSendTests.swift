@@ -243,7 +243,7 @@ final class PendingSendPhaseTests: XCTestCase {
     }
 
     func testNoAnswerStaysOpen() {
-        for error: Error in [URLError(.timedOut), URLError(.cancelled), CancellationError(), WordlessAnswer(status: 502)
+        for error: Error in [URLError(.timedOut), URLError(.cancelled), CancellationError(), WordlessAnswer(status: 502),
                              FloorTestError.message(SendEntry.beingSaved), FloorTestError.unsupportedResponse] {
             XCTAssertEqual(PendingSend.phase(after: .failure(error)), .open, "\(error)")
         }
