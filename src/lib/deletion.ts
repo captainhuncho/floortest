@@ -68,8 +68,9 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
 
 /**
  * Discards an upload's files, then its record (`uploads`). If the files couldn't be checked or queued the record stays, so
- * they are never lost track of. It is marked as long expired: nobody can finish it, it takes no place on the desk, and
- * the abandoned-upload sweep (retention.ts) queues its file and removes it.
+ * they are never lost track of. It is marked as long expired: a track, stem or Projects upload can't be finished any more
+ * and takes no place on the desk (artwork has no age check: finishing it again runs the same image checks), and the
+ * abandoned-upload sweep (retention.ts) queues its file and removes it.
  */
 export async function discardUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
   if (await discardFiles(keys, reason, opts)) await q.run("DELETE FROM uploads WHERE id = ?", uploadId);

@@ -421,18 +421,13 @@ test("a refused upload whose file can't be cleaned up yet keeps its record, out 
   const { completeUpload, IntakeError } = await import("../src/lib/intake");
   const { scanHeldUploads } = await import("../src/lib/held-uploads");
   const { purgeExpired } = await import("../src/lib/retention");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
   const { q, store, receiver, row } = await oneUpload("keepdesk", "up-keep");
   const none = { duration: null, bpm: null, peaks: null };
   // The right size, but not audio: refused, and its file would go with it.
   const at = (await row())!.file_key;
   await store.put(at, new Uint8Array(wav().length).fill(7), "audio/wav");
-  const { all } = q;
-  q.all = (async (...args: never[]) => (/FROM tracks WHERE file_key/.test(args[0]) ? drop() : (all as (...a: never[]) => unknown).apply(q, args))) as never;
-  try {
-    await assert.rejects(completeUpload(receiver, "up-keep", none), (e: Error) => e instanceof IntakeError);
-  } finally {
-    q.all = all;
-  }
+  await whileInUseCheckFails(() => assert.rejects(completeUpload(receiver, "up-keep", none), (e: Error) => e instanceof IntakeError));
   const kept = await q.get<{ file_key: string; created_at: number; held_at: number | null }>("SELECT file_key, created_at, held_at FROM uploads WHERE id = 'up-keep'");
   assert.ok(kept, "the record stays");
   assert.ok(await store.head(kept.file_key), "and points at the file that's still there");
@@ -446,4 +441,46 @@ test("a refused upload whose file can't be cleaned up yet keeps its record, out 
   await purgeExpired();
   assert.equal(await row(), undefined, "the record goes once its file is queued");
   assert.equal(await store.head(kept.file_key), null);
+});
+
+test("a Projects upload refused while files can't be checked keeps its record, marked as expired", async () => {
+  const { completeLibraryUpload } = await import("../src/lib/library");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const { q, store, uid, row } = await oneUpload("keeplib", "up-keep-lib");
+  await q.run("UPDATE uploads SET meta = ? WHERE id = 'up-keep-lib'", JSON.stringify({ kind: "library", title: "T", artist: "A", genre: "", originalName: "t.wav", email: "keeplib@x.io", folderId: null }));
+  await store.put((await row())!.file_key, new Uint8Array(wav().length).fill(7), "audio/wav");
+  await whileInUseCheckFails(() => assert.rejects(completeLibraryUpload({ id: uid }, "up-keep-lib", none)));
+  const kept = (await row())!;
+  assert.ok(await store.head(kept.file_key), "the record stays and points at the file");
+  await assert.rejects(completeLibraryUpload({ id: uid }, "up-keep-lib", none), (e: { status?: number }) => e.status === 410);
+});
+
+test("a held upload that ran out while files can't be checked is given up once, and its record stays for the sweep", async () => {
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { HELD_SCANNER_MAX } = await import("../src/lib/intake");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const { q, store, row } = await oneUpload("keepheld", "up-keep-held");
+  const old = Date.now() - HELD_SCANNER_MAX - 60_000;
+  await q.run("UPDATE uploads SET created_at = ?, held_at = ?, held_reason = 'scanner' WHERE id = 'up-keep-held'", old, old);
+  const mails = () => q.count("SELECT COUNT(*)::int AS n FROM outbox WHERE to_email = 'up-keep-held@sender.io'");
+  assert.equal((await whileInUseCheckFails(() => scanHeldUploads())).gaveUp, 1);
+  assert.ok(await store.head((await row())!.file_key), "the record stays and points at the file");
+  const told = await mails();
+  assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 });
+  assert.equal(await mails(), told, "the sender isn't told twice");
+});
+
+test("a sealed copy that couldn't be recorded is named in an incident", async () => {
+  const { pointAtSealed } = await import("../src/lib/intake");
+  const { q, row } = await oneUpload("sealdesk", "up-seal");
+  const original = (await row())!.file_key;
+  const { tx } = q;
+  q.tx = (async () => drop()) as never;
+  try {
+    await assert.rejects(pointAtSealed("up-seal", original, "audio/sealed-copy.wav"));
+  } finally {
+    q.tx = tx;
+  }
+  assert.equal((await row())!.file_key, original, "the upload still points at its file");
+  assert.ok(await q.get("SELECT 1 FROM incidents WHERE message = 'A sealed upload may have no record' AND detail LIKE 'audio/sealed-copy.wav%'"));
 });

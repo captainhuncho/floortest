@@ -402,11 +402,16 @@ export const releaseUpload = (uploadId: string) => q.run("UPDATE uploads SET cla
  * Points an upload at its sealed copy and queues the original for deletion in one step, then deletes the original.
  * A crash before that step leaves the upload as it was (the retry seals again); after it, the original is already queued
  * for the nightly clean-up. Never the other way round: the upload must never point at a deleted file.
+ * If the step fails, nothing may point at the sealed copy, and it isn't deleted here: the step can have been saved with
+ * only its answer lost. An incident names it instead.
  */
 export async function pointAtSealed(uploadId: string, original: string, sealed: string) {
   await q.tx(async (db) => {
     await db.run("UPDATE uploads SET file_key = ? WHERE id = ?", sealed, uploadId);
     await queueDeletion(db, [original], "upload sealed", now());
+  }).catch(async (e) => {
+    await recordIncident("server_error", "A sealed upload may have no record", `${sealed}\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
+    throw e;
   });
   await discardFiles([original], "upload sealed", { linkLive: true });
 }

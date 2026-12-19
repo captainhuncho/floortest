@@ -114,3 +114,21 @@ test("a type or size that isn't a real one is refused like a wrong one", async (
   for (const size of odd) assert.deepEqual(await ask({ type: "image/png", size }), await ask({ type: "image/png", size: "nope" }), JSON.stringify(size));
   assert.equal(await pending(), undefined, "no upload was started");
 });
+
+test("refused artwork that can't be cleaned up yet keeps its record, pointing at the file that's still there", async () => {
+  const { storage } = await import("../src/lib/storage");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const store = await storage();
+  const { call, artKey, pending } = await track("tok-art-keep");
+  await call({ type: "image/png", size: 20 });
+  await store.put((await pending())!, new Uint8Array(20).fill(7), "image/png");
+  assert.equal((await whileInUseCheckFails(() => call({ done: true }))).status, 415);
+  assert.equal(await artKey(), null);
+  const kept = await pending();
+  assert.ok(kept, "the record stays");
+  assert.ok(await store.head(kept));
+  // Asked again once the database is back: the same refusal, and nothing is left behind.
+  assert.equal((await call({ done: true })).status, 415);
+  assert.equal(await pending(), undefined);
+  assert.equal(await store.head(kept), null);
+});
