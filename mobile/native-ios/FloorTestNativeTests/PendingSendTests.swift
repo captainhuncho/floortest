@@ -225,7 +225,7 @@ final class PendingSendStoreTests: XCTestCase {
         refused.phase = .refused
         store.forget(refused, mark: "m1", now: now(stamp, plus: 60))
         XCTAssertEqual(store.note(mark: "m1", desk: 7, now: now(stamp, plus: 60))?.result, .refused)
-        // Finishing with a send never takes the note; a sign-out does.
+        // Setting a send aside keeps the note; a track that arrived and a sign-out take it.
         store.wipeSend()
         XCTAssertEqual(files(), [PendingSendStore.noteName])
         store.wipe()

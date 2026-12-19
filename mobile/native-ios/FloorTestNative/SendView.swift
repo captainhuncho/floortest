@@ -56,6 +56,10 @@ struct SendView: View {
     private var visible: Bool { onScreen && scenePhase == .active && !appLock.lock.covering }
 
     var body: some View {
+        ScrollViewReader { page($0) }
+    }
+
+    private func page(_ scroller: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let outcome {
@@ -68,7 +72,7 @@ struct SendView: View {
                         if let sending { sendingLine(sending) }
                         if let problem = state.problem { problemLine(problem) }
                     }
-                    if state.notice { confirmNotice }
+                    if state.notice { confirmNotice.id(Self.noticeID) }
                     if sending == nil, !state.notice { history }
                 }
             }
@@ -86,8 +90,14 @@ struct SendView: View {
         .task(id: handle) { await lookUp() }
         .task { if sends == nil { await loadSends() } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
-        .onChange(of: state.problem) { p in if let p { UIAccessibility.post(notification: .announcement, argument: p) } }
-        .onChange(of: state.notice) { open in if open { announceNotice() } }
+        .onChange(of: state.problem) { p in
+            if let p { UIAccessibility.post(notification: .announcement, argument: p) }
+            reveal(scroller)
+        }
+        .onChange(of: state.notice) { open in
+            if open { announceNotice() }
+            reveal(scroller)
+        }
         .onChange(of: state.checking) { _ in if unconfirmed != nil { announceNotice() } }
         .onAppear {
             onScreen = true
@@ -100,7 +110,10 @@ struct SendView: View {
             follow(state.adopt($0, words: uploads.words))
             tell()
         }
-        .onChange(of: visible) { _ in tell() }
+        .onChange(of: visible) { _ in
+            tell()
+            reveal(scroller)
+        }
         .onDisappear {
             onScreen = false
             state.left()
@@ -238,6 +251,7 @@ struct SendView: View {
         Label(words, systemImage: "exclamationmark.circle")
             .font(.footnote).foregroundStyle(Color.danger)
             .fixedSize(horizontal: false, vertical: true)
+            .id(Self.problemID)
     }
 
     private func sendingLine(_ value: Double) -> some View {
@@ -394,6 +408,25 @@ struct SendView: View {
         if state.tellsResult { uploads.markShown() }
     }
 
+    private static let noticeID = "notice"
+    private static let problemID = "problem"
+
+    /// How a send ended is told once, so its words come into view instead of waiting behind the tab bar. The notice goes
+    /// as high as it can, so its first words show at any text size. Other problems don't move the page.
+    private func reveal(_ scroller: ScrollViewProxy) {
+        guard visible, state.tellsResult else { return }
+        // Once the new lines are laid out.
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                if state.notice {
+                    scroller.scrollTo(Self.noticeID, anchor: .top)
+                } else {
+                    scroller.scrollTo(Self.problemID, anchor: .center)
+                }
+            }
+        }
+    }
+
     /// The last step: the server checks the file and puts the track on the desk. Asking it again for the same upload
     /// answers with the same track and receipt.
     private func askComplete(_ pending: SendScreenState.Unconfirmed) async throws -> SendOutcome {
@@ -406,7 +439,7 @@ struct SendView: View {
 
     private func finish(_ done: SendOutcome) {
         forgetFile()
-        uploads.clear()
+        uploads.finished()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { outcome = done }
     }
 

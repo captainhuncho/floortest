@@ -132,6 +132,13 @@ final class SendUploads: ObservableObject {
         gone()
     }
 
+    /// The track arrived, or is being checked. Any note left by now is this same send's (starting one wipes the rest), and
+    /// it would say the track wasn't confirmed, so it goes too.
+    func finished() {
+        store.wipe()
+        gone()
+    }
+
     /// Nothing was sent, but the Send screen couldn't show it yet (the app is in the background, say): a note stays.
     func clearUnseenRefusal() {
         var refused = pending
