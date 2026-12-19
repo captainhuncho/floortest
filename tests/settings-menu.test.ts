@@ -104,6 +104,14 @@ test("the desk menu says on every page when the link is paused or the desk is fu
   assert.match(read("app/dashboard/layout.tsx"), /cap=\{cap\} paused=\{isPaused\(user\)\}/);
 });
 
+test("the closed Menu button says why the link is off, and a full desk comes before a paused link (owner, 19 Dec)", () => {
+  assert.match(read("app/dashboard/layout.tsx"), /linkOff=\{cap\.full \? "full" : isPaused\(user\) \? "paused" : null\}/);
+  const bar = read("app/dashboard/TopBar.tsx");
+  assert.ok(bar.includes("Open menu, your desk is full"));
+  assert.ok(bar.includes("Open menu, your link is paused"));
+  assert.match(bar, /linkOff && !menuOpen \? LINK_OFF\[linkOff\] : null/);
+});
+
 test("the week's numbers are not on the Floor, for Members either (owner, 19 Dec)", () => {
   assert.doesNotMatch(read("app/dashboard/floor/page.tsx"), /Your week|keptWeek/);
 });
