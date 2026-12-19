@@ -83,7 +83,8 @@ export const DESK_LINK = "inline-flex min-h-11 items-center font-semibold text-b
 
 /** One row inside a DESK_CARD; a hairline divides it from the row above. */
 export const DESK_ROW = "flex min-h-14 w-full items-center gap-3.5 border-t border-line px-4 py-2.5 text-left text-[16px] text-bone first:border-t-0";
-export const DESK_ROW_HOVER = "transition-colors hover:bg-ink-4/45";
+/** Rows you can press. The focus ring sits inside the row, since the card clips what reaches past its edge. */
+export const DESK_ROW_HOVER = "transition-colors hover:bg-ink-4/45 focus-visible:-outline-offset-2";
 
 /** A row that opens a page: what leads it, the words, an optional second line, and an arrow. */
 export function DeskLinkRow({ href, lead, title, detail, strong = false }: { href: string; lead?: React.ReactNode; title: React.ReactNode; detail?: React.ReactNode; strong?: boolean }) {

@@ -22,23 +22,20 @@ export function settingsRows(f: SettingsFacts) {
   const manages = f.role !== "member";
   return {
     // Your desk
-    contacts: true,
-    // Owner and A&R / Admin only (owner, 16 Nov), as the Analytics page itself requires.
-    analytics: manages,
     playedOut: manages && f.playedOut,
-    // Your link and look (Theme is everyone's: it's a cookie on this browser)
+    // Theme is everyone's: it's a cookie on this browser.
     pause: manages,
-    // Settings
     receiving: manages,
     team: manages && f.teams,
+    // Members see who is on the desk; the page shows them no controls.
+    teamView: !manages && f.teams,
     // Your own login: only on your own desk, as the pages themselves require.
     notifications: owner,
     security: owner,
     switchDesk: f.desks > 1,
-    // Plan and Help
     plan: owner,
     inviteDj: owner && f.referrals,
-    // You row and the ••• menu
+    // The You card and the Account group
     editProfile: manages,
     signOutAllMyDevices: owner,
     deleteAccount: owner,

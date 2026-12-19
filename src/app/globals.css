@@ -558,6 +558,9 @@ html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
 /* Pop-ups opened from a new-look piece: the panel colour and the drawing's corners. */
 .desk-look .ft-dialog { border-radius: 18px; }
 @media (max-width: 39.99rem) { .desk-look .ft-dialog { border-radius: 20px 20px 0 0; } }
+/* A shared form or pop-up inside the new look keeps its own markup; its lime button becomes the new main button. */
+.desk-look.desk-look :is(.btn-lime, .bg-lime):not([role="switch"]) { background-color: var(--desk-pri); color: var(--desk-on-pri); }
+.desk-look.desk-look :is(.btn-lime, .bg-lime):not([role="switch"]):hover { background-color: var(--desk-pri); opacity: 0.9; }
 .desk-look input[type="range"] { accent-color: var(--color-bone); }
 /* The tablet's menu slides in from the left; from 1024px it is always open and this does not apply. */
 @media (max-width: 63.99rem) {

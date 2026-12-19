@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useToast } from "@/components/Toast";
 import { useBrowserValue } from "@/components/useBrowserValue";
 import { pauseLink, resumeLink } from "../../actions/desk";
-import { FIELD_LABEL, GHOST } from "../../kitButtons";
+import { DESK_SECONDARY } from "../../DeskLook";
+import { FIELD_LABEL } from "../../kitButtons";
 import { ROW, RowText } from "./rows";
 
 export type PauseFacts = { on: boolean; until: string | null; untilTs: number | null; message: string };
@@ -59,9 +60,9 @@ export function PauseRow({ pause }: { pause: PauseFacts }) {
   const sub = !paused ? "Senders see you're on a break" : pause.on && pause.until ? `Back on ${pause.until} · senders see you're away` : "Senders see you're away";
 
   return (
-    <div className="border-b border-line">
-      <div className={`${ROW} border-b-0`}>
-        <RowText icon="pause" title="Pause your link" sub={sub} />
+    <div className="border-t border-line first:border-t-0">
+      <div className={`${ROW} border-t-0`}>
+        <RowText icon="pauseRing" title="Pause your link" sub={sub} />
         <button
           type="button"
           role="switch"
@@ -69,14 +70,14 @@ export function PauseRow({ pause }: { pause: PauseFacts }) {
           aria-label="Pause your link"
           aria-busy={busy}
           onClick={flip}
-          className={`relative h-8 w-[52px] shrink-0 rounded-full before:absolute before:-inset-1.5 before:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${paused ? "bg-lime" : "bg-line-2"}`}
+          className={`relative h-8 w-[52px] shrink-0 rounded-full before:absolute before:-inset-1.5 before:content-[''] ${paused ? "bg-(--color-lime)" : "bg-field"}`}
         >
-          <span aria-hidden className={`switch-thumb absolute left-[3px] top-[3px] size-[26px] rounded-full ${paused ? "translate-x-5 bg-[#0b0b0b]" : "bg-bone"}`} />
+          <span aria-hidden className={`switch-thumb absolute left-[3px] top-[3px] size-[26px] rounded-full ${paused ? "translate-x-5 bg-(--desk-knob)" : "bg-white"}`} />
         </button>
       </div>
       {paused && (
-        <details className="pb-3">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center text-[13px] text-mute underline underline-offset-[3px] [&::-webkit-details-marker]:hidden">
+        <details className="px-4 pb-3">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center text-[15px] text-mute underline underline-offset-[3px] [&::-webkit-details-marker]:hidden">
             Message and return date
           </summary>
           <form
@@ -91,13 +92,13 @@ export function PauseRow({ pause }: { pause: PauseFacts }) {
           >
             <label className="block space-y-1.5">
               <span className={FIELD_LABEL}>Message on your link</span>
-              <textarea name="message" defaultValue={pause.message} key={pause.message} maxLength={280} className="input min-h-16 resize-y" placeholder="On tour until mid-October. Send the new stuff then." />
+              <textarea name="message" defaultValue={pause.message} key={pause.message} maxLength={280} className="input min-h-16 resize-y text-[16px]!" placeholder="On tour until mid-October. Send the new stuff then." />
             </label>
             <label className="block space-y-1.5">
               <span className={FIELD_LABEL}>Back on (optional)</span>
-              <input name="until" type="date" value={until} onChange={(e) => setPicked({ for: pause.untilTs, value: e.target.value })} className="input" />
+              <input name="until" type="date" value={until} onChange={(e) => setPicked({ for: pause.untilTs, value: e.target.value })} className="input text-[16px]!" />
             </label>
-            <button className={GHOST} disabled={busy}>
+            <button className={DESK_SECONDARY} disabled={busy}>
               {busy ? "Saving…" : "Save"}
             </button>
           </form>
