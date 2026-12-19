@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { currentDeskForChange } from "@/lib/auth";
 import { q } from "@/lib/db";
-import { completeUpload, IntakeError, UploadHeld } from "@/lib/intake";
+import { recordIncident } from "@/lib/incidents";
+import { completeUpload, IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
 import { readAnalysis } from "@/lib/submission";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
@@ -28,6 +29,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/collections/[id
     if (e instanceof UploadHeld) return NextResponse.json({ held: true, message: e.message }, { status: 202 });
     if (e instanceof IntakeError) return bad(e.message, e.status);
     console.error("[owner-upload:complete]", e);
+    if (e instanceof SaveUnknown) {
+      const first = e.cause;
+      await recordIncident("upload_failed", `Own upload by @${u.handle} failed`, first instanceof Error ? `${first.message}\n${first.stack ?? ""}` : String(first), "/api/collections/upload/complete");
+      // No Delivered email for the owner's own uploads: the collection itself is where to look.
+      return bad("We couldn't check whether your track was added. Look in the collection before you upload it again.", 500);
+    }
     return bad("The file arrived but couldn't be saved, so nothing was added. Upload it again.", 500);
   }
 }

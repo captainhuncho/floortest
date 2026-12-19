@@ -3,7 +3,7 @@ import { canSendMusic, SEND_OFF } from "@/lib/app-send";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { userByHandle } from "@/lib/desk";
 import { recordIncident } from "@/lib/incidents";
-import { completeUpload, IntakeError, UploadHeld } from "@/lib/intake";
+import { completeUpload, IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
 import { readAnalysis } from "@/lib/submission";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
@@ -35,7 +35,9 @@ export async function POST(req: Request) {
       return fail(e.message, e.status);
     }
     console.error("[v1:send:complete]", e);
-    await recordIncident("upload_failed", `App upload to @${receiver.handle} failed`, e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "/api/v1/sends/complete");
+    const first = e instanceof SaveUnknown ? e.cause : e;
+    await recordIncident("upload_failed", `App upload to @${receiver.handle} failed`, first instanceof Error ? `${first.message}\n${first.stack ?? ""}` : String(first), "/api/v1/sends/complete");
+    if (e instanceof SaveUnknown) return fail(e.message, 500);
     return fail("Your track arrived but couldn't be saved, so nothing was sent. Send it again.", 500);
   }
 }
