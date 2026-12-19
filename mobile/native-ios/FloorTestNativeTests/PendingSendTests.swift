@@ -74,7 +74,7 @@ final class PendingSendStoreTests: XCTestCase {
     func testSaveNeverOverwritesAnotherSend() throws {
         var pending = try begin()
         pending = PendingSend(handle: "x", uploadId: "other", signInMark: "m1", desk: nil, fileName: "f", started: stamp, phase: .sent)
-        try store.save(pending)
+        store.save(pending)
         XCTAssertEqual(store.load()?.uploadId, "u-1")
         XCTAssertEqual(store.load()?.phase, .uploading)
     }
@@ -143,6 +143,18 @@ final class PendingSendStoreTests: XCTestCase {
         try Data("not json".utf8).write(to: path)
         XCTAssertEqual(store.check(mark: "m1", desk: nil, now: now(stamp, plus: 1)), .none)
         XCTAssertEqual(files(), [])
+    }
+
+    /// A phase that can't be written is still the send's phase from now on; a cleared send stays cleared.
+    func testAPhaseThatCannotBeSavedIsStillAnswered() throws {
+        var pending = try begin()
+        pending.phase = .refused
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        let answer = store.save(pending)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        XCTAssertEqual(answer, pending)
+        store.wipe()
+        XCTAssertNil(store.save(pending))
     }
 
     func testWipeDeletesEverything() throws {
@@ -239,12 +251,12 @@ final class PendingSendPhaseTests: XCTestCase {
     func testAnswers() {
         XCTAssertEqual(PendingSend.phase(after: .success(.sent(receipt: "r"))), .sent)
         XCTAssertEqual(PendingSend.phase(after: .success(.held("w"))), .held)
-        XCTAssertEqual(PendingSend.phase(after: .failure(FloorTestError.message("This upload took too long and expired, so nothing was sent. Send the track again."))), .refused)
+        XCTAssertEqual(PendingSend.phase(after: .failure(SendRefusal(status: 410, words: "This upload took too long and expired, so nothing was sent. Send the track again."))), .refused)
     }
 
     func testNoAnswerStaysOpen() {
-        for error: Error in [URLError(.timedOut), URLError(.cancelled), CancellationError(), WordlessAnswer(status: 502),
-                             FloorTestError.message(SendEntry.beingSaved), FloorTestError.unsupportedResponse] {
+        for error: Error in [URLError(.timedOut), URLError(.cancelled), CancellationError(), SendRefusal(status: 502, words: nil),
+                             SendRefusal(status: 409, words: SendEntry.beingSaved), FloorTestError.unsupportedResponse] {
             XCTAssertEqual(PendingSend.phase(after: .failure(error)), .open, "\(error)")
         }
     }
@@ -252,8 +264,8 @@ final class PendingSendPhaseTests: XCTestCase {
     /// The first ask: a 4xx with no words refused it. Once any ask ended open, the same answer leaves it open.
     func testAWordlessRefusalCountsOnlyOnTheFirstAsk() {
         for status in [400, 403, 429] {
-            XCTAssertEqual(PendingSend.phase(after: .failure(WordlessAnswer(status: status))), .refused)
-            XCTAssertEqual(SendEntry.afterUpload(WordlessAnswer(status: status), sameScope: true), .open)
+            XCTAssertEqual(PendingSend.phase(after: .failure(SendRefusal(status: status, words: nil))), .refused)
+            XCTAssertEqual(SendEntry.afterUpload(SendRefusal(status: status, words: nil), sameScope: true), .open)
         }
     }
 
@@ -323,6 +335,26 @@ final class WakeHandlersTests: XCTestCase {
         XCTAssertEqual(calls, ["a"])
     }
 
+    func testALeftoverDeliveryNeverAnswersALaterUploadsWake() {
+        var wakes = WakeHandlers()
+        let first = wakes.add { self.calls.append("a") }
+        wakes.expire(first)?()
+        wakes.allDelivered()
+        wakes.uploadStarted()
+        _ = wakes.add { self.calls.append("b") }
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, ["a"])
+    }
+
+    func testAnUploadStartingKeepsADeliveryAHandlerWaitsOn() {
+        var wakes = WakeHandlers()
+        _ = wakes.add { self.calls.append("a") }
+        wakes.allDelivered()
+        wakes.uploadStarted()
+        run(wakes.take(asking: false))
+        XCTAssertEqual(calls, ["a"])
+    }
+
     func testTheFallbackAnswersAHandlerOnceOnlyIfItStillWaits() {
         var wakes = WakeHandlers()
         let first = wakes.add { self.calls.append("a") }
@@ -358,6 +390,11 @@ final class PendingSendRulesTests: XCTestCase {
         XCTAssertFalse(record().mayBeAsked(mark: "m", desk: 7, now: at(SendEntry.checkAgainWindow)))
     }
 
+    func testTheUploadLimitLeavesTimeToAsk() {
+        XCTAssertGreaterThan(SendUploadRules.uploadLimit, 60 * 60)
+        XCTAssertLessThanOrEqual(SendUploadRules.uploadLimit + 15 * 60, SendEntry.checkAgainWindow)
+    }
+
     func testAnUploadsEnd() {
         XCTAssertEqual(SendUploadRules.end(of: record(), task: "f.wav", ok: true), .ask)
         XCTAssertEqual(SendUploadRules.end(of: record(), task: "f.wav", ok: false), .refused)
@@ -376,8 +413,117 @@ final class PendingSendRulesTests: XCTestCase {
 
     func testTheServersWordsAreKeptAsTheyCame() {
         XCTAssertEqual(PendingSend.words(in: .success(.held("checking"))), "checking")
-        XCTAssertEqual(PendingSend.words(in: .failure(FloorTestError.message("too long"))), "too long")
+        XCTAssertEqual(PendingSend.words(in: .failure(SendRefusal(status: 410, words: "too long"))), "too long")
         XCTAssertNil(PendingSend.words(in: .success(.sent(receipt: "r"))))
         XCTAssertNil(PendingSend.words(in: .failure(URLError(.timedOut))))
+    }
+}
+
+/// What the Send screen shows after the upload.
+final class SendScreenStateTests: XCTestCase {
+    private let scope = SendScope(desk: 7, signIn: 1)
+    private let expired = SendRefusal(status: 410, words: "This upload expired, so nothing was sent.")
+
+    private func record(_ phase: PendingSend.Phase, id: String = "u") -> PendingSend {
+        PendingSend(handle: "dj", uploadId: id, signInMark: "m", desk: 7, fileName: "f.wav", started: SendClock.stamp(), phase: phase)
+    }
+
+    /// A screen showing "not confirmed", and the ask it made.
+    private func open(_ phase: PendingSend.Phase = .open) throws -> (SendScreenState, SendScreenState.Unconfirmed) {
+        var state = SendScreenState()
+        guard case .ask(let asked) = state.adopt(record(phase), words: nil, scope: scope) else {
+            XCTFail("expected an ask"); throw CancellationError()
+        }
+        XCTAssertEqual(state.unconfirmed, asked)
+        return (state, asked)
+    }
+
+    func testAnOpenSendIsAskedOnce() throws {
+        var (state, asked) = try open(.unseen)
+        XCTAssertFalse(asked.uploaded)
+        XCTAssertEqual(state.adopt(record(.open), words: nil, scope: scope), .nothing)
+        XCTAssertEqual(state.unconfirmed?.uploaded, true)
+    }
+
+    /// The pending send went (two hours, say): the notice goes too, so Send works again.
+    func testTheNoticeGoesWithThePendingSend() throws {
+        var (state, _) = try open()
+        XCTAssertEqual(state.adopt(nil, words: nil, scope: scope), .nothing)
+        XCTAssertNil(state.unconfirmed)
+    }
+
+    func testTheNoticeCanBeCleared() throws {
+        var (state, _) = try open()
+        XCTAssertEqual(state.drop(), .clear)
+        XCTAssertNil(state.unconfirmed)
+        XCTAssertNil(state.problem)
+    }
+
+    func testARefusalShowsItsWordsAndOutlivesThePendingSend() {
+        var state = SendScreenState()
+        XCTAssertEqual(state.adopt(record(.refused), words: "Too long.", scope: scope), .clear)
+        XCTAssertEqual(state.adopt(nil, words: nil, scope: scope), .nothing)
+        XCTAssertEqual(state.problem, "Too long.")
+        XCTAssertEqual(state.adopt(record(.refused), words: nil, scope: scope), .clear)
+        XCTAssertEqual(state.problem, SendEntry.refusedEarlier)
+    }
+
+    func testAnArrivedTrackIsFinished() {
+        var state = SendScreenState()
+        XCTAssertEqual(state.adopt(record(.sent), words: nil, scope: scope), .finished(.sent(receipt: nil)))
+        XCTAssertEqual(state.adopt(record(.held), words: "Checking.", scope: scope), .finished(.held("Checking.")))
+        XCTAssertEqual(state.adopt(record(.held), words: nil, scope: scope), .finished(.held(SendEntry.heldEarlier)))
+    }
+
+    func testAnUploadUnderWayChangesNothing() {
+        var state = SendScreenState()
+        XCTAssertEqual(state.adopt(record(.uploading), words: nil, scope: scope), .nothing)
+        XCTAssertEqual(state, SendScreenState())
+    }
+
+    func testOnlyARealAnswerEndsTheNotice() throws {
+        var (state, asked) = try open()
+        for error: Error in [URLError(.timedOut), CancellationError(), FloorTestError.signedOut, SendRefusal(status: 500, words: "x")] {
+            XCTAssertEqual(state.answered(.failure(error), for: asked, scope: scope), .nothing, "\(error)")
+            XCTAssertNotNil(state.unconfirmed)
+            XCTAssertNil(state.problem)
+        }
+        XCTAssertEqual(state.answered(.failure(expired), for: asked, scope: scope), .clear)
+        XCTAssertNil(state.unconfirmed)
+        XCTAssertEqual(state.problem, expired.words)
+    }
+
+    func testAReceiptFinishesIt() throws {
+        var (state, asked) = try open()
+        XCTAssertEqual(state.answered(.success(.sent(receipt: "r")), for: asked, scope: scope), .finished(.sent(receipt: "r")))
+        XCTAssertNil(state.unconfirmed)
+    }
+
+    /// An answer for a send that's no longer shown never touches the one that is.
+    func testALateAnswerForAnotherSendChangesNothing() throws {
+        var (state, asked) = try open()
+        _ = state.drop()
+        _ = state.adopt(record(.open, id: "other"), words: nil, scope: scope)
+        let before = state
+        XCTAssertEqual(state.answered(.failure(expired), for: asked, scope: scope), .nothing)
+        XCTAssertEqual(state.answered(.success(.sent(receipt: "r")), for: asked, scope: scope), .nothing)
+        XCTAssertEqual(state, before)
+    }
+
+    func testAnotherDeskOrSignInDropsIt() throws {
+        let elsewhere = SendScope(desk: nil, signIn: 1)
+        var (state, asked) = try open()
+        XCTAssertEqual(state.dropIfStale(scope: scope), .nothing)
+        XCTAssertEqual(state.answered(.failure(expired), for: asked, scope: elsewhere), .clear)
+        XCTAssertNil(state.problem)
+        (state, _) = try open()
+        XCTAssertEqual(state.dropIfStale(scope: elsewhere), .clear)
+        XCTAssertNil(state.unconfirmed)
+    }
+
+    func testWhoHasIt() {
+        XCTAssertEqual(SendEntry.whoHasIt("Kora"), "Kora")
+        XCTAssertEqual(SendEntry.whoHasIt(" "), "They")
+        XCTAssertEqual(SendEntry.whoHasIt(nil), "They")
     }
 }

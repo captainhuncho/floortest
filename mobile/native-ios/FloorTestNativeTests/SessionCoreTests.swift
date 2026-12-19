@@ -175,6 +175,32 @@ final class SessionCoreTests: XCTestCase {
         XCTAssertEqual(tokens?.accessToken, "after")
     }
 
+    /// Signed out, and in as someone else, while Sign out other devices waits: the new sign-in stays.
+    func testANewSignInStaysWhenSignOutOthersAnswersLate() async throws {
+        let store = MemoryTokenStore(old)
+        let core = SessionCore(api: api, store: store)
+        _ = await core.loadSaved()
+        let asked = DispatchSemaphore(value: 0), answer = DispatchSemaphore(value: 0)
+        MockURLProtocol.handler = { request in
+            guard request.url!.path == "/api/v1/settings/security/sign-out-others" else { return Self.reply(request, 200, "{}") }
+            asked.signal()
+            _ = answer.wait(timeout: .now() + 5)
+            return Self.reply(request, 200, #"{"ended":2,"accessToken":"after","refreshToken":"r-after","expiresIn":900}"#)
+        }
+        let rotation = Task { try await core.signOutOtherDevices(password: "pw", code: nil) }
+        let reached = await Task.detached { asked.wait(timeout: .now() + 5) == .success }.value
+        XCTAssertTrue(reached)
+        await core.endLocally()
+        let next = AppTokens(accessToken: "next", refreshToken: "r-next", expiresIn: 900)
+        try await core.adopt(next)
+        answer.signal()
+        let ended = try await rotation.value
+        XCTAssertEqual(ended, 2)
+        let tokens = await core.tokens
+        XCTAssertEqual(tokens, next)
+        XCTAssertEqual(store.current, next)
+    }
+
     /// Another call that needs a refresh while Sign out other devices runs waits for it and uses the new tokens: it
     /// never sends the old refresh token, and the phone stays signed in.
     func testCallsDuringSignOutOthersWaitForTheNewTokens() async throws {
@@ -443,10 +469,10 @@ final class SignInStateTests: XCTestCase {
         XCTAssertTrue(SignInState.signedOut.ended(wasSignedIn: true))
         XCTAssertFalse(SignInState.signedOut.ended(wasSignedIn: false))
         XCTAssertFalse(SignInState.unreadable.ended(wasSignedIn: true))
-        XCTAssertTrue(SignInState.unreadable.retries(launched: true, working: false))
-        XCTAssertFalse(SignInState.unreadable.retries(launched: false, working: false))
-        XCTAssertFalse(SignInState.unreadable.retries(launched: true, working: true))
-        XCTAssertFalse(SignInState.signedOut.retries(launched: true, working: false))
+        XCTAssertTrue(SignInState.unreadable.retries(launched: true, signingIn: false))
+        XCTAssertFalse(SignInState.unreadable.retries(launched: false, signingIn: false))
+        XCTAssertFalse(SignInState.unreadable.retries(launched: true, signingIn: true))
+        XCTAssertFalse(SignInState.signedOut.retries(launched: true, signingIn: false))
     }
 
     /// A sign-in that can't be kept signs out, rather than leaving half of one.

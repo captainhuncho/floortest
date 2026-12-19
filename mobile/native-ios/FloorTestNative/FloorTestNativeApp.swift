@@ -27,7 +27,9 @@ struct FloorTestNativeApp: App {
                 .task { await session.restore() }
                 .preferredColorScheme(scheme)
                 .onChange(of: scenePhase) { phase in
-                    if phase == .active { Task { await session.retrySaved() } }
+                    guard phase == .active else { return }
+                    SendUploads.shared.sweep()
+                    Task { await session.retrySaved() }
                 }
         }
         // Face ID lock (board #498): the cover goes up before the app leaves the screen and stays until unlock.
@@ -101,6 +103,8 @@ final class SessionStore: ObservableObject {
     var onTeamDesk: Bool { DeskChoice.shared.current != nil }
     /// A sign-in met the Terms first: the greeting is asked for once they're ticked.
     private var greetAfterTerms = false
+    /// How many sign-in or sign-up screens are open: the saved sign-in is never read again under one.
+    var signInScreens = 0
     private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
 
@@ -116,7 +120,7 @@ final class SessionStore: ObservableObject {
                 await self.sync()
             }
             return try await self.access {
-                try await APIClient.shared.completeSend(to: send.handle, uploadId: send.uploadId, token: $0,
+                try await APIClient.shared.completeSend(to: send.handle, uploadId: send.uploadId, desk: send.desk, token: $0,
                                                         keepGoing: { send.mayBeAsked() })
             }
         }
@@ -138,7 +142,7 @@ final class SessionStore: ObservableObject {
 
     /// Back on screen after a launch that couldn't read the saved sign-in: read it again.
     func retrySaved() async {
-        guard await core.state.retries(launched: launched, working: working) else { return }
+        guard await core.state.retries(launched: launched, signingIn: working || signInScreens > 0) else { return }
         await core.loadSaved()
         await sync()
         guard isSignedIn else { return }
@@ -154,7 +158,10 @@ final class SessionStore: ObservableObject {
 
     /// As loadDesks, but says when the list couldn't be read (the switcher shows it).
     func refreshDesks() async throws {
+        let signIn = SignInCount.shared.value
         let list = try await access { try await APIClient.shared.desks(token: $0) }
+        // An earlier sign-in's list never shows under the next one.
+        guard SignInCount.shared.value == signIn else { return }
         desks = list
         if let open = DeskChoice.shared.current, !list.contains(where: { $0.id == open && $0.role != "owner" }) {
             leaveDesk(named: nil)
@@ -184,7 +191,7 @@ final class SessionStore: ObservableObject {
         desks.removeAll { $0.id == goneID && $0.role != "owner" }
     }
 
-    /// Signed out or the account is gone: the next sign-in starts on its own desk.
+    /// Signed out, the account is gone, or a new sign-in began: it starts on its own desk with its own list.
     private func forgetDesks() {
         DeskChoice.shared.set(nil)
         desks = []
@@ -199,6 +206,7 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.signIn(email: email, password: password, code: code, humanToken: humanToken, deviceId: InstallID.current())
+            forgetDesks()
             needsCode = false
             await greet()
         } catch FloorTestError.needsCode(let message) {
@@ -223,6 +231,7 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.adopt(tokens)
+            forgetDesks()
             needsCode = false
             confirmSent = nil
             await greet()
@@ -330,6 +339,14 @@ final class SessionStore: ObservableObject {
     }
 }
 
+extension View {
+    /// Marks a sign-in or sign-up screen while it's open.
+    func marksSignIn(_ session: SessionStore) -> some View {
+        onAppear { session.signInScreens += 1 }
+            .onDisappear { session.signInScreens -= 1 }
+    }
+}
+
 /// Until the Keychain has been read: the iOS launch screen's crest, same size and place, so the hand-over is seamless.
 /// Then the crest gives one soft spring pop and the name rises in under it (owner, 7 Dec: bigger logo, with an
 /// animation). It doesn't spin: the crest is lit from one side and its light would turn with it. With Reduce Motion
@@ -380,12 +397,13 @@ enum LaunchIntro {
     }
 }
 
-/// Background sends (board #493): the pending send is checked at every launch, and iOS's wake for a finished upload is
+/// Background sends (board #493): the pending send is checked at every launch the phone's files can be read at (and each
+/// time the app comes on screen), and iOS's wake for a finished upload is
 /// handed to `SendUploads`, which calls iOS back once that wake's work is done.
 final class SendWakeDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        MainActor.assumeIsolated { SendUploads.shared.sweep() }
+        if application.isProtectedDataAvailable { MainActor.assumeIsolated { SendUploads.shared.sweep() } }
         return true
     }
 

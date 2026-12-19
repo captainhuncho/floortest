@@ -31,8 +31,7 @@ final class SendUploads: ObservableObject {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
-        // The upload link lasts 15 minutes; past that the upload can't succeed.
-        configuration.timeoutIntervalForResource = 15 * 60
+        configuration.timeoutIntervalForResource = SendUploadRules.uploadLimit
         return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }()
 
@@ -60,7 +59,9 @@ final class SendUploads: ObservableObject {
             words = nil
             pending = nil
             cancelUploads()
-        case .kept(let current):
+        case .kept(let saved):
+            // The phase in memory is never older than the saved one (a save can fail).
+            let current = pending.flatMap { $0.uploadId == saved.uploadId ? $0 : nil } ?? saved
             let phase = SendUploadRules.settled(current.phase, asking: asking.contains(current.uploadId))
             if phase != current.phase { set(current, phase) } else if pending != current { pending = current }
         }
@@ -80,6 +81,7 @@ final class SendUploads: ObservableObject {
         }
         progress = 0
         words = nil
+        wakes.uploadStarted()
         pending = record
         connect()
         let task = session.uploadTask(with: request, fromFile: store.fileURL(record))
@@ -176,7 +178,7 @@ final class SendUploads: ObservableObject {
             await BackgroundWork.run("Send last step") { [weak self] in await self?.askOnce(current) }?.value
             asking.remove(current.uploadId)
             // No time was given, or it ran out before an answer: "not confirmed", for the Send screen to ask again.
-            if let now = store.load(), now.uploadId == current.uploadId, now.phase == .uploaded { set(now, .open) }
+            if let now = pending, now.uploadId == current.uploadId, now.phase == .uploaded { set(now, .open) }
         }
     }
 
@@ -201,9 +203,8 @@ final class SendUploads: ObservableObject {
     private func set(_ current: PendingSend, _ phase: PendingSend.Phase, words said: String? = nil) {
         var next = current
         next.phase = phase
-        try? store.save(next)
         words = said
-        pending = store.load()
+        pending = store.save(next)
     }
 
     private func finishWake() {

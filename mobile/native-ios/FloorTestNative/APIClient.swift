@@ -531,8 +531,9 @@ actor APIClient {
 
     /// Step 1 of a send (POST /api/v1/sends): the details are checked as on the website; the answer says where to put
     /// the file.
-    func startSend(_ form: SendForm, token: String) async throws -> UploadStart {
-        try await send("/api/v1/sends", method: "POST", body: form, token: token)
+    /// `desk`: the open team desk the send started on, nil for the person's own.
+    func startSend(_ form: SendForm, desk: Int?, token: String) async throws -> UploadStart {
+        try await send("/api/v1/sends", method: "POST", body: form, token: token, desk: .fixed(desk))
     }
 
     /// Step 2: the file straight to storage, with the target's own headers and never the sign-in. The target must be
@@ -558,7 +559,8 @@ actor APIClient {
     /// short wait: once that one finishes, the server answers with the same track, so nothing is sent twice (board #468).
     /// The asks again stop at once when `keepGoing` says no (signed out, or another desk opened), when the task is
     /// cancelled, or when the next one would start after `deadline` seconds from the first (Safety, board #468).
-    func completeSend(to handle: String, uploadId: String, token: String,
+    /// Its own refusals come back as `SendRefusal`, so no other failure (a refresh, say) can pass for one.
+    func completeSend(to handle: String, uploadId: String, desk: Int?, token: String,
                       keepGoing: @Sendable () -> Bool = { true },
                       deadline: TimeInterval = SendEntry.beingSavedDeadline,
                       now: @Sendable () -> Date = Date.init,
@@ -573,17 +575,17 @@ actor APIClient {
             do {
                 let answer: Answer = try await send("/api/v1/sends/complete", method: "POST",
                                                     body: Done(to: handle, uploadId: uploadId), token: token, timeout: 100,
-                                                    wordlessStatus: true)
+                                                    sendRefusals: true, desk: .fixed(desk))
                 if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
                 guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
                 return .sent(receipt: receipt)
-            } catch FloorTestError.message(let words) where words == SendEntry.beingSaved && !waits.isEmpty {
+            } catch let refusal as SendRefusal where refusal.words == SendEntry.beingSaved && !waits.isEmpty {
                 let wait = waits.removeFirst()
-                guard now().timeIntervalSince(started) + TimeInterval(wait) <= deadline else { throw FloorTestError.message(words) }
+                guard now().timeIntervalSince(started) + TimeInterval(wait) <= deadline else { throw refusal }
                 try await sleep(wait * 1_000_000_000)
-            } catch is WordlessAnswer where waits.count < SendEntry.beingSavedWaits.count {
+            } catch let refusal as SendRefusal where refusal.words == nil && waits.count < SendEntry.beingSavedWaits.count {
                 // An earlier ask here found it being saved, so an answer with no words settles nothing.
-                throw FloorTestError.message(SendEntry.beingSaved)
+                throw SendRefusal(status: refusal.status, words: SendEntry.beingSaved)
             }
         }
     }
@@ -831,7 +833,8 @@ actor APIClient {
         timeout: TimeInterval = 30,
         percentEncodedQuery: String? = nil,
         typedRefusals: Bool = false,
-        wordlessStatus: Bool = false,
+        sendRefusals: Bool = false,
+        desk: RequestDesk = .open,
         upload: (data: Data, contentType: String)? = nil
     ) async throws -> Response {
         var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
@@ -841,7 +844,7 @@ actor APIClient {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if token != nil, let desk = DeskChoice.shared.header(for: path) { request.setValue(desk, forHTTPHeaderField: DeskChoice.header) }
+        if token != nil, let id = desk.header(for: path) { request.setValue(id, forHTTPHeaderField: DeskChoice.header) }
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -856,7 +859,7 @@ actor APIClient {
             let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
             if http.statusCode == 409, problem?.deskGone == true { throw FloorTestError.deskGone }
-            if wordlessStatus, problem?.error == nil { throw WordlessAnswer(status: http.statusCode) }
+            if sendRefusals { throw SendRefusal(status: http.statusCode, words: problem?.error) }
             let message = problem?.error ?? FloorTestError.noWords
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
@@ -901,7 +904,8 @@ enum SignInState: Equatable, Sendable {
     func ended(wasSignedIn: Bool) -> Bool { wasSignedIn && self == .signedOut }
 
     /// Whether coming back on screen reads the saved sign-in again.
-    func retries(launched: Bool, working: Bool) -> Bool { launched && !working && self == .unreadable }
+    /// Never while the person is signing in (a screen for it is open, or it's being sent).
+    func retries(launched: Bool, signingIn: Bool) -> Bool { launched && !signingIn && self == .unreadable }
 }
 
 /// The phone's sign-in. Only one refresh is ever in flight: the server treats a refresh token sent twice as stolen
@@ -1055,6 +1059,7 @@ actor SessionCore {
     /// Other calls that need a refresh meanwhile wait for it, then use the new tokens.
     func signOutOtherDevices(password: String, code: String?) async throws -> Int {
         guard let current = tokens else { throw FloorTestError.signedOut }
+        let started = generation
         rotations += 1
         defer { endRotation() }
         let answer: SignedOutOthers
@@ -1064,6 +1069,8 @@ actor SessionCore {
             let fresh = try await refreshOnce(from: current, duringRotation: true)
             answer = try await api.signOutOtherDevices(password: password, code: code, token: fresh.accessToken)
         }
+        // This sign-in ended here meanwhile (signed out, or another one began): its new tokens aren't this phone's any more.
+        guard generation == started else { return answer.ended }
         // The server has already ended the old tokens, so the new ones are used at once even if the Keychain can't
         // keep them; then only the next launch asks to sign in again.
         let fresh = AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn)
@@ -1924,11 +1931,12 @@ struct UploadStart: Decodable, Sendable {
     let target: Target
 }
 
-/// A refusal with no words of its own (a proxy or gateway page, or an empty body), for the calls that ask for its
-/// status. It says nothing about the track (board #581).
-struct WordlessAnswer: LocalizedError, Equatable, Sendable {
+/// The server's refusal of a send's last step: the status, and its own words if it sent any. The only error that can
+/// say what became of the track (board #581).
+struct SendRefusal: LocalizedError, Equatable, Sendable {
     let status: Int
-    var errorDescription: String? { FloorTestError.noWords }
+    let words: String?
+    var errorDescription: String? { words ?? FloorTestError.noWords }
 }
 
 enum SendOutcome: Equatable, Sendable {
@@ -1961,6 +1969,13 @@ enum SendEntry {
     /// Past the Check again window: the track may be there, so look before sending it again.
     static let notConfirmedLate = "Your track is uploaded, but we couldn't confirm it arrived. Check your sends before sending it again."
     static let seeSends = "See your sends"
+    static let sendAnother = "Send another"
+
+    /// Who has it, for "… have it.": no name is known after the app was closed.
+    static func whoHasIt(_ name: String?) -> String {
+        let name = (name ?? "").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "They" : name
+    }
 
     // A proposal waiting on the owner: these five lines live here only, so the answer changes one place.
     /// The upload's end wasn't seen, so nothing is claimed about the file: while the app asks, after it, and past the
@@ -1988,16 +2003,12 @@ enum SendEntry {
     }
 
     /// After the file reached storage, whether a failed last step leaves the track's fate open (it may be on the desk
-    /// already): no answer, an answer we can't read or with no words, a sign-in or Terms to settle first, or another
-    /// completion still saving. Only the server's own words (expired, file missing, refused) are a real answer.
+    /// already). Only the last step's own refusal, below 500 and in the server's words, is a real answer; a server error
+    /// isn't, whatever it says, because an earlier ask may have saved the track.
     static func leavesItOpen(_ error: Error) -> Bool {
-        switch error {
-        case let e as URLError: return e.code != .cancelled
-        case is WordlessAnswer: return true
-        case FloorTestError.unsupportedResponse, FloorTestError.signedOut, FloorTestError.termsNeeded: return true
-        case FloorTestError.message(let words): return words == beingSaved
-        default: return false
-        }
+        if isCancel(error) { return false }
+        guard let refusal = error as? SendRefusal, refusal.status < 500, let words = refusal.words else { return true }
+        return words == beingSaved
     }
 
     /// What a failed last step means for a send whose file is already in storage. Only `.answer` may say nothing was
@@ -2804,11 +2815,20 @@ final class DeskChoice: @unchecked Sendable {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let saved = defaults.integer(forKey: Self.key)
-        id = saved > 0 ? saved : nil
+        id = Self.saved(in: defaults)
     }
 
-    var current: Int? { lock.lock(); defer { lock.unlock() }; return id }
+    /// The open team desk. None in memory is looked up again: the app can start before the saved one can be read.
+    var current: Int? {
+        lock.lock(); defer { lock.unlock() }
+        if id == nil { id = Self.saved(in: defaults) }
+        return id
+    }
+
+    private static func saved(in defaults: UserDefaults) -> Int? {
+        let saved = defaults.integer(forKey: key)
+        return saved > 0 ? saved : nil
+    }
 
     func set(_ desk: Int?) {
         lock.lock(); defer { lock.unlock() }
@@ -2818,13 +2838,28 @@ final class DeskChoice: @unchecked Sendable {
 
     /// The header value for a request, or nil: never on the person's own desk, and never on person routes (sign-in,
     /// Terms, the desk list), which act on the person whatever desk is open.
-    func header(for path: String) -> String? {
-        guard let id = current, !Self.personOnly(path) else { return nil }
-        return String(id)
+    func header(for path: String) -> String? { Self.header(for: path, desk: current) }
+
+    static func header(for path: String, desk: Int?) -> String? {
+        guard let desk, !personOnly(path) else { return nil }
+        return String(desk)
     }
 
     static func personOnly(_ path: String) -> Bool {
         path.hasPrefix("/api/v1/auth/") || path == "/api/v1/desks" || path == "/api/v1/terms"
+    }
+}
+
+/// The desk a request is made on: the one open now, or the one its work started on.
+enum RequestDesk: Sendable {
+    case open
+    case fixed(Int?)
+
+    func header(for path: String) -> String? {
+        switch self {
+        case .open: return DeskChoice.shared.header(for: path)
+        case .fixed(let desk): return DeskChoice.header(for: path, desk: desk)
+        }
     }
 }
 

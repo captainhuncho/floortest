@@ -164,7 +164,7 @@ final class SendCompleteRetryTests: XCTestCase {
             if calls.next() < 3 { return Self.reply(request, 409, #"{"error":"This file is already being saved."}"#) }
             return Self.reply(request, 200, #"{"token":"receipt-1"}"#)
         }
-        let outcome = try await client.completeSend(to: "dj", uploadId: "u1", token: "t") { calls.wait($0) }
+        let outcome = try await client.completeSend(to: "dj", uploadId: "u1", desk: nil, token: "t") { calls.wait($0) }
         XCTAssertEqual(outcome, .sent(receipt: "receipt-1"))
         XCTAssertEqual(calls.count, 3)
         XCTAssertEqual(calls.slept, [2_000_000_000, 4_000_000_000])
@@ -177,10 +177,10 @@ final class SendCompleteRetryTests: XCTestCase {
             return Self.reply(request, 409, #"{"error":"This file is already being saved."}"#)
         }
         do {
-            _ = try await client.completeSend(to: "dj", uploadId: "u1", token: "t") { calls.wait($0) }
+            _ = try await client.completeSend(to: "dj", uploadId: "u1", desk: nil, token: "t") { calls.wait($0) }
             XCTFail("expected the refusal")
-        } catch FloorTestError.message(let words) {
-            XCTAssertEqual(words, SendEntry.beingSaved)
+        } catch let refusal as SendRefusal {
+            XCTAssertEqual(refusal.words, SendEntry.beingSaved)
         } catch {
             XCTFail("unexpected \(error)")
         }
@@ -195,7 +195,7 @@ final class SendCompleteRetryTests: XCTestCase {
             return Self.reply(request, 409, #"{"error":"This file is already being saved."}"#)
         }
         do {
-            _ = try await client.completeSend(to: "dj", uploadId: "u1", token: "t",
+            _ = try await client.completeSend(to: "dj", uploadId: "u1", desk: nil, token: "t",
                                               keepGoing: { stop.count == 0 }) { _ in _ = stop.next() }
             XCTFail("expected a stop")
         } catch is CancellationError {
@@ -215,11 +215,11 @@ final class SendCompleteRetryTests: XCTestCase {
         // Each reading of the clock moves on 30 s: the second wait would end past 60 s.
         let start = Date(timeIntervalSince1970: 0)
         do {
-            _ = try await client.completeSend(to: "dj", uploadId: "u1", token: "t", deadline: 60,
+            _ = try await client.completeSend(to: "dj", uploadId: "u1", desk: nil, token: "t", deadline: 60,
                                               now: { start.addingTimeInterval(Double(clock.next() - 1) * 30) }) { _ in }
             XCTFail("expected the refusal")
-        } catch FloorTestError.message(let words) {
-            XCTAssertEqual(words, SendEntry.beingSaved)
+        } catch let refusal as SendRefusal {
+            XCTAssertEqual(refusal.words, SendEntry.beingSaved)
         } catch {
             XCTFail("unexpected \(error)")
         }
@@ -234,7 +234,7 @@ final class SendCompleteRetryTests: XCTestCase {
         }
         let client = self.client!
         let task = Task {
-            try await client.completeSend(to: "dj", uploadId: "u1", token: "t") { _ in
+            try await client.completeSend(to: "dj", uploadId: "u1", desk: nil, token: "t") { _ in
                 try await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
@@ -251,7 +251,7 @@ final class SendCompleteRetryTests: XCTestCase {
             _ = calls.next()
             return Self.reply(request, 410, #"{"error":"This upload took too long and expired, so nothing was sent. Send the track again."}"#)
         }
-        _ = try? await client.completeSend(to: "dj", uploadId: "u1", token: "t") { calls.wait($0) }
+        _ = try? await client.completeSend(to: "dj", uploadId: "u1", desk: nil, token: "t") { calls.wait($0) }
         XCTAssertEqual(calls.count, 1)
         XCTAssertEqual(calls.slept, [])
     }

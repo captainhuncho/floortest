@@ -42,16 +42,17 @@ extension PendingSend {
         switch result {
         case .success(.sent): return .sent
         case .success(.held): return .held
-        case .failure(let answer as WordlessAnswer) where (400..<500).contains(answer.status): return .refused
+        case .failure(let refusal as SendRefusal) where refusal.words == nil && refusal.status < 500: return .refused
         case .failure(let error):
             return SendEntry.afterUpload(error, sameScope: true) == .answer ? .refused : .open
         }
     }
 
-    /// The server's own words in an answer, shown as they came; nil when it sent none.
+    /// The server's own words in a real answer, shown as they came; nil when it sent none.
     static func words(in result: Result<SendOutcome, Error>) -> String? {
         switch result {
-        case .success(.held(let words)), .failure(FloorTestError.message(let words)): return words
+        case .success(.held(let words)): return words
+        case .failure(let refusal as SendRefusal) where !SendEntry.leavesItOpen(refusal): return refusal.words
         default: return nil
         }
     }
@@ -118,6 +119,10 @@ enum SendClock {
 
 /// The decisions the background upload makes, kept apart from URLSession so they can be tested (Safety, 17 Dec).
 enum SendUploadRules {
+    /// The most time the upload gets. Its link only has to be valid when it starts (15 minutes); this leaves time to ask
+    /// the last step inside the Check again window.
+    static let uploadLimit: TimeInterval = 80 * 60
+
     /// How long after the background session reconnects before a missing upload counts as ended: iOS replays the
     /// uploads that finished while the app was closed only after the session is made again.
     static let replayWait: TimeInterval = 5
@@ -193,6 +198,9 @@ struct WakeHandlers {
 
     mutating func allDelivered() { delivered = true }
 
+    /// A new upload starts: a delivery left over from an earlier one never answers its wake.
+    mutating func uploadStarted() { if waiting.isEmpty { delivered = false } }
+
     /// The handlers to call now; empty while there's still something to wait for.
     mutating func take(asking: Bool) -> [() -> Void] {
         guard delivered, !asking, !waiting.isEmpty else { return [] }
@@ -265,10 +273,19 @@ final class PendingSendStore: @unchecked Sendable {
         return loadLocked()
     }
 
-    func save(_ pending: PendingSend) throws {
+    /// Keeps the send's new phase, unless it has been cleared or replaced. Answers the pending send from now on: the one
+    /// given even when it couldn't be written, so what's shown never falls back.
+    @discardableResult
+    func save(_ pending: PendingSend) -> PendingSend? {
         lock.lock(); defer { lock.unlock() }
-        guard loadLocked()?.uploadId == pending.uploadId else { return }
-        try writeLocked(pending)
+        switch readLocked() {
+        case .none: return nil
+        case .unreadable: return pending
+        case .kept(let saved):
+            guard saved.uploadId == pending.uploadId else { return saved }
+            try? writeLocked(pending)
+            return pending
+        }
     }
 
     /// The file is up (or refused): the copy isn't needed any more.
@@ -363,5 +380,100 @@ final class PendingSendStore: @unchecked Sendable {
         values.isExcludedFromBackup = true
         var target = url
         try target.setResourceValues(values)
+    }
+}
+
+/// What the Send screen shows about a send after its upload, kept apart from the view so it can be tested.
+struct SendScreenState: Equatable {
+    /// The file may have arrived, but the last step wasn't confirmed (board #581).
+    struct Unconfirmed: Equatable {
+        let record: PendingSend
+        let scope: SendScope
+        /// Whether the file is known to be in storage, for the words.
+        var uploaded: Bool
+
+        /// By the clock that can't be moved back: Check again stops after the window.
+        var canCheckAgain: Bool { record.canCheckAgain() }
+        /// Checked before every ask: still this sign-in and desk, and the server still knows the upload.
+        var keepGoing: Bool { SendScope.current == scope && record.mayBeAsked() }
+    }
+
+    /// What the view does next.
+    enum Next: Equatable {
+        case nothing
+        /// The pending send is finished with.
+        case clear
+        case finished(SendOutcome)
+        /// Ask the last step again a few times.
+        case ask(Unconfirmed)
+    }
+
+    var problem: String?
+    var checking = false
+    private(set) var unconfirmed: Unconfirmed?
+
+    /// The pending send moved on, or went. `words`: the server's own, if they're still in memory.
+    mutating func adopt(_ record: PendingSend?, words: String?, scope: SendScope = .current) -> Next {
+        guard let record else {
+            unconfirmed = nil
+            return .nothing
+        }
+        switch record.phase {
+        case .uploading, .uploaded:
+            return .nothing
+        case .sent:
+            unconfirmed = nil
+            return .finished(.sent(receipt: nil))
+        case .held:
+            unconfirmed = nil
+            return .finished(.held(words ?? SendEntry.heldEarlier))
+        case .refused:
+            unconfirmed = nil
+            problem = words ?? SendEntry.refusedEarlier
+            return .clear
+        case .open, .unseen:
+            let uploaded = record.phase == .open
+            if unconfirmed?.record.uploadId == record.uploadId {
+                unconfirmed?.uploaded = uploaded
+                return .nothing
+            }
+            let pending = Unconfirmed(record: record, scope: scope, uploaded: uploaded)
+            unconfirmed = pending
+            return .ask(pending)
+        }
+    }
+
+    /// An ask again came back. A cancel or an open answer stays "not confirmed"; another desk or sign-in drops the
+    /// notice; only the server's own words say nothing was sent. An answer for a send no longer shown changes nothing.
+    mutating func answered(_ result: Result<SendOutcome, Error>, for asked: Unconfirmed, scope: SendScope = .current) -> Next {
+        guard unconfirmed?.record.uploadId == asked.record.uploadId else { return .nothing }
+        switch result {
+        case .success(let outcome):
+            unconfirmed = nil
+            return .finished(outcome)
+        case .failure(let error):
+            switch SendEntry.afterUpload(error, sameScope: scope == asked.scope) {
+            case .cancelled, .open:
+                return .nothing
+            case .stale:
+                return drop()
+            case .answer:
+                unconfirmed = nil
+                problem = (error as? SendRefusal)?.words ?? FloorTestError.noWords
+                return .clear
+            }
+        }
+    }
+
+    /// The notice belongs to the desk and sign-in the send started on; anywhere else it goes, with nothing claimed.
+    mutating func dropIfStale(scope: SendScope = .current) -> Next {
+        guard let unconfirmed, unconfirmed.scope != scope else { return .nothing }
+        return drop()
+    }
+
+    /// The notice goes, with nothing claimed.
+    mutating func drop() -> Next {
+        unconfirmed = nil
+        return .clear
     }
 }

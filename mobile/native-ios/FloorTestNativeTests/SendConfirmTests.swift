@@ -8,18 +8,29 @@ final class SendOpenAnswerTests: XCTestCase {
         XCTAssertTrue(SendEntry.leavesItOpen(URLError(.networkConnectionLost)))
         XCTAssertTrue(SendEntry.leavesItOpen(URLError(.notConnectedToInternet)))
         XCTAssertTrue(SendEntry.leavesItOpen(FloorTestError.unsupportedResponse))
-        XCTAssertTrue(SendEntry.leavesItOpen(WordlessAnswer(status: 502)))
-        XCTAssertTrue(SendEntry.leavesItOpen(WordlessAnswer(status: 504)))
-        XCTAssertTrue(SendEntry.leavesItOpen(WordlessAnswer(status: 429)))
+        XCTAssertTrue(SendEntry.leavesItOpen(SendRefusal(status: 502, words: nil)))
+        XCTAssertTrue(SendEntry.leavesItOpen(SendRefusal(status: 504, words: nil)))
+        XCTAssertTrue(SendEntry.leavesItOpen(SendRefusal(status: 429, words: nil)))
         XCTAssertTrue(SendEntry.leavesItOpen(FloorTestError.signedOut))
         XCTAssertTrue(SendEntry.leavesItOpen(FloorTestError.termsNeeded))
-        XCTAssertTrue(SendEntry.leavesItOpen(FloorTestError.message(SendEntry.beingSaved)))
+        XCTAssertTrue(SendEntry.leavesItOpen(SendRefusal(status: 409, words: SendEntry.beingSaved)))
     }
 
     func testTheServersOwnWordsAreARealAnswer() {
-        XCTAssertFalse(SendEntry.leavesItOpen(FloorTestError.message("This upload took too long and expired, so nothing was sent. Send the track again.")))
-        XCTAssertFalse(SendEntry.leavesItOpen(FloorTestError.message("The file didn't finish uploading. Check your signal and send it again.")))
-        XCTAssertFalse(SendEntry.leavesItOpen(FloorTestError.deskGone))
+        XCTAssertFalse(SendEntry.leavesItOpen(SendRefusal(status: 410, words: "This upload took too long and expired, so nothing was sent. Send the track again.")))
+        XCTAssertFalse(SendEntry.leavesItOpen(SendRefusal(status: 410, words: "The file didn't finish uploading. Check your signal and send it again.")))
+    }
+
+    /// Any other failure, and any server error whatever it says, tells nothing about the track.
+    func testOnlyTheLastStepsOwnRefusalIsAnAnswer() {
+        struct CantSave: Error {}
+        for error: Error in [FloorTestError.message(FloorTestError.noWords), FloorTestError.message("Too many tries."),
+                             FloorTestError.deskGone, CantSave(),
+                             SendRefusal(status: 500, words: "Your track arrived but couldn't be saved, so nothing was sent. Send it again.")] {
+            XCTAssertTrue(SendEntry.leavesItOpen(error), "\(error)")
+            XCTAssertEqual(PendingSend.phase(after: .failure(error)), .open, "\(error)")
+            XCTAssertNil(PendingSend.words(in: .failure(error)), "\(error)")
+        }
     }
 
     func testACancelIsNeitherOpenNorAnAnswer() {
@@ -41,15 +52,14 @@ final class SendOpenAnswerTests: XCTestCase {
 /// The one decision after the upload: only a real server answer may say nothing was sent (Safety, board #581).
 final class SendAfterUploadTests: XCTestCase {
     func testNoAnswerNeverBecomesNothingWasSent() {
-        let open: [Error] = [URLError(.timedOut), URLError(.networkConnectionLost), WordlessAnswer(status: 503),
-                             WordlessAnswer(status: 429), FloorTestError.signedOut, FloorTestError.termsNeeded,
-                             FloorTestError.unsupportedResponse, FloorTestError.message(SendEntry.beingSaved)]
+        let open: [Error] = [URLError(.timedOut), URLError(.networkConnectionLost), SendRefusal(status: 503, words: nil),
+                             SendRefusal(status: 429, words: nil), FloorTestError.signedOut, FloorTestError.termsNeeded,
+                             FloorTestError.unsupportedResponse, SendRefusal(status: 409, words: SendEntry.beingSaved)]
         for error in open { XCTAssertEqual(SendEntry.afterUpload(error, sameScope: true), .open, "\(error)") }
     }
 
     func testTheServersWordsAreTheOnlyRealAnswer() {
-        XCTAssertEqual(SendEntry.afterUpload(FloorTestError.message("This upload took too long and expired, so nothing was sent. Send the track again."), sameScope: true), .answer)
-        XCTAssertEqual(SendEntry.afterUpload(FloorTestError.deskGone, sameScope: true), .answer)
+        XCTAssertEqual(SendEntry.afterUpload(SendRefusal(status: 410, words: "This upload took too long and expired, so nothing was sent. Send the track again."), sameScope: true), .answer)
     }
 
     func testACancelKeepsItOpenForCheckAgain() {
@@ -58,7 +68,7 @@ final class SendAfterUploadTests: XCTestCase {
     }
 
     func testAnotherDeskOrSignInDropsTheNoticeWhateverTheError() {
-        for error: Error in [URLError(.timedOut), CancellationError(), FloorTestError.message("x"), WordlessAnswer(status: 502)] {
+        for error: Error in [URLError(.timedOut), CancellationError(), FloorTestError.message("x"), SendRefusal(status: 502, words: nil)] {
             XCTAssertEqual(SendEntry.afterUpload(error, sameScope: false), .stale, "\(error)")
         }
     }
@@ -114,11 +124,11 @@ final class SendConfirmTests: XCTestCase {
         do {
             _ = try await SendEntry.confirm(keepGoing: { true }, sleep: { _ in }) {
                 calls.count += 1
-                throw FloorTestError.message(expired)
+                throw SendRefusal(status: 410, words: expired)
             }
             XCTFail("expected the server's words")
-        } catch FloorTestError.message(let words) {
-            XCTAssertEqual(words, expired)
+        } catch let refusal as SendRefusal {
+            XCTAssertEqual(refusal.words, expired)
         } catch {
             XCTFail("unexpected \(error)")
         }
@@ -218,10 +228,10 @@ final class SendConfirmTests: XCTestCase {
                  Data("<html>blocked</html>".utf8))
             }
             do {
-                _ = try await client().completeSend(to: "dj", uploadId: "u-1", token: "t")
+                _ = try await client().completeSend(to: "dj", uploadId: "u-1", desk: nil, token: "t")
                 XCTFail("expected a refusal")
             } catch {
-                XCTAssertEqual(error as? WordlessAnswer, WordlessAnswer(status: status))
+                XCTAssertEqual(error as? SendRefusal, SendRefusal(status: status, words: nil))
                 XCTAssertEqual(SendEntry.leavesItOpen(error), open)
             }
         }
@@ -236,12 +246,47 @@ final class SendConfirmTests: XCTestCase {
                     first ? Data(#"{"error":"This file is already being saved."}"#.utf8) : Data())
         }
         do {
-            _ = try await client().completeSend(to: "dj", uploadId: "u-1", token: "t", sleep: { _ in })
+            _ = try await client().completeSend(to: "dj", uploadId: "u-1", desk: nil, token: "t", sleep: { _ in })
             XCTFail("expected no answer")
         } catch {
             XCTAssertEqual(PendingSend.phase(after: .failure(error)), .open)
         }
         XCTAssertEqual(bodies.list.count, 2)
+    }
+
+    /// The access token ran out and the refresh failed: nothing was said about the track.
+    func testARefreshThatFailsLeavesItOpen() async throws {
+        for status in [403, 429, 500] {
+            let api = client()
+            let core = SessionCore(api: api, store: MemoryTokenStore(AppTokens(accessToken: "a", refreshToken: "r", expiresIn: 900)))
+            _ = await core.loadSaved()
+            MockURLProtocol.handler = { request in
+                let refresh = request.url!.path == "/api/v1/auth/refresh"
+                return (HTTPURLResponse(url: request.url!, statusCode: refresh ? status : 401, httpVersion: nil, headerFields: nil)!,
+                        Data(#"{"error":"Not now."}"#.utf8))
+            }
+            do {
+                _ = try await core.access { try await api.completeSend(to: "dj", uploadId: "u-1", desk: nil, token: $0) }
+                XCTFail("expected a failure")
+            } catch {
+                XCTAssertEqual(PendingSend.phase(after: .failure(error)), .open, "\(status)")
+                XCTAssertEqual(SendEntry.afterUpload(error, sameScope: true), .open, "\(status)")
+            }
+        }
+    }
+
+    /// The request names the desk the send started on, whatever desk is open now.
+    func testTheLastStepNamesItsOwnDesk() async throws {
+        DeskChoice.shared.set(9)
+        defer { DeskChoice.shared.set(nil) }
+        let seen = Bodies()
+        MockURLProtocol.handler = { request in
+            _ = seen.add(request.value(forHTTPHeaderField: DeskChoice.header) ?? "none")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(#"{"token":"r"}"#.utf8))
+        }
+        _ = try await client().completeSend(to: "dj", uploadId: "u-1", desk: 7, token: "t")
+        _ = try await client().completeSend(to: "dj", uploadId: "u-1", desk: nil, token: "t")
+        XCTAssertEqual(seen.list, ["7", "none"])
     }
 
     /// The real call: the same upload id asked again comes back with the same receipt.
@@ -255,7 +300,7 @@ final class SendConfirmTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(session: URLSession(configuration: configuration), baseURL: URL(string: "https://example.test")!)
-        let ask = { try await client.completeSend(to: "dj", uploadId: "u-1", token: "t") }
+        let ask = { try await client.completeSend(to: "dj", uploadId: "u-1", desk: nil, token: "t") }
         do {
             _ = try await ask()
             XCTFail("expected the timeout")
