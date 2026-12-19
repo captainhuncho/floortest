@@ -239,6 +239,8 @@ export const PROJECT_SAVE_UNKNOWN = "We couldn't check whether your track was ad
 /**
  * The website's line for the same (owner, 19 Dec). True there because its upload screen asks about the same upload again
  * (OwnerUpload.tsx), and library_tracks.upload_ref is unique: one upload never makes a second track, however late it asks.
+ * Known limit: the look-up is per desk. Switching desk in another tab between a lost answer and the retry can put the
+ * track once on each desk, never twice on one.
  */
 export const PROJECT_SAVE_RETRY = "We couldn't check whether your track was added. Try again. It won't be added twice.";
 
