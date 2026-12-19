@@ -15,8 +15,8 @@ import { GHOST, LIME } from "../kitButtons";
 // held: stored and waiting for the next virus-check batch while the scanner sleeps; it's added within about 20 minutes.
 type Item = { file: File; title: string; artist: string; status: "ready" | "uploading" | "done" | "error"; progress: number; error?: string; held?: boolean; uploadId?: string };
 
-// The same line as PROJECT_SAVE_UNKNOWN (src/lib/library.ts, server only): every upload here lands in Projects.
-const SAVE_UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+// The same line as PROJECT_SAVE_RETRY (src/lib/library.ts, server only): every upload here lands in Projects.
+const SAVE_UNKNOWN = "We couldn't check whether your track was added. Try again. It won't be added twice.";
 // Longer than the finish route may take (90 s, for the virus check), so only a dead connection ends here.
 const ANSWER_MS = 120_000;
 // Answers to a finish that mean this upload is over: it expired, never arrived, or its file was refused.
@@ -43,7 +43,7 @@ const said = (data: Record<string, unknown>) => (typeof data.error === "string" 
  * tracks land when that isn't the page it's on (a collection's Add tracks goes to Projects, owner 13 Nov).
  * Only the Projects route is used today. Before using a collection's: its look-up for an already saved track goes back
  * two hours only (trackForUpload, src/lib/intake.ts), so a later retry here could add a second copy, and SAVE_UNKNOWN
- * names Projects.
+ * promises it can't.
  */
 export function OwnerUpload({
   api,
@@ -157,8 +157,8 @@ export function OwnerUpload({
   async function upload(i: number, it: Item) {
     patch(i, { status: "uploading", progress: 0, error: undefined });
     if (it.uploadId) {
-      // Tried before without a clear answer: ask about that upload first. One that is over (it expired, never arrived, or
-      // its file was refused) is sent again from the start.
+      // Tried before without a clear answer: ask about that upload first. One that expired or never arrived is sent again
+      // from the start; one whose file was refused isn't, until the person tries again.
       const status = await finish(i, it, it.uploadId);
       if (status !== 400 && status !== 410) return status;
       patch(i, { status: "uploading", error: undefined });
@@ -167,7 +167,7 @@ export function OwnerUpload({
     const { target: to, uploadId } = start.data;
     if (!start.ok || !to || typeof uploadId !== "string") {
       patch(i, { status: "error", error: said(start.data) || "Couldn't start the upload." });
-      return start.ok ? 0 : start.status;
+      return !start.ok && said(start.data) ? start.status : 0;
     }
     const target = to as { url: string; headers: Record<string, string> };
     const status = await new Promise<number>((resolve) => {
@@ -202,9 +202,9 @@ export function OwnerUpload({
     let last = 0;
     for (let i = 0; i < items.length; i++) if (items[i].status !== "done") last = await upload(i, items[i]);
     setBusy(false);
-    // A refresh that fails becomes a full page load, which would lose these files and what each one says. So none while
-    // the connection looks down or the person is signed out.
-    if (last !== 0 && last !== 401) router.refresh();
+    // A refresh that fails becomes a full page load, which would lose these files and what each one says. So only after a
+    // real answer: none while the connection or the server looks down, or the person may no longer open this page.
+    if (last >= 200 && last < 500 && last !== 401 && last !== 403) router.refresh();
   }
 
   const picker = (
@@ -267,7 +267,7 @@ export function OwnerUpload({
               {it.status === "done" && (
                 <p className="mt-1.5 text-lime">
                   {it.held
-                    ? `Received. Checking for viruses; it appears ${elsewhere ? `in ${elsewhere.label}` : "here"} within 10 minutes.`
+                    ? `Preparing… It appears ${elsewhere ? `in ${elsewhere.label}` : "here"} once it's added.`
                     : elsewhere
                       ? `Added to ${elsewhere.label}`
                       : "Added"}

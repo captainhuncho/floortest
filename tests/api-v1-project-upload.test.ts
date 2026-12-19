@@ -271,7 +271,7 @@ test("while the virus check sleeps the upload is held, and the answer never says
     assert.equal(c.status, 202);
     const cj = await c.json();
     assert.deepEqual(cj, { track: null, status: "scanning", message: cj.message });
-    assert.ok(!/asleep|budget|stopped|scanner/i.test(cj.message), cj.message);
+    assert.equal(cj.message, "Preparing… It shows in the project once it's added.");
     assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE id = ? AND held_at IS NOT NULL", s.uploadId), 1);
   } finally {
     delete process.env.SCAN_URL;
@@ -927,6 +927,61 @@ async function readyToFinish(name: string) {
 const none = { duration: null, bpm: null, peaks: null };
 const dropped = () => new Error("Connection terminated unexpectedly");
 const UNSURE = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+/** The website's finish route, signed in as this account. */
+async function onWebsite(userId: number, uploadId: string) {
+  const { createSession } = await import("../src/lib/auth");
+  const { POST } = await import("../src/app/api/music/upload/complete/route");
+  const jar = new Map<string, string>();
+  await inRequest(jar, "203.0.113.70", () => createSession(userId));
+  const req = new Request("http://localhost/api/music/upload/complete", { method: "POST", body: JSON.stringify({ uploadId }) });
+  return (await inRequest(jar, "203.0.113.70", () => POST(req), { dropAfter: true })).answer as Response;
+}
+
+test("the website's 'It won't be added twice' holds: after a lost answer, after a 500, and long after the upload has run out", async () => {
+  const { PROJECT_SAVE_RETRY } = await import("../src/lib/library");
+  // The answer is lost on its way to the page, so the page asks again.
+  const one = await readyToFinish("web-lost");
+  const first = await (await onWebsite(one.a, one.uploadId)).json();
+  assert.deepEqual(await (await onWebsite(one.a, one.uploadId)).json(), { id: first.id });
+  assert.equal(await one.made(), 1);
+
+  // The track is saved, but the database drops before it says so and for the look afterwards: the page gets a 500.
+  const two = await readyToFinish("web-500");
+  const { tx, get } = two.q;
+  let saved = false;
+  two.q.tx = (async (fn: never) => {
+    const done = await (tx as (f: never) => Promise<unknown>).call(two.q, fn);
+    if (!(await two.made())) return done;
+    saved = true;
+    throw dropped();
+  }) as never;
+  two.q.get = (async (...args: unknown[]) => {
+    if (saved && /FROM library_tracks WHERE upload_ref/.test(String(args[0]))) throw dropped();
+    return (get as (...a: unknown[]) => unknown).apply(two.q, args);
+  }) as never;
+  let res: Response;
+  try {
+    res = await onWebsite(two.a, two.uploadId);
+  } finally {
+    two.q.tx = tx;
+    two.q.get = get;
+  }
+  assert.ok(saved, "the track was saved");
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), { error: PROJECT_SAVE_RETRY });
+  // The page left open for months: the upload is long over, and its track still answers for it.
+  await two.q.run("UPDATE library_tracks SET created_at = ? WHERE user_id = ?", Date.now() - 120 * 24 * 3_600_000, two.a);
+  const again = await onWebsite(two.a, two.uploadId);
+  assert.equal(again.status, 200);
+  assert.ok((await again.json()).id);
+  assert.equal(await two.made(), 1);
+
+  // Whatever asks twice, the database itself keeps one track for one upload.
+  await assert.rejects(
+    two.q.run("INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, upload_ref, created_at) SELECT user_id, title, artist, genre, file_key || '2', original_name, mime, size, upload_ref, created_at FROM library_tracks WHERE user_id = ?", two.a),
+    /unique/i,
+  );
+});
 
 test("the save went through but its answer was lost: the same ask still gets the track", async () => {
   const { q, tok, ep, uploadId, made } = await readyToFinish("lost");
@@ -980,7 +1035,7 @@ test("an ask that another one overtakes gets the track, not 'expired'", async ()
 });
 
 test("when the track can't be looked for either, nothing is refused: the file stays and a retry adds it", async () => {
-  const { completeLibraryUpload } = await import("../src/lib/library");
+  const { completeLibraryUpload, PROJECT_SAVE_RETRY } = await import("../src/lib/library");
   const { SaveUnknown } = await import("../src/lib/intake");
   const { q, a, me, tok, ep, uploadId, made } = await readyToFinish("unsure");
   const { get } = q;
@@ -990,15 +1045,9 @@ test("when the track can't be looked for either, nothing is refused: the file st
   }) as never;
   try {
     await assert.rejects(completeLibraryUpload(me, uploadId, none), (e: Error) => e instanceof SaveUnknown && /terminated/.test(String(e.cause)));
-    // The website's route, signed in.
-    const { createSession } = await import("../src/lib/auth");
-    const { POST } = await import("../src/app/api/music/upload/complete/route");
-    const jar = new Map<string, string>();
-    await inRequest(jar, "203.0.113.70", () => createSession(a));
-    const req = new Request("http://localhost/api/music/upload/complete", { method: "POST", body: JSON.stringify({ uploadId }) });
-    const res = (await inRequest(jar, "203.0.113.70", () => POST(req), { dropAfter: true })).answer as Response;
+    const res = await onWebsite(a, uploadId);
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: UNSURE });
+    assert.deepEqual(await res.json(), { error: PROJECT_SAVE_RETRY });
   } finally {
     q.get = get;
   }

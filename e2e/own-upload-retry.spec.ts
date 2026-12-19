@@ -5,7 +5,7 @@ import { expect, hydrated, logIn, test, wav } from "./fixtures";
  * Adding your own tracks when an answer is lost: the list never sticks, a track that may be saved is never
  * called "not added", and trying again asks about the same upload instead of adding a second copy.
  */
-const UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+const UNKNOWN = "We couldn't check whether your track was added. Try again. It won't be added twice.";
 const FINISH = "**/api/music/upload/complete";
 const START = "**/api/music/upload";
 
@@ -142,3 +142,64 @@ for (const [what, answer] of [
     expect(seen.starts, "the file isn't sent again").toBe(1);
     await expect(await tracksCalled(page, title)).toHaveCount(1);
   });
+
+/** From now on refreshing the page fails, so a refresh would become a full page load and lose the list. */
+async function refreshesFail(page: Page) {
+  await page.route("**/dashboard/projects**", (route) => {
+    const h = route.request().headers();
+    return h.rsc && !h["next-router-prefetch"] ? route.fulfill({ status: 500, contentType: "text/html", body: "<h1>Down</h1>" }) : route.continue();
+  });
+}
+
+for (const [status, error] of [
+  [500, "The file arrived but couldn't be saved, so nothing was added. Upload it again."],
+  [401, "Sign in again."],
+  [403, "Only the owner or an A&R / Admin can add tracks here."],
+] as const)
+  test(`a ${status} with the server's own words at the finish keeps the list, the message and the same upload`, async ({ page }) => {
+    const title = `Told ${status}`;
+    await choose(page, title);
+    const seen = watch(page);
+    await firstTime(page, FINISH, (route) => route.fulfill({ status, json: { error } }));
+    await refreshesFail(page);
+    await page.getByRole("button", { name: "Add 1 track" }).click();
+    await expect(page.getByText(error)).toBeVisible();
+    // Long enough for a page load to have replaced the list, had one started.
+    await page.waitForTimeout(2000);
+    await expect(page.getByText(error)).toBeVisible();
+    await expect(page.getByLabel(`Title for ${title}.wav`)).toBeDisabled();
+    await page.unroute("**/dashboard/projects**");
+    await page.getByRole("button", { name: "Add 1 track" }).click();
+    await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+    expect(seen.starts, "the file isn't sent again").toBe(1);
+    expect(seen.finished[1]).toBe(seen.finished[0]);
+    await expect(await tracksCalled(page, title)).toHaveCount(1);
+  });
+
+test("an error page as a later file starts keeps the list, and the first file's upload and message", async ({ page }) => {
+  await choose(page, "Earlier File", "Later File");
+  const seen = watch(page);
+  await firstTime(page, FINISH, async (route) => (await route.fetch(), await route.abort("connectionreset")));
+  let starts = 0;
+  await page.route(START, (route) => (++starts === 2 ? route.fulfill({ status: 404, contentType: "text/html", body: "<h1>Not here</h1>" }) : route.continue()));
+  await refreshesFail(page);
+  await page.getByRole("button", { name: "Add 2 tracks" }).click();
+  await expect(page.getByText("Couldn't start the upload.")).toBeVisible();
+  await page.waitForTimeout(2000);
+  await expect(page.getByText(UNKNOWN)).toBeVisible();
+  await expect(page.getByText("Couldn't start the upload.")).toBeVisible();
+  await expect(page.getByLabel("Title for Earlier File.wav")).toBeDisabled();
+  await page.unroute("**/dashboard/projects**");
+  await page.getByRole("button", { name: "Add 2 tracks" }).click();
+  await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+  expect(seen.finished[1], "the same upload is asked about again").toBe(seen.finished[0]);
+  for (const title of ["Earlier File", "Later File"]) await expect(await tracksCalled(page, title)).toHaveCount(1);
+});
+
+test("a track waiting for its check says it's being prepared", async ({ page }) => {
+  await choose(page, "Waiting Track");
+  const held = { status: 202, json: { held: true, message: "" } };
+  await firstTime(page, FINISH, (route) => route.fulfill(held));
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByText("Preparing… It appears here once it's added.")).toBeVisible();
+});
