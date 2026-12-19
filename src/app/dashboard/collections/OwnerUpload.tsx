@@ -22,11 +22,14 @@ const ANSWER_MS = 120_000;
 // Answers to a finish that mean this upload is over: it expired, never arrived, or its file was refused.
 const OVER = [400, 410, 413, 415, 422];
 
-/** A failed or lost request answers `ok: false` with status 0, so the list always moves on. */
+/** A failed or lost request answers `ok: false` with status 0, so the list always moves on. `data` is always an object. */
 const post = (url: string, body: object) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWER_MS) })
-    .then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))
-    .catch(() => ({ ok: false, status: 0, data: {} as Record<string, never> }));
+    .then(async (r) => ({ ok: r.ok, status: r.status, data: asFields(await r.json().catch(() => null)) }))
+    .catch(() => ({ ok: false, status: 0, data: asFields(null) }));
+const asFields = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+/** The server's own words for what went wrong; undefined when the answer has none (an error page, a cut-off answer). */
+const said = (data: Record<string, unknown>) => (typeof data.error === "string" && data.error ? data.error : undefined);
 
 /**
  * The owner adds their own files (promos that came by email, a USB stick, their own music). Same safe path as a send:
@@ -127,28 +130,41 @@ export function OwnerUpload({
 
   /**
    * Finishes a stored upload. Until the server says the upload is over, its id stays on the item: the track may have been
-   * added with only the answer lost, and asking about the same id again gives that track, never a second one. Returns
-   * the answer's status.
+   * added with only the answer lost, and asking about the same id again gives that track, never a second one. Added only
+   * when the answer names the track or says it's held. Returns the answer's status, or 0 when it isn't a real answer from
+   * the server.
    */
   async function finish(i: number, it: Item, uploadId: string) {
     const analysis = await analyzeAudio(it.file).catch(() => null);
     const done = await post(`${api}/complete`, { uploadId, ...(analysis ?? {}) });
-    if (done.ok) patch(i, { status: "done", progress: 1, held: !!done.data.held, uploadId: undefined });
-    else patch(i, { status: "error", error: done.data.error || SAVE_UNKNOWN, uploadId: OVER.includes(done.status) ? undefined : uploadId });
-    return done.status;
+    const { id, held } = done.data;
+    const error = said(done.data);
+    if (done.ok && (held === true || typeof id === "number" || typeof id === "string")) {
+      patch(i, { status: "done", progress: 1, held: held === true, uploadId: undefined });
+      return done.status;
+    }
+    const status = !done.ok && error ? done.status : 0;
+    patch(i, { status: "error", error: status ? error : SAVE_UNKNOWN, uploadId: OVER.includes(status) ? undefined : uploadId });
+    return status;
   }
 
+  /** Sends one file. Returns the last answer's status: 0 when the connection was lost or the answer wasn't a real one. */
   async function upload(i: number, it: Item) {
     patch(i, { status: "uploading", progress: 0, error: undefined });
     if (it.uploadId) {
-      // Tried before without a clear answer: ask about that upload first. Only one that expired or never arrived starts again.
+      // Tried before without a clear answer: ask about that upload first. One that is over (it expired, never arrived, or
+      // its file was refused) is sent again from the start.
       const status = await finish(i, it, it.uploadId);
-      if (status !== 400 && status !== 410) return;
+      if (status !== 400 && status !== 410) return status;
       patch(i, { status: "uploading", error: undefined });
     }
     const start = await post(api, { ...fields, ...(madeProject.current ? { folderId: madeProject.current } : {}), fileName: it.file.name, size: it.file.size, title: it.title, artist: it.artist, rights });
-    if (!start.ok || !start.data.target) return patch(i, { status: "error", error: start.data.error || "Couldn't start the upload." });
-    const target = start.data.target as { url: string; headers: Record<string, string> };
+    const { target: to, uploadId } = start.data;
+    if (!start.ok || !to || typeof uploadId !== "string") {
+      patch(i, { status: "error", error: said(start.data) || "Couldn't start the upload." });
+      return start.ok ? 0 : start.status;
+    }
+    const target = to as { url: string; headers: Record<string, string> };
     const status = await new Promise<number>((resolve) => {
       const xhr = new XMLHttpRequest();
       xhr.open("PUT", target.url);
@@ -158,8 +174,11 @@ export function OwnerUpload({
       xhr.onerror = () => resolve(0);
       xhr.send(it.file);
     });
-    if (status < 200 || status >= 300) return patch(i, { status: "error", error: "The upload didn't go through. Check your connection and try again." });
-    await finish(i, it, start.data.uploadId);
+    if (status < 200 || status >= 300) {
+      patch(i, { status: "error", error: "The upload didn't go through. Check your connection and try again." });
+      return status;
+    }
+    return finish(i, it, uploadId);
   }
 
   async function sendAll() {
@@ -175,9 +194,12 @@ export function OwnerUpload({
       }
       madeProject.current = made.id;
     }
-    for (let i = 0; i < items.length; i++) if (items[i].status !== "done") await upload(i, items[i]);
+    let last = 0;
+    for (let i = 0; i < items.length; i++) if (items[i].status !== "done") last = await upload(i, items[i]);
     setBusy(false);
-    router.refresh();
+    // A refresh that fails becomes a full page load, which would lose these files and what each one says. So none while
+    // the connection looks down or the person is signed out.
+    if (last !== 0 && last !== 401) router.refresh();
   }
 
   const picker = (
@@ -227,8 +249,8 @@ export function OwnerUpload({
             <li key={i} className="rounded-[11px] border border-line bg-well p-2.5 text-[12px]">
               <p className="truncate text-faint">{it.file.name}</p>
               <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
-                <input value={it.title} onChange={(e) => patch(i, { title: e.target.value })} disabled={locked(it)} aria-label={`Title for ${it.file.name}`} placeholder="Title" className="input text-[12px]" />
-                <input value={it.artist} onChange={(e) => patch(i, { artist: e.target.value })} disabled={locked(it)} aria-label={`Artist for ${it.file.name}`} placeholder="Artist" className="input text-[12px]" />
+                <input value={it.title} onChange={(e) => patch(i, { title: e.target.value })} disabled={locked(it)} aria-label={`Title for ${it.file.name}`} placeholder="Title" className="input text-[12px] disabled:cursor-not-allowed disabled:opacity-50" />
+                <input value={it.artist} onChange={(e) => patch(i, { artist: e.target.value })} disabled={locked(it)} aria-label={`Artist for ${it.file.name}`} placeholder="Artist" className="input text-[12px] disabled:cursor-not-allowed disabled:opacity-50" />
               </div>
               {it.status === "uploading" && (
                 // The bar follows the exact fraction (a scaleX, so it stays on the compositor and never restarts its

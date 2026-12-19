@@ -2,7 +2,7 @@ import type { Page, Route } from "@playwright/test";
 import { expect, hydrated, logIn, test, wav } from "./fixtures";
 
 /**
- * Adding your own tracks when an answer is lost (board #582): the list never sticks, a track that may be saved is never
+ * Adding your own tracks when an answer is lost: the list never sticks, a track that may be saved is never
  * called "not added", and trying again asks about the same upload instead of adding a second copy.
  */
 const UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
@@ -100,3 +100,45 @@ test("an upload that has expired by the second try starts again by itself", asyn
   await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
   expect(seen.starts).toBe(2);
 });
+
+test("going offline right after the track was saved keeps the list, and trying again once back adds no second copy", async ({ page, context }) => {
+  await choose(page, "Offline After Save");
+  const seen = watch(page);
+  await firstTime(page, FINISH, async (route) => {
+    await route.fetch();
+    await context.setOffline(true);
+    await route.abort("internetdisconnected");
+  });
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByText(UNKNOWN)).toBeVisible();
+  // Long enough for a page load to have replaced the list, had one started.
+  await page.waitForTimeout(2000);
+  await expect(page.getByText(UNKNOWN)).toBeVisible();
+  await expect(page.getByLabel("Title for Offline After Save.wav")).toBeDisabled();
+
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+  expect(seen.starts, "the file isn't sent again").toBe(1);
+  await expect(await tracksCalled(page, "Offline After Save")).toHaveCount(1);
+});
+
+for (const [what, answer] of [
+  ["a cut-off answer", { status: 200, contentType: "application/json", body: '{"id":' }],
+  ["another page's answer", { status: 200, contentType: "text/html", body: "<h1>Sign in to the Wi-Fi</h1>" }],
+  ["an empty answer", { status: 500, contentType: "application/json", body: "null" }],
+  ["an error that isn't text", { status: 400, contentType: "application/json", body: '{"error":{"code":1}}' }],
+] as const)
+  test(`${what} is never taken as added, and trying again adds no second copy`, async ({ page }) => {
+    const title = `Odd ${what}`;
+    await choose(page, title);
+    const seen = watch(page);
+    await firstTime(page, FINISH, async (route) => (await route.fetch(), await route.fulfill(answer)));
+    await page.getByRole("button", { name: "Add 1 track" }).click();
+    await expect(page.getByText(UNKNOWN)).toBeVisible();
+    await expect(page.getByText("Added", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Add 1 track" }).click();
+    await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+    expect(seen.starts, "the file isn't sent again").toBe(1);
+    await expect(await tracksCalled(page, title)).toHaveCount(1);
+  });
