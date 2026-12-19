@@ -48,7 +48,8 @@ final class SendUploads: ObservableObject {
         SignInEnded.register(self) { [weak self] in self?.signInEnded() }
     }
 
-    /// At launch and on every wake: anything that isn't this sign-in's and desk's, or is two hours old, goes.
+    /// At launch and on every wake: anything that isn't this sign-in's and desk's, or is two hours old, goes. While the
+    /// sign-in mark can't be read, what's there is left alone.
     /// Touching the session here reconnects it, so iOS can deliver what happened while the app was closed.
     func sweep() {
         connect()
@@ -132,20 +133,13 @@ final class SendUploads: ObservableObject {
         gone()
     }
 
-    /// The track arrived, or is being checked. Any note left by now is this same send's (starting one wipes the rest), and
-    /// it would say the track wasn't confirmed, so it goes too.
-    func finished() {
-        store.wipe()
-        gone()
-    }
+    /// The track arrived: said as soon as it's known, even if the pending send has gone or another desk is open by now.
+    func arrived(_ send: PendingSend) { store.arrived(send) }
 
-    /// Nothing was sent, but the Send screen couldn't show it yet (the app is in the background, say): a note stays.
-    func clearUnseenRefusal() {
-        var refused = pending
-        refused?.phase = .refused
-        refused?.shown = nil // "not confirmed" may have been shown, but not this
-        store.forget(refused, mark: SignInMark.peek())
-        gone()
+    /// Nothing was sent: the pending send goes, and a note stays until the Send screen has told it.
+    func refused(_ send: PendingSend) {
+        store.refused(send, mark: SignInMark.peek())
+        if pending == nil || pending?.uploadId == send.uploadId { gone() }
     }
 
     /// Another desk opened: nothing started on the old one goes anywhere. A result not shown yet leaves a note there.
@@ -165,11 +159,9 @@ final class SendUploads: ObservableObject {
     func note() -> SendNote? { store.note(mark: SignInMark.peek(), desk: DeskChoice.shared.current) }
 
     /// The Send screen has said how the send stands: it isn't said again from a note.
-    func markShown() {
-        store.dropNote()
-        guard var current = pending, current.phase == .open || current.phase == .unseen, current.shown != true else { return }
-        current.shown = true
-        pending = store.save(current)
+    func told() {
+        let next = store.told(pending)
+        if next != pending { pending = next }
     }
 
     /// iOS's handler for a wake: called once, when the work is done or after the fallback, whatever order things come in.
@@ -228,6 +220,7 @@ final class SendUploads: ObservableObject {
         guard let ask else { return set(current, .open) }
         let result: Result<SendOutcome, Error>
         do { result = .success(try await ask(current)) } catch { result = .failure(error) }
+        if case .success = result { arrived(current) }
         // The sign-in or desk may have changed while it was asked: then it's dropped, whatever came back.
         sweep()
         guard pending?.uploadId == current.uploadId else { return }

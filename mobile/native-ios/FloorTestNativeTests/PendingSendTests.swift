@@ -91,12 +91,6 @@ final class PendingSendStoreTests: XCTestCase {
         XCTAssertEqual(files(), [])
     }
 
-    func testSweepDeletesWhenSignedOut() throws {
-        _ = try begin()
-        XCTAssertNil(store.sweep(mark: nil, desk: nil, now: now(stamp, plus: 60)))
-        XCTAssertEqual(files(), [])
-    }
-
     func testSweepDeletesAnotherDesk() throws {
         _ = try begin(desk: 7)
         XCTAssertNil(store.sweep(mark: "m1", desk: nil, now: now(stamp, plus: 60)))
@@ -192,8 +186,74 @@ final class PendingSendStoreTests: XCTestCase {
     func testAnotherSignInsRecordLeavesNoNote() throws {
         try expire(.refused, mark: "m2")
         XCTAssertEqual(files(), [])
-        try expire(.refused, mark: nil)
+    }
+
+    /// No mark to compare (it can't be read yet) says nothing about whose it is: only a sign-out wipes it.
+    func testWithNoMarkNothingIsDeleted() throws {
+        let pending = try begin()
+        let late = now(stamp, plus: twoHours)
+        XCTAssertEqual(store.check(mark: nil, desk: nil, now: late), .unreadable)
+        XCTAssertEqual(files(), [PendingSendStore.recordName, pending.fileName].sorted())
+        try expire(.refused)
+        XCTAssertEqual(store.check(mark: nil, desk: nil, now: late), .none)
+        XCTAssertNil(store.note(mark: nil, desk: nil, now: late))
+        XCTAssertNotNil(store.note(mark: "m1", desk: nil, now: late))
+    }
+
+    /// The desk changed, or the two hours ran out, during the last step, which then answered "sent".
+    func testATrackThatArrivesTakesItsOwnNoteOnly() throws {
+        var pending = try store.begin(copying: source, handle: "dj", uploadId: "u-1", signInMark: "m1", desk: 7)
+        pending.phase = .uploaded
+        store.save(pending)
+        store.forget(pending, mark: "m1")
+        XCTAssertEqual(store.note(mark: "m1", desk: 7)?.result, .uploaded)
+        store.arrived(PendingSend(handle: "dj", uploadId: "u-2", signInMark: "m1", desk: 7, fileName: "b.wav", started: stamp, phase: .sent))
+        XCTAssertNotNil(store.note(mark: "m1", desk: 7))
+        store.arrived(pending)
         XCTAssertEqual(files(), [])
+    }
+
+    func testARefusalLeavesANoteUntilItsTold() throws {
+        var pending = try begin(desk: 7)
+        pending.phase = .open
+        pending.shown = true
+        store.save(pending)
+        store.refused(pending, mark: "m1", now: now(stamp, plus: 60))
+        XCTAssertEqual(files(), [PendingSendStore.noteName])
+        XCTAssertEqual(store.note(mark: "m1", desk: 7, now: now(stamp, plus: 60))?.result, .refused)
+        XCTAssertNil(store.told(nil))
+        XCTAssertEqual(files(), [])
+    }
+
+    /// A refusal that comes after the record went says so, in place of "not confirmed".
+    func testALateRefusalReplacesTheNote() throws {
+        try expire(.open)
+        let late = now(stamp, plus: twoHours + 60)
+        store.refused(PendingSend(handle: "dj", uploadId: "u-1", signInMark: "m1", desk: nil, fileName: "a.wav", started: stamp, phase: .open),
+                      mark: "m1", now: late)
+        XCTAssertEqual(store.note(mark: "m1", desk: nil, now: late)?.result, .refused)
+    }
+
+    func testARefusalOfAnotherSendLeavesTheOneInProgress() throws {
+        let live = try begin()
+        store.refused(PendingSend(handle: "dj", uploadId: "old", signInMark: "m1", desk: nil, fileName: "a.wav", started: stamp, phase: .open),
+                      mark: "m1", now: now(stamp, plus: 60))
+        XCTAssertEqual(files(), [PendingSendStore.recordName, live.fileName].sorted())
+    }
+
+    func testAToldUnconfirmedSendLeavesNoNote() throws {
+        var pending = try begin()
+        pending.phase = .open
+        store.save(pending)
+        let told = store.told(pending)
+        XCTAssertEqual(told?.shown, true)
+        XCTAssertEqual(store.load()?.shown, true)
+        XCTAssertEqual(store.told(told), told)
+        XCTAssertEqual(store.check(mark: "m1", desk: nil, now: now(stamp, plus: twoHours)), .none)
+        XCTAssertEqual(files(), [])
+        // One still going up has nothing to tell.
+        let uploading = try begin()
+        XCTAssertEqual(store.told(uploading), uploading)
     }
 
     func testTheNoteHoldsOnlyFourThings() throws {
@@ -210,7 +270,7 @@ final class PendingSendStoreTests: XCTestCase {
         XCTAssertEqual(store.check(mark: "m1", desk: nil, now: later), .none)
         XCTAssertNil(store.note(mark: "m1", desk: nil, now: later))
         XCTAssertNotNil(store.note(mark: "m1", desk: 7, now: later))
-        store.dropNote()
+        XCTAssertNil(store.told(nil))
         XCTAssertNil(store.note(mark: "m1", desk: 7, now: later))
     }
 
@@ -225,7 +285,7 @@ final class PendingSendStoreTests: XCTestCase {
         refused.phase = .refused
         store.forget(refused, mark: "m1", now: now(stamp, plus: 60))
         XCTAssertEqual(store.note(mark: "m1", desk: 7, now: now(stamp, plus: 60))?.result, .refused)
-        // Setting a send aside keeps the note; a track that arrived and a sign-out take it.
+        // Setting a send aside keeps the note; a sign-out takes it.
         store.wipeSend()
         XCTAssertEqual(files(), [PendingSendStore.noteName])
         store.wipe()
@@ -643,27 +703,46 @@ final class SendScreenStateTests: XCTestCase {
 
     func testANoteShowsItsResultOnce() {
         var state = SendScreenState()
-        XCTAssertFalse(state.tellsResult)
+        XCTAssertNil(state.result)
         state.show(note(.open), scope: scope)
         XCTAssertEqual(state.earlier?.uploaded, true)
-        XCTAssertTrue(state.notice && state.tellsResult)
-        state.left()
-        XCTAssertFalse(state.notice)
+        XCTAssertTrue(state.notice)
+        XCTAssertEqual(state.result, 1)
+        state.left(told: false)
+        XCTAssertTrue(state.notice)
+        state.left(told: true)
+        XCTAssertNil(state.result)
         state.show(note(.unseen), scope: scope)
         XCTAssertEqual(state.earlier?.uploaded, false)
         XCTAssertEqual(state.dropIfStale(scope: SendScope(desk: 9, signIn: 1)), .nothing)
         XCTAssertFalse(state.notice)
         state.show(note(.refused), scope: scope)
         XCTAssertEqual(state.problem, SendEntry.refusedEarlier)
-        XCTAssertTrue(state.tellsResult)
+        XCTAssertEqual(state.result, 3)
         XCTAssertFalse(state.notice)
+        state.left(told: false)
+        XCTAssertEqual(state.problem, SendEntry.refusedEarlier)
+        state.left(told: true)
+        XCTAssertNil(state.problem)
+        XCTAssertNil(state.result)
+    }
+
+    /// Leaving clears only a send's own result: an unconfirmed send stays, and so does any other problem.
+    func testLeavingKeepsWhatIsStillTrue() throws {
+        var (state, _) = try open()
+        state.left(told: true)
+        XCTAssertNotNil(state.unconfirmed)
+        var other = SendScreenState()
+        other.problem = SendEntry.wrongType
+        other.left(told: true)
+        XCTAssertEqual(other.problem, SendEntry.wrongType)
     }
 
     /// Another problem (a wrong file, say) isn't a send's result, and a refusal on screen keeps the server's words.
     func testANoteNeverHidesBehindAnotherProblemOrReplacesTheServersWords() {
         var state = SendScreenState()
         state.problem = SendEntry.wrongType
-        XCTAssertFalse(state.tellsResult)
+        XCTAssertNil(state.result)
         state.show(note(.refused), scope: scope)
         XCTAssertEqual(state.problem, SendEntry.refusedEarlier)
         var refused = SendScreenState()
@@ -704,5 +783,165 @@ final class SendScreenStateTests: XCTestCase {
         XCTAssertEqual(SendEntry.whoHasIt("Kora"), "Kora")
         XCTAssertEqual(SendEntry.whoHasIt(" "), "They")
         XCTAssertEqual(SendEntry.whoHasIt(nil), "They")
+    }
+}
+
+/// Whether a send's result was really seen, from the screen to the note (Safety, board #576).
+final class SendTellingTests: XCTestCase {
+    /// The Send screen's own steps, with no view: the same calls in the same order.
+    private struct Screen {
+        let store: PendingSendStore
+        var telling = SendTelling()
+        var state = SendScreenState()
+        var covered = false
+        var pending: PendingSend?
+        let scope = SendScope(desk: nil, signIn: 1)
+
+        mutating func adopt(_ record: PendingSend, words: String? = nil) {
+            pending = record
+            if state.adopt(record, words: words, scope: scope) == .refused {
+                store.refused(record, mark: "m1")
+                pending = nil
+            }
+        }
+
+        mutating func look() -> SendTelling.Step? {
+            if telling.canBeSeen(covered: covered), state.result == nil, pending == nil, let note = store.note(mark: "m1", desk: nil) {
+                state.show(note, scope: scope)
+            }
+            return telling.look(at: state.result, covered: covered)
+        }
+
+        mutating func stay(on step: SendTelling.Step) {
+            if telling.stayed(on: step, result: state.result, covered: covered) { pending = store.told(pending) }
+        }
+
+        mutating func leave() {
+            telling.onScreen = false
+            XCTAssertNil(look())
+            state.left(told: telling.hasTold(state.result))
+        }
+    }
+
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("telling-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("audio".utf8).write(to: root.appendingPathComponent("a.wav"))
+    }
+
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
+
+    private func makeScreen() -> Screen {
+        var screen = Screen(store: PendingSendStore(folder: root.appendingPathComponent("PendingSend")))
+        screen.telling.onScreen = true
+        screen.telling.active = true
+        return screen
+    }
+
+    private func begin(_ store: PendingSendStore, _ phase: PendingSend.Phase) throws -> PendingSend {
+        var pending = try store.begin(copying: root.appendingPathComponent("a.wav"), handle: "dj", uploadId: "u", signInMark: "m1", desk: nil)
+        pending.phase = phase
+        store.save(pending)
+        return pending
+    }
+
+    func testARefusalInTheBackgroundIsToldOnReturnAndOnlyThen() throws {
+        var screen = makeScreen()
+        screen.telling.active = false
+        screen.adopt(try begin(screen.store, .refused), words: "Too long.")
+        XCTAssertNil(screen.look())
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        // Back in front, with the lock still up: not yet.
+        screen.telling.active = true
+        screen.covered = true
+        XCTAssertNil(screen.look())
+        screen.covered = false
+        let step = try XCTUnwrap(screen.look())
+        XCTAssertTrue(step.scrolls && step.speaks)
+        XCTAssertEqual(screen.state.problem, "Too long.")
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        screen.stay(on: step)
+        XCTAssertNil(screen.store.note(mark: "m1", desk: nil))
+        // Once told: not spoken, scrolled or noted again.
+        screen.telling.active = false
+        XCTAssertNil(screen.look())
+        screen.telling.active = true
+        XCTAssertNil(screen.look())
+        screen.leave()
+        XCTAssertNil(screen.state.problem)
+    }
+
+    /// The person leaves as the refusal lands, or slides past the tab: the note stays for the next visit.
+    func testLeavingTooSoonKeepsTheNote() throws {
+        var screen = makeScreen()
+        screen.adopt(try begin(screen.store, .refused))
+        let step = try XCTUnwrap(screen.look())
+        screen.leave()
+        screen.stay(on: step)
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        XCTAssertEqual(screen.state.problem, SendEntry.refusedEarlier)
+        // Back: spoken again, but the page moves only once.
+        screen.telling.onScreen = true
+        let again = try XCTUnwrap(screen.look())
+        XCTAssertTrue(again.speaks)
+        XCTAssertFalse(again.scrolls)
+        screen.stay(on: again)
+        XCTAssertNil(screen.store.note(mark: "m1", desk: nil))
+    }
+
+    func testAnUnconfirmedSendIsNotToldByLeaving() throws {
+        var screen = makeScreen()
+        screen.adopt(try begin(screen.store, .open))
+        let step = try XCTUnwrap(screen.look())
+        screen.telling.active = false
+        screen.stay(on: step)
+        XCTAssertNil(screen.store.load()?.shown)
+        screen.telling.active = true
+        screen.stay(on: try XCTUnwrap(screen.look()))
+        XCTAssertEqual(screen.store.load()?.shown, true)
+    }
+
+    /// A new result is told in its own right, and a wait that began on the old one doesn't count for it.
+    func testEachResultIsToldOnItsOwn() throws {
+        var screen = makeScreen()
+        let pending = try begin(screen.store, .open)
+        screen.adopt(pending)
+        let first = try XCTUnwrap(screen.look())
+        // Asked again while it's still on screen: nothing is repeated.
+        let same = try XCTUnwrap(screen.look())
+        XCTAssertFalse(same.scrolls || same.speaks)
+        var refused = pending
+        refused.phase = .refused
+        screen.adopt(refused, words: "Too long.")
+        screen.stay(on: first)
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        let second = try XCTUnwrap(screen.look())
+        XCTAssertNotEqual(second.result, first.result)
+        XCTAssertTrue(second.scrolls && second.speaks)
+    }
+
+    /// Send another, or another file, within the first moment: the note doesn't come back over it.
+    func testMovingOnCountsAsTold() throws {
+        var screen = makeScreen()
+        screen.adopt(try begin(screen.store, .refused))
+        _ = screen.look()
+        screen.telling.acted(on: try XCTUnwrap(screen.state.result))
+        screen.pending = screen.store.told(screen.pending)
+        screen.state.problem = nil
+        XCTAssertNil(screen.look())
+        XCTAssertNil(screen.state.result)
+    }
+
+    /// The sweep left a note, then the ask already running answered "sent".
+    func testATrackThatArrivesAfterItsNoteIsNeverCalledUnconfirmed() throws {
+        var screen = makeScreen()
+        let pending = try begin(screen.store, .open)
+        screen.store.forget(pending, mark: "m1")
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        screen.store.arrived(pending)
+        XCTAssertNil(screen.look())
+        XCTAssertNil(screen.state.result)
     }
 }

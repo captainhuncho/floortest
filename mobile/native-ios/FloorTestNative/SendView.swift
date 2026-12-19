@@ -25,8 +25,11 @@ struct SendView: View {
     /// Your own sends for "Sent to before" and "Your latest sends" (nil while loading).
     @State private var sends: [SentTrack]?
     @State private var sendsFailed = false
-    /// Whether this screen is the one showing, with the app open and unlocked: only then has a result been seen.
-    @State private var onScreen = false
+    /// Whether a result here can be seen, and has been told.
+    @State private var telling = SendTelling()
+    /// The wait before a result on screen counts as told.
+    @State private var dwelling: Task<Void, Never>?
+    @State private var seeingSends = false
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var appLock = AppLockController.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,7 +56,8 @@ struct SendView: View {
     /// A send carried on from before the app was closed: there's no form to show it in.
     private var carriedOn: Bool { ready == nil && (sending != nil || state.notice) }
 
-    private var visible: Bool { onScreen && scenePhase == .active && !appLock.lock.covering }
+    /// Read live, never from the environment: a change handler still sees the scene phase from before the change.
+    private var covered: Bool { appLock.lock.covering }
 
     var body: some View {
         ScrollViewReader { page($0) }
@@ -91,32 +95,38 @@ struct SendView: View {
         .task { if sends == nil { await loadSends() } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
         .onChange(of: state.problem) { p in
-            if let p { UIAccessibility.post(notification: .announcement, argument: p) }
-            reveal(scroller)
+            // A send's own result is spoken by `tell`, once it can be seen.
+            if let p, state.result == nil, telling.canBeSeen(covered: covered) {
+                UIAccessibility.post(notification: .announcement, argument: p)
+            }
         }
-        .onChange(of: state.notice) { open in
-            if open { announceNotice() }
-            reveal(scroller)
+        .onChange(of: state.result) { _ in tell(scroller) }
+        .onChange(of: state.checking) { _ in
+            if unconfirmed != nil, telling.canBeSeen(covered: covered) { announceNotice() }
         }
-        .onChange(of: state.checking) { _ in if unconfirmed != nil { announceNotice() } }
         .onAppear {
-            onScreen = true
+            telling.onScreen = true
+            telling.active = scenePhase == .active
             uploads.sweep()
             uploads.endOrphan()
             follow(state.dropIfStale())
-            follow(state.adopt(uploads.pending, words: uploads.words))
+            follow(state.adopt(uploads.pending, words: uploads.words), for: uploads.pending)
+            tell(scroller)
         }
         .onChange(of: uploads.pending) {
-            follow(state.adopt($0, words: uploads.words))
-            tell()
+            follow(state.adopt($0, words: uploads.words), for: $0)
+            tell(scroller)
         }
-        .onChange(of: visible) { _ in
-            tell()
-            reveal(scroller)
+        .onChange(of: scenePhase) {
+            telling.active = $0 == .active
+            tell(scroller)
         }
+        .onChange(of: appLock.lock.covering) { _ in tell(scroller) }
+        .navigationDestination(isPresented: $seeingSends) { SentView() }
         .onDisappear {
-            onScreen = false
-            state.left()
+            telling.onScreen = false
+            tell(scroller)
+            state.left(told: telling.hasTold(state.result))
             work.stop()
             forgetFile()
         }
@@ -282,8 +292,12 @@ struct SendView: View {
                     .buttonStyle(FloorButtonStyle(prominent: false))
                     .disabled(state.checking)
                 } else {
-                    NavigationLink { SentView() } label: { Text(SendEntry.seeSends) }
-                        .buttonStyle(FloorButtonStyle(prominent: false))
+                    // Opened by the page, not a link in here: the notice can go while that page is open.
+                    Button(SendEntry.seeSends) {
+                        acted()
+                        seeingSends = true
+                    }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
                     Button(SendEntry.sendAnother) { sendAnother() }
                         .buttonStyle(FloorButtonStyle(prominent: false))
                 }
@@ -329,6 +343,7 @@ struct SendView: View {
     /// The chosen file is copied into the app's own temporary folder, so the upload can read it after Files lets go.
     private func pick(_ result: Result<URL, Error>) {
         guard case .success(let picked) = result else { return }
+        acted()
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
         let name = picked.lastPathComponent
@@ -362,6 +377,7 @@ struct SendView: View {
     /// Progress is set here, before the work starts, so a second tap can't start a second send.
     private func begin(_ r: Receiver) {
         guard canSend, file != nil else { return }
+        acted()
         state.problem = nil
         progress = 0
         guard let task = BackgroundWork.run("Send", { await sendIt(to: r) }) else {
@@ -391,39 +407,56 @@ struct SendView: View {
     }
 
     /// Does what the state decided.
-    private func follow(_ next: SendScreenState.Next) {
+    private func follow(_ next: SendScreenState.Next, for record: PendingSend? = nil) {
         switch next {
         case .nothing: return
         case .clear: uploads.clear()
-        case .refused: if visible { uploads.clear() } else { uploads.clearUnseenRefusal() }
+        case .refused: if let record { uploads.refused(record) }
         case .finished(let done): finish(done)
         case .ask(let pending): work.start(Task { await confirmOpen(pending) })
         }
     }
 
-    /// Once this screen can be seen: shows the note an earlier send left, and remembers that its result has been told.
-    private func tell() {
-        guard visible else { return }
-        if unconfirmed == nil, outcome == nil, uploads.pending == nil, let note = uploads.note() { state.show(note) }
-        if state.tellsResult { uploads.markShown() }
+    /// Runs on every change that can matter: the screen, the app, the lock, the pending send or the result. While it can
+    /// be seen, it shows the note an earlier send left, brings a new result into view and speaks it, and after a moment
+    /// on screen remembers that it has been told.
+    private func tell(_ scroller: ScrollViewProxy) {
+        dwelling?.cancel()
+        dwelling = nil
+        if telling.canBeSeen(covered: covered), state.result == nil, outcome == nil, uploads.pending == nil, let note = uploads.note() {
+            state.show(note)
+        }
+        guard let step = telling.look(at: state.result, covered: covered) else { return }
+        if step.speaks { announceResult() }
+        if step.scrolls { reveal(scroller) }
+        dwelling = Task {
+            try? await Task.sleep(nanoseconds: UInt64(SendTelling.dwell * 1_000_000_000))
+            guard !Task.isCancelled, telling.stayed(on: step, result: state.result, covered: covered) else { return }
+            uploads.told()
+        }
+    }
+
+    /// Moving on from a result counts as having read it, however soon: its note never comes back over the next step.
+    private func acted() {
+        guard let result = state.result else { return }
+        telling.acted(on: result)
+        uploads.told()
+    }
+
+    private func announceResult() {
+        if state.notice { return announceNotice() }
+        if let problem = state.problem { UIAccessibility.post(notification: .announcement, argument: problem) }
     }
 
     private static let noticeID = "notice"
     private static let problemID = "problem"
 
-    /// How a send ended is told once, so its words come into view instead of waiting behind the tab bar. The notice goes
-    /// as high as it can, so its first words show at any text size. Other problems don't move the page.
+    /// The words go as high as they can, so the first ones show at any text size. Other problems don't move the page.
     private func reveal(_ scroller: ScrollViewProxy) {
-        guard visible, state.tellsResult else { return }
+        let target = state.notice ? Self.noticeID : Self.problemID
         // Once the new lines are laid out.
         DispatchQueue.main.async {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                if state.notice {
-                    scroller.scrollTo(Self.noticeID, anchor: .top)
-                } else {
-                    scroller.scrollTo(Self.problemID, anchor: .center)
-                }
-            }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { scroller.scrollTo(target, anchor: .top) }
         }
     }
 
@@ -439,12 +472,13 @@ struct SendView: View {
 
     private func finish(_ done: SendOutcome) {
         forgetFile()
-        uploads.finished()
+        uploads.clear()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { outcome = done }
     }
 
     /// A clean form for the same person: the last track and its details are never sent again by a next tap.
     private func sendAnother() {
+        acted()
         forgetFile()
         form.startOver(asksPlay: ready?.asksPlay == true)
         outcome = nil
@@ -484,7 +518,8 @@ struct SendView: View {
         defer { state.checking = false }
         let result: Result<SendOutcome, Error>
         do { result = .success(try await ask()) } catch { result = .failure(error) }
-        follow(state.answered(result, for: pending))
+        if case .success = result { uploads.arrived(pending.record) }
+        follow(state.answered(result, for: pending), for: pending.record)
     }
 
     // MARK: Sent to before, Your latest sends
