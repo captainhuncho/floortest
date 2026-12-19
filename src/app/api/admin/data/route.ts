@@ -11,8 +11,8 @@ const EMAIL_RE = /^[^\s@\0]+@[^\s@\0]+\.[^\s@\0]+$/;
 
 /**
  * POST /api/admin/data (form field `email`): everything dataFor() holds about one address, as a JSON file, for a privacy
- * request. The address comes in the body, so it never reaches an address bar or a request log. An address nobody has used
- * gets the same file with empty lists.
+ * request. The address comes in the body, so this download puts it in no address bar or request log. An address nobody has
+ * used gets the same file with empty lists.
  */
 export async function POST(req: Request) {
   // Signed out: 303, so the browser opens the sign-in page without sending the form on to it.

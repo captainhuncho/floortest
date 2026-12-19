@@ -97,11 +97,15 @@ test("the file holds that person's data and nobody else's, says nothing of a rec
   assert.deepEqual((await logged()).slice(before), [{ action: "exported data (privacy request)", target: "ad…@mail.test", detail: "" }], "one entry, the address shortened");
 });
 
-test("an account's own file has its details without our number for it", async () => {
+test("an account's own file has its details, without our number for it or staff's reason for a suspension", async () => {
+  const { q } = await import("../src/lib/db");
+  await q.run("UPDATE users SET suspended_at = ?, suspended_reason = 'someone complained' WHERE handle = 'djreceiver'", t);
   await opsAs(boss);
   const file = JSON.parse(await (await download({ email: "djreceiver@ops.test" })).text()) as { account: Record<string, unknown> };
   assert.equal(file.account.handle, "djreceiver");
-  assert.ok(!("id" in file.account));
+  assert.equal(Number(file.account.suspended_at), t, "the date stays");
+  assert.ok(!("id" in file.account) && !("suspended_reason" in file.account));
+  assert.ok(!JSON.stringify(file).includes("someone complained"));
 });
 
 test("an address nobody has used gets the same answer: the same file with nothing in it", async () => {

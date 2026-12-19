@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -16,11 +16,14 @@ test("git ignores no file under src", () => {
   assert.deepEqual(ignored, []);
 });
 
-test("the local database folder is ignored at the top only, by git and by the website build", () => {
+test("a data folder outside src is ignored, at any depth, and one in src isn't", () => {
+  const ignored = (file: string) => spawnSync("git", ["check-ignore", "--quiet", "--no-index", file], { cwd: root }).status;
+  for (const file of ["data/pg/1", "copy/data/pg/1", "mobile/data/pg/1"]) assert.equal(ignored(file), 0, file);
+  for (const file of ["src/app/api/admin/data/route.ts", "src/data/x.ts"]) assert.equal(ignored(file), 1, file);
+  // The website build reads its own list, with the same two lines.
   for (const file of [".gitignore", ".vercelignore"]) {
     const rules = fs.readFileSync(path.join(root, file), "utf8").split("\n");
-    assert.ok(rules.includes("/data"), file);
-    assert.ok(!rules.includes("data") && !rules.includes("data/"), `${file} would hide any folder called data`);
+    assert.equal(rules[rules.indexOf("data") + 1], "!src/**/data/", file);
   }
 });
 
