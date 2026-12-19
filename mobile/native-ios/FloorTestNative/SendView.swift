@@ -324,24 +324,23 @@ struct SendView: View {
     /// At the accessibility sizes the file's name wraps in full and "Change" sits under it, so neither is cut.
     private var trackBox: some View {
         let stacked = typeSize.isAccessibilitySize
-        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         return VStack(alignment: .leading, spacing: 8) {
             Eyebrow("Track")
             Button { telling.picking = true } label: {
-                row {
-                    HStack(spacing: 12) {
-                        Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(file == nil ? "Choose a track" : form.fileName).foregroundStyle(Color.bone)
-                                .lineLimit(stacked ? nil : 1)
-                            Text(file == nil ? "WAV or MP3, up to 250 MB"
-                                 : ByteCountFormatter.string(fromByteCount: Int64(form.size), countStyle: .file))
-                                .font(.footnote).foregroundStyle(Color.mute)
+                Group {
+                    if stacked {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) { trackWords(lines: nil) }
+                            trackChange
                         }
                         .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
+                    } else {
+                        HStack(spacing: 12) {
+                            trackWords(lines: 1)
+                            Spacer(minLength: 0)
+                            trackChange
+                        }
                     }
-                    if file != nil { Text("Change").font(.subheadline).foregroundStyle(Color.cueLimeText) }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, stacked ? 12 : 0)
@@ -352,6 +351,20 @@ struct SendView: View {
             }
             .accessibilityHint("Opens Files to choose a WAV or MP3")
         }
+    }
+
+    @ViewBuilder private func trackWords(lines: Int?) -> some View {
+        Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(file == nil ? "Choose a track" : form.fileName).foregroundStyle(Color.bone).lineLimit(lines)
+            Text(file == nil ? "WAV or MP3, up to 250 MB"
+                 : ByteCountFormatter.string(fromByteCount: Int64(form.size), countStyle: .file))
+                .font(.footnote).foregroundStyle(Color.mute)
+        }
+    }
+
+    @ViewBuilder private var trackChange: some View {
+        if file != nil { Text("Change").font(.subheadline).foregroundStyle(Color.cueLimeText) }
     }
 
     /// The chosen file is copied into the app's own temporary folder, so the upload can read it after Files lets go.
