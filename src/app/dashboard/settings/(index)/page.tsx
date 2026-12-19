@@ -105,7 +105,10 @@ export default async function Settings() {
         )}
         <div className={DESK_CARD}>
           <div className={`${ROW} flex-wrap`}>
-            <RowText icon="moon" title="Theme" />
+            {/* Never narrower than its word: on the smallest phones the choices go under it. */}
+            <span className="flex min-w-fit flex-1 items-center gap-3.5">
+              <RowText icon="moon" title="Theme" />
+            </span>
             <ThemeSwitch current={theme} />
           </div>
         </div>
