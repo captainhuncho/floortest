@@ -128,7 +128,7 @@ export async function confirmOnFirstCode(userId: number) {
     await db.run("DELETE FROM passkeys WHERE user_id = ?", userId);
     await revokeAllSessions(userId, { db });
   });
-  const u = await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", userId);
+  const u = await q.get<{ email: string; name: string; email_verified_at: number | null }>("SELECT email, name, email_verified_at FROM users WHERE id = ?", userId);
   if (u)
     await sendMail({
       reserved: true,
@@ -136,7 +136,7 @@ export async function confirmOnFirstCode(userId: number) {
       audience: "receiver",
       to: u.email,
       subject: "Your email is confirmed: set a password",
-      body: `Hi ${greetName({ name: u.name })},\n\nYou've confirmed your email by signing in with a code. To keep your account yours, we signed out every other device and cleared any password, two-factor sign-in or passkey set before the email was confirmed.\n\nTo set your own password, use "Forgot your password?" on the log-in page: ${APP_URL}/forgot\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nYou've confirmed your email by signing in with a code. To keep your account yours, we signed out every other device and cleared any password, two-factor sign-in or passkey set before the email was confirmed.\n\nTo set your own password, use "Forgot your password?" on the log-in page: ${APP_URL}/forgot\n\n— FloorTest`,
     });
   await sendWelcome(userId);
 }

@@ -114,7 +114,7 @@ export async function askToJoin(secret: string, _prev: GateState, form: FormData
 /** One email an hour at most, listing how many are waiting; the bell shows each one as it comes. */
 async function tellOwner(ownerId: number, collectionId: number, collectionName: string) {
   if (!(await allow("link_request_owner_email", String(ownerId), 1, 3_600_000))) return;
-  const owner = await q.get<{ email: string; first_name: string | null; name: string }>("SELECT email, first_name, name FROM users WHERE id = ?", ownerId);
+  const owner = await q.get<{ email: string; first_name: string | null; name: string; email_verified_at: number | null }>("SELECT email, first_name, name, email_verified_at FROM users WHERE id = ?", ownerId);
   if (!owner) return;
   const waiting = Number(
     (await q.get<{ n: number }>("SELECT COUNT(*)::int AS n FROM link_requests r JOIN collections c ON c.id = r.collection_id WHERE c.user_id = ? AND r.status = 'pending'", ownerId))?.n ?? 0,
@@ -131,7 +131,7 @@ async function tellOwner(ownerId: number, collectionId: number, collectionName: 
 /** A security warning about a link, emailed straight away (the bell shows it too). Never more than one an hour per owner. */
 async function warnOwner(ownerId: number, collectionId: number, subject: string, text: string) {
   if (!(await allow("link_warn_owner", String(ownerId), 1, 3_600_000))) return;
-  const owner = await q.get<{ email: string; first_name: string | null; name: string }>("SELECT email, first_name, name FROM users WHERE id = ?", ownerId);
+  const owner = await q.get<{ email: string; first_name: string | null; name: string; email_verified_at: number | null }>("SELECT email, first_name, name, email_verified_at FROM users WHERE id = ?", ownerId);
   if (!owner) return;
   await sendMail({
     userId: ownerId,

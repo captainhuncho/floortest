@@ -36,7 +36,7 @@ export async function finishAddPasskey(answer: unknown): Promise<{ ok: true } | 
     to: u.email,
     reserved: true,
     subject: "A passkey was added to your FloorTest account",
-    body: `Hi ${greetName({ name: u.name })},\n\nA passkey (${r.name}) was just added to your FloorTest account. It can sign you in without a password.\n\nIf this wasn't you, remove it in Settings → Security, change your password and contact us.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nA passkey (${r.name}) was just added to your FloorTest account. It can sign you in without a password.\n\nIf this wasn't you, remove it in Settings → Security, change your password and contact us.\n\n— FloorTest`,
   });
   done();
   return { ok: true };
@@ -56,7 +56,7 @@ export async function deletePasskey(id: number, password: string, code: string):
     to: u.email,
     reserved: true,
     subject: "A passkey was removed from your FloorTest account",
-    body: `Hi ${greetName({ name: u.name })},\n\nThe passkey ${name} was just removed from your FloorTest account. It can no longer sign you in.\n\nIf this wasn't you, change your password now and contact us.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nThe passkey ${name} was just removed from your FloorTest account. It can no longer sign you in.\n\nIf this wasn't you, change your password now and contact us.\n\n— FloorTest`,
   });
   done();
   return { ok: true };

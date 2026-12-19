@@ -52,9 +52,9 @@ const purgeDate = (requestedAt: number) => new Intl.DateTimeFormat("en-GB", { da
 export async function requestDeletion(userId: number, by: { adminId: number } | null = null) {
   const t = now();
   const row = await q.tx(async (db) => {
-    const r = await db.get<{ email: string; name: string; handle: string; requested: number }>(
+    const r = await db.get<{ email: string; name: string; handle: string; email_verified_at: number | null; requested: number }>(
       `UPDATE users SET deletion_requested_at = COALESCE(deletion_requested_at, ?), suspended_at = COALESCE(suspended_at, ?)
-       WHERE id = ? RETURNING email, name, handle, deletion_requested_at AS requested`,
+       WHERE id = ? RETURNING email, name, handle, email_verified_at, deletion_requested_at AS requested`,
       t,
       t,
       userId,
@@ -75,7 +75,7 @@ export async function requestDeletion(userId: number, by: { adminId: number } | 
     reserved: true,
     subject: "Your FloorTest account is switched off and will be deleted",
     body: [
-      `Hi ${greetName({ name: row.name })},`,
+      `Hi ${greetName({ name: row.name, email_verified_at: row.email_verified_at })},`,
       "",
       `Your FloorTest account (${row.handle}) is switched off${by ? ", as you asked us" : ", as you asked from Settings"}. Your link, desk and collections are offline, and senders can't send to you.`,
       "",
@@ -192,8 +192,8 @@ async function keepEvidence(db: Queryable, userId: number, t: number) {
 const DUE = "deletion_requested_at IS NOT NULL AND deletion_requested_at <= ? AND suspended_at IS NOT NULL AND legal_hold_at IS NULL";
 
 export async function runDeletions(t = now()) {
-  const due = await q.all<{ id: number; email: string; name: string; handle: string }>(
-    `SELECT id, email, name, handle FROM users WHERE ${DUE} ORDER BY deletion_requested_at LIMIT ?`,
+  const due = await q.all<{ id: number; email: string; name: string; handle: string; email_verified_at: number | null }>(
+    `SELECT id, email, name, handle, email_verified_at FROM users WHERE ${DUE} ORDER BY deletion_requested_at LIMIT ?`,
     t - UNDO_MS,
     PURGE_BATCH,
   );
@@ -219,7 +219,7 @@ export async function runDeletions(t = now()) {
       to: u.email,
       reserved: true,
       subject: "Your FloorTest account was deleted",
-      body: `Hi ${greetName({ name: u.name })},\n\nYour FloorTest account (${u.handle}) and everything on it were deleted today, 14 days after you asked.\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nYour FloorTest account (${u.handle}) and everything on it were deleted today, 14 days after you asked.\n\n— FloorTest`,
     }).catch((e) => console.error("[deletions] deleted email failed", u.id, e));
   }
   await q.run("DELETE FROM restore_tickets WHERE expires_at < ?", t);

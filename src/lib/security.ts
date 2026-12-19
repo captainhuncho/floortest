@@ -48,8 +48,8 @@ export async function appSignInAlert(userId: number, how: string) {
 }
 
 async function signInAlert(userId: number, how: string, fixedDevice?: string) {
-  const u = await q.get<{ email: string; name: string; tz: string; signin_alerts: number }>(
-    "SELECT email, name, tz, signin_alerts FROM users WHERE id = ?",
+  const u = await q.get<{ email: string; name: string; tz: string; signin_alerts: number; email_verified_at: number | null }>(
+    "SELECT email, name, tz, signin_alerts, email_verified_at FROM users WHERE id = ?",
     userId,
   );
   if (!u?.signin_alerts) return;
@@ -63,7 +63,7 @@ async function signInAlert(userId: number, how: string, fixedDevice?: string) {
     reserved: true,
     subject: "New sign-in to FloorTest",
     body: [
-      `Hi ${greetName({ name: u.name })},`,
+      `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},`,
       "",
       `Your FloorTest account was just signed in to.`,
       "",

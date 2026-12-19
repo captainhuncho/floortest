@@ -19,7 +19,7 @@ const ALL_A_DAY = 200;
  */
 export function alertGuessedAccount(email: string, hold: Hold, kind: SignIn = "login") {
   afterResponse(async () => {
-    const u = await q.get<{ id: number; email: string; name: string; tz: string }>("SELECT id, email, name, tz FROM users WHERE email = ? AND suspended_at IS NULL", email);
+    const u = await q.get<{ id: number; email: string; name: string; tz: string; email_verified_at: number | null }>("SELECT id, email, name, tz, email_verified_at FROM users WHERE email = ? AND suspended_at IS NULL", email);
     if (!u) return;
     // An ops alert goes only to people on the ops team: a customer's email typed into ops sign-in tells them nothing.
     if (kind === "ops" && !(await opsAccessFor({ id: u.id, email: u.email }))) return;
@@ -39,7 +39,7 @@ export function alertGuessedAccount(email: string, hold: Hold, kind: SignIn = "l
         to: u.email,
         subject: "Failed sign-ins to FloorTest ops with your email",
         body: [
-          `Hi ${greetName({ name: u.name })},`,
+          `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},`,
           "",
           `Someone tried to sign in to FloorTest ops with your email several times and failed, so we've paused ops sign-in from that device until ${until}.`,
           `When: ${when}`,
@@ -58,7 +58,7 @@ export function alertGuessedAccount(email: string, hold: Hold, kind: SignIn = "l
         to: u.email,
         subject: "Your FloorTest password was used, but the two-step code was wrong",
         body: [
-          `Hi ${greetName({ name: u.name })},`,
+          `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},`,
           "",
           `Someone signed in to your FloorTest account with your password, then typed the wrong two-step code several times. Two-step sign-in is paused until ${until}.`,
           `When: ${when}`,
@@ -77,7 +77,7 @@ export function alertGuessedAccount(email: string, hold: Hold, kind: SignIn = "l
       to: u.email,
       subject: "Wrong passwords on your FloorTest account",
       body: [
-        `Hi ${greetName({ name: u.name })},`,
+        `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},`,
         "",
         `Someone typed the wrong password for your FloorTest account several times, so we've paused password tries from that device until ${until}.`,
         `When: ${when}`,
