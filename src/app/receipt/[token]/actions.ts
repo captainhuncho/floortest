@@ -1,5 +1,6 @@
 "use server";
 
+import { asText } from "@/lib/clean-text";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { stopSharingByReceipt } from "@/lib/share-links";
@@ -20,7 +21,8 @@ const RECEIPT_CODES_PER_HOUR = 3;
  * The artist stops private sharing of this track (it leaves every collection share link at once). Only with proof of
  * being the sender (src/lib/receipt-proof.ts); without it, the same "nothing happened" as an unknown link.
  */
-export async function stopSharing(token: string) {
+export async function stopSharing(raw: string) {
+  const token = asText(raw);
   // Read-only from the track's final outcome (src/lib/receipt-life.ts), so nothing changes from then on. The life is
   // read first: an unknown and a closed token stop at the same point after the same single lookup.
   if ((await receiptLifeByToken(token))?.life !== "open") return false;
@@ -37,7 +39,8 @@ export type CodeState = { sent?: string; error?: string; done?: boolean } | null
  * "Show my details": emails a code to the sender's address, taken from the receipt, never typed. One answer every
  * time, whatever happened (a limit, a bounce, an unknown link): "We sent a 6-digit code to m•••@g•••.com".
  */
-export async function requestReceiptCode(token: string): Promise<CodeState> {
+export async function requestReceiptCode(raw: string): Promise<CodeState> {
+  const token = asText(raw);
   // A closed receipt answers as an unknown link does, after the same single lookup.
   const life = await receiptLifeByToken(token);
   if (!life || life.life === "closed") return { sent: maskEmail(null) };
@@ -54,7 +57,8 @@ export async function requestReceiptCode(token: string): Promise<CodeState> {
 }
 
 /** Checks the code; right once, then this browser shows this sender's receipts for 30 days. */
-export async function verifyReceiptCode(token: string, _: CodeState, form: FormData): Promise<CodeState> {
+export async function verifyReceiptCode(raw: string, _: CodeState, form: FormData): Promise<CodeState> {
+  const token = asText(raw);
   const code = String(form.get("code") ?? "").replace(/\D/g, "").slice(0, 6);
   const wrong = { error: "That code isn't right. Check the email and try again." };
   // A closed receipt answers as an unknown link does, after the same single lookup.

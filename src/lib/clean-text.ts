@@ -32,3 +32,9 @@ export function cleanLines(raw: unknown, max: number) {
 
 /** JSON for a row's meta column. Plain text only; a guard behind the cleaners above. */
 export const metaJson = (value: unknown) => JSON.stringify(value, (_k, v) => (typeof v === "string" ? v.replace(/\u0000/g, "") : v));
+
+/** A request's field as plain text: a number becomes its digits, anything else that isn't plain text becomes "". */
+export const asText = (v: unknown) => (typeof v === "number" ? String(v) : typeof v === "string" && !v.includes("\u0000") ? v : "");
+
+/** A request's field as a number: NaN when it isn't a number or text. */
+export const asNumber = (v: unknown) => (typeof v === "number" || typeof v === "string" ? Number(v) : NaN);

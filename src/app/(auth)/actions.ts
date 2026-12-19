@@ -1,5 +1,6 @@
 "use server";
 
+import { asText } from "@/lib/clean-text";
 import { acceptInvite, acceptInviteForEmail } from "@/lib/account-members";
 import { passwordStrength } from "@/lib/password-strength";
 
@@ -212,7 +213,7 @@ export async function resetPassword(token: string, _: FormState, form: FormData)
   const strength = passwordStrength(password);
   if (!strength.ok) return { error: strength.tip ?? "Choose a stronger password." };
   if (password !== String(form.get("confirm") || "")) return { error: "The two passwords don't match." };
-  const r = await resetWithLink(token, password, await requestIp());
+  const r = await resetWithLink(asText(token), password, await requestIp());
   if ("error" in r) return r;
   const { userId } = r;
   await audit(userId, "password_reset");

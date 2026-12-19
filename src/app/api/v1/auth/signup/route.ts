@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { body, fail, json } from "@/lib/api-v1";
 import { appEmailSlot, isDeviceId, sendAppCode } from "@/lib/app-email-code";
 import { hashPassword } from "@/lib/auth";
@@ -19,7 +20,7 @@ export const APP_INVITE_MAX = 100;
 /** One reply for a new account and for an email that already has one, so sign-up never says who has an account. */
 const CHECK_EMAIL = { verify: true, message: "Check your email for a 6-digit code to finish signing up." };
 
-const text = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+const text = (v: unknown, max: number) => asText(v).trim().slice(0, max);
 
 /**
  * Whether the app may offer sign-up without an invite (board #179): { open }. The same for everyone; a failed read
@@ -52,9 +53,9 @@ export async function POST(req: Request) {
   if (!invite && !(await switchOn("open_signup").catch(() => false))) return fail(INVITE_ONLY, 400);
   const firstName = text(b.firstName, 60);
   const lastName = text(b.lastName, 60);
-  const handle = String(b.handle ?? "").trim().toLowerCase();
+  const handle = asText(b.handle).trim().toLowerCase();
   const name = text(b.name, 80) || handle;
-  const password = String(b.password ?? "").slice(0, 200);
+  const password = asText(b.password).slice(0, 200);
   if (!password) return fail("Choose a password.", 400);
   const strength = passwordStrength(password, [name, firstName, lastName, email, handle]);
   if (!strength.ok) return fail(strength.tip ?? "Choose a stronger password.", 400);

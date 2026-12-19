@@ -1,3 +1,5 @@
+import { plainBody } from "@/lib/submission";
+import { asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
 import { senderProvenFor, NOT_AVAILABLE } from "@/lib/receipt-proof";
 import { IntakeError, UploadHeld } from "@/lib/intake";
@@ -13,8 +15,8 @@ export const runtime = "nodejs";
  * virus scanner is asleep or down: the stem is kept and attached within about 20 minutes (src/lib/held-uploads.ts).
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/stems/[token]/complete">) {
-  const body = (await req.json().catch(() => ({}))) as { uploadId?: unknown };
-  const uploadId = String(body.uploadId ?? "");
+  const body = plainBody(await req.json().catch(() => null));
+  const uploadId = asText(body.uploadId);
   // A stem started while the receipt was open finishes even after it closes (owner, 4 Nov); proof still applies.
   if (!(await senderProvenFor((await ctx.params).token, { stemUpload: uploadId }))) return NextResponse.json({ error: NOT_AVAILABLE }, { status: 404 });
   try {

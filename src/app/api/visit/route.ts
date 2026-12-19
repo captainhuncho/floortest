@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { NextResponse } from "next/server";
 import { isOpsHost } from "@/lib/consent";
 import { q } from "@/lib/db";
@@ -39,9 +40,9 @@ const done = () => new NextResponse(null, { status: 204 });
  * referrer. Older unprefixed aggregates remain in the table but are not classified as search landings.
  */
 export function sourceOf(ref: unknown, utm: unknown, ownHost: string) {
-  const tag = String(utm ?? "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 30);
+  const tag = asText(utm).toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 30);
   if (tag) return `utm: ${tag}`;
-  const host = String(ref ?? "").toLowerCase().replace(/^www\./, "");
+  const host = asText(ref).toLowerCase().replace(/^www\./, "");
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || host.length > 60) return "";
   return host === ownHost.replace(/^www\./, "") ? "" : `ref: ${host}`;
 }
@@ -118,7 +119,7 @@ export async function POST(req: Request) {
   const country = (req.headers.get("x-vercel-ip-country") ?? "").trim().toUpperCase();
   const host = fullHost.split(":")[0];
   let source = kind === "visit" ? sourceOf(body.ref, body.utm, host) : "";
-  const device = DEVICES.has(String(body.device)) ? String(body.device) : "";
+  const device = DEVICES.has(asText(body.device)) ? asText(body.device) : "";
   // A receiving link (/handle) is counted against its receiver, so Ops can see whose link gets visits.
   const named = page === "/:link" ? (body.path.split(/[/?#]/)[1]?.toLowerCase() ?? "") : "";
   const handle = /^[a-z0-9][a-z0-9-_]{1,29}$/.test(named) ? named : "";

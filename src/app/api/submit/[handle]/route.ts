@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { currentDeskForChange } from "@/lib/auth";
 import { IntakeError, startUpload } from "@/lib/intake";
 import { userByHandle } from "@/lib/desk";
-import { readSubmission } from "@/lib/submission";
+import { plainBody, readSubmission } from "@/lib/submission";
 import { ipFrom } from "@/lib/ratelimit";
 import { confirmedEmail } from "@/lib/sender-code";
 import { currentTermsOrNull, needsTermsTick, recordAcceptance } from "@/lib/terms-record";
@@ -21,7 +21,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
 
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    body = plainBody(await req.json());
   } catch {
     return bad("Your details didn't come through. Reload the page and press Send again.");
   }

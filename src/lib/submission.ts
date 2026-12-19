@@ -1,5 +1,5 @@
 import "server-only";
-import { cleanLines, cleanText } from "./clean-text";
+import { asNumber, cleanLines, cleanText } from "./clean-text";
 import { LINK_FIELD_CHARS, senderProfiles } from "@/lib/socials";
 import type { User } from "@/lib/db";
 import type { SubmissionMeta } from "@/lib/intake";
@@ -91,7 +91,7 @@ export async function readSubmission(
         id: rel.id,
         title: cleanText(rel.title, 200),
         artist: cleanText(rel.artist, 200),
-        kind: (String(rel.kind) === "album" ? "album" : "ep") as "ep" | "album",
+        kind: (rel.kind === "album" ? "album" : "ep") as "ep" | "album",
       }
     : null;
   if (body.release && !release) return bad("This release can't be found any more. Start the send again.");
@@ -108,7 +108,7 @@ export async function readSubmission(
   const title = str("title", 200);
   const genre = cleanGenre(cleanText(body.genre, 200));
   const fileName = str("fileName", 255);
-  const size = Number(body.size);
+  const size = asNumber(body.size);
 
   if (!fileName) return bad("Choose a WAV or MP3 file.");
   if (!title) return bad("Add a track title.");
@@ -148,7 +148,7 @@ export async function readSubmission(
       ...((release || batch) && Number.isInteger(body.send_size) && Number(body.send_size) >= 2
         ? { sendSize: Math.min(Number(body.send_size), release ? MAX_RELEASE_TRACKS : MAX_BATCH_TRACKS) }
         : {}),
-      trackNo: Number.isInteger(Number(body.track_no)) && Number(body.track_no) >= 1 && Number(body.track_no) <= 99 ? Number(body.track_no) : null,
+      trackNo: Number.isInteger(asNumber(body.track_no)) && asNumber(body.track_no) >= 1 && asNumber(body.track_no) <= 99 ? asNumber(body.track_no) : null,
       musicalKey: str("musical_key", 12),
       isrc: /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc) ? isrc : "",
       ...(account ? { accountId: account.id, emailConfirmed: !!account.email_verified_at } : { emailConfirmed: true }),

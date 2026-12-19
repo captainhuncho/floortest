@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { body, fail, json } from "@/lib/api-v1";
 import { isDeviceId } from "@/lib/app-email-code";
 import { normalEmail } from "@/lib/email-normal";
@@ -16,12 +17,12 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 export async function POST(req: Request) {
   const b = await body(req);
-  const email = normalEmail(String(b.email ?? "")).slice(0, 200);
+  const email = normalEmail(asText(b.email)).slice(0, 200);
   if (!EMAIL.test(email)) return fail("Enter the email you signed up with.", 400);
   if (!isDeviceId(b.deviceId)) return fail("Update the app to sign in with a code.", 400);
   const ip = await requestIp();
   const form = new FormData();
-  form.set("cf-turnstile-response", String(b.humanToken ?? "").slice(0, 2048));
+  form.set("cf-turnstile-response", asText(b.humanToken).slice(0, 2048));
   const blocked = await emailRequestBlocked("login_code", email, ip, form);
   if (blocked) return blocked.challenge ? fail(blocked.error, 403, { needsHuman: true }) : fail(blocked.error, 429);
   const device = appLoginDevice(b.deviceId);
