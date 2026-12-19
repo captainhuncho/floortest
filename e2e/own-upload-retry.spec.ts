@@ -201,11 +201,14 @@ test("an error page as a later file starts keeps the list, and the first file's 
 });
 
 test("a track waiting for its check says it's being prepared", async ({ page }) => {
-  await choose(page, "Waiting Track");
+  await choose(page, "Waiting Track", "Added Beside It");
   const held = { status: 202, json: { held: true, message: "" } };
   await firstTime(page, FINISH, (route) => route.fulfill(held));
-  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await page.getByRole("button", { name: "Add 2 tracks" }).click();
   await expect(page.getByText("Preparing… It appears here once it's added.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Added$/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Preparing…", exact: true }), "not every track is added yet").toBeDisabled();
+  await expect(page.getByRole("button", { name: "All added" })).toHaveCount(0);
 });
 
 test("closing the panel keeps a track that may be added already: opening it again and pressing Add makes no second copy", async ({ page }) => {

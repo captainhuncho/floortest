@@ -324,7 +324,7 @@ export function OwnerUpload({
       )}
       {items.length > 0 && (
         <button type="button" onClick={sendAll} disabled={busy || !waiting} className={`${LIME} mt-3`}>
-          {busy ? "Adding…" : waiting ? `Add ${waiting} track${waiting === 1 ? "" : "s"}` : "All added"}
+          {busy ? "Adding…" : waiting ? `Add ${waiting} track${waiting === 1 ? "" : "s"}` : items.some((it) => it.held) ? "Preparing…" : "All added"}
         </button>
       )}
       {madeProject.current && newProject && items.length > 0 && !waiting && (
