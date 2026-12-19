@@ -1618,12 +1618,14 @@ test("a held upload that ran out and whose sender is erased before the job ends 
 test("a sender erased just as their track's save fails: the incident keeps the error's code, never its words", async () => {
   const { eraseSender } = await import("../src/lib/privacy");
   const fake = await fakeScanner();
-  const { q, uid, hold, scanHeldUploads } = await pauseDesk("ev");
+  const { q, uid, hold, row, incidents, scanHeldUploads } = await pauseDesk("ev");
   const { get } = q;
   const ref = crypto.createHash("sha256").update("upload:ev1").digest("base64url");
   let asked = 0;
   try {
     await hold("ev1");
+    assert.ok((await row("ev1"))?.held_at, "held before the run");
+    const before = await incidents();
     q.get = (async (...args: unknown[]) => {
       if (args[1] === ref && ++asked === 1) {
         await eraseSender("ev1@sender.io");
@@ -1633,11 +1635,13 @@ test("a sender erased just as their track's save fails: the incident keeps the e
     }) as never;
     await scanHeldUploads();
     q.get = get;
-    assert.ok(asked > 0);
+    assert.equal(asked, 3, "the save failed, then two looks found no track");
+    assert.equal(await incidents(), before + 1, "one incident");
     await nothingLeft("ev1", uid);
     const incident = await q.get<{ message: string; detail: string }>("SELECT message, detail FROM incidents WHERE path = 'held uploads' ORDER BY id DESC LIMIT 1");
     assert.match(incident!.message, /record was gone before its track was made/);
     assert.equal(incident!.detail, "Error 23505");
+    assert.ok(!incident!.detail.includes("ev1@sender.io"));
   } finally {
     q.get = get;
     fake.close();
