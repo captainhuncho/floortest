@@ -33,6 +33,7 @@ struct SendView: View {
     @Environment(\.playerOpen) private var playerOpen
     @ObservedObject private var appLock = AppLockController.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var ready: Receiver? { receiver.flatMap { $0.found && $0.accepting ? $0 : nil } }
     private var canSend: Bool {
@@ -320,22 +321,30 @@ struct SendView: View {
         UIAccessibility.post(notification: .announcement, argument: noticeWords(canCheck: open))
     }
 
+    /// At the accessibility sizes the file's name wraps in full and "Change" sits under it, so neither is cut.
     private var trackBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let stacked = typeSize.isAccessibilitySize
+        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 8) {
             Eyebrow("Track")
             Button { telling.picking = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(file == nil ? "Choose a track" : form.fileName).foregroundStyle(Color.bone).lineLimit(1)
-                        Text(file == nil ? "WAV or MP3, up to 250 MB"
-                             : ByteCountFormatter.string(fromByteCount: Int64(form.size), countStyle: .file))
-                            .font(.footnote).foregroundStyle(Color.mute)
+                row {
+                    HStack(spacing: 12) {
+                        Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(file == nil ? "Choose a track" : form.fileName).foregroundStyle(Color.bone)
+                                .lineLimit(stacked ? nil : 1)
+                            Text(file == nil ? "WAV or MP3, up to 250 MB"
+                                 : ByteCountFormatter.string(fromByteCount: Int64(form.size), countStyle: .file))
+                                .font(.footnote).foregroundStyle(Color.mute)
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
                     if file != nil { Text("Change").font(.subheadline).foregroundStyle(Color.cueLimeText) }
                 }
                 .padding(.horizontal, 14)
+                .padding(.vertical, stacked ? 12 : 0)
                 .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                 .background(Color.boothCard)
                 .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothField, lineWidth: 1))
