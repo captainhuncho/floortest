@@ -631,7 +631,7 @@ struct SendView: View {
 
     private func doneLine(_ o: SendOutcome) -> String {
         switch o {
-        case .sent: return "\(SendEntry.whoHasIt(receiver?.name)) have it. Your receipt shows when it's played, downloaded or replied to."
+        case .sent: return SendEntry.sentLine(to: receiver?.name)
         case .held(let words): return words
         }
     }
