@@ -33,9 +33,9 @@ export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
   useFocusTrap(panel, open);
   // On every page, so nobody forgets a link that isn't taking tracks (19 Dec). Full comes first: turning the link on won't help then.
   const notice = cap.full
-    ? { href: "/dashboard/plans", icon: "info" as const, tone: "text-danger", text: `Your desk is full (${cap.used}/${cap.limit.toLocaleString("en-US")}), so your link has stopped taking new tracks. Delete tracks you're done with, or see plans →` }
+    ? { href: "/dashboard/plans", icon: "info" as const, tone: "text-danger", text: `Your desk is full (${cap.used}/${cap.limit.toLocaleString("en-US")}), so your link has stopped taking new tracks. Delete tracks you're done with, or see plans` }
     : paused
-      ? { href: "/dashboard/settings", icon: "pauseRing" as const, tone: "text-bone", text: "Your link is paused. Turn it back on in Settings →" }
+      ? { href: "/dashboard/settings", icon: "pauseRing" as const, tone: "text-bone", text: "Your link is paused. Turn it back on in Settings" }
       : null;
 
   useEffect(() => {

@@ -99,13 +99,15 @@ test("Settings keeps the way to your public page", () => {
 
 test("the desk menu says on every page when the link is paused or the desk is full", () => {
   const menu = read("app/dashboard/Sidebar.tsx");
-  assert.ok(menu.includes("so your link has stopped taking new tracks. Delete tracks you're done with, or see plans →"));
-  assert.ok(menu.includes("Your link is paused. Turn it back on in Settings →"));
+  assert.ok(menu.includes("so your link has stopped taking new tracks. Delete tracks you're done with, or see plans"));
+  assert.ok(menu.includes("Your link is paused. Turn it back on in Settings"));
   assert.match(read("app/dashboard/layout.tsx"), /cap=\{cap\} paused=\{isPaused\(user\)\}/);
 });
 
-test("Members, who can't open Analytics, keep their week on the Floor", () => {
-  const floor = read("app/dashboard/floor/page.tsx");
-  assert.match(floor, /const showWeek = member && !newDesk/);
-  assert.match(floor, /aria-label="Your week"/);
+test("the week's numbers are not on the Floor, for Members either (owner, 19 Dec)", () => {
+  assert.doesNotMatch(read("app/dashboard/floor/page.tsx"), /Your week|keptWeek/);
+});
+
+test("Invite a DJ has no second line: its page explains the rule (owner, 19 Dec)", () => {
+  assert.match(read("app/dashboard/settings/(index)/page.tsx"), /title="Invite a DJ" \/>/);
 });

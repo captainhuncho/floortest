@@ -14,7 +14,7 @@ import { playedOutPrompt } from "@/lib/played-out-prompt";
 import { homeStats } from "@/lib/stats";
 import { trackUse } from "@/lib/usage";
 import { shareCardTarget } from "../collections/callout-card";
-import { DESK_CARD, DESK_COLUMN, DESK_EYE, DESK_LINK, DESK_ROW, DeskCount, DeskCover, DeskIcon, DeskLinkRow, DeskNote } from "../DeskLook";
+import { DESK_CARD, DESK_COLUMN, DESK_EYE, DESK_LINK, DeskCount, DeskCover, DeskIcon, DeskLinkRow, DeskNote } from "../DeskLook";
 import { VerifyLine } from "../VerifyBanner";
 import { LinkCard } from "./LinkCard";
 import { Onboarding, OnboardingSkeleton } from "./Onboarding";
@@ -94,8 +94,6 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
         kept > 0 && <DeskLinkRow key="kept" href="/dashboard/prepare" strong lead={<DeskCount n={kept} />} title="kept, go to Prepare" />,
       ].filter(Boolean);
   const minutes = minutesToListen(waiting);
-  // Analytics isn't open to Members, so their week stays here (19 Dec).
-  const showWeek = member && !newDesk && stats.receivedWeek + stats.keptWeek + stats.receivedPrev > 0;
   const banner = newDesk ? null : mostNew(collections, fresh);
   const openAlternative = collections.find((c) => !isClosed(c) && c.id !== active?.id);
   const start = showsGettingStarted(user, !!view) && (
@@ -199,19 +197,6 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
             blocked={cap.full || closed}
             canPause={canFix}
           />
-          {showWeek && (
-            <section aria-label="Your week" className={DESK_CARD}>
-              <div className={DESK_ROW}>
-                <DeskIcon name="bars" className="size-[22px]" />
-                <span className="min-w-0 flex-1">
-                  <span className="block">Your week</span>
-                  <span className="block text-[14px] text-mute">
-                    {stats.receivedWeek} {stats.receivedWeek === 1 ? "track" : "tracks"} in · {stats.keptWeek} kept
-                  </span>
-                </span>
-              </div>
-            </section>
-          )}
           <nav aria-label="More" className={DESK_CARD}>
             <DeskLinkRow href="/dashboard/contacts" lead={<DeskIcon name="people" className="size-[22px]" />} title="Contacts" />
             <DeskLinkRow href="/dashboard/activity" lead={<DeskIcon name="activity" className="size-[22px]" />} title="Activity" />
