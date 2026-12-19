@@ -11,8 +11,11 @@ const MAX_EMAIL = 200;
 /** Longer than any address with the spaces around it: nothing past this is read. */
 const MAX_TYPED = 1000;
 const EDGES = /^[ \t\r\n]+|[ \t\r\n]+$/g;
-/** Control characters, characters that draw nothing (joiners, soft hyphen, direction marks, fillers) and lone surrogates. */
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
+/**
+ * Control characters, characters that draw nothing (joiners, soft hyphen, direction marks, fillers) and lone surrogates,
+ * also as the "\uFFFD" a web form turns one into.
+ */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\uFFFD]/u;
 /** Punctuation that means something in an email header or a list of addresses. */
 const HEADER_MARKS = /[<>()[\],;:"\\]/;
 const plain = (s: string) => !UNSEEN.test(s) && !HEADER_MARKS.test(s);

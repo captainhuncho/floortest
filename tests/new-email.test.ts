@@ -33,6 +33,7 @@ const BAD: [string, string][] = [
   ["a non-joiner", "ba\u200Cd@example.test"],
   ["a filler that draws nothing", "ba\u3164d@example.test"],
   ["half an emoji", "ba\uD83Dd@example.test"],
+  ["the mark a form puts in its place", "ba\uFFFDd@example.test"],
   ...[..."<>()[],;:\"\\"].map((c): [string, string] => [`a ${c}`, `ba${c}d@example.test`]),
   ["a full-width less-than", "ba\uFF1Cd@example.test"],
   ["a full-width comma", "ba\uFF0Cd@example.test"],
