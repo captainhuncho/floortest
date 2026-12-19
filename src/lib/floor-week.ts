@@ -31,9 +31,10 @@ export function closesSoon(c: OpenCallout | undefined, at: number, tz: string): 
   return `closes ${closingDay(Number(c.closes_at), at, tz)}`;
 }
 
-/** The line under the link: which callout it feeds and until when. */
-export function calloutLine(c: OpenCallout | undefined, at: number, tz: string): string {
-  if (!c || isClosed(c, at)) return "No callout yet. Senders reach your desk.";
+/** The line under the link: which callout it feeds and until when. Null once that callout has closed: the Floor says so above. */
+export function calloutLine(c: OpenCallout | undefined, at: number, tz: string): string | null {
+  if (c && isClosed(c, at)) return null;
+  if (!c) return "No callout yet. Senders reach your desk.";
   if (!c.closes_at) return c.name;
   const day = closingDay(Number(c.closes_at), at, tz);
   if (day === "today") return `${c.name} closes today`;

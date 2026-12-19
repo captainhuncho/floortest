@@ -27,6 +27,8 @@ test("tomorrow holds across a clock change", () => {
 
 test("the link says which callout it feeds", () => {
   assert.equal(calloutLine(undefined, at, "UTC"), "No callout yet. Senders reach your desk.");
+  assert.equal(calloutLine(callout(at - 1), at, "UTC"), null, "a closed callout is not \"no callout\"");
+  assert.equal(calloutLine(callout(null, at - 1), at, "UTC"), null);
   assert.equal(calloutLine(callout(null), at, "UTC"), "Harmattan Callout");
   assert.equal(calloutLine(callout(at + 3_600_000), at, "UTC"), "Harmattan Callout closes today");
   assert.equal(calloutLine(callout(at + 4 * DAY), at, "UTC"), "Harmattan Callout open until Friday");

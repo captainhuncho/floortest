@@ -78,6 +78,7 @@ export default async function Settings() {
           ) : (
             <div className={ROW}>{you}</div>
           )}
+          {show.editProfile && <Row href={`/${user.handle}`} icon="link" title="See your public page" external />}
         </section>
         {show.switchDesk && (
           <div className={DESK_CARD}>

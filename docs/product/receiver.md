@@ -144,7 +144,7 @@ Where: `/dashboard/send`
 
 **Settings, first page (new design, batch 1, 19 Dec; replaces option 47's layout).** Profile, account and settings are one page at `/dashboard/settings`; `/dashboard/account` redirects to it. One column, two from 1024px. The rows open the same pages as before:
 
-- **You:** photo or initials, name with the Verified mark, Edit profile. Then **Switch desk** (only with more than one desk; a sheet of your desks).
+- **You:** photo or initials, name with the Verified mark, Edit profile, and See your public page. Then **Switch desk** (only with more than one desk; a sheet of your desks).
 - **Your desk:** Notifications, Receiving, Team (seats used), Played out, **Pause your link** (a switch; on means paused; "Message and return date" opens while paused), Plan ("Free in the beta" with the storage meter; opens the **Your plan** sheet: current plan, Compare plans, Receipts, and Restore purchases in the phone apps only), Emails to senders, Invite a DJ (when referrals are on).
 - **Theme:** Night, Day or System.
 - **Help:** Contact us, Feedback (the form opens under the row), Keyboard shortcuts (the list of keys and the letter-keys switch), Trust & security.

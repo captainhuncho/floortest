@@ -92,3 +92,7 @@ test("delete account keeps the two-step check on the server, no password (owner,
   assert.match(del, /name="code"/);
   assert.match(sheet, /!deletePhraseOk\(typed\)/, "the button stays off until DELETE FLOORTEST is typed (owner, 18 Nov)");
 });
+
+test("Settings keeps the way to your public page", () => {
+  assert.match(read("app/dashboard/settings/(index)/page.tsx"), /show\.editProfile && <Row href=\{`\/\$\{user\.handle\}`\} icon="link" title="See your public page" external \/>/);
+});

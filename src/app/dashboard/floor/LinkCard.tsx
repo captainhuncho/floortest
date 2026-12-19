@@ -10,8 +10,8 @@ import { useLinkPause } from "../useLinkPause";
 
 type Props = {
   link: string;
-  /** The callout the link feeds, or that there is none. */
-  line: string;
+  /** The callout the link feeds, or that there is none; null when that callout has closed. */
+  line: string | null;
   /** The callout Share can make a picture for. */
   card?: ShareCardTarget;
   /** The desk owner's first name when someone else is looking (a teammate sees "Max's link"). */
@@ -61,7 +61,7 @@ export function LinkCard({ link, line, card, owner, paused: serverPaused, pauseM
         {owner ? `${owner}’s link` : "Your link"}
       </h2>
       <p className="select-all break-all text-[17px] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace]">{pretty}</p>
-      <p className="break-words text-[14px] text-mute">{line}</p>
+      {line && <p className="break-words text-[14px] text-mute">{line}</p>}
       {canPause && (
         <div className="flex min-h-11 items-center gap-3">
           <span aria-hidden className="flex-1 font-semibold">
