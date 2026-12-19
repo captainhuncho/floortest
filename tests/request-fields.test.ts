@@ -202,6 +202,8 @@ test("signed in on the website: an odd field in an upload's details is a wrong o
   await inRequest(jar, "198.51.100.9", () => createSession(u.id));
   const id = String((await q.get<{ id: number }>("SELECT id FROM collections WHERE user_id = ?", u.id))!.id);
   const good = { fileName: "a.wav", size: 16044, title: "T", artist: "A", genre: "House", rights: true };
+  const finish = await import("../src/app/api/music/upload/complete/route");
+  for (const body of [null, [], "x", 7]) assert.deepEqual(await webPost(finish.POST, jar, body), await webPost(finish.POST, jar, {}));
   for (const [POST, params, extra] of [[own.POST, { id }, {}], [music.POST, {}, { folderId: "nope" }]] as const) {
     for (const body of [null, [], "x", 7]) assert.deepEqual(await webPost(POST, jar, body, params), await webPost(POST, jar, {}, params));
     for (const [field, value] of Object.entries({ fileName: "nope", size: "nope", title: "", artist: "", genre: "", ...extra })) {

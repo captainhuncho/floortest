@@ -1008,8 +1008,8 @@ test("when the track can't be looked for either, nothing is refused: the file st
 });
 
 test("the app: a 500 never says nothing was added when the track may be saved, and a retry names it", async () => {
-  // The look after the failure fails too (the app's own first look works), then the saved track can't be read back.
-  for (const [sql, from, added] of [[/FROM library_tracks WHERE upload_ref/, 2, 0], [/^SELECT id, title, duration FROM library_tracks/, 1, 1]] as const) {
+  // The app's own looks before the save fail; then the look after a failed save; then the saved track can't be read back.
+  for (const [sql, from, added] of [[/FROM library_tracks WHERE upload_ref/, 1, 0], [/^SELECT meta FROM uploads/, 1, 0], [/FROM library_tracks WHERE upload_ref/, 2, 0], [/^SELECT id, title, duration FROM library_tracks/, 1, 1]] as const) {
     const { q, tok, ep, uploadId, made } = await readyToFinish("answer");
     const { get } = q;
     let asked = 0;

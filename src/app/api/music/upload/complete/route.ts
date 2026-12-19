@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { currentDeskForChange } from "@/lib/auth";
 import { IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
 import { completeLibraryUpload, PROJECT_SAVE_UNKNOWN, projectUploadId } from "@/lib/library";
-import { readAnalysis } from "@/lib/submission";
+import { plainBody, readAnalysis } from "@/lib/submission";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
 export const maxDuration = 90;
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (!u) return bad("Sign in again.", 401);
   // On a team desk, adding to Projects is for the owner and admins; members listen.
   if (u.role === "member") return bad("Only the owner or an A&R / Admin can add tracks here.", 403);
-  const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const body = plainBody(await req.json().catch(() => null));
   try {
     const row = await completeLibraryUpload(u, projectUploadId(body.uploadId), readAnalysis(body));
     return NextResponse.json({ id: row.id });

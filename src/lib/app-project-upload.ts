@@ -142,12 +142,8 @@ export async function appUploadStart(u: User, req: Request, rawId: string) {
   }
 }
 
-/** Step 2, after the route's sign-in (appUserAgreed): see POST /api/v1/projects/:id/uploads/complete. */
-export async function appUploadComplete(u: User, req: Request, rawId: string) {
-  const refused = notOwner(u);
-  if (refused) return refused;
-  const b = await body(req);
-  const uploadId = projectUploadId(b.uploadId);
+/** What has to be true before the app's upload is saved: the answer to give instead, or the project it was started for and the slot taken. */
+async function beforeSave(u: User, uploadId: string, rawId: string): Promise<Response | { started: number | null; slot: number }> {
   // Intended: a finished upload answers its own track whatever project is in the path now (it may have been deleted
   // since, and the app may retry with "none"). Only this desk's own uploads are found, so this reveals nothing.
   const made = uploadId ? await libraryForUpload(u.id, uploadId) : undefined;
@@ -170,6 +166,22 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
   }
   const slot = await claim("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR);
   if (slot === null) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
+  return { started: started ?? null, slot };
+}
+
+/** Step 2, after the route's sign-in (appUserAgreed): see POST /api/v1/projects/:id/uploads/complete. */
+export async function appUploadComplete(u: User, req: Request, rawId: string) {
+  const refused = notOwner(u);
+  if (refused) return refused;
+  const b = await body(req);
+  const uploadId = projectUploadId(b.uploadId);
+  // A look-up that fails can't say whether an earlier ask saved it, so the answer doesn't either.
+  const ready = await beforeSave(u, uploadId, rawId).catch((e) => {
+    console.error("[v1:project-upload:complete]", e);
+    return fail(PROJECT_SAVE_UNKNOWN, 500);
+  });
+  if (ready instanceof Response) return ready;
+  const { started, slot } = ready;
   let saved = false;
   try {
     const row = await completeLibraryUpload(u, uploadId, readAnalysis(b));
