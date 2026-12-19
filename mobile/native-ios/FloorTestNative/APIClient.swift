@@ -1984,8 +1984,8 @@ enum SendEntry {
     static let unseenIdle = "We couldn't confirm your track arrived. Check again in a moment."
     static let unseenLate = "We couldn't confirm your track arrived. Check your sends before sending it again."
     /// An answer from before the app was last closed: the server's own words aren't kept on the phone.
-    static let refusedEarlier = "Your track wasn't sent. Send it again."
-    static let heldEarlier = "Your track is in. It's being checked."
+    static let refusedEarlier = "Your track wasn't sent. You can send it again."
+    static let heldEarlier = "Your track was received and sent for checking."
 
     /// The notice's words: what's known about the file, and whether the app is asking or may ask again.
     static func notice(uploaded: Bool, checking: Bool, canCheck: Bool) -> String {
