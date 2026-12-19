@@ -24,7 +24,7 @@ Left, from top to bottom, each only when it applies: a paused, closed or full li
 
 Right: the link card (address, the callout it feeds, **Open for tracks**, Share link, Copy link; the switch is the owner's and A&R / Admins' and does what Pause your link in Settings does) and rows for Contacts, Activity, Analytics (owner and A&R / Admins) and How it works. The week's numbers are not on the Floor, for Members either (owner, 19 Dec). One column under 1024px.
 
-The desk menu says on every page when the link isn't taking tracks: "Your desk is full (…), or see plans" (opens Plans) first, else "Your link is paused. Turn it back on in Settings". On tablets it is inside the menu; phones have no menu and see it on the Floor.
+The desk menu, under Send, says on every page in small muted text when the link isn't taking tracks: "Your desk is full (…), or see plans" (opens Plans) first, else "Your link is paused. Turn it back on in Settings". On tablets it is inside the menu; phones have no menu and see it on the Floor.
 
 A desk that has never had a track says "Welcome, Max" and "Your first track arrives when someone has your link.", with Getting started and no rows. Until the email is confirmed, a line above the date has **Send it again**. Left out of the new design: the Waiting and Kept crates, Your week (now in Analytics; Members keep it), Earlier, and the nearly-full warning.
 

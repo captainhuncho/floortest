@@ -35,7 +35,7 @@ export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
   const notice = cap.full
     ? { href: "/dashboard/plans", icon: "info" as const, tone: "text-danger", text: `Your desk is full (${cap.used}/${cap.limit.toLocaleString("en-US")}), so your link has stopped taking new tracks. Delete tracks you're done with, or see plans` }
     : paused
-      ? { href: "/dashboard/settings", icon: "pauseRing" as const, tone: "text-bone", text: "Your link is paused. Turn it back on in Settings" }
+      ? { href: "/dashboard/settings", icon: "pause" as const, tone: "", text: "Your link is paused. Turn it back on in Settings" }
       : null;
 
   useEffect(() => {
@@ -89,8 +89,8 @@ export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
           })}
         </nav>
         {notice && (
-          <Link href={notice.href} onClick={close} className={`mt-1.5 flex min-h-11 shrink-0 items-start gap-3 rounded-lg px-2.5 py-2.5 text-[13px] leading-snug transition-colors hover:bg-ink-4/55 ${notice.tone}`}>
-            <DeskIcon name={notice.icon} className="size-5" />
+          <Link href={notice.href} onClick={close} className="mt-1.5 flex min-h-11 shrink-0 items-start gap-3 rounded-lg px-2.5 py-2.5 text-[13px] leading-snug text-mute transition-colors hover:bg-ink-4/55">
+            <DeskIcon name={notice.icon} className={`size-5 ${notice.tone}`} />
             <span className="min-w-0 flex-1">{notice.text}</span>
           </Link>
         )}

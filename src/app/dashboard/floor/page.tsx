@@ -139,7 +139,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
       <div className="mt-[18px] grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-5">
         <div className="flex min-w-0 flex-col gap-4">
           {paused ? (
-            <DeskNote icon="pauseRing">Your link is paused{user.pause_until ? ` until ${fmtDay(user.pause_until, tz)}` : ""}.</DeskNote>
+            <DeskNote icon="pause">Your link is paused{user.pause_until ? ` until ${fmtDay(user.pause_until, tz)}` : ""}.</DeskNote>
           ) : active && closed ? (
             <DeskNote icon="info" tone="text-danger">
               <p className="break-words">
