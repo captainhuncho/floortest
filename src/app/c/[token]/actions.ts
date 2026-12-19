@@ -1,6 +1,7 @@
 "use server";
 
 /** A collection share link, the recipient's side: prove your email, accept the notice, or ask to join. */
+import { asText, oneLine } from "@/lib/clean-text";
 import { revalidatePath } from "next/cache";
 import { currentPerson } from "@/lib/auth";
 import { q } from "@/lib/db";
@@ -30,7 +31,7 @@ async function visitor(linkId: number) {
 
 /** Step 1: email a code. Same answer whether or not the address is on the list. */
 export async function sendCode(secret: string, _prev: GateState, form: FormData): Promise<GateState> {
-  const link = await linkByKey(secret, await currentPerson());
+  const link = await linkByKey(asText(secret), await currentPerson());
   if (!link) return GONE;
   const email = normalEmail(String(form.get("email") || ""));
   try {
@@ -49,7 +50,7 @@ export async function sendCode(secret: string, _prev: GateState, form: FormData)
       });
     });
     if (await noteUnlistedCode(link, email))
-      await warnOwner(link.owner_id, link.collection_id, "Someone may have your share link", `Codes were asked for 10 or more addresses that aren't on the list of a share link for "${link.collection_name}" in the last hour. If you didn't expect that, reset the link: the old address stops working, and you send the new one to the people you added (FloorTest accounts on the list keep access without it).`);
+      await warnOwner(link.owner_id, link.collection_id, "Someone may have your share link", `Codes were asked for 10 or more addresses that aren't on the list of a share link for "${oneLine(link.collection_name)}" in the last hour. If you didn't expect that, reset the link: the old address stops working, and you send the new one to the people you added (FloorTest accounts on the list keep access without it).`);
     return { step: "code", email };
   } catch (e) {
     return err(e, "email", email);
@@ -58,7 +59,7 @@ export async function sendCode(secret: string, _prev: GateState, form: FormData)
 
 /** Step 2: check the code. Then: on the list → the access notice; not on it → ask to join (if the link allows). */
 export async function checkCode(secret: string, _prev: GateState, form: FormData): Promise<GateState> {
-  const link = await linkByKey(secret, await currentPerson());
+  const link = await linkByKey(asText(secret), await currentPerson());
   if (!link) return GONE;
   const email = String(form.get("email") || "");
   try {
@@ -73,7 +74,7 @@ export async function checkCode(secret: string, _prev: GateState, form: FormData
 
 /** Step 3: accept the access notice and get in (a short session tied to this link's current address). */
 export async function acceptNotice(secret: string, _prev: GateState, form: FormData): Promise<GateState> {
-  const link = await linkByKey(secret, await currentPerson());
+  const link = await linkByKey(asText(secret), await currentPerson());
   if (!link) return GONE;
   if (form.get("agree") !== "on") return { step: "notice", error: "Tick the box to agree before opening the collection." };
   const who = await visitor(link.id);
@@ -88,7 +89,7 @@ export async function acceptNotice(secret: string, _prev: GateState, form: FormD
 
 /** Not on the list: ask the owner. Grouped email to the owner (at most one an hour) plus the bell. */
 export async function askToJoin(secret: string, _prev: GateState, form: FormData): Promise<GateState> {
-  const link = await linkByKey(secret, await currentPerson());
+  const link = await linkByKey(asText(secret), await currentPerson());
   if (!link) return GONE;
   const who = await visitor(link.id);
   if (!who) return { step: "email" };
@@ -102,7 +103,7 @@ export async function askToJoin(secret: string, _prev: GateState, form: FormData
     });
     if (r.status === "sent") await tellOwner(link.owner_id, link.collection_id, link.collection_name);
     if (r.status === "sent" && r.paused)
-      await warnOwner(link.owner_id, link.collection_id, "A share link stopped taking requests", `A share link for "${link.collection_name}" has 20 requests waiting, so it stopped taking more. It may have been shared publicly. Answer the requests, or reset the link.`);
+      await warnOwner(link.owner_id, link.collection_id, "A share link stopped taking requests", `A share link for "${oneLine(link.collection_name)}" has 20 requests waiting, so it stopped taking more. It may have been shared publicly. Answer the requests, or reset the link.`);
     return { step: r.status === "sent" ? "sent" : "waiting", email: who.email };
   } catch (e) {
     return err(e, "denied", who.email);
@@ -122,7 +123,7 @@ async function tellOwner(ownerId: number, collectionId: number, collectionName: 
     audience: "receiver",
     to: owner.email,
     subject: `${waiting} ${waiting === 1 ? "person is" : "people are"} asking to hear your music`,
-    body: `Hi ${owner.first_name || owner.name.split(/\s+/)[0]},\n\nSomeone asked to join a share link for "${collectionName}"${waiting > 1 ? `, and ${waiting} requests are waiting in all` : ""}. Approve or decline: ${APP_URL}/dashboard/collections/${collectionId}\n\nNobody gets in until you approve them.\n\n— FloorTest`,
+    body: `Hi ${oneLine(owner.first_name || owner.name.split(/\s+/)[0])},\n\nSomeone asked to join a share link for "${oneLine(collectionName)}"${waiting > 1 ? `, and ${waiting} requests are waiting in all` : ""}. Approve or decline: ${APP_URL}/dashboard/collections/${collectionId}\n\nNobody gets in until you approve them.\n\n— FloorTest`,
   });
 }
 
@@ -136,6 +137,6 @@ async function warnOwner(ownerId: number, collectionId: number, subject: string,
     audience: "receiver",
     to: owner.email,
     subject,
-    body: `Hi ${owner.first_name || owner.name.split(/\s+/)[0]},\n\n${text}\n\nManage it here: ${APP_URL}/dashboard/collections/${collectionId}\n\n— FloorTest`,
+    body: `Hi ${oneLine(owner.first_name || owner.name.split(/\s+/)[0])},\n\n${text}\n\nManage it here: ${APP_URL}/dashboard/collections/${collectionId}\n\n— FloorTest`,
   });
 }

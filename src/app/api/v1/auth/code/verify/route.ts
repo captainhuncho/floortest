@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { audit } from "@/lib/audit";
 import { body, fail, json } from "@/lib/api-v1";
 import { isDeviceId } from "@/lib/app-email-code";
@@ -15,7 +16,7 @@ export const runtime = "nodejs";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TICKET_GONE = "That took too long. Sign in again.";
 
-const label = (v: unknown) => String(v ?? "FloorTest app").slice(0, 100);
+const label = (v: unknown) => asText(v ?? "FloorTest app").slice(0, 100);
 
 /**
  * Sign in with an emailed code, step 2 (board #150). { email, deviceId, pass, code, device? } → tokens; on an account with
@@ -23,10 +24,10 @@ const label = (v: unknown) => String(v ?? "FloorTest app").slice(0, 100);
  */
 export async function POST(req: Request) {
   const b = await body(req);
-  if (b.ticket !== undefined) return secondStep(String(b.ticket ?? ""), String(b.code ?? ""), label(b.device));
-  const email = normalEmail(String(b.email ?? "")).slice(0, 200);
+  if (b.ticket !== undefined) return secondStep(asText(b.ticket), asText(b.code), label(b.device));
+  const email = normalEmail(asText(b.email)).slice(0, 200);
   if (!EMAIL.test(email) || !isDeviceId(b.deviceId)) return fail(CODE_TOO_LONG, 401);
-  const checked = await checkLoginCode(email, appLoginDevice(b.deviceId), String(b.pass ?? "").slice(0, 200), String(b.code ?? ""), await requestIp());
+  const checked = await checkLoginCode(email, appLoginDevice(b.deviceId), asText(b.pass).slice(0, 200), asText(b.code), await requestIp());
   if ("error" in checked) return fail(checked.error, checked.limited ? 429 : 401);
   const { user } = checked;
   if (user.suspended_at) return fail("This account is suspended.", 403);

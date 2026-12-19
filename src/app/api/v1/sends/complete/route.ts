@@ -1,10 +1,11 @@
+import { asText } from "@/lib/clean-text";
 import { appPerson } from "@/lib/app-desk";
 import { canSendMusic, SEND_OFF } from "@/lib/app-send";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { userByHandle } from "@/lib/desk";
 import { recordIncident } from "@/lib/incidents";
-import { completeUpload, IntakeError, UploadHeld } from "@/lib/intake";
-import { readAnalysis } from "@/lib/submission";
+import { completeUpload, IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
+import { readAnalysis, readUploadId } from "@/lib/submission";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
 export const maxDuration = 90;
@@ -23,10 +24,10 @@ export async function POST(req: Request) {
   // Checked again here, so an upload started while the switch was on can't be finished after it goes off.
   if (!(await canSendMusic(u))) return fail(SEND_OFF, 403);
   const data = await body(req);
-  const receiver = await userByHandle(String(data.to ?? "").trim().toLowerCase().slice(0, 30));
+  const receiver = await userByHandle(asText(data.to).trim().toLowerCase().slice(0, 30));
   if (!receiver) return fail("No one has that link.", 404);
   try {
-    const track = await completeUpload(receiver, String(data.uploadId ?? ""), readAnalysis(data));
+    const track = await completeUpload(receiver, readUploadId(data), readAnalysis(data));
     return json({ token: track.token });
   } catch (e) {
     if (e instanceof UploadHeld) return json({ held: true, message: e.message }, 202);
@@ -35,7 +36,9 @@ export async function POST(req: Request) {
       return fail(e.message, e.status);
     }
     console.error("[v1:send:complete]", e);
-    await recordIncident("upload_failed", `App upload to @${receiver.handle} failed`, e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "/api/v1/sends/complete");
+    const first = e instanceof SaveUnknown ? e.cause : e;
+    await recordIncident("upload_failed", `App upload to @${receiver.handle} failed`, first instanceof Error ? `${first.message}\n${first.stack ?? ""}` : String(first), "/api/v1/sends/complete");
+    if (e instanceof SaveUnknown) return fail(e.message, 500);
     return fail("Your track arrived but couldn't be saved, so nothing was sent. Send it again.", 500);
   }
 }

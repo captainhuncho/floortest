@@ -4,6 +4,7 @@ import "server-only";
  * Making a callout and saving its settings: the one set of rules the website's form and the app's API both use, so
  * the two can never drift. The desk always comes from the session (`u`), never from the request.
  */
+import { cleanLines, cleanText } from "./clean-text";
 import { addCollection, canCapCallouts, routeToCollection } from "@/lib/desk";
 import { asPerson, now, q, type User } from "@/lib/db";
 import { cleanGenre, MAX_COLLECTION_GENRES } from "@/lib/plans";
@@ -42,7 +43,7 @@ export type CalloutSettings = {
   sharePrivately: boolean;
 };
 
-export const calloutName = (raw: unknown) => String(raw ?? "").trim().slice(0, CALLOUT_NAME_MAX);
+export const calloutName = (raw: unknown) => cleanText(raw, CALLOUT_NAME_MAX);
 
 /** Makes a callout and returns its id, or null for a blank name. "Receiving" is routing: an owner or admin power, ignored for a member. */
 export async function createCallout(u: Desk & Pick<User, "handle">, rawName: unknown, receiving: boolean): Promise<{ id: number; routed: boolean } | null> {
@@ -85,7 +86,8 @@ export async function saveCalloutSettings(u: Desk, id: number, s: CalloutSetting
   const name = calloutName(s.name);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(s.closesOn) ? Date.parse(`${s.closesOn}T23:59:59Z`) : Number.NaN;
   const closesAt = Number.isFinite(day) ? day + tzOffset(s.tzOffsetMinutes) * 60_000 : null;
-  const text = (v: string, max: number) => String(v ?? "").trim().slice(0, max);
+  // The brief keeps its line breaks; every other control or hidden character goes.
+  const text = (v: string, max: number) => cleanLines(v, max);
   let [lo, hi] = [bpm(s.bpmMin), bpm(s.bpmMax)];
   if (lo && hi && lo > hi) [lo, hi] = [hi, lo];
   const genres = calloutGenres(s.genres);

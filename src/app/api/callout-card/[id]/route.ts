@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentDeskForChange, currentUser, viewingAs } from "@/lib/auth";
+import { readLimited } from "@/lib/body-limit";
 import { cardFields } from "@/lib/callout-card/fields";
 import { photoFrom } from "@/lib/callout-card/photo";
 import { cleanText, NOTE_MAX, renderCard, type CardFormat } from "@/lib/callout-card/render";
@@ -14,7 +15,7 @@ const CARDS_PER_MINUTE = 20;
 const MINUTE = 60_000;
 /** Room for an 80-character note in any script, with accents stacked, and not much more. */
 const MAX_BODY_CHARS = 4096;
-/** The same limit in bytes (4 per character at most), checked from the header before the body is read. */
+/** The same limit in bytes (4 per character at most), so a longer body is never read whole. */
 const MAX_BODY_BYTES = MAX_BODY_CHARS * 4;
 const notFound = () => new Response("Not found", { status: 404 });
 
@@ -33,9 +34,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/callout-card/[id
 export async function POST(req: Request, ctx: RouteContext<"/api/callout-card/[id]">) {
   const desk = await currentDeskForChange();
   if (desk instanceof Response) return desk;
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return new Response("Too long", { status: 413 });
-  const raw = await req.text().catch(() => "");
-  if (raw.length > MAX_BODY_CHARS) return new Response("Too long", { status: 413 });
+  const raw = await readLimited(req, MAX_BODY_BYTES);
+  if (raw === null || raw.length > MAX_BODY_CHARS) return new Response("Too long", { status: 413 });
   let body: { format?: unknown; note?: unknown } | null = null;
   try {
     body = JSON.parse(raw) as { format?: unknown; note?: unknown } | null;

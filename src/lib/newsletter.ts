@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanText } from "./clean-text";
 import crypto from "node:crypto";
 import { now, q } from "./db";
 import { env } from "./env";
@@ -30,7 +31,7 @@ export async function subscribe(email: string, marketing: boolean, source: strin
        confirmed_at = CASE WHEN newsletter_subscribers.unsubscribed_at IS NOT NULL THEN NULL ELSE newsletter_subscribers.confirmed_at END,
        unsubscribed_at = NULL
      RETURNING confirmed_at`,
-    email, hash, hash, marketing ? 1 : 0, source, now(),
+    email, hash, hash, marketing ? 1 : 0, cleanText(source, 200), now(),
   );
   if (!row || row.confirmed_at) return; // already confirmed: say nothing new, reveal nothing
   await sendMail({

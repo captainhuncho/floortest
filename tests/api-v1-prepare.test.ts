@@ -198,7 +198,7 @@ test("reply: markup is sent as text and escaped in the designed email, one email
   assert.equal((await (await run(() => reply.POST(req(a.token, "/x", { body: payload }), ctx(t)))).json()).status, "sent");
   const mails = await q.all<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE user_id = ? ORDER BY id", a.id);
   assert.equal(mails.length, 1);
-  assert.ok(mails[0].body.startsWith(payload.slice(0, 4000)), "kept as plain text, cut to 4000 like the web");
+  assert.ok(mails[0].body.startsWith(`> ${payload.slice(0, 4000)}\n`), "kept as quoted plain text, cut to 4000 like the web");
   assert.ok(!mails[0].body.includes("x".repeat(4001)));
   const html = emailHtml(mails[0].subject, mails[0].body, { optional: false, reserved: false });
   assert.ok(!html.includes("<img src=x"), "no live tag");

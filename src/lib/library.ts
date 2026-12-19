@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanText, metaJson } from "./clean-text";
 import crypto from "node:crypto";
 import { asPerson, logEvent, now, q, type Queryable, type User } from "./db";
 import { discardFiles, drainNow } from "./deletion";
@@ -7,7 +8,7 @@ import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
 import { quarantined } from "./file-digests";
 import { alertIfFull } from "./notify";
-import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, UploadHeld, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, SaveUnknown, scannerAnswered, UploadHeld, UPLOAD_ID, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
@@ -117,7 +118,7 @@ export async function getFolder(desk: Pick<User, "id" | "actor_id">, id: number)
 }
 
 // Control characters (NUL above all, which Postgres refuses) never reach a name.
-const cleanFolderName = (raw: string) => raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
+const cleanFolderName = (raw: string) => cleanText(raw.replace(/[\u0000-\u001f\u007f]/g, " "), 60).replace(/\s+/g, " ");
 
 export const folderName = (raw: string) => {
   const name = cleanFolderName(raw);
@@ -182,7 +183,7 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   if (d.size > MAX_UPLOAD_BYTES) throw new IntakeError("That file is over 250 MB. Upload an MP3 or a smaller WAV.", 413);
   // No separate rights tick (owner, 16 Nov): the Terms the person accepted cover what they keep here, and the route
   // refuses anyone who hasn't accepted the current Terms (currentDeskForChange answers 403 termsNeeded).
-  const title = d.title.trim().slice(0, 200);
+  const title = cleanText(d.title, 200);
   if (!title) throw new IntakeError("Add a track title.", 400);
   const folderId = d.folderId == null ? null : Number(d.folderId);
   if (folderId !== null && !(await getFolder(desk, folderId))) throw new IntakeError("That project isn't there any more. Choose another.", 404);
@@ -192,9 +193,9 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   const meta: LibraryMeta = {
     kind: LIBRARY_KIND,
     title,
-    artist: d.artist.trim().slice(0, 200),
-    genre: d.genre.trim().slice(0, 60),
-    originalName: d.fileName.slice(0, 255),
+    artist: cleanText(d.artist, 200),
+    genre: cleanText(d.genre, 60),
+    originalName: cleanText(d.fileName, 255),
     // Charges the virus check to this account's budget, and is who hears if a held file can't be checked.
     email: desk.email.toLowerCase(),
     folderId,
@@ -207,7 +208,7 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
     await q.tx(async (db) => {
       await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", desk.id);
       if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
-      await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, JSON.stringify(meta), "owner", now());
+      await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, metaJson(meta), "owner", now());
     });
     saved = true;
     const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
@@ -230,6 +231,12 @@ export async function libraryForUpload(deskId: number, uploadId: string) {
   return q.get<{ id: number }>("SELECT id FROM library_tracks WHERE upload_ref = ? AND user_id = ?", uploadRef(uploadId), deskId);
 }
 
+/** The upload id a finish request sent, or "" for anything startLibraryUpload couldn't have made. */
+export const projectUploadId = (v: unknown) => (typeof v === "string" && UPLOAD_ID.test(v) ? v : "");
+
+/** What both Projects finish routes say when nobody can tell whether the track was saved (no Delivered email here). */
+export const PROJECT_SAVE_UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+
 /** Whether an upload row is a Projects upload (for the held-uploads batch). */
 export const isLibraryMeta = (meta: { kind?: string }) => meta.kind === LIBRARY_KIND;
 
@@ -241,6 +248,22 @@ type ClaimedUpload = { id: string; file_key: string; size: number; meta: string;
  * The desk was checked by the caller (the route's sign-in, or the held upload's own row).
  */
 export async function completeLibraryUpload(desk: Pick<User, "id">, uploadId: string, analysis: Analysis, opts: CompleteOpts = {}) {
+  try {
+    return await completeOnce(desk, uploadId, analysis, opts);
+  } catch (e) {
+    if (e instanceof UploadHeld || (e instanceof IntakeError && e.status !== 410)) throw e;
+    // As completeUpload (src/lib/intake.ts): the track may be saved all the same, so look before saying it wasn't added.
+    const made = await libraryForUpload(desk.id, uploadId).catch((err) => {
+      console.error("[library] couldn't look for an upload's track", err);
+      throw new SaveUnknown(e);
+    });
+    if (!made) throw e;
+    if (!(e instanceof IntakeError)) console.error("[library] a completion failed after its track was saved", e);
+    return made;
+  }
+}
+
+async function completeOnce(desk: Pick<User, "id">, uploadId: string, analysis: Analysis, opts: CompleteOpts) {
   const made = await libraryForUpload(desk.id, uploadId);
   if (made) return made;
   const up = await claimUpload<ClaimedUpload>(uploadId, desk.id, "id, file_key, size, meta, held_at, held_tries");
@@ -338,10 +361,10 @@ async function finish(desk: Pick<User, "id">, up: ClaimedUpload, meta: LibraryMe
 
 /** Renames one of the desk's own tracks. False when it isn't theirs (or is gone). */
 export async function renameLibraryTrack(desk: Pick<User, "id" | "actor_id">, id: number, d: { title: string; artist: string }) {
-  const title = d.title.trim().slice(0, 200);
+  const title = cleanText(d.title, 200);
   if (!title) throw new IntakeError("Add a track title.", 400);
   const r = await asPerson(desk.actor_id, () =>
-    q.get("UPDATE library_tracks SET title = ?, artist = ? WHERE id = ? AND user_id = ? RETURNING id", title, d.artist.trim().slice(0, 200), id, desk.id),
+    q.get("UPDATE library_tracks SET title = ?, artist = ? WHERE id = ? AND user_id = ? RETURNING id", title, cleanText(d.artist, 200), id, desk.id),
   );
   return !!r;
 }

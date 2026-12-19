@@ -1,4 +1,6 @@
 import { fileAccess } from "@/lib/file-access";
+import { readJsonObject } from "@/lib/api-v1";
+import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { storage } from "@/lib/storage";
@@ -11,7 +13,9 @@ export const runtime = "nodejs";
  * The sender attaches optional artwork to a track they just sent (`ref` is its receipt token): see src/lib/track-art.ts.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/track-art/[ref]">) {
-  const body = ((await req.json().catch(() => null)) ?? {}) as { type?: string; size?: number; done?: boolean };
+  const read = await readJsonObject(req, PUBLIC_JSON_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const body = (read ?? {}) as { type?: string; size?: number; done?: boolean };
   const r = await attachTrackArt((await ctx.params).ref, body);
   return NextResponse.json(r.body, { status: r.status });
 }

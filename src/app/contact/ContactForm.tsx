@@ -3,6 +3,7 @@
 import { Turnstile } from "@/components/Turnstile";
 import { useActionForm } from "@/components/useActionForm";
 
+import { CONTACT_TOPICS } from "@/lib/contact-topics";
 import { sendContact } from "./actions";
 
 export function ContactForm({ name, email, topic, message, botCheckKey }: { name: string; email: string; topic?: string; message?: string; botCheckKey: string | null }) {
@@ -32,7 +33,7 @@ export function ContactForm({ name, email, topic, message, botCheckKey }: { name
       <label className="block space-y-1.5">
         <span className="label">Topic</span>
         <select name="topic" className="input" defaultValue={topic}>
-          {["General", "Account or billing", "A track I sent", "Report abuse", "Impersonation", "Copyright claim", "Suspension appeal", "Locked out of my account", "Privacy request", "Partnerships"].map((t) => (
+          {CONTACT_TOPICS.map((t) => (
             <option key={t}>{t}</option>
           ))}
         </select>

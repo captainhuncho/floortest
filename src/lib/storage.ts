@@ -183,7 +183,7 @@ async function s3(): Promise<Storage> {
   });
   s3Client = client;
   const Bucket = c.bucket!;
-  const asciiName = (s: string) => s.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");
+  const asciiName = (s: string) => s.replace(/[^\x20-\x7e]/g, "_").replace(/["\\;]/g, "");
 
   s3Impl = {
     driver: "s3",

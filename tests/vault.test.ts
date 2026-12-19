@@ -47,7 +47,12 @@ test("recovery copy: new files are copied once, backups go to the vault, and del
   assert.ok(await v.head(b.key));
   assert.equal(await store.head(b.key), null);
 
-  // A deleted file (here a discarded one) goes from storage and from the copy.
+  // While its track exists the file is kept, in storage and in the copy.
+  await discardFiles(["audio/1/keep.wav"], "test");
+  assert.ok(await store.head("audio/1/keep.wav"));
+  assert.ok(await v.head("audio/1/keep.wav"));
+  // Once the track is gone, a discarded file goes from storage and from the copy.
+  await q.run("DELETE FROM tracks WHERE file_key = 'audio/1/keep.wav'");
   await discardFiles(["audio/1/keep.wav"], "test");
   assert.equal(await store.head("audio/1/keep.wav"), null);
   assert.equal(await v.head("audio/1/keep.wav"), null);

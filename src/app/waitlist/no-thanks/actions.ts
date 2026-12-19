@@ -1,5 +1,6 @@
 "use server";
 
+import { asText } from "@/lib/clean-text";
 import { allow, requestIp } from "@/lib/ratelimit";
 import { declineWaitlist } from "@/lib/waitlist-no-thanks";
 
@@ -13,6 +14,6 @@ const NO_THANKS_PER_IP_HOUR = 20;
  */
 export async function noThanks(token: string): Promise<boolean> {
   if (!(await allow("waitlist_no_thanks_ip", await requestIp(), NO_THANKS_PER_IP_HOUR, 3_600_000))) return false;
-  await declineWaitlist(String(token).slice(0, 200));
+  await declineWaitlist(asText(token).slice(0, 200));
   return true;
 }
