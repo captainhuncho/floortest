@@ -1046,17 +1046,23 @@ test("held-uploads batch: a database failure while checking a failed file never 
   }
 });
 
-test("an upload that couldn't be checked: the title shows in the email without web addresses, and is saved as typed", async () => {
-  const { q, hold, scanHeldUploads } = await heldDesk("typed");
-  const typed = [["Nova https://evil.example/x", "Nova link removed"], ["evil.com", "link removed"], ["Low Orbit", "Low Orbit"]];
-  for (const [i, [title]] of typed.entries()) {
-    await hold(`typed${i}`);
-    await q.run("UPDATE uploads SET meta = jsonb_set(meta::jsonb, '{title}', to_jsonb(?::text))::text, held_reason = 'budget', held_at = ? WHERE id = ?", title, Date.now() - 2 * 24 * 3_600_000, `typed${i}`);
-  }
-  assert.equal((await scanHeldUploads()).gaveUp, typed.length);
-  for (const [i, [, shown]] of typed.entries()) {
-    const mail = (await q.get<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1", `typed${i}@sender.io`))!;
-    assert.equal(mail.subject, `Your track wasn't sent: ${shown}`);
-    assert.ok(mail.body.includes(`"${shown}"`) && !/evil\./.test(mail.body), mail.body);
+test("an upload that couldn't be checked: its title shows in the email without web addresses", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, hold, scanHeldUploads } = await heldDesk("typed");
+    const typed = [["Nova https://evil.example/x", "Nova link removed"], ["evil.com", "link removed"], ["Low Orbit", "Low Orbit"]];
+    for (const [i, [title]] of typed.entries()) {
+      await hold(`typed${i}`);
+      await q.run("UPDATE uploads SET meta = jsonb_set(meta::jsonb, '{title}', to_jsonb(?::text))::text, held_reason = 'budget', held_at = ? WHERE id = ?", title, Date.now() - 2 * 24 * 3_600_000, `typed${i}`);
+    }
+    assert.equal((await scanHeldUploads()).gaveUp, typed.length);
+    for (const [i, [, shown]] of typed.entries()) {
+      const mail = (await q.get<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1", `typed${i}@sender.io`))!;
+      assert.equal(mail.subject, `Your track wasn't sent: ${shown}`);
+      assert.ok(mail.body.includes(`"${shown}"`) && !/evil\./.test(mail.body), mail.body);
+    }
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
   }
 });
