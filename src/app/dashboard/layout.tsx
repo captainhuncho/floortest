@@ -30,11 +30,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // The Terms tick is checked in requireUser (src/lib/auth.ts), before the desk opens.
   // Retention cleanup runs after the response, so it never slows a page down.
   after(() => purgeExpired().catch((e) => console.error("[purge]", e)));
+  // Not awaited: the menu's callouts and projects arrive after the page (Sidebar), so they never hold one up.
+  const groups = menuGroups(user);
   // All of the desk's reads at once (speed phase 1: the feedback ask and the send switch used to wait for the rest).
-  const [collections, cap, groups, notices, teams, me, askFeedback, canSend, siteNotice] = await Promise.all([
+  const [collections, cap, notices, teams, me, askFeedback, canSend, siteNotice] = await Promise.all([
     collectionsForView(user.id),
     capacityForView(user.id, user.plan),
-    menuGroups(user),
     notificationsFor(user),
     view ? Promise.resolve([]) : teamsFor(user.actor_id),
     currentPerson(),

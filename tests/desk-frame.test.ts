@@ -5,7 +5,6 @@ import { placesFor } from "../src/app/dashboard/places";
 import { deskInitials } from "../src/app/dashboard/DeskLook";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "../src/app/dashboard/deskMenuStore";
 import { deskKeyTarget } from "../src/app/dashboard/deskKeys";
-import { newest } from "../src/lib/desk-menu";
 
 const key = (k: string, more: Partial<KeyboardEvent> = {}) => ({ key: k, metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, ...more });
 
@@ -33,9 +32,7 @@ test("desk keys: menu pages, Search and Settings, and nothing without the modifi
   assert.equal(deskKeyTarget(key("k", { shiftKey: true }), true), null);
 });
 
-test("the newest five, and the cover letters for a callout with no picture", () => {
-  const list = [1, 2, 3, 4, 5, 6].map((id) => ({ id, created_at: id * 10 }));
-  assert.deepEqual(newest(list).map((x) => x.id), [6, 5, 4, 3, 2]);
+test("the cover letters for a callout with no picture", () => {
   assert.equal(deskInitials("Harmattan Callout"), "HC");
   assert.equal(deskInitials("  "), "?");
 });

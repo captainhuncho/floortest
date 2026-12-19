@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { Queryable } from "../src/lib/db";
 import { testDataDir } from "./test-db";
 
 // A throwaway local database for this test only, set before the app's modules load.
@@ -9,8 +11,8 @@ delete process.env.DATABASE_URL;
 
 test("the menu shows this desk's newest callouts and projects, and nothing from another desk, for a Member of both", async () => {
   const { q } = await import("../src/lib/db");
+  const { getDb } = await import("../src/lib/db/client");
   const { menuGroups, newByCallout, MENU_SIZE } = await import("../src/lib/desk-menu");
-  const { calloutCovers } = await import("../src/lib/covers");
   const t = Date.now();
   const user = async (handle: string) =>
     (await q.get<{ id: number }>(
@@ -52,12 +54,33 @@ test("the menu shows this desk's newest callouts and projects, and nothing from 
   assert.deepEqual([...fresh.keys()].sort((a, b) => a - b), own);
   assert.ok(other.every((id) => !fresh.has(id)));
 
-  // The menu asks for five callouts' covers, not the whole desk's.
-  assert.deepEqual([...(await calloutCovers({ id: mine, actor_id: member }, MENU_SIZE)).keys()].sort((a, b) => b - a), newestFive);
-  assert.equal((await calloutCovers({ id: mine, actor_id: member })).size, own.length);
+  // A callout's own artwork comes before its tracks'.
+  await q.run("UPDATE collections SET art_key = 'collection-art/own.jpg' WHERE id = ?", newestFive[0]);
+  assert.ok((await menuGroups({ id: mine, actor_id: member })).callouts[0].cover?.startsWith(`/api/collection-art/${newestFive[0]}?`));
 
-  // The rows themselves are read as the person: someone on neither desk gets no projects and no covers.
-  const none = await menuGroups({ id: mine, actor_id: stranger });
-  assert.deepEqual(none.projects, []);
-  assert.ok(none.callouts.every((c) => c.cover === null));
+  // The rows themselves are read as the person: someone on neither desk gets nothing.
+  assert.deepEqual(await menuGroups({ id: mine, actor_id: stranger }), { callouts: [], projects: [] });
+
+  // It runs on every desk page: one transaction holding one query (its other statement sets the person).
+  const db = await getDb();
+  const real = { tx: db.tx, all: db.all, get: db.get, run: db.run };
+  const seen = { tx: 0, inside: 0, outside: 0 };
+  const counted = (d: Queryable, where: "inside" | "outside"): Queryable => ({
+    all: (sql, ...a) => (seen[where]++, d.all(sql, ...a)),
+    get: (sql, ...a) => (seen[where]++, d.get(sql, ...a)),
+    run: (sql, ...a) => (seen[where]++, d.run(sql, ...a)),
+  });
+  Object.assign(db, counted({ ...real }, "outside"), { tx: (fn: (t: Queryable) => Promise<unknown>) => (seen.tx++, real.tx.call(db, (t) => fn(counted(t, "inside")))) });
+  try {
+    assert.equal((await menuGroups({ id: mine, actor_id: member })).callouts.length, MENU_SIZE);
+  } finally {
+    Object.assign(db, real);
+  }
+  assert.deepEqual(seen, { tx: 1, inside: 2, outside: 0 });
+});
+
+test("the layout doesn't wait for the menu's groups", () => {
+  const layout = readFileSync(new URL("../src/app/dashboard/layout.tsx", import.meta.url), "utf8");
+  assert.match(layout, /\n  const groups = menuGroups\(user\);/);
+  assert.match(layout, /groups=\{groups\}/);
 });

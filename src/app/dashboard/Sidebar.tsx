@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { Suspense, use, useEffect, useRef, useSyncExternalStore } from "react";
 import { Logo } from "@/components/Logo";
 import { useFocusTrap } from "@/components/useFocusTrap";
 import { useNavPath } from "@/components/useNavPath";
@@ -16,7 +16,8 @@ type Props = {
   needsReview: number;
   /** Members can't send as the account, so Send isn't offered on a team desk. */
   canSend: boolean;
-  groups: MenuGroups;
+  /** Still loading when the page is ready; last in the menu, so nothing moves when they arrive. */
+  groups: Promise<MenuGroups>;
   cap: { used: number; limit: number; full: boolean };
   paused: boolean;
 };
@@ -94,9 +95,20 @@ export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
             <span className="min-w-0 flex-1">{notice.text}</span>
           </Link>
         )}
-        <Group label="Callouts" href="/dashboard/collections" items={groups.callouts} path={path} />
-        <Group label="Projects" href="/dashboard/collections?tab=projects" items={groups.projects} path={path} />
+        <Suspense>
+          <Groups groups={groups} path={path} />
+        </Suspense>
       </aside>
+    </>
+  );
+}
+
+function Groups({ groups, path }: { groups: Promise<MenuGroups>; path: string }) {
+  const { callouts, projects } = use(groups);
+  return (
+    <>
+      <Group label="Callouts" href="/dashboard/collections" items={callouts} path={path} />
+      <Group label="Projects" href="/dashboard/collections?tab=projects" items={projects} path={path} />
     </>
   );
 }
