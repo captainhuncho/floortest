@@ -40,10 +40,10 @@ export const UPLOAD_TTL = 2 * HOUR;
  * the scanner was asleep or couldn't be reached. Nothing reaches the desk until it passes; the routes answer 202.
  */
 export const UPLOAD_HELD =
-  "Received. We're checking it for viruses, which can take up to 20 minutes. It reaches the desk as soon as it passes, and your receipt follows by email.";
-/** A sender over their daily virus-check guard (src/lib/scan-budget.ts): it waits for tomorrow's, and says so. */
+  "Preparing… It reaches the desk once it's added, and your receipt follows by email.";
+/** A sender over their daily virus-check guard (src/lib/scan-budget.ts): it waits for tomorrow's; the message names no day or time (owner, 13 Dec). */
 export const UPLOAD_HELD_BUDGET =
-  "Received. You've sent a lot of files today, so this one waits for tomorrow's virus check. It reaches the desk as soon as it passes, and your receipt follows by email.";
+  "Preparing… You've sent a lot of files today, so this one is added later. It reaches the desk once it's added, and your receipt follows by email.";
 /**
  * Why it's held: "scanner" (asleep, down or too slow: the rest of a batch waits too), "file" (the scanner is up but
  * couldn't check this file: tried again, up to HELD_MAX_TRIES), or "budget" / "budget_all" (this sender's or everyone's

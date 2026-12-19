@@ -146,8 +146,8 @@ export async function scanHeldUploads(
         d,
         "library" in d ? `Your track wasn't added to Projects: ${d.label}` : `Your ${d.kind} wasn't sent: ${d.label}`,
         "library" in d
-          ? `We couldn't run the virus check on "${d.label}", so it wasn't added to Projects and the file has been deleted. Please upload it again: ${d.resend}`
-          : `We couldn't run the virus check on "${d.label}" for ${receiver.name}, so it wasn't sent and the file has been deleted.${d.resend ? ` Please send it again: ${d.resend}` : ""}`,
+          ? `"${d.label}" couldn't be added to Projects, and the file has been deleted. Please upload it again: ${d.resend}`
+          : `"${d.label}" couldn't be added for ${receiver.name}, so it wasn't sent and the file has been deleted.${d.resend ? ` Please send it again: ${d.resend}` : ""}`,
       );
     await recordIncident("upload_failed", "A held upload was never scanned; its sender was told to send again", `receiver #${up.receiver_id}`, "held uploads");
     out.gaveUp++;
