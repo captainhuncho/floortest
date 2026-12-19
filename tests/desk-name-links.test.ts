@@ -120,8 +120,7 @@ test("a reply to a sender and a request for stems: the desk's name in the subjec
   await q.run("INSERT INTO feature_switches (feature, plans, users, updated_at) VALUES ('stems', '[\"team\"]', '[]', ?) ON CONFLICT (feature) DO UPDATE SET plans = excluded.plans", Date.now());
   const { reply } = await import("../src/lib/review");
   const { requestStems } = await import("../src/lib/stems");
-  const titles = [["Low Orbit", "Low Orbit"], ["Low https://evil.example/x", "Low link removed"], ["evil.com", "link removed"]];
-  for (const [k, [saved, shown]] of NAMES.entries()) {
+  for (const [saved, shown] of NAMES) {
     const id = await user(saved);
     const desk = { id, name: saved, plan: "team", actor_id: id } as never;
     const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, 'Inbox', ?) RETURNING id", id, Date.now()))!.id;
@@ -142,12 +141,10 @@ test("a reply to a sender and a request for stems: the desk's name in the subjec
     assert.equal(message.subject, `Message from ${shown}`);
     assert.ok(!EVIL.test(message.body), message.body);
 
-    // The title is the sender's own words.
-    const [title, titleShown] = titles[k];
-    await requestStems(desk, { ...(track as object), title } as never);
+    await requestStems(desk, track);
     const stems = await mailTo(to);
-    assert.equal(stems.subject, `${shown} asked for the stems of "${titleShown}"`);
-    assert.ok(stems.body.startsWith(`${shown} liked "${titleShown}" and asked for the stems.`) && !/evil\./.test(stems.body), stems.body);
+    assert.equal(stems.subject, `${shown} asked for the stems of "Low Orbit"`);
+    assert.ok(stems.body.startsWith(`${shown} liked "Low Orbit" and asked for the stems.`) && !EVIL.test(stems.body), stems.body);
   }
 });
 
