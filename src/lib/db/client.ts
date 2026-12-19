@@ -194,14 +194,15 @@ export async function openPglite(dir: string): Promise<Db> {
   };
 }
 
-/** Applies pending migrations. On Postgres an advisory lock keeps concurrent cold starts from racing. */
-export async function migrate(db: Db) {
+/** Applies pending migrations. On Postgres an advisory lock keeps concurrent cold starts from racing. `starting` hears each id first. */
+export async function migrate(db: Db, starting?: (id: string) => void) {
   await db.run("create table if not exists schema_migrations (id text primary key, applied_at bigint not null)");
   await db.tx(async (q) => {
     if (db.kind === "postgres") await q.run("select pg_advisory_xact_lock(724501)");
     const done = new Set((await q.all<{ id: string }>("select id from schema_migrations")).map((r) => r.id));
     for (const m of MIGRATIONS) {
       if (done.has(m.id)) continue;
+      starting?.(m.id);
       // Multi-statement scripts: run each statement (postgres.js unsafe() takes one at a time with params).
       for (const stmt of m.sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) await q.run(stmt);
       await q.run("insert into schema_migrations (id, applied_at) values (?, ?)", m.id, Date.now());

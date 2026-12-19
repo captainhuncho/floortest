@@ -47,11 +47,65 @@ Production and Preview have separate values. Never paste values into chats or ti
 
 ## Releasing
 
-1. Work on branch `mobile-next`. Every push builds a preview.
-2. Check: `npm run typecheck`, `npm test`, and `npx next build` all pass. The preview build must say Ready in Vercel.
-3. Ship: merge the release pull request into `main` on GitHub (never push `main`; steps in the `owner-ship` skill). Production deploys in about 1–2 minutes.
+1. Work on branch `mobile-next`. Every push to it is built on GitHub (Actions → Deploy) and uploaded to Vercel as a preview, and the owner's test link is moved to it.
+2. Check: `npm run typecheck`, `npm test`, and `npx next build` all pass. The Deploy run must be green and the preview must say Ready in Vercel.
+3. Ship: merge the release pull request into `main` on GitHub (never push `main`; steps in the `owner-ship` skill). Actions → Deploy builds and uploads production in a few minutes.
 4. After shipping, check `https://floortest.app/api/health` returns `{"ok":true}`. In Vercel, check that runtime logs show no 5xx.
-5. Rolling back: in Vercel → Deployments, promote the previous production deployment. It's instant, and database changes are additive, so old code still runs.
+5. Rolling back: in Vercel → Deployments, promote the previous production deployment, unless the database or its password has changed since (see step 7 of Production restore, below). It's instant, and database changes are additive, so old code still runs. After a rollback Vercel stops moving the live address by itself: see Redeploying, below.
+
+### Deploying (since board #574)
+
+Vercel builds nothing from Git (`vercel.json`: `git.deploymentEnabled: false`), so its build minutes cost nothing. `.github/workflows/deploy.yml` is the only deploy path: on a push to `main` (production) or `mobile-next` (preview, then the test link) it first runs the Checks workflow on that exact commit (no secrets passed) and deploys only if it passes, then runs `vercel pull`, `vercel build` and `vercel deploy --prebuilt`. Every other branch gets only the Checks workflow. `vercel build` runs `npm run vercel-build`, so the migrations run once per deploy, against the database in that environment's `DATABASE_URL` secret (the preview database for `mobile-next`, production for `main`).
+
+- **Set-up, owner only:** GitHub → Settings → Environments: `production` (deployment branches: `main` only, required reviewer: the owner) and `preview` (`mobile-next` only), each with the secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`. No repository-level secrets with those names. Until the environments exist, a push deploys nothing and the run fails at "Pull settings". The token is given only to the pull, upload and test-link steps, and every value `vercel pull` brings is masked in the log straight after it.
+- **The Vercel CLI** is pinned with its own lockfile in `.github/vercel-cli/` (not an app dependency) and installed without install scripts. It carries advisories in its own dependency tree that the app doesn't use; dependency review on the pull request reports them, and the owner decides whether to accept that path (see `SECURITY.md`, Accepted risks).
+- **The database address** for the build comes from GitHub, because Vercel never hands a Sensitive variable to a build outside Vercel. Owner only, values never shared: the environment secret `DATABASE_URL` in `production` (the live database) and in `preview` (the preview database), each the same pooled address Vercel has for that environment, and the repository secret `PRODUCTION_DATABASE_HOST` (the live address's host name on its own: what stands between `@` and the next `/`). **`DATABASE_URL` must never be a repository-level secret:** an environment without its own would then silently use it. Only the check and build steps get the address. Before any migration, the check masks its parts and stops the run if the address is missing, isn't exactly one postgres address, belongs to the other environment, or names a different database from a real address pulled from Vercel. An empty, Sensitive or matching pulled copy is taken out, so the build only sees the secret. After the build, the finished files are searched for the address before the upload. The live app still reads its own `DATABASE_URL` from Vercel. **When the address or its password changes, update both Vercel and GitHub** (and `PRODUCTION_DATABASE_HOST` if the live host changed), or the app and the migrations use different addresses.
+- **Redeploying**, wherever this page says "redeploy" for the live site: GitHub → Actions → Deploy → the latest `main` run → Re-run all jobs. Not Vercel's Redeploy button, which reuses the old build. A re-run waits for the owner's approval, and works only for 30 days after the run first started; if it's older, merge any small pull request into `main` instead. Then check in Vercel → Deployments that the new deployment is marked **Current**, and promote it if it isn't: after a rollback, Vercel stops moving the live address by itself. Only then revoke an old key.
+- **A failed migration** says only its id, the error's code and the table or constraint: the log is public and a database's own message can quote a person's row. For the full message, run the same migration against a copy of the data on the Mac.
+- **Other settings the build reads:** `S3_ENDPOINT` (file storage's address, in the security headers of the few paths `src/proxy.ts` skips; the check doesn't look at it), `APP_URL` (the old address's redirect, and the addresses in `robots.txt` and `sitemap.xml`, which are made during the build, so the test link's name the preview's `APP_URL`) and `NEXT_PUBLIC_SENTRY_DSN` (error reports). The last two must be full `https` addresses in Vercel for both environments and not marked Sensitive there: Vercel hands a Sensitive one over as the text `[SENSITIVE]`. The check names the wrong one and stops before the migrations. `NEXT_PUBLIC_VERCEL_ENV` is set by the workflow, since Vercel fills it in only on its own builders.
+- **Old branches:** a branch cut before #1046 has no gate in its `vercel.json`, so pushing it would still start a Vercel build. Don't push those branches until they are rebased on `main` or the owner removes them.
+- **Emergency deploy from the Mac. It has never been tried.** Only when GitHub Actions is stuck or down (as on 11 Nov) **and** rolling back isn't enough. The owner pastes one whole block in Terminal, signed in to Vercel. It takes a fresh copy of the branch from GitHub and Vercel builds it on its own machines, so no other file on the Mac is uploaded and nobody types an address. Know before using it:
+  - It costs one Vercel build.
+  - None of the workflow's checks run, the Checks workflow included. Use it only for a commit whose checks passed earlier.
+  - It runs the migrations on the `DATABASE_URL` set in Vercel for that environment. After a restore, make sure that one is up to date. If the build fails, the migrations may already have run.
+  - After the live one, check in Vercel that the new deployment is marked Current, as in Redeploying above.
+  - It needs GitHub itself to be up, for the copy.
+  - The copy stays in the temporary folder it names. It holds the public code and no settings.
+
+  Live site. Compare the commit it shows with the latest one on `main` on GitHub; typing anything but `yes` stops it, and nothing has been migrated:
+
+  ```bash
+  (
+    set -e
+    cd "$(mktemp -d)"
+    git clone --quiet --depth 1 --branch main https://github.com/captainhuncho/floortest.git .
+    npm ci --ignore-scripts --prefix .github/vercel-cli
+    V=.github/vercel-cli/node_modules/.bin/vercel
+    echo "Copy is in $PWD"
+    git log -1 --format='LIVE SITE: main at %h, %s'
+    printf 'Same commit as main on GitHub? Type yes to deploy it: '; read -r OK
+    [ "$OK" = yes ] || { echo 'Stopped. Nothing was deployed.'; exit 1; }
+    $V deploy --prod --yes --scope maxwelladjavon-5776s-projects --project floortest
+  )
+  ```
+
+  Test link:
+
+  ```bash
+  (
+    set -e
+    cd "$(mktemp -d)"
+    git clone --quiet --depth 1 --branch mobile-next https://github.com/captainhuncho/floortest.git .
+    npm ci --ignore-scripts --prefix .github/vercel-cli
+    V=.github/vercel-cli/node_modules/.bin/vercel
+    echo "Copy is in $PWD"
+    git log -1 --format='TEST LINK: mobile-next at %h, %s'
+    $V deploy --environment=preview --yes --scope maxwelladjavon-5776s-projects --project floortest
+    printf 'Paste the preview address it printed: '; read -r URL
+    $V alias set "$URL" floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app --scope maxwelladjavon-5776s-projects
+  )
+  ```
+- **Rolling back** is unchanged: promote the previous production deployment in Vercel, unless the database or its password has changed since (see step 7 of Production restore, below).
 
 Database changes are numbered migrations in `src/lib/db/migrations.ts`. They run automatically the first time a new deployment touches the database. Only ever add new migrations; never edit old ones.
 
@@ -87,9 +141,9 @@ Normal page visits also run light cleanup (sessions, rate limits, abandoned uplo
 - **Status:** Admin → Overview shows the last backup. It becomes a red to-do if none ran in 2 days.
 - **Restore drill** (run after schema changes and monthly; with the vault on, use a backup from the vault bucket and spot-check that a few audio files are in it too): download a backup from R2, then run `BACKUP_KEY=… npx tsx scripts/restore-drill.ts path/to/db-….json.gz.enc` (use the same key as the server). It rebuilds a throwaway database and checks every table's row count. It never touches production. A restored database needs the same `APP_SECRET` to rebuild receipt links for emails (receipts still open by their link without it). Last drill: 5 Dec 2026, nightly backup `db-2026-12-05T0330` (sealed 03:30:24 UTC), 65 of 65 tables clean, every row count matching; the owner typed `BACKUP_KEY` hidden after its fingerprint matched; next due by 4 Jan 2027. The one before: 29 Oct 2026, vault backup `db-2026-10-29T0330`, 49 of 49 tables, 551 rows ([evidence](evidence/2026-10-29-restore-drill.md)).
 - **Practice restore into Postgres** (4 Nov, before trusting a real one): `scripts/restore-drill-pg.ts` loads a backup into a new, *empty* Neon branch (Neon console → Branches → New branch, with no schema or data) or a local Postgres, the way a real restore would, then checks row counts, foreign keys (0 orphans), identity sequences, that each person sees only their own desk, receipt links (sealed copies open; the sealer changes no hash), the recovery bucket's copies (with the vault's S3_* settings in the shell; skipped otherwise) and `/api/health`, and writes the RTO and RPO to `docs/evidence/restore-drill-pg-<date>.md`. Run it with `npx tsx --conditions=react-server scripts/restore-drill-pg.ts path/to/db-….json.gz.enc` (a dry run that only reads), then again with `--confirm-drill`. Set `RESTORE_REFUSE_HOSTS` to the live database's endpoint id (`ep-…`, Neon console) first. It asks for the branch's connection string, `BACKUP_KEY` and the live `APP_SECRET` hidden, and refuses when `RESTORE_REFUSE_HOSTS` is missing, when `DATABASE_URL` or `POSTGRES_URL` is set in the shell, when the target is on a refused host, or when the target isn't empty. The evidence names the target only as "a Neon branch (ep-…, region)". Making the branch, typing the keys and deleting the branch after are the owner's steps.
-- **A real restore:** restore into a *new* Neon database (or branch) first, check it, then point `DATABASE_URL` at it and redeploy. Never overwrite production in place. A restore takes the database back to the backup's moment (call it T), so deletions and sign-outs made after T come undone. Follow the steps below.
+- **A real restore:** restore into a *new* Neon database (or branch) first, check it, then switch over as in step 7 below. Never overwrite production in place. A restore takes the database back to the backup's moment (call it T), so deletions and sign-outs made after T come undone. Follow the steps below.
 - **Recovery copy (the vault, `src/lib/vault.ts`):** with `BACKUP_*` set, backups are written to the vault bucket (listed in `app_state.vault_backup_keys`, kept 14 days; older ones in the main bucket age out there), and every night after the backup each stored file not yet copied (audio, stems, artwork, covers, site images) is copied into it server-side, checked for size and recorded in `vault_copies`. A file deleted from storage is deleted from the vault too, through the deletion queue. Status: Admin → Storage & costs → Recovery copy. A restore from the vault: copy the files back with `scripts/copy-bucket.ts` (vault → main). The vault's `backups/` prefix carries an R2 bucket lock (`backups-14-days`, set 13 Oct): a backup can't be deleted or overwritten for 14 days by any key, so a leaked vault key can't wipe recent backups; the nightly age-out deletes only older ones. One effect: a second backup written in the same minute as another (same key) is refused, so wait a minute before pressing Back up now again.
-- **Point-in-time recovery:** the free plan keeps a short restore window; Neon Launch (owner, before public launch) raises it to 7 days. To rewind: Neon → Branches → Restore → the production branch at the moment before the damage; check the new branch (row counts, a few tracks), then set `DATABASE_URL` in Vercel to it and redeploy. Production is never restored in place. Files are separate: the vault holds their copies.
+- **Point-in-time recovery:** the free plan keeps a short restore window; Neon Launch (owner, before public launch) raises it to 7 days. To rewind: Neon → Branches → Restore → the production branch at the moment before the damage; check the new branch (row counts, a few tracks), then switch over to it as in step 7 below. Production is never restored in place. Files are separate: the vault holds their copies.
 
 ### Production restore, step by step
 
@@ -105,7 +159,12 @@ From the restore and deletion code (`src/lib/backup.ts`, `src/lib/privacy.ts`, `
 4. **End every sign-in on the new database.** A backup file holds no sign-in tables (`SKIP` in `src/lib/backup.ts`). A point-in-time branch does, including sessions that were ended after T, so empty them: `sessions`, `admin_sessions`, `link_sessions`, `view_tickets`, `password_resets`, `login_codes`, `sign_in_codes`, `sender_codes`, `link_codes`, `passkey_challenges`, `app_refresh_spent`, `two_step_tickets`. Everyone signs in again, the phone app included.
 5. **Reapply the deletions from step 2** on the new database: delete each account again from Ops (super admin; `adminDeleteAccount` runs `purgeAccount`, which queues its files and reserves its link names), erase each sender again, delete each invite again, and put the waiting file keys back: `INSERT INTO storage_deletions (file_key, reason, created_at) VALUES (…) ON CONFLICT (file_key) DO NOTHING`. The nightly purge deletes them.
 6. **Check the email queue before the mail job runs.** Rows queued at T come back `queued` with their sealed payload, and `/api/cron/mail` sends any `queued` row that is due. One already sent after T may go again (Resend's idempotency key doesn't last that long; not checked in code). Look at `SELECT id, subject, created_at FROM outbox WHERE status IN ('queued', 'sending')` and decide for each.
-7. **Switch over:** set `DATABASE_URL` in Vercel to the new database and redeploy (migrations run in `vercel-build`). Check `/api/health` with the cron secret.
+7. **Switch over:** change the address in all three places before deploying, or the migrations run on the old database and the new code meets one that hasn't had them. The check in the workflow can't notice when Vercel's value is Sensitive.
+   1. Vercel → Settings → Environment Variables → `DATABASE_URL`, Production: the new database's pooled address.
+   2. GitHub → Settings → Environments → `production` → secret `DATABASE_URL`: the same address.
+   3. GitHub → Settings → Secrets and variables → Actions → repository secret `PRODUCTION_DATABASE_HOST`: the new address's host name.
+   4. Repeat step 2 just before this one, and step 5 for anything new it finds: changes keep landing on the old database until the switch is done. Then deploy through GitHub: Actions → Deploy → the latest `main` run → Re-run all jobs. It runs the migrations on the new database and puts the app on it. A re-run waits for the owner's approval and works only for 30 days after the run first started. If it's older, merge any small pull request into `main`, or use the emergency block (Deploying, above) once Vercel's address is changed.
+   5. Check that the new deployment is marked Current in Vercel, and promote it if it isn't (Redeploying, above). Check `/api/health` with the cron secret; it doesn't say which database answered, so also look for something only the restored copy shows. Then repeat step 2 once more, and step 5 for anything new it finds. From now on don't roll back to a deployment made before the switch: each one keeps the settings it was made with, the old database address included.
 8. **After going live:**
    - Tracks a receiver deleted after T are back with no file (the vault copy went through the same queue). The nightly fingerprint check holds each missing file back and raises an urgent incident; delete those tracks again. Retention deletes old ones by itself. Copy files back from the vault (`scripts/copy-bucket.ts`) only for files that are still there.
    - Password, email, two-step and passkey changes made after T are undone. The code can't redo them: tell the people concerned (the old database's `account_log` lists what changed).
@@ -159,7 +218,7 @@ So a storage outage can delay a deletion but can never lose track of a file. Wit
 
 | Symptom | Check | Fix |
 |---|---|---|
-| Site down / 5xx | Vercel deployment state and logs; `/api/health` | Promote the previous deployment. If the database is the cause, check Neon status and connections |
+| Site down / 5xx | Vercel deployment state and logs; `/api/health` | Promote the previous deployment, unless the database or its password has changed since (see step 7 of Production restore, above). If the database is the cause, check Neon status and connections |
 | "Something went wrong" on one page | Admin → Incidents (the code on the error page matches the log digest) | Fix forward, or roll back |
 | Nobody can sign up or send | Admin → Incidents for "Bot check"; Cloudflare Turnstile widget hostnames | Admin → Feature switches → turn off **Bot check** (instant; sign-up then runs under the tight caps, 50 a day in all, until it's back on) |
 | Sign-up says "Sign-up is busy right now" | Admin → Security, sign-up rows (`signup_all` 100 an hour; `signup_open_all` 50 a day when the bot check isn't checking); Admin → Incidents | Wait for the hour (or day) to pass; if the bot check is off or failing, fix it so the normal caps apply. The caps live in `src/lib/signup-guard.ts` (a code change) |
@@ -174,7 +233,8 @@ So a storage outage can delay a deletion but can never lose track of a file. Wit
 ## Rotating secrets
 
 - **`APP_SECRET`:** breaks every unsubscribe link already sent, any upload in progress, offline links, app access tokens (the app refreshes), queued emails (closed as `failed (unreadable)`) and admin "view as" sessions. It also seals every two-step secret and keys the recovery codes stored since 29 Oct, and seals receipt tokens (since 2 Nov): receipts still open by their link, but links in new emails become /sent links. Nothing reads the old value: after a rotation, everyone with two-step on needs it reset by ops and set up again. (Passkey user handles are keyed with it too, but only when a passkey is added.) Do it only for a real leak, then redeploy. Use a fresh random value of 32+ characters. Keep Production and Preview different.
-- **R2, Resend, Turnstile and database keys:** create the new key, update Vercel, redeploy, check health, then revoke the old key.
+- **R2, Resend and Turnstile keys:** create the new key, update Vercel, redeploy (Redeploying, above), check health, then revoke the old key.
+- **The database password:** not like the keys above. Resetting it replaces the old one at once, so the site can lose its database until the deploy finishes. Before the reset, have both places open and ready: `DATABASE_URL` in Vercel (Production) and in GitHub's `production` environment. Reset it, put the new address in both, then redeploy straight away (Redeploying, above). `PRODUCTION_DATABASE_HOST` stays the same. Don't roll back to a deployment made before the reset: it still has the old password.
 - **`CRON_SECRET`:** update it in Vercel and redeploy; Vercel's scheduler picks it up.
 
 ## Test scripts
