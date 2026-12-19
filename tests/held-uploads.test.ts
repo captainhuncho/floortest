@@ -1618,7 +1618,6 @@ test("a held upload that ran out and whose sender is erased before the job ends 
 test("a sender erased just as their track's save fails: the incident keeps the error's code, never its words", async () => {
   const { eraseSender } = await import("../src/lib/privacy");
   const fake = await fakeScanner();
-  fake.state.awake = true;
   const { q, uid, hold, scanHeldUploads } = await pauseDesk("ev");
   const { get } = q;
   const ref = crypto.createHash("sha256").update("upload:ev1").digest("base64url");
