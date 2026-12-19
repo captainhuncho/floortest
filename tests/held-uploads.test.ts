@@ -1145,6 +1145,8 @@ test("held-uploads batch: when nobody can say at first whether a refusal was sav
   const { q, hold, store, scanHeldUploads } = await heldDesk("mk4");
   const { get: real } = q;
   const asked: Record<string, number> = {};
+  const untold = () => q.count("SELECT COUNT(*)::int AS n FROM incidents WHERE message LIKE '%may not have been told'");
+  const before = await untold(); // earlier tests in this file leave their own
   const failing: Record<string, number> = { y1: 1, y2: 2, z1: 1, z2: 2 };
   try {
     for (const [i, id] of ["y1", "y2"].entries()) {
@@ -1168,7 +1170,7 @@ test("held-uploads batch: when nobody can say at first whether a refusal was sav
     assert.deepEqual(asked, { y1: 2, y2: 2, z1: 2, z2: 2 });
     assert.deepEqual(out, { delivered: 0, refused: 1, gaveUp: 1, waiting: 2 });
     assert.deepEqual([await mailsTo("y1"), await mailsTo("y2"), await mailsTo("z1"), await mailsTo("z2")], [1, 0, 1, 0]);
-    assert.equal(await q.count("SELECT COUNT(*)::int AS n FROM incidents WHERE message LIKE '%may not have been told'"), 2);
+    assert.equal((await untold()) - before, 2);
   } finally {
     q.get = real;
     fake.close();
