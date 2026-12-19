@@ -54,8 +54,9 @@ export function SearchDesk({ empty }: { empty: boolean }) {
         <Link href="/dashboard/floor" aria-label="Back to the Floor" className={`${DESK_ICON_BUTTON} -ml-2.5`}>
           <DeskIcon name="back" className="size-6" />
         </Link>
-        <div role="search" className="flex min-h-[52px] min-w-0 flex-1 items-center gap-2.5 rounded-[10px] bg-ink-4 pl-3.5 pr-1.5 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-bone">
+        <div role="search" className="flex min-h-[52px] min-w-0 flex-1 items-center gap-2.5 rounded-[10px] bg-ink-4 pl-3.5 pr-1.5">
           <DeskIcon name="search" className="size-5 text-mute" />
+          {/* The box around the field shows the focus ring (globals.css looks for outline-none), so the field has none. */}
           <input
             ref={input}
             type="text"
@@ -69,7 +70,7 @@ export function SearchDesk({ empty }: { empty: boolean }) {
             onChange={(e) => setText(e.target.value)}
             aria-label="Search tracks and contacts"
             placeholder="Search tracks and contacts"
-            className="h-[52px] min-w-0 flex-1 bg-transparent text-[16px] text-bone outline-none placeholder:text-mute"
+            className="h-[52px] min-w-0 flex-1 bg-transparent text-[16px] text-bone outline-none outline-none! placeholder:text-mute"
           />
           {text && (
             <button

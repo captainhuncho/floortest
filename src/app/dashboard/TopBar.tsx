@@ -51,7 +51,7 @@ export function TopBar({ notices, canSend }: { notices: { items: Notice[]; unrea
         {path === SETTINGS ? (
           <h1 className="text-[26px] font-bold leading-[1.1] tracking-[-0.02em] tab:text-[30px]">Settings</h1>
         ) : (
-          <Logo href="/" compact className="lg:hidden" />
+          <Logo href="/" compact className="min-h-11 lg:hidden" />
         )}
         <span className="flex-1" />
         <Link href={SEARCH} aria-label="Search" className={DESK_ICON_BUTTON}>
