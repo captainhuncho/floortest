@@ -136,6 +136,7 @@ final class SendUploads: ObservableObject {
     func clearUnseenRefusal() {
         var refused = pending
         refused?.phase = .refused
+        refused?.shown = nil // "not confirmed" may have been shown, but not this
         store.forget(refused, mark: SignInMark.peek())
         gone()
     }
