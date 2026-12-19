@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentDeskForChange } from "@/lib/auth";
-import { IntakeError, UploadHeld } from "@/lib/intake";
-import { completeLibraryUpload } from "@/lib/library";
+import { IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
+import { completeLibraryUpload, PROJECT_SAVE_UNKNOWN, projectUploadId } from "@/lib/library";
 import { readAnalysis } from "@/lib/submission";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
@@ -20,12 +20,13 @@ export async function POST(req: Request) {
   if (u.role === "member") return bad("Only the owner or an A&R / Admin can add tracks here.", 403);
   const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   try {
-    const row = await completeLibraryUpload(u, String(body.uploadId ?? ""), readAnalysis(body));
+    const row = await completeLibraryUpload(u, projectUploadId(body.uploadId), readAnalysis(body));
     return NextResponse.json({ id: row.id });
   } catch (e) {
     if (e instanceof UploadHeld) return NextResponse.json({ held: true, message: e.message }, { status: 202 });
     if (e instanceof IntakeError) return bad(e.message, e.status);
     console.error("[music-upload:complete]", e);
+    if (e instanceof SaveUnknown) return bad(PROJECT_SAVE_UNKNOWN, 500);
     return bad("The file arrived but couldn't be saved, so nothing was added. Upload it again.", 500);
   }
 }

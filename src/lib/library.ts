@@ -8,7 +8,7 @@ import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
 import { quarantined } from "./file-digests";
 import { alertIfFull } from "./notify";
-import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, UploadHeld, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, SaveUnknown, scannerAnswered, UploadHeld, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
@@ -231,6 +231,12 @@ export async function libraryForUpload(deskId: number, uploadId: string) {
   return q.get<{ id: number }>("SELECT id FROM library_tracks WHERE upload_ref = ? AND user_id = ?", uploadRef(uploadId), deskId);
 }
 
+/** The upload id a finish request sent, or "" for anything startLibraryUpload couldn't have made. */
+export const projectUploadId = (v: unknown) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : "");
+
+/** What both Projects finish routes say when nobody can tell whether the track was saved (no Delivered email here). */
+export const PROJECT_SAVE_UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+
 /** Whether an upload row is a Projects upload (for the held-uploads batch). */
 export const isLibraryMeta = (meta: { kind?: string }) => meta.kind === LIBRARY_KIND;
 
@@ -242,6 +248,22 @@ type ClaimedUpload = { id: string; file_key: string; size: number; meta: string;
  * The desk was checked by the caller (the route's sign-in, or the held upload's own row).
  */
 export async function completeLibraryUpload(desk: Pick<User, "id">, uploadId: string, analysis: Analysis, opts: CompleteOpts = {}) {
+  try {
+    return await completeOnce(desk, uploadId, analysis, opts);
+  } catch (e) {
+    if (e instanceof UploadHeld || (e instanceof IntakeError && e.status !== 410)) throw e;
+    // As completeUpload (src/lib/intake.ts): the track may be saved all the same, so look before saying it wasn't added.
+    const made = await libraryForUpload(desk.id, uploadId).catch((err) => {
+      console.error("[library] couldn't look for an upload's track", err);
+      throw new SaveUnknown(e);
+    });
+    if (!made) throw e;
+    if (!(e instanceof IntakeError)) console.error("[library] a completion failed after its track was saved", e);
+    return made;
+  }
+}
+
+async function completeOnce(desk: Pick<User, "id">, uploadId: string, analysis: Analysis, opts: CompleteOpts) {
   const made = await libraryForUpload(desk.id, uploadId);
   if (made) return made;
   const up = await claimUpload<ClaimedUpload>(uploadId, desk.id, "id, file_key, size, meta, held_at, held_tries");

@@ -1,8 +1,8 @@
 import "server-only";
 import { appTrackId } from "./app-track-id";
 import { body, fail, json } from "./api-v1";
-import { completeLibraryUpload, getFolder, isLibraryMeta, libraryForUpload, startLibraryUpload } from "./library";
-import { IntakeError, UploadHeld } from "./intake";
+import { completeLibraryUpload, getFolder, isLibraryMeta, libraryForUpload, PROJECT_SAVE_UNKNOWN, projectUploadId, startLibraryUpload } from "./library";
+import { IntakeError, SaveUnknown, UploadHeld } from "./intake";
 import { claim, handBack } from "./ratelimit";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { readAnalysis } from "./submission";
@@ -147,7 +147,7 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
   const refused = notOwner(u);
   if (refused) return refused;
   const b = await body(req);
-  const uploadId = typeof b.uploadId === "string" ? b.uploadId.slice(0, 64) : "";
+  const uploadId = projectUploadId(b.uploadId);
   // Intended: a finished upload answers its own track whatever project is in the path now (it may have been deleted
   // since, and the app may retry with "none"). Only this desk's own uploads are found, so this reveals nothing.
   const made = uploadId ? await libraryForUpload(u.id, uploadId) : undefined;
@@ -161,13 +161,19 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
   if (!projectGone) {
     const project = await projectFrom(u, rawId);
     if (project === undefined) return notFound();
-    if (started === undefined) return fail(GONE, 410);
+    if (started === undefined) {
+      // Another ask may have finished it since the look above.
+      const since = uploadId ? await libraryForUpload(u.id, uploadId) : undefined;
+      return since ? json({ track: await trackView(u.id, Number(since.id)) }) : fail(GONE, 410);
+    }
     if (started !== project) return notFound();
   }
   const slot = await claim("app_project_upload_done", String(u.actor_id), APP_UPLOAD_DONES_PER_HOUR, HOUR);
   if (slot === null) return tooMany("app_project_upload_done", String(u.actor_id), HOUR);
+  let saved = false;
   try {
     const row = await completeLibraryUpload(u, uploadId, readAnalysis(b));
+    saved = true;
     const track = await trackView(u.id, Number(row.id));
     // Deleted in a race after the check above: the library saved it in no project all the same.
     const inProject = started !== null && (await q.get("SELECT 1 FROM library_tracks WHERE id = ? AND user_id = ? AND folder_id IS NOT NULL", row.id, u.id));
@@ -178,6 +184,7 @@ export async function appUploadComplete(u: User, req: Request, rawId: string) {
     if (e instanceof IntakeError && e.status < 500) await handBack(slot);
     if (e instanceof IntakeError) return fail(e.status === 410 ? GONE : e.message, e.status);
     console.error("[v1:project-upload:complete]", e);
+    if (saved || e instanceof SaveUnknown) return fail(PROJECT_SAVE_UNKNOWN, 500);
     return fail("The file arrived but couldn't be saved, so nothing was added. Upload it again.", 500);
   }
 }
