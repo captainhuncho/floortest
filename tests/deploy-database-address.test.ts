@@ -21,10 +21,10 @@ function run(args: string[], env: Record<string, string>) {
   return { code: r.status, masks: lines.filter((l) => l.startsWith("::add-mask::")).map((l) => l.slice(12)), log: lines.filter((l) => !l.startsWith("::add-mask::")).join("\n") };
 }
 
-function check(target: string, address: string | undefined, pulled = PULLED, host: string | undefined = LIVE_HOST) {
+function check(target: string, address: string | undefined, pulled = PULLED, host: string | null = LIVE_HOST) {
   const file = path.join(dir, "pulled-settings");
   fs.writeFileSync(file, pulled);
-  const r = run(["check", target, file], { ...(address === undefined ? {} : { DATABASE_URL: address }), ...(host === undefined ? {} : { PRODUCTION_DATABASE_HOST: host }) });
+  const r = run(["check", target, file], { ...(address === undefined ? {} : { DATABASE_URL: address }), ...(host === null ? {} : { PRODUCTION_DATABASE_HOST: host }) });
   for (const secret of ["p%40ss", "p@ss", "ep-live", "ep-preview", "owner:"]) assert.ok(!r.log.includes(secret), `the log shows ${secret}`);
   return { ...r, file: fs.readFileSync(file, "utf8") };
 }
@@ -59,7 +59,7 @@ test("a missing, malformed or swapped address stops the run", () => {
     assert.equal(swapped.code, 1);
     assert.match(swapped.log, /not the production database|is the production database/);
   }
-  for (const host of [undefined, "", LIVE]) {
+  for (const host of [null, "", LIVE]) {
     const r = check("preview", PREVIEW, PULLED, host);
     assert.equal(r.code, 1);
     assert.match(r.log, /PRODUCTION_DATABASE_HOST/);
