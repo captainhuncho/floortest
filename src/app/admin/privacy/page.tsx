@@ -60,7 +60,10 @@ export default async function Privacy({ searchParams }: { searchParams: Promise<
             <li>Teams: on {d.teams.memberOf.length} · invites to this address {d.teams.invites.length} · replies held for approval {d.teams.heldReplies.length}</li>
             <li>Verification proposals about the account: {d.verification.length}</li>
           </ul>
-          <a href={`/api/admin/data?email=${encodeURIComponent(email)}`} className="btn-lime btn-sm inline-block">Download their data (JSON)</a>
+          <form action="/api/admin/data" method="post">
+            <input type="hidden" name="email" value={email} />
+            <button className="btn-lime btn-sm">Download their data (JSON)</button>
+          </form>
 
           {d.account && (
             <form action={adminDeleteAccount.bind(null, Number(d.account.id))} className="space-y-2 rounded-md border border-danger/30 p-4">

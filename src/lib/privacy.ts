@@ -59,11 +59,12 @@ async function forgetAddress(db: Queryable, e: string) {
 export async function dataFor(email: string) {
   const e = normalEmail(email);
   const account = await q.get<Record<string, unknown>>(
-    "SELECT id, name, handle, email, plan, created_at, email_verified_at, tz, suspended_at, suspended_reason, waitlist_joined_at, waitlist_invited_at, waitlist_source FROM users WHERE lower(email) = ?",
+    "SELECT id, name, handle, email, plan, created_at, email_verified_at, tz, suspended_at, waitlist_joined_at, waitlist_invited_at, waitlist_source FROM users WHERE lower(email) = ?",
     e,
   );
+  // The receiver's decision, and whether they deleted the track, stay out: senders are never told either.
   const sent = await q.all<Record<string, unknown>>(
-    `SELECT s.id AS sender_id, s.name, s.email, s.created_at, u.handle AS sent_to, t.title, t.artist, t.message, t.genre, t.created_at AS sent_at, t.decision, t.deleted_at
+    `SELECT s.name, s.email, s.created_at, u.handle AS sent_to, t.title, t.artist, t.message, t.genre, t.created_at AS sent_at
      FROM senders s JOIN users u ON u.id = s.user_id LEFT JOIN tracks t ON t.sender_id = s.id WHERE lower(s.email) = ? ORDER BY s.id, t.created_at`,
     e,
   );
