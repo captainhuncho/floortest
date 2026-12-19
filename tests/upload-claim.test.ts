@@ -422,21 +422,21 @@ test("a refused upload whose file can't be cleaned up yet keeps its record, out 
   const { scanHeldUploads } = await import("../src/lib/held-uploads");
   const { purgeExpired } = await import("../src/lib/retention");
   const { whileInUseCheckFails } = await import("./fail-in-use");
-  const { q, store, receiver, row } = await oneUpload("keepdesk", "up-keep");
+  const { q, store, receiver, row } = await oneUpload("keepfile", "up-keepfile");
   const none = { duration: null, bpm: null, peaks: null };
   // The right size, but not audio: refused, and its file would go with it.
   const at = (await row())!.file_key;
   await store.put(at, new Uint8Array(wav().length).fill(7), "audio/wav");
-  await whileInUseCheckFails(() => assert.rejects(completeUpload(receiver, "up-keep", none), (e: Error) => e instanceof IntakeError));
-  const kept = await q.get<{ file_key: string; created_at: number; held_at: number | null }>("SELECT file_key, created_at, held_at FROM uploads WHERE id = 'up-keep'");
+  await whileInUseCheckFails(() => assert.rejects(completeUpload(receiver, "up-keepfile", none), (e: Error) => e instanceof IntakeError));
+  const kept = await q.get<{ file_key: string; created_at: number; held_at: number | null }>("SELECT file_key, created_at, held_at FROM uploads WHERE id = 'up-keepfile'");
   assert.ok(kept, "the record stays");
   assert.ok(await store.head(kept.file_key), "and points at the file that's still there");
   assert.deepEqual([Number(kept.created_at), kept.held_at], [0, null]);
-  await assert.rejects(completeUpload(receiver, "up-keep", none), (e: { status?: number }) => e.status === 410, "nobody can finish it");
+  await assert.rejects(completeUpload(receiver, "up-keepfile", none), (e: { status?: number }) => e.status === 410, "nobody can finish it");
   assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 }, "the scan batch leaves it alone");
 
   // The claim of the request that refused it has run out by the next sweep.
-  await q.run("UPDATE uploads SET claimed_at = 0 WHERE id = 'up-keep'");
+  await q.run("UPDATE uploads SET claimed_at = 0 WHERE id = 'up-keepfile'");
   (globalThis as { __floortestPurgeAt?: number }).__floortestPurgeAt = undefined;
   await purgeExpired();
   assert.equal(await row(), undefined, "the record goes once its file is queued");
@@ -472,12 +472,12 @@ test("a held upload that ran out while files can't be checked is given up once, 
 
 test("a sealed copy that couldn't be recorded is named in an incident", async () => {
   const { pointAtSealed } = await import("../src/lib/intake");
-  const { q, row } = await oneUpload("sealdesk", "up-seal");
+  const { q, row } = await oneUpload("sealnote", "up-sealnote");
   const original = (await row())!.file_key;
   const { tx } = q;
   q.tx = (async () => drop()) as never;
   try {
-    await assert.rejects(pointAtSealed("up-seal", original, "audio/sealed-copy.wav"));
+    await assert.rejects(pointAtSealed("up-sealnote", original, "audio/sealed-copy.wav"));
   } finally {
     q.tx = tx;
   }
