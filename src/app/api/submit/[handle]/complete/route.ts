@@ -30,7 +30,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
     const res = NextResponse.json({ token: track.token });
     // The browser it was sent from may see the whole receipt for 30 days (src/lib/receipt-proof.ts): only this upload's
     // owner reaches here (the upload id is its secret, and starting it needed the confirmed email or the account).
-    const sender = await q.get<{ id: number; email: string }>("SELECT id, email FROM senders WHERE id = ?", track.sender_id);
+    // The track is saved, so a failure here only leaves the cookie out.
+    const sender = await q
+      .get<{ id: number; email: string }>("SELECT id, email FROM senders WHERE id = ?", track.sender_id)
+      .catch((e) => void console.error("[submit:complete] couldn't read the sender for the receipt cookie", e));
     if (sender) res.cookies.set(RECEIPT_COOKIE, rememberedValue((await cookies()).get(RECEIPT_COOKIE)?.value, sender), RECEIPT_COOKIE_OPTIONS);
     return res;
   } catch (e) {

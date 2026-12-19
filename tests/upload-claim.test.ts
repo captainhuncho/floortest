@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { inRequest } from "./request-scope";
 import { testDataDir } from "./test-db";
 
 // A throwaway local database and storage folder for this test only, set before the app's modules load.
@@ -137,4 +138,111 @@ test("a failure right after sealing leaves the upload pointing at a file that ex
 
   await completeUpload(receiver, "up-seal", analysis);
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1, "the retry delivers it");
+});
+
+/** Runs `fn` once, just before the first `q.get` whose SQL matches. Returns a function that puts `q` back. */
+function beforeGet(q: { get: (...a: never[]) => Promise<unknown> }, pattern: RegExp, fn: () => unknown) {
+  const { get } = q;
+  let armed = true;
+  q.get = async (...args: never[]) => {
+    if (armed && pattern.test(args[0])) {
+      armed = false;
+      await fn();
+    }
+    return get.apply(q, args);
+  };
+  return () => {
+    q.get = get;
+  };
+}
+const drop = () => {
+  throw new Error("Connection terminated unexpectedly");
+};
+const LOOKUP = /FROM tracks WHERE upload_ref/;
+const none = { duration: 1, bpm: null, peaks: null };
+
+test("asking again for a saved track gets that track, even when the first look-up fails", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { q, uid, receiver } = await oneUpload("lookdesk", "up-look");
+  const first = await completeUpload(receiver, "up-look", none);
+
+  const restore = beforeGet(q as never, LOOKUP, drop);
+  try {
+    const again = await completeUpload(receiver, "up-look", none);
+    assert.deepEqual([again.id, again.token], [first.id, first.token], "the same track and receipt");
+  } finally {
+    restore();
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1);
+});
+
+test("an ask that another one overtakes just before its claim gets the track, not 'expired'", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { q, uid, receiver } = await oneUpload("racedesk", "up-race");
+  let first: { id: number; token: string | null } | undefined;
+
+  const restore = beforeGet(q as never, /UPDATE uploads SET claimed_at/, async () => {
+    first = await completeUpload(receiver, "up-race", none);
+  });
+  try {
+    const second = await completeUpload(receiver, "up-race", none);
+    assert.deepEqual([second.id, second.token], [first?.id, first?.token], "the track the other ask made");
+  } finally {
+    restore();
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1);
+});
+
+test("the save went through but its answer was lost: the same ask still gets the track", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { q, uid, receiver } = await oneUpload("lostdesk", "up-lost");
+  const { tx } = q;
+  let armed = true;
+  q.tx = (async (fn: never) => {
+    const done = await (tx as (f: never) => Promise<unknown>).call(q, fn);
+    if (armed && (done as { track?: unknown } | undefined)?.track) {
+      armed = false;
+      drop();
+    }
+    return done;
+  }) as never;
+  try {
+    assert.equal((await completeUpload(receiver, "up-lost", none)).title, "up-lost");
+  } finally {
+    q.tx = tx;
+  }
+  assert.equal(armed, false, "the answer really was lost");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1);
+});
+
+test("an upload that made no track still fails as before", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { q, uid, receiver } = await oneUpload("nonedesk", "up-none");
+  await assert.rejects(completeUpload(receiver, "never-started", none), (e: { status?: number }) => e.status === 410);
+  const other = await oneUpload("otherdesk", "up-other");
+  await completeUpload(other.receiver, "up-other", none);
+  await assert.rejects(completeUpload(receiver, "up-other", none), (e: { status?: number }) => e.status === 410, "another desk's upload stays unknown");
+  const restore = beforeGet(q as never, LOOKUP, drop);
+  try {
+    await assert.rejects(completeUpload(receiver, "up-none", none), /terminated/);
+  } finally {
+    restore();
+  }
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 0);
+});
+
+test("website send: a failure after the track is saved still answers with the track", async () => {
+  const { q } = await oneUpload("webdesk", "up-web");
+  const { POST } = await import("../src/app/api/submit/[handle]/complete/route");
+  const ask = () =>
+    POST(new Request("http://localhost/api/submit/webdesk/complete", { method: "POST", body: JSON.stringify({ uploadId: "up-web" }) }), { params: Promise.resolve({ handle: "webdesk" }) } as never);
+
+  const restore = beforeGet(q as never, /SELECT id, email FROM senders/, drop);
+  try {
+    const res = (await inRequest(new Map(), "203.0.113.71", ask)).answer as Response;
+    assert.equal(res.status, 200);
+    assert.ok((await res.json()).token);
+  } finally {
+    restore();
+  }
 });

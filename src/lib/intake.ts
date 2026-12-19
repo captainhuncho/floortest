@@ -425,6 +425,20 @@ export const scannerAnswered = (scan: ScanResult) => scan.verdict === "clean" ||
  * "batch" (the held-uploads job, which has woken the scanner and waits up to 150 s for it, or `scanDeadlineMs` if less).
  */
 export async function completeUpload(receiver: User, uploadId: string, analysis: Analysis, opts: CompleteOpts = {}) {
+  try {
+    return await completeOnce(receiver, uploadId, analysis, opts);
+  } catch (e) {
+    if (e instanceof UploadHeld || (e instanceof IntakeError && e.status !== 410)) throw e;
+    // "Expired" or an unexpected failure: the track may be saved all the same (another ask just made it, or only the
+    // answer was lost), so look before saying nothing was sent.
+    const made = await trackForUpload(receiver.id, uploadId).catch(() => undefined);
+    if (!made) throw e;
+    if (!(e instanceof IntakeError)) console.error("[intake] a completion failed after its track was saved", e);
+    return made;
+  }
+}
+
+async function completeOnce(receiver: User, uploadId: string, analysis: Analysis, opts: CompleteOpts) {
   // Once per upload (Codex review, phase B item 2): if the response to a finished completion was lost and the browser
   // asks again, it gets the same track back, with no second track and no second "Delivered" email. The upload id is a
   // secret the sender's browser holds, so only its fingerprint is kept on the track.
