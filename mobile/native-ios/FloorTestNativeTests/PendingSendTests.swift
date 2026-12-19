@@ -231,6 +231,23 @@ final class PendingSendStoreTests: XCTestCase {
         XCTAssertEqual(files(), [])
     }
 
+    /// A sign-out during the last step, which then answered "no": nothing is left for whoever signs in next.
+    func testARefusalAfterASignOutLeavesNothing() throws {
+        var pending = try begin()
+        pending.phase = .uploaded
+        store.save(pending)
+        store.wipe()
+        for mark in ["m2", nil] {
+            store.refused(pending, mark: mark, now: now(stamp, plus: 60))
+            XCTAssertEqual(files(), [])
+        }
+        // The next person's own send is left alone.
+        let theirs = try store.begin(copying: source, handle: "dj", uploadId: "u-2", signInMark: "m2", desk: nil, started: stamp)
+        store.refused(pending, mark: "m2", now: now(stamp, plus: 60))
+        XCTAssertEqual(files(), [PendingSendStore.recordName, theirs.fileName].sorted())
+        XCTAssertEqual(store.load()?.uploadId, "u-2")
+    }
+
     /// The desk changed during the last step, which then answered "no": the note says so on that desk.
     func testARefusalAfterADeskChangePutsTheNoteRight() throws {
         var pending = try begin(desk: 7)
