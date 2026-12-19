@@ -331,3 +331,35 @@ test("website send: a failure after the track is saved still answers with the tr
     restore();
   }
 });
+
+test("discarding files keeps one a track uses, and removes the rest", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { discardFiles } = await import("../src/lib/deletion");
+  const { q, store, receiver } = await oneUpload("keepdesk", "up-keep");
+  const track = await completeUpload(receiver, "up-keep", none);
+  const spare = "audio/x/spare.wav";
+  await store.put(spare, wav(), "audio/wav");
+
+  await discardFiles([track.file_key, spare], "upload discarded", { linkLive: true });
+  assert.ok(await store.head(track.file_key!), "the track keeps its audio");
+  assert.equal(await store.head(spare), null);
+  const queued = (await q.all<{ file_key: string }>("SELECT file_key FROM storage_deletions")).map((r) => r.file_key);
+  assert.ok(!queued.includes(track.file_key!), "and it isn't queued for the nightly clean-up");
+  assert.ok(queued.includes(spare));
+});
+
+test("when the tracks can't be checked, no file is deleted or queued", async () => {
+  const { discardFiles } = await import("../src/lib/deletion");
+  const { q, store } = await oneUpload("laterdesk", "up-later");
+  const spare = "audio/x/later.wav";
+  await store.put(spare, wav(), "audio/wav");
+  const { all } = q;
+  q.all = (async (...args: never[]) => (/FROM tracks WHERE file_key/.test(args[0]) ? drop() : (all as (...a: never[]) => unknown).apply(q, args))) as never;
+  try {
+    await discardFiles([spare], "upload discarded");
+  } finally {
+    q.all = all;
+  }
+  assert.ok(await store.head(spare));
+  assert.equal(await q.get("SELECT 1 FROM storage_deletions WHERE file_key = ?", spare), undefined, "the nightly clean-up deletes whatever is queued");
+});
