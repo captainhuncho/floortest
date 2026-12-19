@@ -203,7 +203,7 @@ export async function requestPasswordReset(_: FormState, form: FormData): Promis
   // Looked up and sent after the answer has gone back, so how long the page takes never shows whether the address has
   // an account (sign-in audit M2). A suspended account gets no link: it couldn't use the session anyway.
   afterResponse(async () => {
-    const user = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ? AND suspended_at IS NULL", email);
+    const user = await q.get<{ id: number; name: string; email_verified_at: number | null }>("SELECT id, name, email_verified_at FROM users WHERE email = ? AND suspended_at IS NULL", email);
     if (user) await mailResetLink(user, email);
   }, "[reset] reset email failed");
   return { ok: true };

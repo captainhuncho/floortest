@@ -66,7 +66,7 @@ export async function emailLoginCode(email: string, device: string, where: "brow
   // caller's answer is the same either way: it is sent before this runs.
   const user =
     where === "app"
-      ? await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ? AND suspended_at IS NULL", email)
+      ? await q.get<{ id: number; name: string; email_verified_at: number | null }>("SELECT id, name, email_verified_at FROM users WHERE email = ? AND suspended_at IS NULL", email)
       : await signInAccountByEmail(email);
   if (!user || !(await accountEmailAllowed())) return;
   const code = await storeSignInCode(user.id, device);
@@ -79,7 +79,7 @@ export async function emailLoginCode(email: string, device: string, where: "brow
     to: email,
     secrets: [code],
     subject: `${code} is your FloorTest sign-in code`,
-    body: `Hi ${greetName({ name: user.name })},\n\nYour sign-in code is:\n\n${code}\n\nIt works once, for 10 minutes, ${place}. If you didn't try to sign in, ignore this email. Nobody can get in without the code.\n\n— FloorTest`,
+    body: `Hi ${greetName(user)},\n\nYour sign-in code is:\n\n${code}\n\nIt works once, for 10 minutes, ${place}. If you didn't try to sign in, ignore this email. Nobody can get in without the code.\n\n— FloorTest`,
   });
 }
 

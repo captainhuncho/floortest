@@ -83,7 +83,7 @@ export async function changePasswordTo(userId: number, newPassword: string, keep
 }
 
 /** The reset email: a one-hour, single-use link, for "Forgot your password?". */
-export async function mailResetLink(user: { id: number; name: string }, email: string) {
+export async function mailResetLink(user: { id: number; name: string; email_verified_at: number | null }, email: string) {
   if (!(await accountEmailAllowed())) return;
   const token = await createPasswordReset(user.id);
   await sendMail({
@@ -93,7 +93,7 @@ export async function mailResetLink(user: { id: number; name: string }, email: s
     to: email,
     secrets: [token],
     subject: "Reset your FloorTest password",
-    body: `Hi ${greetName({ name: user.name })},\n\nUse this link within an hour to choose a new password:\n${APP_URL}/reset/${token}\n\nIf you didn't ask for this, ignore this email. Your password hasn't changed.\n\n— FloorTest`,
+    body: `Hi ${greetName(user)},\n\nUse this link within an hour to choose a new password:\n${APP_URL}/reset/${token}\n\nIf you didn't ask for this, ignore this email. Your password hasn't changed.\n\n— FloorTest`,
   });
 }
 

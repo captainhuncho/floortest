@@ -58,7 +58,7 @@ export function sendAppCode(userId: number, deviceId: string, ip: string) {
       to: u.email,
       secrets: [code],
       subject: `${code} is your FloorTest confirmation code`,
-      body: `Hi ${greetName({ name: u.name })},\n\nYour code to confirm this email in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, in the app you asked for it in. If you didn't sign up or sign in, ignore this email.\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name, email_verified_at: null })},\n\nYour code to confirm this email in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, in the app you asked for it in. If you didn't sign up or sign in, ignore this email.\n\n— FloorTest`,
     });
   }, "[app] confirmation code email failed");
 }

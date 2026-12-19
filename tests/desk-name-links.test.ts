@@ -157,18 +157,79 @@ test("the name an email starts with: the first word, or \"there\" when it holds 
     ["xwww.evil.example Nova", "there"],
     ["", "there"],
   ]) assert.equal(greetName({ name }), shown, name);
+  for (const [name, shown] of [["evil.com Nova", "there"], ["https://evil.example/x Nova", "there"], ["Ama Mensah", "Ama"]])
+    assert.equal(greetName({ name, email_verified_at: null }), shown, `${name}, not confirmed yet`);
+  assert.equal(greetName({ name: "Label.co", email_verified_at: 1 }), "Label.co");
   assert.equal(greetName({ name: "Crew", first_name: "Mary Ann" }), "Mary Ann");
   assert.equal(greetName({ name: "Crew", first_name: "Ama https://evil.example" }), "there");
   assert.equal(greetName({ name: "Nova Crew", first_name: "" }), "Nova");
+});
 
-  // The first email an address gets, before anyone has shown it's theirs.
+test("emails to an address nobody has confirmed: no web address or bare domain in the greeting", async () => {
   const { q } = await import("../src/lib/db");
   const { sendEmailVerification } = await import("../src/lib/security");
-  for (const [name, shown] of [["https://evil.example/x Nova", "there"], ["Nova https://evil.example/x", "Nova"], ["Label.co", "Label.co"], ["Ama Mensah", "Ama"]]) {
+  const { sendAppCode } = await import("../src/lib/app-email-code");
+  const { emailLoginCode } = await import("../src/lib/login-code");
+  const { mailResetLink } = await import("../src/lib/password-reset");
+  const { termsPdfMail } = await import("../src/lib/terms-mail");
+  const { recordAcceptance } = await import("../src/lib/terms-record");
+  const mailed = async (to: string, subject: RegExp) => {
+    for (let i = 0; i < 100; i++) {
+      const rows = await q.all<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = ?", to);
+      const row = rows.find((r) => subject.test(r.subject));
+      if (row) return row.body;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error(`no ${subject} email to ${to}`);
+  };
+  const send = async (name: string, confirmed: boolean) => {
     const id = await user(name);
-    await q.run("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+    if (!confirmed) await q.run("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+    const u = (await q.get<{ id: number; name: string; email: string; email_verified_at: number | null }>("SELECT id, name, email, email_verified_at FROM users WHERE id = ?", id))!;
+    const { row } = await recordAcceptance({ userId: id, email: u.email }, name);
+    await emailLoginCode(u.email, `device-${id}`, "browser");
+    await mailResetLink(u, u.email);
+    await termsPdfMail({ userId: id, email: u.email, name, acceptanceId: row.id });
+    const bodies = [await mailed(u.email, /sign-in code/), await mailed(u.email, /^Reset your/), await mailed(u.email, /copy of the FloorTest Terms/)];
+    if (confirmed) return bodies;
     assert.equal(await sendEmailVerification(id), true);
-    const { body } = await mailTo((await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", id))!.email);
-    assert.ok(body.startsWith(`Hi ${shown},\n\nConfirm this is your email`) && !EVIL.test(body), body);
+    sendAppCode(id, `phone-${id}`, "203.0.113.150");
+    return [...bodies, await mailed(u.email, /^Confirm your email/), await mailed(u.email, /confirmation code/)];
+  };
+  for (const [name, shown] of [["https://evil.example/x Nova", "there"], ["evil.com Nova", "there"], ["Ama Mensah", "Ama"]]) {
+    const bodies = await send(name, false);
+    assert.equal(bodies.length, 5);
+    for (const body of bodies) assert.ok(body.startsWith(`Hi ${shown},\n`) && !/evil\./.test(body), body);
+  }
+  for (const body of await send("Label.co", true)) assert.ok(body.startsWith("Hi Label.co,\n"), body);
+});
+
+test("listened, downloaded and played out: what the sender typed shows without web addresses, and stays saved as typed", async () => {
+  const { q } = await import("../src/lib/db");
+  const { markDownloaded, markPlayedOut, recordListen } = await import("../src/lib/review");
+  const id = await user("Desk");
+  const desk = { id, actor_id: id, name: "Desk", plan: "team" } as never;
+  const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, 'Inbox', ?) RETURNING id", id, Date.now()))!.id;
+  for (const [k, [typed, shown]] of [["Nova https://evil.example/x", "Nova link removed"], ["evil.com", "link removed"], ["Low Orbit", "Low Orbit"]].entries()) {
+    const to = `typed${k}@example.test`;
+    const sender = (await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, ?, ?) RETURNING id", id, to, typed, Date.now()))!.id;
+    const trackId = (await q.get<{ id: number }>(
+      "INSERT INTO tracks (user_id, sender_id, collection_id, title, artist, message, token, file_key, original_name, mime, size, duration, sets_ok, created_at) VALUES (?,?,?,?,?,'',?,?,'t.wav','audio/wav',1,300,1,?) RETURNING id",
+      id, sender, col, typed, typed, `tok-typed-${k}`, `audio/typed${k}.wav`, Date.now(),
+    ))!.id;
+    const track = async () => (await q.get<import("../src/lib/db").Track>("SELECT * FROM tracks WHERE id = ?", trackId))!;
+    const t0 = Date.now();
+    const session = `typed-${k}`.padEnd(36, "0");
+    await recordListen(desk, (await track()) as never, "play", session, t0);
+    for (let s = 10; s <= 40; s += 10) await recordListen(desk, (await track()) as never, "beat", session, t0 + s * 1000);
+    await markDownloaded(desk, await track());
+    assert.equal(await markPlayedOut(desk, await track(), ""), true);
+    const mails = await q.all<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = ? ORDER BY id", to);
+    assert.equal(mails.length, 3, mails.map((m) => m.subject).join(" | "));
+    for (const m of mails) {
+      assert.ok(m.body.startsWith(`Hi ${shown},`) && m.body.includes(`"${shown}"`), m.body);
+      assert.doesNotMatch(`${m.subject}\n${m.body}`, /evil\./);
+    }
+    assert.deepEqual([(await track()).title, (await track()).artist], [typed, typed]);
   }
 });

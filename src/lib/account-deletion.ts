@@ -40,7 +40,7 @@ export async function restorable(userId: number, db: Queryable = q) {
 
 /** For sign-in by email: the account if it may sign in normally or to restore, else nothing. */
 export async function signInAccountByEmail(email: string) {
-  return q.get<{ id: number; name: string }>(`SELECT id, name FROM users WHERE email = ? AND (suspended_at IS NULL OR (${RESTORABLE}))`, email, now() - UNDO_MS);
+  return q.get<{ id: number; name: string; email_verified_at: number | null }>(`SELECT id, name, email_verified_at FROM users WHERE email = ? AND (suspended_at IS NULL OR (${RESTORABLE}))`, email, now() - UNDO_MS);
 }
 
 const purgeDate = (requestedAt: number) => new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }).format(requestedAt + UNDO_MS);

@@ -4,7 +4,7 @@ import { discardFiles } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
 import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, HELD_LIVE, heldCutoffs, IntakeError, SaveUnknown, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
 import { recordIncident, recordIncidentOnce } from "./incidents";
-import { APP_URL, sendMailLater } from "./mail";
+import { APP_URL, noLinks, sendMailLater } from "./mail";
 import { SCAN_REFUSED, wakeScanner } from "./scan";
 import { chargeScanner, refundScanner, senderScope, type ScanCharge } from "./scan-budget";
 import { completeStemUpload } from "./stems";
@@ -65,12 +65,12 @@ async function describe(up: Held, receiver: Pick<User, "handle">) {
   if (isLibraryMeta(meta))
     return { kind: "track" as const, library: true, meta, label: oneLine(meta.title ?? "your track"), email: meta.email, resend: `${APP_URL}/dashboard/projects`, token: null };
   if (meta.kind !== "stem")
-    return { kind: "track" as const, meta, label: oneLine(meta.title ?? "your track"), email: meta.email, resend: `${APP_URL}/${receiver.handle}`, token: null };
+    return { kind: "track" as const, meta, label: noLinks(oneLine(meta.title ?? "your track")), email: meta.email, resend: `${APP_URL}/${receiver.handle}`, token: null };
   const t = await q.get<{ id: number; token_sealed: string | null; email: string | null }>(
     "SELECT t.id, t.token_sealed, s.email FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id WHERE t.id = ?",
     meta.trackId ?? 0,
   );
-  return { kind: "stem" as const, meta, label: oneLine(meta.name ?? "your stem"), email: t?.email ?? undefined, resend: t ? receiptUrl(t) : null, token: t ? receiptToken(t) : null };
+  return { kind: "stem" as const, meta, label: noLinks(oneLine(meta.name ?? "your stem")), email: t?.email ?? undefined, resend: t ? receiptUrl(t) : null, token: t ? receiptToken(t) : null };
 }
 
 /** The receipt link is a private link: the stored copy of the email hides it (src/lib/mail.ts). */
