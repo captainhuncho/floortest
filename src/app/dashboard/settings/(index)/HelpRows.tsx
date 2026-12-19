@@ -20,6 +20,7 @@ export function FeedbackRow() {
   );
 }
 
+// Only keys that reach the page: browsers may keep ⌘1 to ⌘5 for their own tabs, so those are not listed.
 const KEYS: [string, string][] = [
   ["Play or pause", "Space"],
   ["Keep", "K"],
@@ -32,7 +33,6 @@ const KEYS: [string, string][] = [
   ["Jump to 25, 50, 75 or 90%", "1 to 4"],
   ["Volume", "Shift ↑ ↓"],
   ["Mute", "M"],
-  ["Open a menu page", "⌘1 to ⌘5"],
   ["Search", "⌘K or ⌘F"],
   ["Settings", "⌘,"],
 ];

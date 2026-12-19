@@ -48,9 +48,10 @@ export function ConsentBanner() {
     if (acceptedEarlierOnThisPage()) window.location.reload();
   };
 
-  // On the desk it is a card in the desk's own look; everywhere else, the bar along the bottom. Both answers look the same.
+  // On the desk it is a card in the desk's own look; everywhere else, the bar along the bottom. The buttons keep their
+  // order and size in both, and Accept looks the same as Not now.
   const button = desk
-    ? "inline-flex min-h-11 flex-1 items-center justify-center rounded-[10px] bg-(--desk-sec) px-[18px] text-[16px] font-semibold text-bone hover:opacity-85"
+    ? "tap inline-flex min-h-11 min-w-28 items-center justify-center rounded-[10px] bg-(--desk-sec) px-5 text-sm text-bone hover:opacity-85"
     : "tap inline-flex min-h-11 min-w-28 items-center justify-center rounded-full border border-line-strong px-5 text-sm text-bone hover:border-bone";
 
   return (
@@ -70,7 +71,7 @@ export function ConsentBanner() {
             Cookie Policy
           </Link>
         </p>
-        <div className={`flex shrink-0 ${desk ? "gap-3" : "gap-2"}`}>
+        <div className="flex shrink-0 gap-2">
           <button type="button" className={button} onClick={() => writeConsent("accepted")}>
             Accept
           </button>
