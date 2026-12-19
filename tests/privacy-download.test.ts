@@ -68,7 +68,10 @@ test("an account that isn't staff, and staff without the super role, get no file
     const id = await account(`staff${role.toLowerCase().replace(/[^a-z]/g, "")}`);
     await q.run("INSERT INTO ops_members (user_id, role, created_at) VALUES (?, ?, ?)", id, role, t);
     await opsAs(id);
-    await assert.rejects(download({ email: "ada@mail.test" }), (e: { digest?: string }) => /^NEXT_REDIRECT.*no-access/.test(e.digest ?? ""), role);
+    const res = await download({ email: "ada@mail.test" });
+    assert.equal(res.status, 303, `${role}: 303, so the form isn't sent on to the next page`);
+    assert.equal(res.headers.get("location"), "/admin/no-access", role);
+    assert.equal(await res.text(), "");
   }
   const log = await logged();
   assert.equal(log.length, Object.keys(ROLE_PERMS).length);
@@ -125,9 +128,10 @@ test("an address nobody has used gets the same answer: the same file with nothin
 test("no address, a bad one or an oversized form: refused, nothing looked up or logged", async () => {
   await opsAs(boss);
   const before = (await logged()).length;
-  for (const email of ["", "nobody", "a\0b@mail.test", `${"a".repeat(200)}@mail.test`, "a".repeat(5000) + "@mail.test"]) {
+  for (const email of ["", "nobody", "a\0b@mail.test", `${"a".repeat(200)}@mail.test`]) {
     assert.equal((await download({ email })).status, 400, JSON.stringify(email.slice(0, 20)));
   }
+  assert.equal((await download({ email: "a".repeat(5000) + "@mail.test" })).status, 413);
   assert.equal((await logged()).length, before);
 });
 

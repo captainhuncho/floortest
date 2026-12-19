@@ -11,6 +11,8 @@ const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encodi
 const walk = (dir: string): string[] =>
   fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
 
+// Only useful on a computer with ignored files lying around: a fresh copy, as on GitHub, never has one, so there this
+// can't fail. The next test, which asks git about the rules themselves, is the guard there.
 test("git ignores no file under src", () => {
   const ignored = git("ls-files", "--others", "--ignored", "--exclude-standard", "--", "src").split("\n").filter((f) => f && !f.endsWith(".DS_Store"));
   assert.deepEqual(ignored, []);
