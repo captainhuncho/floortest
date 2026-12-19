@@ -9,9 +9,13 @@ const UNKNOWN = "We couldn't check whether your track was added. Try again. It w
 const FINISH = "**/api/music/upload/complete";
 const START = "**/api/music/upload";
 
+// These tests add more tracks than the Free plan holds, so they take turns on two desks whose Projects no other test uses.
+const DESKS = ["label@floortest.test", "label-sender@floortest.test"];
+let turn = 0;
+
 async function choose(page: Page, ...names: string[]) {
   await page.request.post(`http://127.0.0.1:${process.env.E2E_SCANNER_PORT || 3211}/__mode`, { data: {} });
-  await logIn(page, "demo@floortest.test");
+  await logIn(page, DESKS[turn++ % DESKS.length]);
   await page.goto("/dashboard/projects");
   await page.waitForURL(/\?tab=projects$/);
   await hydrated(page.getByRole("button", { name: "Add", exact: true }));
@@ -54,7 +58,7 @@ test("the connection drops after the track was saved: the next file still goes, 
 
   await expect(page.getByText(UNKNOWN)).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /^Added$/ })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Close" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Close", exact: true })).toBeEnabled();
   await expect(page.getByLabel("Title for Lost Answer One.wav")).toBeDisabled();
 
   await page.getByRole("button", { name: "Add 1 track" }).click();
@@ -211,7 +215,7 @@ test("closing the panel keeps a track that may be added already: opening it agai
   await page.getByRole("button", { name: "Add 2 tracks" }).click();
   await expect(page.getByText(UNKNOWN)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add 1 track" })).toBeVisible();
-  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByText(UNKNOWN)).toHaveCount(0);
 
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -260,16 +264,18 @@ test("two presses before the screen changes start one upload", async ({ page }) 
 
 test("details read from the file after the row was sent don't change what it shows", async ({ page }) => {
   // The tag reader loads on first use; until it has, the name's "Artist - Title" isn't split either.
+  // Its small "_lib_core_" part comes with the page itself, so that one is let through.
+  const READER = /music-metadata(?!_lib_core_)/;
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   let asked = false;
-  await page.route(/music-metadata/, async (route) => ((asked = true), await held, await route.continue()));
+  await page.route(READER, async (route) => ((asked = true), await held, await route.continue()));
   await choose(page, "Nova - Late Details");
   const title = page.getByLabel("Title for Nova - Late Details.wav");
   await expect.poll(() => asked).toBe(true);
   await page.getByRole("button", { name: "Add 1 track" }).click();
   await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
-  const loaded = page.waitForResponse(/music-metadata/);
+  const loaded = page.waitForResponse(READER);
   release();
   await loaded;
   await page.waitForTimeout(1000);
