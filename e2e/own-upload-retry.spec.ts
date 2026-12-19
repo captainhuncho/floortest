@@ -53,7 +53,7 @@ test("the connection drops after the track was saved: the next file still goes, 
   await page.getByRole("button", { name: "Add 2 tracks" }).click();
 
   await expect(page.getByText(UNKNOWN)).toBeVisible();
-  await expect(page.getByText("Added", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: /^Added$/ })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Close" })).toBeEnabled();
   await expect(page.getByLabel("Title for Lost Answer One.wav")).toBeDisabled();
 
@@ -202,4 +202,78 @@ test("a track waiting for its check says it's being prepared", async ({ page }) 
   await firstTime(page, FINISH, (route) => route.fulfill(held));
   await page.getByRole("button", { name: "Add 1 track" }).click();
   await expect(page.getByText("Preparing… It appears here once it's added.")).toBeVisible();
+});
+
+test("closing the panel keeps a track that may be added already: opening it again and pressing Add makes no second copy", async ({ page }) => {
+  await choose(page, "Closed Then Opened", "Plainly Added");
+  const seen = watch(page);
+  await firstTime(page, FINISH, async (route) => (await route.fetch(), await route.abort("connectionreset")));
+  await page.getByRole("button", { name: "Add 2 tracks" }).click();
+  await expect(page.getByText(UNKNOWN)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add 1 track" })).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText(UNKNOWN)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /Import/ }).click();
+  await expect(page.getByText(UNKNOWN)).toBeVisible();
+  await expect(page.getByLabel("Title for Closed Then Opened.wav")).toBeDisabled();
+  await expect(page.getByLabel("Title for Plainly Added.wav"), "one that's surely added is gone from the list").toHaveCount(0);
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+  expect(seen.starts, "the file isn't sent again").toBe(2);
+  expect(seen.finished[2], "the same upload is asked about again").toBe(seen.finished[0]);
+  await expect(await tracksCalled(page, "Closed Then Opened")).toHaveCount(1);
+});
+
+test("a file refused on the second try shows the server's words and isn't sent again in the same press", async ({ page }) => {
+  await choose(page, "Refused Retry");
+  const seen = watch(page);
+  const error = "Your file never arrived. Upload it again.";
+  let asks = 0;
+  await page.route(FINISH, (route) => {
+    asks++;
+    if (asks === 1) return route.abort("connectionreset");
+    if (asks === 2) return route.fulfill({ status: 400, json: { error } });
+    return route.continue();
+  });
+  const add = page.getByRole("button", { name: "Add 1 track" });
+  await add.click();
+  await expect(page.getByText(UNKNOWN)).toBeVisible();
+  await add.click();
+  await expect(page.getByText(error)).toBeVisible();
+  await expect(add).toBeEnabled();
+  expect(seen.starts, "not sent again in that press").toBe(1);
+  await add.click();
+  await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+  expect(seen.starts, "the next press starts fresh").toBe(2);
+});
+
+test("two presses before the screen changes start one upload", async ({ page }) => {
+  await choose(page, "Pressed Twice");
+  const seen = watch(page);
+  await page.getByRole("button", { name: "Add 1 track" }).evaluate((b: HTMLButtonElement) => (b.click(), b.click()));
+  await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+  expect(seen.starts).toBe(1);
+  await expect(await tracksCalled(page, "Pressed Twice")).toHaveCount(1);
+});
+
+test("details read from the file after the row was sent don't change what it shows", async ({ page }) => {
+  // The tag reader loads on first use; until it has, the name's "Artist - Title" isn't split either.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let asked = false;
+  await page.route(/music-metadata/, async (route) => ((asked = true), await held, await route.continue()));
+  await choose(page, "Nova - Late Details");
+  const title = page.getByLabel("Title for Nova - Late Details.wav");
+  await expect.poll(() => asked).toBe(true);
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+  const loaded = page.waitForResponse(/music-metadata/);
+  release();
+  await loaded;
+  await page.waitForTimeout(1000);
+  await expect(title).toHaveValue("Nova - Late Details");
+  await expect(page.getByLabel("Artist for Nova - Late Details.wav")).toHaveValue("");
+  await expect(await tracksCalled(page, "Nova - Late Details")).toHaveCount(1);
 });

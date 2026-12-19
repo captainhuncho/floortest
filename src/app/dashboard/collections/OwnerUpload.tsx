@@ -13,7 +13,9 @@ import { createProject } from "../actions/music";
 import { GHOST, LIME } from "../kitButtons";
 
 // held: stored and waiting for the next virus-check batch while the scanner sleeps; it's added within about 20 minutes.
-type Item = { file: File; title: string; artist: string; status: "ready" | "uploading" | "done" | "error"; progress: number; error?: string; held?: boolean; uploadId?: string };
+// uploadId: sent without a clear answer, so it may be added already. folderId: the new project it was first sent to, or
+// null for none; a try again goes to the same place.
+type Item = { file: File; title: string; artist: string; status: "ready" | "uploading" | "done" | "error"; progress: number; error?: string; held?: boolean; uploadId?: string; folderId?: number | null };
 
 // The same line as PROJECT_SAVE_RETRY (src/lib/library.ts, server only): every upload here lands in Projects.
 const SAVE_UNKNOWN = "We couldn't check whether your track was added. Try again. It won't be added twice.";
@@ -94,7 +96,8 @@ export function OwnerUpload({
         madeProject.current = null;
         setNewProject(null);
       }
-      const fresh = finished || !items.length;
+      // Rows kept from before Close have their own project already, so a folder dropped beside them still gets its own.
+      const fresh = finished || (madeProject.current === null && items.every((it) => it.uploadId));
       // 60: the longest name the server keeps for a folder, so the heading matches what's saved.
       if (pageDrop === "project" && d.folder && fresh) setNewProject(d.folder.slice(0, 60));
       pick(d.audio, finished);
@@ -104,12 +107,20 @@ export function OwnerUpload({
   const input = useRef<HTMLInputElement>(null);
   // "Upload audio" in the "+" menu goes straight to the file picker. The input is always on the page in this mode, so
   // the click happens inside the tap (iOS Safari opens a picker only from a tap); choosing files opens the rest.
+  // Rows kept when the panel was closed show first, so nobody picks the same file again before seeing them.
+  const keptRows = !open && items.length > 0;
   useEffect(() => {
     if (!fromMenu) return;
-    const go = () => input.current?.click();
+    const go = () => (keptRows ? setOpen(true) : input.current?.click());
     window.addEventListener("ft:add-audio", go);
     return () => window.removeEventListener("ft:add-audio", go);
-  }, [fromMenu]);
+  }, [fromMenu, keptRows]);
+  // The rows as they are now: sendAll runs for minutes, and a later row can still be edited meanwhile.
+  const rows = useRef(items);
+  useEffect(() => {
+    rows.current = items;
+  }, [items]);
+  const sending = useRef(false);
   const patch = (i: number, p: Partial<Item>) => setItems((list) => list.map((it, j) => (j === i ? { ...it, ...p } : it)));
 
   async function pick(files: FileList | File[] | null, replace = false) {
@@ -117,14 +128,14 @@ export function OwnerUpload({
     const chosen = Array.from(files ?? []).filter((f) => /\.(wav|mp3)$/i.test(f.name));
     if (!chosen.length) return setError("Choose WAV or MP3 files.");
     const fresh: Item[] = chosen.map((file) => ({ file, title: file.name.replace(/\.(wav|mp3)$/i, ""), artist: "", status: "ready", progress: 0 }));
-    const start = replace ? 0 : items.length;
     setItems((list) => [...(replace ? [] : list), ...fresh]);
-    // Fills only what the owner hasn't changed while the file was being read (src/lib/tags.ts fillFromFile).
-    fresh.forEach((it, k) =>
+    // Fills only what the owner hasn't changed while the file was being read (src/lib/tags.ts fillFromFile), and nothing
+    // once the row is sent: the server wouldn't have it.
+    fresh.forEach((it) =>
       readTags(it.file).then((read) =>
         setItems((list) =>
-          list.map((x, j) => {
-            if (j !== start + k) return x;
+          list.map((x) => {
+            if (x.file !== it.file || x.status !== "ready") return x;
             const { title, artist } = fillFromFile({ ...read, title: x.title, artist: x.artist }, { ...read, title: it.title, artist: it.artist }, read);
             return { ...x, title, artist };
           }),
@@ -155,15 +166,16 @@ export function OwnerUpload({
 
   /** Sends one file. Returns the last answer's status: 0 when the connection was lost or the answer wasn't a real one. */
   async function upload(i: number, it: Item) {
-    patch(i, { status: "uploading", progress: 0, error: undefined });
+    const folderId = it.folderId === undefined ? madeProject.current : it.folderId;
+    patch(i, { status: "uploading", progress: 0, error: undefined, folderId });
     if (it.uploadId) {
-      // Tried before without a clear answer: ask about that upload first. One that expired or never arrived is sent again
-      // from the start; one whose file was refused isn't, until the person tries again.
+      // Tried before without a clear answer: ask about that upload first. One that expired is sent again from the start.
+      // Any other refusal shows the server's words, and the next press starts again.
       const status = await finish(i, it, it.uploadId);
-      if (status !== 400 && status !== 410) return status;
+      if (status !== 410) return status;
       patch(i, { status: "uploading", error: undefined });
     }
-    const start = await post(api, { ...fields, ...(madeProject.current ? { folderId: madeProject.current } : {}), fileName: it.file.name, size: it.file.size, title: it.title, artist: it.artist, rights });
+    const start = await post(api, { ...fields, ...(folderId ? { folderId } : {}), fileName: it.file.name, size: it.file.size, title: it.title, artist: it.artist, rights });
     const { target: to, uploadId } = start.data;
     if (!start.ok || !to || typeof uploadId !== "string") {
       patch(i, { status: "error", error: said(start.data) || "Couldn't start the upload." });
@@ -186,7 +198,18 @@ export function OwnerUpload({
     return finish(i, it, uploadId);
   }
 
+  /** One run at a time: a second press can land before the button turns off. */
   async function sendAll() {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      await sendRows();
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function sendRows() {
     if (!rights) return setError("Confirm you're allowed to keep these files on FloorTest.");
     if (items.some((it) => it.status !== "done" && !it.title.trim())) return setError("Every track needs a title.");
     setError("");
@@ -200,11 +223,20 @@ export function OwnerUpload({
       madeProject.current = made.id;
     }
     let last = 0;
-    for (let i = 0; i < items.length; i++) if (items[i].status !== "done") last = await upload(i, items[i]);
+    for (let i = 0; i < items.length; i++) if (items[i].status !== "done") last = await upload(i, rows.current[i]);
     setBusy(false);
     // A refresh that fails becomes a full page load, which would lose these files and what each one says. So only after a
     // real answer: none while the connection or the server looks down, or the person may no longer open this page.
     if (last >= 200 && last < 500 && last !== 401 && last !== 403) router.refresh();
+  }
+
+  /** Rows that may be added already stay, so the same file isn't picked and added a second time. */
+  function close() {
+    setOpen(false);
+    setItems(items.filter((it) => it.uploadId));
+    setSkipped("");
+    setNewProject(null);
+    madeProject.current = null;
   }
 
   const picker = (
@@ -238,7 +270,7 @@ export function OwnerUpload({
           <h3 className="text-[13px] font-semibold text-bone">{newProject ? `New project: ${newProject}` : heading}</h3>
           {note && <p className="mt-1 text-[12px] text-mute">{note}</p>}
         </div>
-        <button type="button" onClick={() => (setOpen(false), setItems([]), setSkipped(""), setNewProject(null), (madeProject.current = null))} disabled={busy} className="tap-text text-[11px] font-bold text-mute hover:text-bone">
+        <button type="button" onClick={close} disabled={busy} className="tap-text text-[11px] font-bold text-mute hover:text-bone">
           Close
         </button>
       </div>
@@ -264,15 +296,18 @@ export function OwnerUpload({
                   <div className="h-full w-full origin-left bg-lime transition-transform duration-200 ease-linear" style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, it.progress))})` }} />
                 </div>
               )}
-              {it.status === "done" && (
-                <p className="mt-1.5 text-lime">
-                  {it.held
-                    ? `Preparing… It appears ${elsewhere ? `in ${elsewhere.label}` : "here"} once it's added.`
-                    : elsewhere
-                      ? `Added to ${elsewhere.label}`
-                      : "Added"}
-                </p>
-              )}
+              {/* Always there, so a screen reader hears the words when they arrive. */}
+              <div role="status">
+                {it.status === "done" && (
+                  <p className="mt-1.5 text-lime">
+                    {it.held
+                      ? `Preparing… It appears ${elsewhere ? `in ${elsewhere.label}` : "here"} once it's added.`
+                      : elsewhere
+                        ? `Added to ${elsewhere.label}`
+                        : "Added"}
+                  </p>
+                )}
+              </div>
               <FormError className="mt-1.5">{it.error}</FormError>
             </li>
           ))}
