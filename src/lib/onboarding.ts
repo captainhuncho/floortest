@@ -1,11 +1,10 @@
 import "server-only";
 import { EMAILS, emailText } from "./email-copy";
 import { now, q } from "./db";
-import { APP_URL, queueMail, sendMail } from "./mail";
+import { APP_URL, greetName, queueMail, sendMail } from "./mail";
 
 const DAY = 86_400_000;
 /** How emails greet someone: their first name, or their public name for accounts made before we asked. */
-const first = (u: { first_name?: string; name: string }) => u.first_name || u.name.split(/\s+/)[0];
 
 /** The welcome email, sent once when an account's email is confirmed (by link or by sign-in code). */
 export async function sendWelcome(userId: number) {
@@ -21,7 +20,7 @@ export async function sendWelcome(userId: number) {
     userId,
     audience: "receiver",
     to: u.email,
-    ...(await emailText("welcome", { first_name: first(u), link, link_short: link.replace(/^https?:\/\//, "") })),
+    ...(await emailText("welcome", { first_name: greetName(u), link, link_short: link.replace(/^https?:\/\//, "") })),
   });
 }
 
@@ -39,7 +38,7 @@ export async function runFirstTrackNudges(at = now()) {
   );
   let sent = 0;
   for (const u of users) {
-    const text = await emailText("first_track_nudge", { first_name: first(u), link: `${APP_URL}/${u.handle}` });
+    const text = await emailText("first_track_nudge", { first_name: greetName(u), link: `${APP_URL}/${u.handle}` });
     // Marked and queued together, so a rerun can't nudge twice; the queue retries a failed send.
     const queued = await q.tx(async (db) => {
       const claimed = await db.run("UPDATE users SET first_track_nudged_at = ? WHERE id = ? AND first_track_nudged_at IS NULL", at, u.id);

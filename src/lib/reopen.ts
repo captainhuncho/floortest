@@ -12,7 +12,7 @@ import { oneLine } from "./clean-text";
 import { now, q, USER_COLUMNS, type Collection, type User } from "./db";
 import { activeCollection, capacity, isClosed, isPaused } from "./desk";
 import { emailText } from "./email-copy";
-import { APP_URL, deliverLater, noLinks, queueMail, sendMailLater } from "./mail";
+import { APP_URL, deliverLater, greetName, noLinks, queueMail, sendMailLater } from "./mail";
 import { normalEmail } from "./email-normal";
 import { allow } from "./ratelimit";
 import { hashToken } from "./token-hash";
@@ -154,7 +154,7 @@ export async function rerouteClosedLinks(at = now()) {
       audience: "receiver",
       to: u.email,
       ...(await emailText("link_rerouted", {
-        name: u.first_name || u.name.split(/\s+/)[0],
+        name: greetName(u),
         closed: u.closed_name,
         collection: next.name,
         link: `${APP_URL}/${u.handle}`,

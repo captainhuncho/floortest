@@ -5,7 +5,7 @@ import { queueDeletion } from "@/lib/deletion-core";
 import crypto from "node:crypto";
 import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, type CompleteOpts } from "./intake";
 import { now, q, type Sender, type Track, type User } from "./db";
-import { APP_URL, sendMail, sendMailLater } from "./mail";
+import { APP_URL, noFullLinks, sendMail, sendMailLater } from "./mail";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { featureOn } from "./features";
 import { isProjectCopy } from "./project-track-actions";
@@ -59,14 +59,15 @@ export async function requestStems(user: User, t: Track) {
   const first = !t.stems_requested_at;
   await q.run("UPDATE tracks SET stems_requested_at = ? WHERE id = ?", now(), t.id);
   if (!first) return; // one email per track, however many times the button is pressed
+  const desk = noFullLinks(oneLine(user.name));
   await sendMail({
     userId: user.id,
     audience: "sender",
     to: s.email,
     secrets: [receiptToken(t)],
-    subject: `${user.name} asked for the stems of "${t.title}"`,
+    subject: `${desk} asked for the stems of "${t.title}"`,
     body: [
-      `${oneLine(user.name)} liked "${oneLine(t.title)}" and asked for the stems.`,
+      `${desk} liked "${oneLine(t.title)}" and asked for the stems.`,
       "",
       `Upload them here as WAV or MP3 files (one file per stem, up to ${MAX_STEMS}): ${receiptUrl(t)}`,
       "",

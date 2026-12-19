@@ -7,7 +7,7 @@ import { checkSecondFactor } from "@/lib/security";
 import { passwordStrength } from "@/lib/password-strength";
 import { changePasswordTo, currentSessionHash, destroySession, verifyPassword, requireRole } from "@/lib/auth";
 import { mailPasswordChanged } from "@/lib/password-reset";
-import { APP_URL, sendMail } from "@/lib/mail";
+import { APP_URL, greetName, sendMail } from "@/lib/mail";
 import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, deviceId, endSession, revokeAllSessions } from "@/lib/sessions";
 import QRCode from "qrcode";
 import { redirect } from "next/navigation";
@@ -109,7 +109,7 @@ export async function confirmTwoFactor(code: string, password: string): Promise<
     to: u.email,
     reserved: true,
     subject: "Two-factor sign-in was turned on",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nTwo-factor sign-in was just turned on for your FloorTest account, and every other device was signed out.\n\nIf this wasn't you, contact us straight away: ${APP_URL}/contact\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name })},\n\nTwo-factor sign-in was just turned on for your FloorTest account, and every other device was signed out.\n\nIf this wasn't you, contact us straight away: ${APP_URL}/contact\n\n— FloorTest`,
   });
   done();
   return { codes };
@@ -133,7 +133,7 @@ export async function disableTwoFactor(_: SettingsState, form: FormData): Promis
     to: u.email,
     reserved: true,
     subject: "Two-factor sign-in was turned off",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nTwo-factor sign-in was just turned off for your FloorTest account.\n\nIf this wasn't you, reset your password now and turn it back on in Settings.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name })},\n\nTwo-factor sign-in was just turned off for your FloorTest account.\n\nIf this wasn't you, reset your password now and turn it back on in Settings.\n\n— FloorTest`,
   });
   done();
   return { ok: true };

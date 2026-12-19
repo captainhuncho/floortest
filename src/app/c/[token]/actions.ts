@@ -5,7 +5,7 @@ import { asText, oneLine } from "@/lib/clean-text";
 import { revalidatePath } from "next/cache";
 import { currentPerson } from "@/lib/auth";
 import { q } from "@/lib/db";
-import { APP_URL, sendMail } from "@/lib/mail";
+import { APP_URL, greetName, sendMail } from "@/lib/mail";
 import { accountEmailAllowed } from "@/lib/email-budget";
 import { allow, requestIp } from "@/lib/ratelimit";
 import { checkLinkCode, linkByKey, LinkError, noteUnlistedCode, recipientFor, requestAccess, sendLinkCode, startLinkSession } from "@/lib/share-links";
@@ -33,10 +33,11 @@ async function visitor(linkId: number) {
 export async function sendCode(secret: string, _prev: GateState, form: FormData): Promise<GateState> {
   const link = await linkByKey(asText(secret), await currentPerson());
   if (!link) return GONE;
-  const email = normalEmail(String(form.get("email") || ""));
+  const typed = String(form.get("email") || "");
+  const email = normalEmail(typed);
   try {
     if (!(await accountEmailAllowed("public"))) throw new LinkError("We can't send codes right now. Try again in a few minutes.");
-    await sendLinkCode(link, email, await requestIp(), async (to, code) => {
+    await sendLinkCode(link, typed, await requestIp(), async (to, code) => {
       await sendMail({
         userId: null,
         audience: "sender",
@@ -123,7 +124,7 @@ async function tellOwner(ownerId: number, collectionId: number, collectionName: 
     audience: "receiver",
     to: owner.email,
     subject: `${waiting} ${waiting === 1 ? "person is" : "people are"} asking to hear your music`,
-    body: `Hi ${oneLine(owner.first_name || owner.name.split(/\s+/)[0])},\n\nSomeone asked to join a share link for "${oneLine(collectionName)}"${waiting > 1 ? `, and ${waiting} requests are waiting in all` : ""}. Approve or decline: ${APP_URL}/dashboard/collections/${collectionId}\n\nNobody gets in until you approve them.\n\n— FloorTest`,
+    body: `Hi ${greetName(owner)},\n\nSomeone asked to join a share link for "${oneLine(collectionName)}"${waiting > 1 ? `, and ${waiting} requests are waiting in all` : ""}. Approve or decline: ${APP_URL}/dashboard/collections/${collectionId}\n\nNobody gets in until you approve them.\n\n— FloorTest`,
   });
 }
 
@@ -137,6 +138,6 @@ async function warnOwner(ownerId: number, collectionId: number, subject: string,
     audience: "receiver",
     to: owner.email,
     subject,
-    body: `Hi ${oneLine(owner.first_name || owner.name.split(/\s+/)[0])},\n\n${text}\n\nManage it here: ${APP_URL}/dashboard/collections/${collectionId}\n\n— FloorTest`,
+    body: `Hi ${greetName(owner)},\n\n${text}\n\nManage it here: ${APP_URL}/dashboard/collections/${collectionId}\n\n— FloorTest`,
   });
 }

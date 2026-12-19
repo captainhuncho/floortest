@@ -243,6 +243,20 @@ test("profile text is saved as plain text; joiners stay", async () => {
   assert.deepEqual(row, { first_name: "Ada", last_name: "Mensah", name: "DJ Ada", kind_note: "note", role_line: "Selector \u{1F468}\u200D\u{1F469}" });
 });
 
+test("profile, alerts and link page: a body that can't be read gets 400 or 413 and changes nothing", async () => {
+  const { q } = await import("../src/lib/db");
+  const { unusable, withBody } = await import("./unreadable-body");
+  const a = await person();
+  const row = () => q.get("SELECT * FROM users WHERE id = ?", a.id);
+  const before = await row();
+  for (const route of ["profile", "notifications", "link-page"]) {
+    const { POST } = await import(`../src/app/api/v1/settings/${route}/route`);
+    for (const [what, body, status] of unusable())
+      assert.equal((await run(() => POST(withBody(`http://localhost/api/v1/settings/${route}`, "POST", a.token, body)))).status, status, `${route}: ${what}`);
+    assert.deepEqual(await row(), before, route);
+  }
+});
+
 test("pause: a body that can't be read changes nothing; an empty one still pauses", async () => {
   const { q } = await import("../src/lib/db");
   const { unusable, withBody } = await import("./unreadable-body");

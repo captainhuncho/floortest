@@ -7,7 +7,7 @@ import { audit } from "./audit";
 import { logAdmin } from "./admin-log";
 import { purgeAccount } from "./privacy";
 import { recordIncident } from "./incidents";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { UNDO_DAYS } from "./undo-days";
 
 /**
@@ -40,7 +40,7 @@ export async function restorable(userId: number, db: Queryable = q) {
 
 /** For sign-in by email: the account if it may sign in normally or to restore, else nothing. */
 export async function signInAccountByEmail(email: string) {
-  return q.get<{ id: number; name: string }>(`SELECT id, name FROM users WHERE email = ? AND (suspended_at IS NULL OR (${RESTORABLE}))`, email, now() - UNDO_MS);
+  return q.get<{ id: number; name: string; email_verified_at: number | null }>(`SELECT id, name, email_verified_at FROM users WHERE email = ? AND (suspended_at IS NULL OR (${RESTORABLE}))`, email, now() - UNDO_MS);
 }
 
 const purgeDate = (requestedAt: number) => new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }).format(requestedAt + UNDO_MS);
@@ -75,7 +75,7 @@ export async function requestDeletion(userId: number, by: { adminId: number } | 
     reserved: true,
     subject: "Your FloorTest account is switched off and will be deleted",
     body: [
-      `Hi ${row.name.split(/\s+/)[0]},`,
+      `Hi ${greetName({ name: row.name })},`,
       "",
       `Your FloorTest account (${row.handle}) is switched off${by ? ", as you asked us" : ", as you asked from Settings"}. Your link, desk and collections are offline, and senders can't send to you.`,
       "",
@@ -219,7 +219,7 @@ export async function runDeletions(t = now()) {
       to: u.email,
       reserved: true,
       subject: "Your FloorTest account was deleted",
-      body: `Hi ${u.name.split(/\s+/)[0]},\n\nYour FloorTest account (${u.handle}) and everything on it were deleted today, 14 days after you asked.\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name })},\n\nYour FloorTest account (${u.handle}) and everything on it were deleted today, 14 days after you asked.\n\n— FloorTest`,
     }).catch((e) => console.error("[deletions] deleted email failed", u.id, e));
   }
   await q.run("DELETE FROM restore_tickets WHERE expires_at < ?", t);

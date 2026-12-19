@@ -6,7 +6,7 @@ import { now, q } from "@/lib/db";
 import { accountEmailAllowed } from "@/lib/email-budget";
 import { EMAIL_CEILING } from "@/lib/email-request-limits";
 import { env } from "@/lib/env";
-import { APP_URL, sendMail } from "@/lib/mail";
+import { APP_URL, greetName, sendMail } from "@/lib/mail";
 import { sendWelcome } from "@/lib/onboarding";
 import { claim, handBack } from "@/lib/ratelimit";
 import { revokeAllSessions } from "@/lib/sessions";
@@ -66,7 +66,7 @@ export async function emailLoginCode(email: string, device: string, where: "brow
   // caller's answer is the same either way: it is sent before this runs.
   const user =
     where === "app"
-      ? await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ? AND suspended_at IS NULL", email)
+      ? await q.get<{ id: number; name: string; email_verified_at: number | null }>("SELECT id, name, email_verified_at FROM users WHERE email = ? AND suspended_at IS NULL", email)
       : await signInAccountByEmail(email);
   if (!user || !(await accountEmailAllowed())) return;
   const code = await storeSignInCode(user.id, device);
@@ -79,7 +79,7 @@ export async function emailLoginCode(email: string, device: string, where: "brow
     to: email,
     secrets: [code],
     subject: `${code} is your FloorTest sign-in code`,
-    body: `Hi ${user.name.split(/\s+/)[0]},\n\nYour sign-in code is:\n\n${code}\n\nIt works once, for 10 minutes, ${place}. If you didn't try to sign in, ignore this email. Nobody can get in without the code.\n\n— FloorTest`,
+    body: `Hi ${greetName(user)},\n\nYour sign-in code is:\n\n${code}\n\nIt works once, for 10 minutes, ${place}. If you didn't try to sign in, ignore this email. Nobody can get in without the code.\n\n— FloorTest`,
   });
 }
 
@@ -136,7 +136,7 @@ export async function confirmOnFirstCode(userId: number) {
       audience: "receiver",
       to: u.email,
       subject: "Your email is confirmed: set a password",
-      body: `Hi ${u.name.split(/\s+/)[0]},\n\nYou've confirmed your email by signing in with a code. To keep your account yours, we signed out every other device and cleared any password, two-factor sign-in or passkey set before the email was confirmed.\n\nTo set your own password, use "Forgot your password?" on the log-in page: ${APP_URL}/forgot\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name })},\n\nYou've confirmed your email by signing in with a code. To keep your account yours, we signed out every other device and cleared any password, two-factor sign-in or passkey set before the email was confirmed.\n\nTo set your own password, use "Forgot your password?" on the log-in page: ${APP_URL}/forgot\n\n— FloorTest`,
     });
   await sendWelcome(userId);
 }

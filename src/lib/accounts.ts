@@ -2,12 +2,12 @@ import "server-only";
 import crypto from "node:crypto";
 import { now, q } from "./db";
 import { isProtectedHandle } from "./identity";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { RESERVED_HANDLES } from "./plans";
 import { revokeAllSessions } from "./sessions";
 import { hashToken } from "./token-hash";
 import { maskEmail } from "./mask-email";
-import { normalEmail } from "./email-normal";
+import { newEmail, normalEmail } from "./email-normal";
 import { readLinks, sameProfiles, type ProfileLink } from "./socials";
 
 const DAY = 86_400_000;
@@ -27,7 +27,6 @@ export async function nextHandleChange(userId: number) {
 }
 /** How long the confirmation link for a new email works. */
 export const EMAIL_CHANGE_HOURS = 48;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** How long a deleted account's link names stay reserved: links printed on flyers and in bios outlive a rename's. */
 export const DELETED_HANDLE_HOLD_DAYS = 365;
@@ -128,8 +127,8 @@ export async function changeHandle(userId: number, next: string, { forward = tru
  * The current address is told, so the real owner notices a change they didn't ask for.
  */
 export async function requestEmailChange(userId: number, next: string, by: "user" | "admin"): Promise<string | null> {
-  const email = normalEmail(next);
-  if (!EMAIL_RE.test(email) || email.length > 200) return "Enter a valid email address.";
+  const email = newEmail(next);
+  if (!email) return "Enter a valid email address.";
   const u = await q.get<{ email: string; name: string; email_verified_at: number | null }>("SELECT email, name, email_verified_at FROM users WHERE id = ?", userId);
   if (!u) return "Account not found.";
   // Until the current email is confirmed, whoever created the account may not own it: moving it to an address they
@@ -141,7 +140,7 @@ export async function requestEmailChange(userId: number, next: string, by: "user
   // Ops (admin) sees the real reason.
   const taken = await emailTaken(email, userId);
   if (taken && by === "admin") return "Another account already uses that email.";
-  const first = u.name.split(/\s+/)[0];
+  const first = greetName({ name: u.name });
   if (!taken) {
     const token = crypto.randomBytes(24).toString("base64url");
     await q.run("UPDATE users SET pending_email = ?, pending_email_token = ?, pending_email_at = ? WHERE id = ?", email, hashToken(token), now(), userId);

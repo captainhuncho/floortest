@@ -480,8 +480,14 @@ test("hold expiry: the 30-day backstop refuses a scanner hold whose upload start
   };
   await held("k29", t - 29 * DAY);
   const oldKey = await held("k31", t - 31 * DAY);
+  // Saved before titles were cleaned: its line break stays out of the email's subject.
+  await held("k32", t - 32 * DAY);
+  await q.run("UPDATE uploads SET meta = replace(meta, '\"title\":\"k32\"', ?) WHERE id = 'k32'", '"title":"Night\\nBcc: x"');
   const out = await scanHeldUploads(t, { until: Date.now() });
-  assert.equal(out.gaveUp, 1);
+  assert.equal(out.gaveUp, 2);
+  const broken = await q.get<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = 'k32@sender.io' ORDER BY id DESC LIMIT 1");
+  assert.match(broken?.subject ?? "", /wasn't sent: Night Bcc: x/);
+  assert.ok(!/Night[\r\n]/.test(broken?.body ?? ""));
   assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'k29'"), "29 days: still held");
   assert.equal(await q.get("SELECT 1 FROM uploads WHERE id = 'k31'"), undefined, "31 days: refused");
   assert.equal(await store.head(oldKey), null, "its stored file is deleted");
@@ -1034,6 +1040,27 @@ test("held-uploads batch: a database failure while checking a failed file never 
     assert.ok(await store.head(key), "with its file");
     const incident = await q.get<{ detail: string }>("SELECT detail FROM incidents WHERE path = 'held uploads' ORDER BY id DESC LIMIT 1");
     assert.match(incident!.detail, /^the save failed/, "the first failure is what's recorded");
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("an upload that couldn't be checked: its title shows in the email without web addresses", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, hold, scanHeldUploads } = await heldDesk("typed");
+    const typed = [["Nova https://evil.example/x", "Nova link removed"], ["evil.com", "link removed"], ["Low Orbit", "Low Orbit"]];
+    for (const [i, [title]] of typed.entries()) {
+      await hold(`typed${i}`);
+      await q.run("UPDATE uploads SET meta = jsonb_set(meta::jsonb, '{title}', to_jsonb(?::text))::text, held_reason = 'budget', held_at = ? WHERE id = ?", title, Date.now() - 2 * 24 * 3_600_000, `typed${i}`);
+    }
+    assert.equal((await scanHeldUploads()).gaveUp, typed.length);
+    for (const [i, [, shown]] of typed.entries()) {
+      const mail = (await q.get<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1", `typed${i}@sender.io`))!;
+      assert.equal(mail.subject, `Your track wasn't sent: ${shown}`);
+      assert.ok(mail.body.includes(`"${shown}"`) && !/evil\./.test(mail.body), mail.body);
+    }
   } finally {
     fake.close();
     delete process.env.SCAN_URL;
