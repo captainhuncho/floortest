@@ -41,8 +41,9 @@ const CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,15}$/;
 export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-/** True for an address on `site`: the app's own, unless told otherwise. */
+/** True for an address on `site`: the app's own, unless told otherwise. One with a backslash never is: readers disagree on where it leads. */
 export function ownLink(url: string, site = APP_URL) {
+  if (url.includes("\\")) return false;
   try {
     const u = new URL(url);
     return u.origin === new URL(site).origin && !u.username && !u.password;

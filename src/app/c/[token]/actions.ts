@@ -50,7 +50,7 @@ export async function sendCode(secret: string, _prev: GateState, form: FormData)
       });
     });
     if (await noteUnlistedCode(link, email))
-      await warnOwner(link.owner_id, link.collection_id, "Someone may have your share link", `Codes were asked for 10 or more addresses that aren't on the list of a share link for "${link.collection_name}" in the last hour. If you didn't expect that, reset the link: the old address stops working, and you send the new one to the people you added (FloorTest accounts on the list keep access without it).`);
+      await warnOwner(link.owner_id, link.collection_id, "Someone may have your share link", `Codes were asked for 10 or more addresses that aren't on the list of a share link for "${oneLine(link.collection_name)}" in the last hour. If you didn't expect that, reset the link: the old address stops working, and you send the new one to the people you added (FloorTest accounts on the list keep access without it).`);
     return { step: "code", email };
   } catch (e) {
     return err(e, "email", email);
@@ -103,7 +103,7 @@ export async function askToJoin(secret: string, _prev: GateState, form: FormData
     });
     if (r.status === "sent") await tellOwner(link.owner_id, link.collection_id, link.collection_name);
     if (r.status === "sent" && r.paused)
-      await warnOwner(link.owner_id, link.collection_id, "A share link stopped taking requests", `A share link for "${link.collection_name}" has 20 requests waiting, so it stopped taking more. It may have been shared publicly. Answer the requests, or reset the link.`);
+      await warnOwner(link.owner_id, link.collection_id, "A share link stopped taking requests", `A share link for "${oneLine(link.collection_name)}" has 20 requests waiting, so it stopped taking more. It may have been shared publicly. Answer the requests, or reset the link.`);
     return { step: r.status === "sent" ? "sent" : "waiting", email: who.email };
   } catch (e) {
     return err(e, "denied", who.email);

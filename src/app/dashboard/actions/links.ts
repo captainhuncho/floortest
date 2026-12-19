@@ -123,8 +123,8 @@ async function tellAccounts(ownerName: string, linkId: number, userIds: number[]
       userId: id,
       audience: "receiver",
       to: to.email,
-      subject: `${ownerName} shared "${noLinks(c.name)}" with you`,
-      body: `Hi ${noLinks(oneLine(to.first_name || to.name.split(/\s+/)[0]))},\n\n${oneLine(ownerName)} shared a private collection with you on FloorTest: "${noLinks(oneLine(c.name))}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
+      subject: `${ownerName} shared "${oneLine(c.name)}" with you`,
+      body: `Hi ${noLinks(oneLine(to.first_name || to.name.split(/\s+/)[0]))},\n\n${oneLine(ownerName)} shared a private collection with you on FloorTest: "${oneLine(c.name)}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
     });
   }
 }

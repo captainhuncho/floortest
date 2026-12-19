@@ -128,10 +128,13 @@ test("only our own addresses are links in an email, unless staff wrote it", asyn
   assert.doesNotMatch(html, /href="[^"]*music\.example\.com/);
   assert.equal(html.split(OUTSIDE).length - 1, 4, "shown as text: three in the email and once in the inbox preview");
   assert.ok(html.includes(`href="${env.appUrl}/sent"`));
+  const { ownLink } = await import("../src/lib/email-html");
+  assert.equal(ownLink(`${env.appUrl}/sent`), true);
+  for (const odd of [`${env.appUrl}\\@music.example.com/x`, `${env.appUrl}/\\music.example.com`]) assert.equal(ownLink(odd), false, odd);
   assert.ok(emailHtml("News", body, { ...PLAIN_KIND, outsideLinks: true }).includes(`href="${OUTSIDE}"`));
 });
 
-test("digest, reminders and stems emails show old names and titles as one line of text", async () => {
+test("digest, reminder and sender emails show old names and titles as one line of text", async () => {
   const q = await db();
   const d = await desk(OLD_NAME);
   await q.run("UPDATE senders SET name = ? WHERE id = ?", OLD_NAME, d.sender);

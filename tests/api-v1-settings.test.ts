@@ -242,3 +242,25 @@ test("profile text is saved as plain text; joiners stay", async () => {
   );
   assert.deepEqual(row, { first_name: "Ada", last_name: "Mensah", name: "DJ Ada", kind_note: "note", role_line: "Selector \u{1F468}\u200D\u{1F469}" });
 });
+
+test("pause: a body that can't be read changes nothing; an empty one still pauses", async () => {
+  const { q } = await import("../src/lib/db");
+  const { unusable, withBody } = await import("./unreadable-body");
+  const r = await routes();
+  const a = await person();
+  const send = (body: BodyInit | null) => run(() => r.pause.POST(withBody("http://localhost/api/v1/settings/pause", "POST", a.token, body)));
+  const row = () => q.get("SELECT paused_at, pause_message, pause_until FROM users WHERE id = ?", a.id);
+  const open = await row();
+  for (const [what, body, status] of unusable()) {
+    assert.equal((await send(body)).status, status, what);
+    assert.deepEqual(await row(), open, what);
+  }
+  assert.equal((await send(JSON.stringify({ message: "Back soon", until: "2099-01-02" }))).status, 200);
+  const paused = await row();
+  for (const [what, body] of unusable()) {
+    await send(body);
+    assert.deepEqual(await row(), paused, `${what}: the saved message and date stay`);
+  }
+  assert.equal((await send(null)).status, 200);
+  assert.equal((await (await send(null)).json()).paused, true);
+});

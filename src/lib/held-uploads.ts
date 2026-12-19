@@ -1,4 +1,5 @@
 import "server-only";
+import { oneLine } from "./clean-text";
 import { discardFiles } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
 import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, HELD_LIVE, heldCutoffs, IntakeError, SaveUnknown, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
@@ -62,14 +63,14 @@ async function describe(up: Held, receiver: Pick<User, "handle">) {
   const meta = JSON.parse(up.meta) as Partial<SubmissionMeta> & StemMeta;
   // Projects (src/lib/library.ts): the account's own upload; it hears about it, and uploads again from Projects.
   if (isLibraryMeta(meta))
-    return { kind: "track" as const, library: true, meta, label: meta.title ?? "your track", email: meta.email, resend: `${APP_URL}/dashboard/projects`, token: null };
+    return { kind: "track" as const, library: true, meta, label: oneLine(meta.title ?? "your track"), email: meta.email, resend: `${APP_URL}/dashboard/projects`, token: null };
   if (meta.kind !== "stem")
-    return { kind: "track" as const, meta, label: meta.title ?? "your track", email: meta.email, resend: `${APP_URL}/${receiver.handle}`, token: null };
+    return { kind: "track" as const, meta, label: oneLine(meta.title ?? "your track"), email: meta.email, resend: `${APP_URL}/${receiver.handle}`, token: null };
   const t = await q.get<{ id: number; token_sealed: string | null; email: string | null }>(
     "SELECT t.id, t.token_sealed, s.email FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id WHERE t.id = ?",
     meta.trackId ?? 0,
   );
-  return { kind: "stem" as const, meta, label: meta.name ?? "your stem", email: t?.email ?? undefined, resend: t ? receiptUrl(t) : null, token: t ? receiptToken(t) : null };
+  return { kind: "stem" as const, meta, label: oneLine(meta.name ?? "your stem"), email: t?.email ?? undefined, resend: t ? receiptUrl(t) : null, token: t ? receiptToken(t) : null };
 }
 
 /** The receipt link is a private link: the stored copy of the email hides it (src/lib/mail.ts). */

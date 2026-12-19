@@ -1,4 +1,7 @@
-/** What a dropped connection reads as: never valid JSON, so a route refuses it like any other bad body and does nothing. */
+/**
+ * What a dropped connection reads as: never valid JSON, so readJsonObject answers null for it, as for any other bad body.
+ * body() (api-v1.ts) answers {} for both, so a route that acts on an empty body must use readJsonObject.
+ */
 const DROPPED = "(connection dropped)";
 
 /**

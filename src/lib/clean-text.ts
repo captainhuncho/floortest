@@ -35,7 +35,7 @@ export const oneLine = (text: string) => text.replace(/[\r\n\v\f\u0085\u2028\u20
  */
 export function cleanText(raw: unknown, max: number) {
   // A break between words stays a space: "Ada\nMensah" is "Ada Mensah".
-  const text = strip((typeof raw === "string" ? raw : "").replace(/[\t\n\r\u2028\u2029]+/g, " "))
+  const text = strip((typeof raw === "string" ? raw : "").replace(/[\t\r\n\v\f\u0085\u2028\u2029]+/g, " "))
     .replace(/ {2,}/g, " ")
     .trim();
   return visible(text) ? cutText(text, max).trim() : "";
@@ -47,16 +47,20 @@ const FILLERS = /[\u115f\u1160\u3164\uffa0\u2800\u200c-\u200f\u061c\s]/gu;
 /** Whether text shows anything: a name of fillers or joiners alone reads as blank, so it counts as empty. */
 const visible = (text: string) => /[\p{L}\p{N}\p{S}\p{P}]/u.test(text.replace(FILLERS, ""));
 
-/** A message: as cleanText, but line breaks (CR LF and CR become LF), indentation and repeated spaces stay, for pasted tracklists. */
+/**
+ * A message: as cleanText, but line breaks (CR LF and CR become LF), indentation (the first line's too) and repeated
+ * spaces stay, for pasted tracklists.
+ */
 export function cleanLines(raw: unknown, max: number) {
   const text = (typeof raw === "string" ? raw : "")
     .replace(/\r\n?/g, "\n")
-    .replace(/[\u2028\u2029]/g, " ")
+    .replace(/[\v\f\u0085\u2028\u2029]/g, " ")
     .split("\n")
     .map((line) => (visible(line = strip(line)) ? line.trimEnd() : ""))
     .join("\n")
-    .trim();
-  return cutText(text, max).trim();
+    .replace(/^\n+/, "")
+    .trimEnd();
+  return cutText(text, max).trimEnd();
 }
 
 /** JSON for a row's meta column. Plain text only; a guard behind the cleaners above. */
