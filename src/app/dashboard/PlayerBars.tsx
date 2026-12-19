@@ -15,7 +15,7 @@ const PLACEHOLDER = "/icons/mini-art.svg";
 
 /**
  * A track's cover in the players: the link the server picked for it (lib/covers.ts playerCover), or the placeholder,
- * which also comes back when the picture won't load (artwork removed since the list was read).
+ * which also comes back when the picture won't load (artwork removed since the list was read). The placeholder is square: the corners are the caller's.
  */
 export function Cover({ src, className, lazy = false, ...rest }: { src?: string | null; className: string; lazy?: boolean; "data-player-cover"?: boolean }) {
   const shown = src ?? PLACEHOLDER;

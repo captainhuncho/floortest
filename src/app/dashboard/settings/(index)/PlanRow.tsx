@@ -22,15 +22,11 @@ export function PlanRow({ used, limit, since }: { used: number; limit: number; s
   const [open, setOpen] = useState(false);
   const native = useBrowserValue(inPhoneApp, false);
   const toast = useToast();
-  const pct = Math.min(100, Math.round((used / limit) * 100));
   const tracks = `${used.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")}`;
   return (
     <>
       <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={ROW_PRESS}>
         <RowText icon="card" title="Plan" sub={`Free in the beta · ${tracks} active tracks`} />
-        <span role="img" aria-label={`${tracks} tracks`} className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-ink-4">
-          <span className="block h-full rounded-full bg-(--color-lime)" style={{ width: `${pct}%` }} />
-        </span>
         <Chevron />
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Your plan">
