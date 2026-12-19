@@ -380,6 +380,24 @@ test("discarding files keeps one a track uses, and removes the rest", async () =
   assert.ok(queued.includes(spare));
 });
 
+test("discarding files keeps a project track's file and a stem's", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { discardFiles } = await import("../src/lib/deletion");
+  const { q, uid, store, receiver } = await oneUpload("keepdesk2", "up-keep2");
+  const track = await completeUpload(receiver, "up-keep2", none);
+  const [project, stem, spare] = ["library/x/kept.wav", "stems/x/kept.wav", "stems/x/spare.wav"];
+  for (const key of [project, stem, spare]) await store.put(key, wav(), "audio/wav");
+  await q.run("INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, created_at) VALUES (?, 'P', 'A', 'House', ?, 'p.wav', 'audio/wav', 1, 1)", uid, project);
+  await q.run("INSERT INTO stems (track_id, name, file_key, size, mime, created_at) VALUES (?, 's.wav', ?, 1, 'audio/wav', 1)", track.id, stem);
+
+  await discardFiles([project, stem, spare], "upload discarded", { linkLive: true });
+  assert.ok(await store.head(project), "the project track keeps its audio");
+  assert.ok(await store.head(stem), "the stem keeps its file");
+  assert.equal(await store.head(spare), null);
+  const queued = (await q.all<{ file_key: string }>("SELECT file_key FROM storage_deletions")).map((r) => r.file_key);
+  assert.deepEqual([project, stem, spare].filter((k) => queued.includes(k)), [spare]);
+});
+
 test("when the tracks can't be checked, no file is deleted or queued", async () => {
   const { discardFiles } = await import("../src/lib/deletion");
   const { q, store } = await oneUpload("laterdesk", "up-later");

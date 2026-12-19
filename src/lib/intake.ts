@@ -390,7 +390,7 @@ export class UnknownUpload extends IntakeError {
 }
 
 /** What an upload id can look like (startUpload makes 32 of these characters). */
-const UPLOAD_ID = /^[\w-]{1,64}$/;
+export const UPLOAD_ID = /^[\w-]{1,64}$/;
 
 /** The fingerprint of an upload id kept on the track it made (tracks.upload_ref), never the id itself. */
 const uploadRef = (uploadId: string) => crypto.createHash("sha256").update(`upload:${uploadId}`).digest("base64url");

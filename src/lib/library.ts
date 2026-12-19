@@ -8,7 +8,7 @@ import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
 import { quarantined } from "./file-digests";
 import { alertIfFull } from "./notify";
-import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, SaveUnknown, scannerAnswered, UploadHeld, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
+import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, SaveUnknown, scannerAnswered, UploadHeld, UPLOAD_ID, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
@@ -232,7 +232,7 @@ export async function libraryForUpload(deskId: number, uploadId: string) {
 }
 
 /** The upload id a finish request sent, or "" for anything startLibraryUpload couldn't have made. */
-export const projectUploadId = (v: unknown) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : "");
+export const projectUploadId = (v: unknown) => (typeof v === "string" && UPLOAD_ID.test(v) ? v : "");
 
 /** What both Projects finish routes say when nobody can tell whether the track was saved (no Delivered email here). */
 export const PROJECT_SAVE_UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
