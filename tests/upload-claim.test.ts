@@ -567,3 +567,36 @@ test("cleaning up files never throws, even when storage and the queue fail after
   }
   assert.ok(await q.get("SELECT 1 FROM storage_deletions WHERE file_key = 'audio/nothrow/spare.wav'"), "still queued for the nightly retry");
 });
+
+test("refusing one upload changes nothing on the desk's accepted tracks or waiting uploads, and the sweep finishes only the refused one", async () => {
+  const { completeUpload } = await import("../src/lib/intake");
+  const { purgeExpired } = await import("../src/lib/retention");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const { q, store, uid, receiver, row } = await oneUpload("keepothers", "up-refused");
+  const t = Date.now();
+  const { meta } = (await q.get<{ meta: string }>("SELECT meta FROM uploads WHERE id = 'up-refused'"))!;
+  for (const id of ["up-accepted", "up-waiting", "up-open"]) {
+    await store.put(`audio/${uid}/${id}.wav`, wav(), "audio/wav");
+    await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason) VALUES (?,?,?,'.wav',?,?,'5.5.5.5',?,?,?)",
+      id, uid, `audio/${uid}/${id}.wav`, wav().length, JSON.stringify({ ...JSON.parse(meta), title: id }), t, id === "up-waiting" ? t : null, id === "up-waiting" ? "scanner" : null);
+  }
+  await completeUpload(receiver, "up-accepted", none);
+  const others = async () => ({
+    uploads: await q.all("SELECT * FROM uploads WHERE receiver_id = ? AND id <> 'up-refused' ORDER BY id", uid),
+    tracks: await q.all("SELECT t.id, t.title, t.artist, t.message, t.genre, t.file_key, t.original_name, s.name, s.email FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ?", uid),
+  });
+  const before = await others();
+  assert.deepEqual([before.uploads.length, before.tracks.length], [2, 1]);
+
+  await store.put((await row())!.file_key, new Uint8Array(wav().length).fill(7), "audio/wav");
+  await whileInUseCheckFails(() => assert.rejects(completeUpload(receiver, "up-refused", none)));
+  assert.equal((await q.get<{ meta: string }>("SELECT meta FROM uploads WHERE id = 'up-refused'"))?.meta, '{"kind":"refused"}');
+  assert.deepEqual(await others(), before);
+
+  const { file_key: file } = (await row())!;
+  await q.run("UPDATE uploads SET claimed_at = 0 WHERE id = 'up-refused'");
+  await purgeExpired({ force: true });
+  assert.equal(await row(), undefined, "the sweep finishes the blanked record");
+  assert.equal(await store.head(file), null, "and its file");
+  assert.deepEqual(await others(), before);
+});
