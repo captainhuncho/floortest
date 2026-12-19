@@ -10,7 +10,6 @@ struct SendView: View {
     @State private var receiver: Receiver?
     @State private var form = SendForm()
     @State private var file: URL?
-    @State private var picking = false
     @State private var progress: Double?
     @State private var outcome: SendOutcome?
     /// What's shown after the upload: a problem, or that it isn't confirmed yet and the same upload is asked again
@@ -62,6 +61,7 @@ struct SendView: View {
 
     var body: some View {
         ScrollViewReader { page($0) }
+            .toolbar { AppLogoItem(); TopRightButtons(searchOpen: $telling.searchOpen) }
     }
 
     private func page(_ scroller: ScrollViewProxy) -> some View {
@@ -94,7 +94,7 @@ struct SendView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task(id: handle) { await lookUp() }
         .task { if sends == nil { await loadSends() } }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
+        .fileImporter(isPresented: $telling.picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
         .onChange(of: state.problem) { p in
             // A send's own result is spoken by `tell`, once it can be seen.
             if let p, state.result == nil, telling.canBeSeen(covered: covered) {
@@ -124,10 +124,8 @@ struct SendView: View {
             telling.active = $0 == .active
             tell(scroller)
         }
-        .onChange(of: playerOpen) {
-            telling.playerOpen = $0
-            tell(scroller)
-        }
+        .onChange(of: playerOpen) { telling.playerOpen = $0 }
+        .onChange(of: telling.somethingOver) { _ in tell(scroller) }
         .onChange(of: appLock.lock.covering) { _ in tell(scroller) }
         .navigationDestination(isPresented: $seeingSends) { SentView() }
         .onDisappear {
@@ -325,7 +323,7 @@ struct SendView: View {
     private var trackBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             Eyebrow("Track")
-            Button { picking = true } label: {
+            Button { telling.picking = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
                     VStack(alignment: .leading, spacing: 2) {
@@ -349,6 +347,7 @@ struct SendView: View {
 
     /// The chosen file is copied into the app's own temporary folder, so the upload can read it after Files lets go.
     private func pick(_ result: Result<URL, Error>) {
+        telling.picking = false
         guard case .success(let picked) = result else { return }
         acted()
         let scoped = picked.startAccessingSecurityScopedResource()

@@ -368,10 +368,19 @@ final class PendingSendStore: @unchecked Sendable {
     }
 
     /// Nothing was sent: the record and copy go, and a note stays until the Send screen has told it (`told`), whoever is
-    /// looking now. "Not confirmed" may have been told before, but not this. Another send's record is left alone.
+    /// looking now. "Not confirmed" may have been told before, but not this. Another send's record is left alone, and so
+    /// is the note of one that started since. A record that can't be read may be another send's, so nothing changes.
     func refused(_ send: PendingSend, mark: String?, now: SendClock.Now = SendClock.now()) {
         lock.lock(); defer { lock.unlock() }
-        if case .kept(let saved) = readLocked(), saved.uploadId != send.uploadId { return }
+        switch readLocked() {
+        case .unreadable: return
+        case .kept(let saved):
+            if saved.uploadId != send.uploadId { return }
+        case .none:
+            // A new send deletes any older note, so one from another start is a newer send's.
+            if case .kept(let note) = read(SendNote.self, at: noteURL), note.started != send.started,
+               note.isCurrent(mark: mark, now: now) { return }
+        }
         var refused = send
         refused.phase = .refused
         refused.shown = nil
@@ -706,11 +715,18 @@ struct SendTelling: Equatable {
     var active = false
     /// The full-screen player is open over it: an overlay, so the screen underneath never hears that it's covered.
     var playerOpen = false
+    /// Search is open over it, full screen: the screen underneath never hears of that either.
+    var searchOpen = false
+    /// The file picker is open over it, the same way.
+    var picking = false
     private var scrolled: Int?
     private var spoken: Int?
     private var told: Int?
 
-    func canBeSeen(covered: Bool) -> Bool { onScreen && active && !playerOpen && !covered }
+    /// Something full screen is over Send that it doesn't hear of by itself. A new one belongs here.
+    var somethingOver: Bool { playerOpen || searchOpen || picking }
+
+    func canBeSeen(covered: Bool) -> Bool { onScreen && active && !somethingOver && !covered }
 
     /// Something changed: the screen, the app, the player, the lock or the result. The result to tell now, if any.
     mutating func look(at result: Int?, covered: Bool) -> Int? {

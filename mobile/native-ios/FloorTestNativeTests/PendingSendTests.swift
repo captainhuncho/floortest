@@ -302,6 +302,44 @@ final class PendingSendStoreTests: XCTestCase {
         XCTAssertEqual(files(), [PendingSendStore.recordName, live.fileName].sorted())
     }
 
+    /// An older send's late "no", while a newer one has its record and no note yet: the record stays, and nothing is noted.
+    func testALateRefusalLeavesANewerSendsRecord() throws {
+        let first = try begin()
+        let second = SendClock.Stamp(wall: stamp.wall.addingTimeInterval(60), monotonic: stamp.monotonic + 60, boot: stamp.boot)
+        let newer = try store.begin(copying: source, handle: "dj", uploadId: "u-2", signInMark: "m1", desk: nil, started: second)
+        store.refused(first, mark: "m1", now: now(stamp, plus: 120))
+        XCTAssertEqual(store.load(), newer)
+        XCTAssertEqual(files(), [PendingSendStore.recordName, newer.fileName].sorted())
+    }
+
+    /// An older send's late "no" never takes the place of a newer send's note.
+    func testALateRefusalLeavesANewerSendsNote() throws {
+        let first = try begin()
+        let second = SendClock.Stamp(wall: stamp.wall.addingTimeInterval(60), monotonic: stamp.monotonic + 60, boot: stamp.boot)
+        var newer = try store.begin(copying: source, handle: "dj", uploadId: "u-2", signInMark: "m1", desk: nil, started: second)
+        newer.phase = .uploaded
+        store.save(newer)
+        let soon = now(stamp, plus: 120)
+        store.forget(newer, mark: "m1", now: soon)
+        store.refused(first, mark: "m1", now: soon)
+        XCTAssertEqual(store.note(mark: "m1", desk: nil, now: soon)?.result, .uploaded)
+        XCTAssertEqual(store.note(mark: "m1", desk: nil, now: soon)?.started, second)
+        // Its own late "no" still does.
+        store.refused(newer, mark: "m1", now: soon)
+        XCTAssertEqual(store.note(mark: "m1", desk: nil, now: soon)?.result, .refused)
+    }
+
+    /// A record the phone won't open right now may be another send's: it's left alone, and so is its copy.
+    func testARefusalLeavesAnUnreadableRecordAlone() throws {
+        let pending = try begin()
+        let path = folder.appendingPathComponent(PendingSendStore.recordName).path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        store.refused(pending, mark: "m1", now: now(stamp, plus: 60))
+        XCTAssertEqual(files(), [PendingSendStore.recordName, pending.fileName].sorted())
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        XCTAssertEqual(store.load(), pending)
+    }
+
     func testAToldUnconfirmedSendLeavesNoNote() throws {
         var pending = try begin()
         pending.phase = .open
@@ -953,6 +991,61 @@ final class SendTellingTests: XCTestCase {
         screen.stay(on: step)
         XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
         screen.telling.playerOpen = false
+        screen.stay(on: try XCTUnwrap(screen.look()))
+        XCTAssertNil(screen.store.note(mark: "m1", desk: nil))
+    }
+
+    /// The same under Search and under the file picker, which cover Send without it hearing.
+    func testAResultUnderSearchOrTheFilePickerWaitsForItToClose() throws {
+        for cover in [\SendTelling.searchOpen, \SendTelling.picking] {
+            var screen = makeScreen()
+            screen.telling[keyPath: cover] = true
+            screen.adopt(try begin(screen.store, .refused), words: "Too long.")
+            XCTAssertNil(screen.look())
+            XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+            screen.telling[keyPath: cover] = false
+            let step = try XCTUnwrap(screen.look())
+            // It opens again before the moment is over.
+            screen.telling[keyPath: cover] = true
+            screen.stay(on: step)
+            XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+            screen.telling[keyPath: cover] = false
+            screen.stay(on: try XCTUnwrap(screen.look()))
+            XCTAssertNil(screen.store.note(mark: "m1", desk: nil))
+        }
+    }
+
+    /// Search opened and closed within the moment: the moment starts again, and it's spoken again but not scrolled.
+    func testAQuickLookAtSearchStartsTheMomentAgain() throws {
+        var screen = makeScreen()
+        screen.adopt(try begin(screen.store, .refused), words: "Too long.")
+        XCTAssertTrue(try XCTUnwrap(screen.look()).scrolls)
+        screen.telling.searchOpen = true
+        XCTAssertNil(screen.look())
+        screen.telling.searchOpen = false
+        let again = try XCTUnwrap(screen.look())
+        XCTAssertTrue(again.speaks && !again.scrolls)
+        XCTAssertNotNil(screen.store.note(mark: "m1", desk: nil))
+        screen.stay(on: again)
+        XCTAssertNil(screen.store.note(mark: "m1", desk: nil))
+    }
+
+    /// The app is left from Search, or closed there: the note is still kept for the next time Send shows.
+    func testLeavingTheAppFromSearchKeepsTheNote() throws {
+        var screen = makeScreen()
+        screen.telling.searchOpen = true
+        screen.adopt(try begin(screen.store, .refused), words: "Too long.")
+        XCTAssertNil(screen.look())
+        screen.telling.active = false
+        XCTAssertNil(screen.look())
+        screen.telling.active = true
+        XCTAssertNil(screen.look())
+        XCTAssertEqual(screen.store.note(mark: "m1", desk: nil)?.result, .refused)
+        // Closed and opened again: a new screen, with Search shut, tells it from the note.
+        screen.state = SendScreenState()
+        screen.telling = SendTelling()
+        screen.telling.onScreen = true
+        screen.telling.active = true
         screen.stay(on: try XCTUnwrap(screen.look()))
         XCTAssertNil(screen.store.note(mark: "m1", desk: nil))
     }
