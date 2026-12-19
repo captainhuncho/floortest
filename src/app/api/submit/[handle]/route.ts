@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { PUBLIC_JSON_MAX, readLimited } from "@/lib/body-limit";
 import { currentDeskForChange } from "@/lib/auth";
 import { IntakeError, startUpload } from "@/lib/intake";
 import { userByHandle } from "@/lib/desk";
-import { readSubmission } from "@/lib/submission";
+import { plainBody, readSubmission } from "@/lib/submission";
 import { ipFrom } from "@/lib/ratelimit";
 import { confirmedEmail } from "@/lib/sender-code";
 import { currentTermsOrNull, needsTermsTick, recordAcceptance } from "@/lib/terms-record";
@@ -21,7 +22,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
 
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    const text = await readLimited(req, PUBLIC_JSON_MAX);
+    if (text === null) return Response.json({ error: "That request is too big." }, { status: 413 });
+    body = plainBody(JSON.parse(text));
   } catch {
     return bad("Your details didn't come through. Reload the page and press Send again.");
   }

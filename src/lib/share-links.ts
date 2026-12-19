@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanLines, cleanText } from "./clean-text";
 import { CODE_EMAIL_TTL_MS } from "./code-mail";
 import crypto from "node:crypto";
 import { asPerson, now, q, type Collection, type Queryable, type Track, type User } from "./db";
@@ -104,7 +105,7 @@ export async function createLink(owner: Owner, collectionId: number, opts: { per
     `INSERT INTO collection_links (collection_id, created_by, label, token_hash, permission, requests_on, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?) RETURNING *`,
     c.id,
     owner.id,
-    (opts.label ?? "").trim().slice(0, 60),
+    cleanText(opts.label, 60),
     fingerprint(secret),
     opts.permission === "download" ? "download" : "listen",
     opts.requests ? 1 : 0,
@@ -429,7 +430,7 @@ export async function requestAccess(link: Link, who: { email: string; userId: nu
   if (!(await allow("link_request_email", email, REQUESTS_PER_EMAIL_PER_DAY, DAY))) throw new LinkError("Too many requests. Try again tomorrow.");
   await q.run(
     "INSERT INTO link_requests (link_id, collection_id, email, user_id, name, note, status, created_at) VALUES (?,?,?,?,?,?, 'pending', ?)",
-    link.id, link.collection_id, email, who.userId, who.name.trim().slice(0, 80), who.note.trim().slice(0, 300), now(),
+    link.id, link.collection_id, email, who.userId, cleanText(who.name, 80), cleanLines(who.note, 300), now(),
   );
   await logLinkEvent(link.id, "requested", { email, userId: who.userId });
   // A pile of waiting requests suggests the address got out: stop taking more and let the owner decide.
