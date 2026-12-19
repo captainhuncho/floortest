@@ -9,6 +9,8 @@ contradicting note under an old one. A session that changes nothing material lea
 
 This page is the baton, not a specification and not a to-do list. When sources disagree, use this order:
 
+**Vercel cost control, 14 December 2026:** the owner asked to move routine build/test work off Vercel after a 14 Nov–13 Dec export showed $72.45 in FloorTest usage ($43.53 Build CPU, $23.60 Function Storage). A Codex branch from `origin/main` `816f9a1a` adds GitHub's production-style build and a Vercel branch gate for `main` and `mobile-next`; it is not shipped. Local typecheck, permission checks, production build and 1713/1713 throttled tests passed; lint had zero errors and five pre-existing warnings. Next: PR/CI, Safety review, Desk release on the owner's release words, then verify both release branches and the next invoice. Keep the existing migration and owner preview gates.
+
 1. the owner's latest direct decision (release words count only when typed in the Desk session);
 2. verified code and production behaviour;
 3. the detailed source document linked below;
