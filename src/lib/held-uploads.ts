@@ -79,7 +79,26 @@ const mailSender = (receiver: Pick<User, "id">, d: Awaited<ReturnType<typeof des
 const couldntFinish = (e: unknown) =>
   recordIncident("upload_failed", "A held upload couldn't be finished", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
 
-const drop = (up: Held, reason: string) => discardUpload(up.id, [up.file_key], reason, { linkLive: true });
+/**
+ * Refuses a held upload. True once it's over: its record is gone or no longer held, so its sender can be told. False
+ * when refusing it failed and it's still held (or nobody can say): the next run tries again, and no one is told yet.
+ * Never throws, so one failure doesn't end the run.
+ */
+async function drop(up: Held, reason: string) {
+  try {
+    await discardUpload(up.id, [up.file_key], reason, { linkLive: true });
+    return true;
+  } catch (e) {
+    await couldntFinish(e);
+    return isHeld(up.id).then(
+      (held) => !held,
+      () => false,
+    );
+  }
+}
+
+/** Whether an upload still waits for a later run. A refused one can keep its record for a while, no longer held. */
+const isHeld = async (id: string) => !!(await q.get("SELECT 1 FROM uploads WHERE id = ? AND held_at IS NOT NULL", id));
 
 export type ScanDelivery = { kind: "track" | "stem" | "project"; id: number; deskId: number };
 
@@ -102,7 +121,10 @@ export async function scanHeldUploads(
   for (const up of expired) {
     const receiver = await q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, up.receiver_id);
     const d = receiver ? await describe(up, receiver) : null;
-    await drop(up, "held upload never scanned");
+    if (!(await drop(up, "held upload never scanned"))) {
+      out.waiting++;
+      continue;
+    }
     if (receiver && d)
       await mailSender(
         receiver,
@@ -179,8 +201,8 @@ export async function scanHeldUploads(
     const receiver = await q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, up.receiver_id);
     const d = receiver ? await describe(up, receiver) : null;
     if (!receiver || !d || (d.kind === "stem" && !d.token)) {
-      await drop(up, "held upload for a removed account or track");
-      out.refused++;
+      if (await drop(up, "held upload for a removed account or track")) out.refused++;
+      else out.waiting++;
       continue;
     }
     if (!woken) {
@@ -238,7 +260,10 @@ export async function scanHeldUploads(
       if (e instanceof IntakeError && e.message === BEING_SAVED) continue;
       if (e instanceof IntakeError) {
         // The completion has already discarded a flagged file; anything else it refused is discarded here.
-        if (e.status !== 422) await drop(up, "held upload refused");
+        if (e.status !== 422 && !(await drop(up, "held upload refused"))) {
+          out.waiting++;
+          continue;
+        }
         if ("library" in d) await mailSender(receiver, d, `Your track wasn't added to Projects: ${d.label}`, e.status === 422 ? `"${d.label}": ${SCAN_REFUSED}` : `"${d.label}" wasn't added to Projects: ${e.message}`);
         else await mailSender(receiver, d, `Your ${d.kind} wasn't sent: ${d.label}`, e.status === 422 ? `"${d.label}" for ${receiver.name}: ${SCAN_REFUSED}` : `"${d.label}" for ${receiver.name} wasn't sent: ${e.message}`);
         out.refused++;
@@ -260,7 +285,7 @@ export async function scanHeldUploads(
             : "library" in d
               ? await libraryForUpload(receiver.id, up.id)
               : await trackForUpload(receiver.id, up.id);
-        stillHeld = !saved && !!(await q.get("SELECT 1 FROM uploads WHERE id = ?", up.id));
+        stillHeld = !saved && (await isHeld(up.id));
       } catch (err) {
         // As above: nobody can say yet, so it stays for the next run.
         console.error("[held-uploads] couldn't look for a failed upload's record", err);
@@ -274,7 +299,8 @@ export async function scanHeldUploads(
         out.delivered++;
         continue;
       }
-      // No track and no upload left: the file is lost. Never counted as delivered; the sender is told to send again.
+      // No track and no upload waiting any more: the file is lost or was refused. Never counted as delivered; the sender
+      // is told to send again.
       if (!stillHeld) {
         if ("library" in d) await mailSender(receiver, d, `Your track wasn't added to Projects: ${d.label}`, `"${d.label}" wasn't added to Projects. Please upload it again: ${d.resend}`);
         else await mailSender(receiver, d, `Your ${d.kind} wasn't sent: ${d.label}`, `"${d.label}" for ${receiver.name} wasn't sent. Please send it again: ${d.resend}`);

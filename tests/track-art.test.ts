@@ -132,3 +132,28 @@ test("refused artwork that can't be cleaned up yet keeps its record for the swee
   assert.deepEqual([kept.meta, Number(kept.created_at)], ['{"kind":"refused"}', 0], "marked, with nothing about the send left in it");
   assert.equal((await call({ done: true })).status, 404, "there is nothing to finish any more");
 });
+
+test("a re-encoded copy that couldn't be recorded is named in an incident, and the checked copy stays", async () => {
+  const { storage } = await import("../src/lib/storage");
+  const { q } = await import("../src/lib/db");
+  const store = await storage();
+  const { call, artKey, pending } = await track("tok-art-named");
+  const PNG = await realPng();
+  await call({ type: "image/png", size: PNG.length });
+  await store.put((await pending())!, PNG, "image/png");
+  const { tx } = q;
+  let steps = 0;
+  q.tx = (async (...args: unknown[]) => {
+    if (++steps === 2) throw new Error("Connection terminated unexpectedly");
+    return (tx as (...a: unknown[]) => unknown).apply(q, args);
+  }) as never;
+  try {
+    await assert.rejects(call({ done: true }), /Connection terminated/);
+  } finally {
+    q.tx = tx;
+  }
+  assert.ok(await store.head((await pending())!), "the upload still points at a file that's there");
+  assert.ok(await q.get("SELECT 1 FROM incidents WHERE message = 'A sealed upload may have no record' AND detail LIKE 'track-art/%.webp%'"));
+  assert.equal((await call({ done: true })).status, 200, "a retry finishes it");
+  assert.ok(isWebp(await store.read((await artKey())!, 0, 11)));
+});

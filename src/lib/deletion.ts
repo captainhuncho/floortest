@@ -36,7 +36,8 @@ async function notInUse(keys: (string | null | undefined)[]) {
  * of being forgotten. Call it after the row that pointed to the file has changed. A file a track, a project track or
  * a stem still points at is always kept; if that can't be checked, nothing is queued or deleted. Never throws.
  * True once every file is dealt with (deleted, queued, or kept because it's in use). False when they couldn't be checked
- * or queued: the caller keeps its own record of them, and an incident names them for the files that have none.
+ * or queued: the caller keeps its own record of them, and an incident (or the server's log, when the incident can't be
+ * saved either) names them for the files that have none.
  */
 export async function discardFiles(keys: (string | null | undefined)[], reason: string, { linkLive = false } = {}): Promise<boolean> {
   const list = await notInUse(keys)
@@ -46,7 +47,9 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
     })
     .catch(async (e) => {
       console.error(`[deletion] couldn't discard files (${reason})`, e);
-      await recordIncident("server_error", "Files couldn't be cleaned up", `${reason}: ${keys.filter(Boolean).join(", ")}\nCheck that nothing uses it before deleting by hand.\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
+      const names = keys.filter(Boolean).join(", ");
+      const told = await recordIncident("server_error", "Files couldn't be cleaned up", `${reason}: ${names}\nCheck that nothing uses it before deleting by hand.\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
+      if (!told) console.error("[deletion] files couldn't be cleaned up", names);
       return null;
     });
   if (!list) return false;
@@ -72,12 +75,13 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
 
 /**
  * Refuses an upload for good: its record is marked first, then its files go, then the record. The mark (long expired, not
- * held, no details) means nothing can finish it or count it any more, whatever fails after it. If the files couldn't be
- * checked or queued, or the record couldn't be removed, the record stays and the abandoned-upload sweep (retention.ts)
- * finishes the job. If the mark itself fails, nothing has been touched and this throws.
+ * held, no details, no connection address) means nothing can finish it or count it any more, whatever fails after it. If
+ * the files couldn't be checked or queued, or the record couldn't be removed, the record stays and the abandoned-upload
+ * sweep (retention.ts) finishes the job. If the mark itself fails, no file has been touched and this throws; it may have
+ * been saved all the same, with only the answer lost.
  */
 export async function discardUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
-  await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, meta = ? WHERE id = ?", JSON.stringify({ kind: "refused" }), uploadId);
+  await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, ip = '', meta = ? WHERE id = ?", JSON.stringify({ kind: "refused" }), uploadId);
   if (await discardFiles(keys, reason, opts))
     await q.run("DELETE FROM uploads WHERE id = ?", uploadId).catch((e) => console.error(`[deletion] an upload's record is left for the nightly sweep (${reason})`, e));
 }

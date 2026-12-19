@@ -601,3 +601,22 @@ test("refusing one upload changes nothing on the desk's accepted tracks or waiti
   assert.equal(await store.head(file), null, "and its file");
   assert.deepEqual(await others(), before);
 });
+
+test("with the database down altogether, files that couldn't be cleaned up are named in the server's log", async () => {
+  const { discardFiles } = await import("../src/lib/deletion");
+  const { getDb } = await import("../src/lib/db/client");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const db = (await getDb()) as unknown as { run: unknown };
+  const { run } = db;
+  const { error } = console;
+  const logged: string[] = [];
+  db.run = async () => drop();
+  console.error = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+  try {
+    assert.equal(await whileInUseCheckFails(() => discardFiles(["covers/unnamed-file.webp"], "cover replaced")), false);
+  } finally {
+    db.run = run;
+    console.error = error;
+  }
+  assert.ok(logged.some((l) => l.includes("covers/unnamed-file.webp")), logged.join("\n"));
+});

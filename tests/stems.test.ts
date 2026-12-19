@@ -167,10 +167,10 @@ test("stems: a refused stem whose file can't be cleaned up yet keeps its record,
   const at = (await q.get<{ file_key: string }>("SELECT file_key FROM uploads WHERE id = ?", uploadId))!.file_key;
   await store.put(at, new Uint8Array(10).fill(7), "audio/wav");
   await whileInUseCheckFails(() => assert.rejects(S.completeStemUpload("on-desk", uploadId), (e: { status?: number }) => e.status === 415));
-  const kept = await q.get<{ file_key: string; meta: string; created_at: number; held_at: number | null }>("SELECT file_key, meta, created_at, held_at FROM uploads WHERE id = ?", uploadId);
+  const kept = await q.get<{ file_key: string; meta: string; created_at: number; held_at: number | null; ip: string }>("SELECT file_key, meta, created_at, held_at, ip FROM uploads WHERE id = ?", uploadId);
   assert.ok(kept, "the record stays");
   assert.ok(await store.head(kept.file_key), "and points at the file that's still there");
-  assert.deepEqual([kept.meta, Number(kept.created_at), kept.held_at], ['{"kind":"refused"}', 0, null]);
+  assert.deepEqual([kept.meta, Number(kept.created_at), kept.held_at, kept.ip], ['{"kind":"refused"}', 0, null, ""]);
   await assert.rejects(S.completeStemUpload("on-desk", uploadId));
   assert.equal(await q.get("SELECT 1 FROM stems WHERE name = 'kept.wav'"), undefined);
 });

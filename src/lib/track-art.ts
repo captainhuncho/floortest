@@ -1,7 +1,7 @@
 import "server-only";
 import { asNumber, asText } from "./clean-text";
 import crypto from "node:crypto";
-import { discardFiles, discardUpload } from "@/lib/deletion";
+import { discardUpload } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import { now, q, type Track } from "@/lib/db";
 import { pointAtSealed } from "@/lib/intake";
@@ -83,8 +83,7 @@ export async function attachTrackArt(ref: string, body: { type?: string; size?: 
     if (!art) return refuse("We couldn't read that image. Try another JPG, PNG or WebP.", 415);
     // The upload record moves to the new key first, so a crash at any later point still leaves every file accounted for.
     kept = `${sealed.slice(0, sealed.lastIndexOf("/") + 1)}${crypto.randomUUID()}.webp`;
-    await q.run("UPDATE uploads SET file_key = ? WHERE id = ?", kept, up.id);
-    await discardFiles([sealed], "track artwork re-encoded", { linkLive: false });
+    await pointAtSealed(up.id, sealed, kept);
     await store.put(kept, art, TYPES.webp);
     // Only the first artwork sticks, even if two arrive at once; either way the attach is recorded. A deleted track does
     // the same database work as a live one, and its artwork is queued for removal instead of kept (the file is deleted

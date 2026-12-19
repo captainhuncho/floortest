@@ -1039,3 +1039,103 @@ test("held-uploads batch: a database failure while checking a failed file never 
     delete process.env.SCAN_URL;
   }
 });
+
+/**
+ * Runs `run` while marking these uploads as refused goes wrong: "lost" saves the mark and loses the answer, "fails"
+ * saves nothing. `from`: the first try that goes wrong, for an upload refused twice in one run.
+ */
+async function whileMarkingFails<T>(how: Record<string, "lost" | "fails">, run: () => Promise<T>, from = 1): Promise<T> {
+  const { q } = await import("../src/lib/db");
+  const { run: real } = q;
+  const tries: Record<string, number> = {};
+  q.run = (async (...args: unknown[]) => {
+    const go = () => (real as (...a: unknown[]) => unknown).apply(q, args);
+    const id = String(args.at(-1));
+    if (!/^UPDATE uploads SET created_at = 0/.test(String(args[0])) || !how[id]) return go();
+    tries[id] = (tries[id] ?? 0) + 1;
+    if (tries[id] < from) return go();
+    if (how[id] === "lost") await go();
+    throw new Error("Connection terminated unexpectedly");
+  }) as never;
+  try {
+    const answer = await run();
+    for (const id of Object.keys(how)) assert.ok(tries[id] >= from, `${id}: the failure was reached`);
+    return answer;
+  } finally {
+    q.run = real;
+  }
+}
+
+const mailsTo = async (id: string) => {
+  const { q } = await import("../src/lib/db");
+  return q.count("SELECT COUNT(*)::int AS n FROM outbox WHERE to_email = ?", `${id}@sender.io`);
+};
+
+test("held-uploads batch: a refusal whose record couldn't be marked tells the sender once, and the next file is still delivered", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, hold, titles, store, scanHeldUploads } = await heldDesk("mk");
+    const notAudio = async (id: string) => store.put(await hold(id), new Uint8Array(wav().length), "audio/wav");
+    await notAudio("m1");
+    await notAudio("m2");
+    await hold("m3");
+    for (const [i, id] of ["m1", "m2", "m3"].entries()) await q.run("UPDATE uploads SET held_last_try = ? WHERE id = ?", i + 1, id);
+    const out = await whileMarkingFails({ m1: "lost", m2: "fails" }, () => scanHeldUploads());
+    assert.deepEqual([out.delivered, out.refused], [1, 1]);
+    assert.deepEqual(await titles(), ["m3"]);
+    assert.deepEqual([await mailsTo("m1"), await mailsTo("m2")], [1, 0], "m1 was refused; m2 is still held, so no one is told yet");
+    assert.ok(await q.get("SELECT 1 FROM uploads WHERE id = 'm2' AND held_at IS NOT NULL"));
+    assert.equal((await scanHeldUploads()).refused, 1);
+    assert.deepEqual([await mailsTo("m1"), await mailsTo("m2")], [1, 1], "each is told once");
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("held-uploads batch: the batch's own clean-up failing after a refusal still tells the sender once", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, hold, titles, store, scanHeldUploads } = await heldDesk("mk2");
+    await store.put(await hold("n1m"), new Uint8Array(wav().length), "audio/wav");
+    await hold("n2m");
+    await q.run("UPDATE uploads SET held_last_try = 1 WHERE id = 'n1m'");
+    await q.run("UPDATE uploads SET held_last_try = 2 WHERE id = 'n2m'");
+    // The completion refuses and removes it; then the batch's own clean-up of the same upload fails.
+    const out = await whileMarkingFails({ n1m: "fails" }, () => scanHeldUploads(), 2);
+    assert.deepEqual(out, { delivered: 1, refused: 1, gaveUp: 0, waiting: 0 });
+    assert.deepEqual(await titles(), ["n2m"]);
+    assert.equal(await mailsTo("n1m"), 1);
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("held-uploads batch: giving up on an upload that can't be marked goes on with the rest and tells each sender once", async () => {
+  const fake = await fakeScanner();
+  try {
+    const { q, uid, hold, titles, store, scanHeldUploads } = await heldDesk("mk3");
+    const old = Date.now() - 2 * 24 * 3_600_000;
+    const keys: string[] = [];
+    for (const id of ["x1", "x2", "x3"]) {
+      keys.push(await hold(id));
+      await q.run("UPDATE uploads SET held_reason = 'budget', held_at = ? WHERE id = ?", old, id);
+    }
+    // A stem whose track is gone, and a good track behind it.
+    await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason, held_last_try) VALUES ('x4', ?, 'stems/x4.wav', '.wav', 1, ?, 'x', ?, ?, 'scanner', 1)", uid, JSON.stringify({ kind: "stem", trackId: 0, name: "x4.wav" }), Date.now(), Date.now());
+    await hold("x5");
+    await q.run("UPDATE uploads SET held_last_try = 2 WHERE id = 'x5'");
+    const out = await whileMarkingFails({ x1: "lost", x2: "fails", x4: "fails" }, () => scanHeldUploads());
+    assert.deepEqual(out, { delivered: 1, refused: 0, gaveUp: 2, waiting: 2 });
+    assert.deepEqual(await titles(), ["x5"]);
+    assert.deepEqual([await mailsTo("x1"), await mailsTo("x2"), await mailsTo("x3")], [1, 0, 1]);
+    assert.ok(await store.head(keys[1]), "the one still held keeps its file");
+    assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 1, gaveUp: 1, waiting: 0 });
+    assert.deepEqual([await mailsTo("x1"), await mailsTo("x2"), await mailsTo("x3")], [1, 1, 1], "each is told once");
+    assert.equal(await store.head(keys[1]), null);
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
