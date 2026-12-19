@@ -90,7 +90,7 @@ const stampTriggers = async (db: Queryable) => {
  */
 export async function restoreInto(db: Db, dump: Dump) {
   await assertEmpty(db);
-  await migrate(db);
+  await migrate(db, undefined, "copy");
   const fks = await foreignKeys(db);
   const present = new Set((await db.all<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public'")).map((r) => r.t));
   // Triggers that stamp "now" (consent times, migrations 0134 and 0137; a plan request's time, 0137) would overwrite what

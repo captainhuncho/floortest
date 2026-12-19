@@ -52,7 +52,7 @@ Inspect the current migration file before relying on a field name; this guide de
 - Keep destructive changes separate and provide a recovery/rollback plan.
 - A migration must tolerate the deployment model and advisory-lock strategy already used by FloorTest.
 - Test against a clean local database and a realistic upgraded database.
-- Run `npm run db:migrate` explicitly for verification even though first-request migration support exists.
+- Run `npm run db:migrate` explicitly for verification. Only a database on your own computer migrates itself at first use; an online one only through a deploy ([operations.md](operations.md), Database markers).
 - Record the migration in the commit message and the shipped item under Done in `docs/06-plan.md`.
 
 ## Time, state and identifiers
