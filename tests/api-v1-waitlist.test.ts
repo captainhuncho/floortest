@@ -158,8 +158,8 @@ test("SQL in the email is stored as text and changes nothing else", async () => 
   await clearAll();
   const { q } = await import("../src/lib/db");
   const before = Number((await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM waitlist"))!.n);
-  // No spaces, so it passes the email shape and reaches the insert.
-  const nasty = `x'or'1'='1');delete/**/from/**/waitlist;--@example.test`;
+  // Only characters an address may have, so it passes the check and reaches the insert.
+  const nasty = `x'or'1'='1'/**/delete/**/from/**/waitlist/**/--@example.test`;
   const r = await join({ email: nasty });
   assert.equal(r.status, 202, "it is a valid-looking address, so it's listed as text");
   const after = Number((await q.get<{ n: number }>("SELECT COUNT(*) AS n FROM waitlist"))!.n);

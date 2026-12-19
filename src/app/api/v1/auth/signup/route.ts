@@ -41,11 +41,11 @@ export async function POST(req: Request) {
   const b = await body(req);
   if (b.agree !== true) return fail("Please confirm you're 18 or over and agree to the Terms to create an account.", 400);
   if (!isDeviceId(b.deviceId)) return fail("Update the app to sign up.", 400);
-  const email = newEmail(b.email) ?? "";
+  const email = newEmail(b.email);
   const ip = await requestIp();
   // Before any check that touches an account, a row or an email.
   if (!(await allow("app_signup_ip", ip, APP_SIGNUP_CAPS.ipDay, DAY))) return fail("Too many sign-ups from this connection. Try again tomorrow.", 429);
-  if (!email && asText(b.email).trim()) return fail("Enter a valid email.", 400);
+  if (!email) return fail("Enter a valid email.", 400);
   if (!(await allow("app_signup_email", email, APP_SIGNUP_CAPS.emailDay, DAY))) return fail("Too many tries with this email. Try again tomorrow.", 429);
   // While sign-up is invite-only, a try with no invite answers here, the same words as the website; one with an
   // invite goes to createAccount, which counts a wrong one and applies the lockout (board #179). Only the personal

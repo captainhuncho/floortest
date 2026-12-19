@@ -95,7 +95,7 @@ test("shared collections: the desk's name in the share email and in the answer t
     const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, ?, ?) RETURNING id", id, callout, Date.now()))!.id;
     await createLink({ id, actor_id: id }, col, { permission: "listen", days: null, requests: true });
     const link = (await q.get<{ id: number }>("SELECT * FROM collection_links WHERE collection_id = ?", col))!;
-    const added = await inRequest(jar, "203.0.113.140", () => addLinkRecipients(link.id, null as never, form({ who: `@${people.handle}`, permission: "listen" })));
+    const added = await inRequest(jar, "203.0.113.140", () => addLinkRecipients(link.id, null as never, form({ who: `@${people.handle}`, permission: "listen" })), { runAfter: true });
     assert.equal((added.answer as { added: number }).added, 1);
     const share = await mailTo(people.email);
     assert.equal(share.subject, `${shown} shared "${calloutShown}" with you`);
@@ -105,7 +105,7 @@ test("shared collections: the desk's name in the share email and in the answer t
       const email = `asks-${decision}-${id}@example.test`;
       await requestAccess(link as never, { email, userId: null, name: "Asks", note: "", ip: `203.0.113.${++n}` });
       const asked = (await q.get<{ id: number }>("SELECT id FROM link_requests WHERE email = ?", email))!;
-      await inRequest(jar, "203.0.113.140", () => answerLinkRequest(asked.id, decision, form({ permission: "listen" })));
+      await inRequest(jar, "203.0.113.140", () => answerLinkRequest(asked.id, decision, form({ permission: "listen" })), { runAfter: true });
       const answer = await mailTo(email);
       assert.equal(answer.subject, subject);
       assert.ok(!EVIL.test(answer.body), answer.body);
