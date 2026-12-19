@@ -13,7 +13,20 @@ import { createProject } from "../actions/music";
 import { GHOST, LIME } from "../kitButtons";
 
 // held: stored and waiting for the next virus-check batch while the scanner sleeps; it's added within about 20 minutes.
-type Item = { file: File; title: string; artist: string; status: "ready" | "uploading" | "done" | "error"; progress: number; error?: string; held?: boolean };
+type Item = { file: File; title: string; artist: string; status: "ready" | "uploading" | "done" | "error"; progress: number; error?: string; held?: boolean; uploadId?: string };
+
+// The same line as PROJECT_SAVE_UNKNOWN (src/lib/library.ts, server only): every upload here lands in Projects.
+const SAVE_UNKNOWN = "We couldn't check whether your track was added. Look in Projects before you upload it again.";
+// Longer than the finish route may take (90 s, for the virus check), so only a dead connection ends here.
+const ANSWER_MS = 120_000;
+// Answers to a finish that mean this upload is over: it expired, never arrived, or its file was refused.
+const OVER = [400, 410, 413, 415, 422];
+
+/** A failed or lost request answers `ok: false` with status 0, so the list always moves on. */
+const post = (url: string, body: object) =>
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWER_MS) })
+    .then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))
+    .catch(() => ({ ok: false, status: 0, data: {} as Record<string, never> }));
 
 /**
  * The owner adds their own files (promos that came by email, a USB stick, their own music). Same safe path as a send:
@@ -109,12 +122,29 @@ export function OwnerUpload({
     );
   }
 
+  /**
+   * Finishes a stored upload. Until the server says the upload is over, its id stays on the item: the track may have been
+   * added with only the answer lost, and asking about the same id again gives that track, never a second one. Returns
+   * the answer's status.
+   */
+  async function finish(i: number, it: Item, uploadId: string) {
+    const analysis = await analyzeAudio(it.file).catch(() => null);
+    const done = await post(`${api}/complete`, { uploadId, ...(analysis ?? {}) });
+    if (done.ok) patch(i, { status: "done", progress: 1, held: !!done.data.held, uploadId: undefined });
+    else patch(i, { status: "error", error: done.data.error || SAVE_UNKNOWN, uploadId: OVER.includes(done.status) ? undefined : uploadId });
+    return done.status;
+  }
+
   async function upload(i: number, it: Item) {
-    const post = (url: string, body: object) =>
-      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
     patch(i, { status: "uploading", progress: 0, error: undefined });
+    if (it.uploadId) {
+      // Tried before without a clear answer: ask about that upload first. Only one that expired or never arrived starts again.
+      const status = await finish(i, it, it.uploadId);
+      if (status !== 400 && status !== 410) return;
+      patch(i, { status: "uploading", error: undefined });
+    }
     const start = await post(api, { ...fields, ...(madeProject.current ? { folderId: madeProject.current } : {}), fileName: it.file.name, size: it.file.size, title: it.title, artist: it.artist, rights });
-    if (!start.ok) return patch(i, { status: "error", error: start.data.error || "Couldn't start the upload." });
+    if (!start.ok || !start.data.target) return patch(i, { status: "error", error: start.data.error || "Couldn't start the upload." });
     const target = start.data.target as { url: string; headers: Record<string, string> };
     const status = await new Promise<number>((resolve) => {
       const xhr = new XMLHttpRequest();
@@ -126,10 +156,7 @@ export function OwnerUpload({
       xhr.send(it.file);
     });
     if (status < 200 || status >= 300) return patch(i, { status: "error", error: "The upload didn't go through. Check your connection and try again." });
-    const analysis = await analyzeAudio(it.file).catch(() => null);
-    const done = await post(`${api}/complete`, { uploadId: start.data.uploadId, ...(analysis ?? {}) });
-    if (!done.ok) return patch(i, { status: "error", error: done.data.error || "The file didn't save, so nothing was added. Try again." });
-    patch(i, { status: "done", progress: 1, held: !!done.data.held });
+    await finish(i, it, start.data.uploadId);
   }
 
   async function sendAll() {
@@ -172,6 +199,8 @@ export function OwnerUpload({
     );
 
   const waiting = items.filter((it) => it.status !== "done").length;
+  // One that may be added already keeps the title and artist it was sent with: a change here wouldn't reach it.
+  const locked = (it: Item) => (it.status !== "ready" && it.status !== "error") || !!it.uploadId;
   return (
     <section aria-label="Add your own tracks" className="w-full basis-full border-t border-dashed border-line-2 pt-3">
       <div className="flex items-start justify-between gap-3">
@@ -195,8 +224,8 @@ export function OwnerUpload({
             <li key={i} className="rounded-[11px] border border-line bg-well p-2.5 text-[12px]">
               <p className="truncate text-faint">{it.file.name}</p>
               <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
-                <input value={it.title} onChange={(e) => patch(i, { title: e.target.value })} disabled={it.status !== "ready" && it.status !== "error"} aria-label={`Title for ${it.file.name}`} placeholder="Title" className="input text-[12px]" />
-                <input value={it.artist} onChange={(e) => patch(i, { artist: e.target.value })} disabled={it.status !== "ready" && it.status !== "error"} aria-label={`Artist for ${it.file.name}`} placeholder="Artist" className="input text-[12px]" />
+                <input value={it.title} onChange={(e) => patch(i, { title: e.target.value })} disabled={locked(it)} aria-label={`Title for ${it.file.name}`} placeholder="Title" className="input text-[12px]" />
+                <input value={it.artist} onChange={(e) => patch(i, { artist: e.target.value })} disabled={locked(it)} aria-label={`Artist for ${it.file.name}`} placeholder="Artist" className="input text-[12px]" />
               </div>
               {it.status === "uploading" && (
                 // The bar follows the exact fraction (a scaleX, so it stays on the compositor and never restarts its
