@@ -217,3 +217,62 @@ test("a save that seals its file after the upload has gone leaves no copy behind
   assert.deepEqual([original(), sealed()], [false, false]);
   await q.run("DELETE FROM storage_deletions WHERE file_key LIKE 'audio/late/%'");
 });
+
+test("a track sent to another desk while its sender is being erased is a new send: it stays, with its file", async () => {
+  const { q } = await import("../src/lib/db");
+  const { eraseSender } = await import("../src/lib/privacy");
+  const a = await desk("meanwhilea");
+  const b = await desk("meanwhileb");
+  const e = "meanwhile@erase.io";
+  const first = await sentTrack(a, e, "mw-first");
+  const there = await stored("audio/mw-second.wav");
+  const { tx } = q;
+  let sent = false;
+  q.tx = ((fn: (db: typeof q) => Promise<unknown>) =>
+    tx.call(q, (async (db: typeof q) => {
+      const { get } = db;
+      db.get = (async (sql: string, ...args: unknown[]) => {
+        const row = await get.call(db, sql, ...args);
+        if (!sent && sql.includes("FOR NO KEY UPDATE")) {
+          sent = true;
+          const s = (await get.call(db, "INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, 'S', ?) RETURNING id", b, e, t)) as { id: number };
+          await db.run(
+            "INSERT INTO tracks (user_id, sender_id, title, artist, token, file_key, original_name, mime, size, created_at) VALUES (?,?,'mw-second','A','mw-second','audio/mw-second.wav','t.wav','audio/wav',1,?)",
+            b, s.id, t,
+          );
+        }
+        return row;
+      }) as never;
+      return fn(db);
+    }) as never)) as never;
+  try {
+    assert.equal((await eraseSender(e)).senders, 1);
+  } finally {
+    q.tx = tx;
+  }
+  assert.ok(sent);
+  assert.equal(first.there(), false);
+  assert.equal(there(), true);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE token = 'mw-second'"), 1);
+});
+
+test("a discarded file is deleted again after its upload link ends, even if the clean-up took it off the list meanwhile", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { discardFiles } = await import("../src/lib/deletion");
+  await stored("audio/again/a.wav");
+  const store = await storage();
+  const remove = store.delete;
+  store.delete = async (key) => {
+    await remove.call(store, key);
+    await q.run("DELETE FROM storage_deletions WHERE file_key = ?", key);
+  };
+  try {
+    assert.equal(await discardFiles(["audio/again/a.wav"], "test", { linkLive: true }), true);
+  } finally {
+    store.delete = remove;
+  }
+  const row = await q.get<{ not_before: number }>("SELECT not_before FROM storage_deletions WHERE file_key = 'audio/again/a.wav'");
+  assert.ok(Number(row?.not_before) > Date.now());
+  await q.run("DELETE FROM storage_deletions WHERE file_key = 'audio/again/a.wav'");
+});

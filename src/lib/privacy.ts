@@ -151,8 +151,8 @@ async function unfinished(db: Queryable, e: string, trackIds: number[]) {
   });
 }
 
-const tracksSentBy = async (db: Queryable, e: string, lock = "") =>
-  (await db.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE lower(s.email) = ? AND ${NOT_OWN_DESK} ORDER BY t.id ${lock}`, e)).map((x) => x.id);
+const tracksSentBy = async (db: Queryable, e: string) =>
+  (await db.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE lower(s.email) = ? AND ${NOT_OWN_DESK}`, e)).map((x) => x.id);
 
 /** How many uploads Erase would remove that aren't tracks yet, for the privacy page. */
 export async function unfinishedUploads(email: string) {
@@ -170,18 +170,23 @@ export async function eraseSender(email: string) {
   if (!e.includes("@")) throw new Error("Not an email address.");
   const { uploadFiles, ...r } = await q.tx(async (db) => {
     // Saves running now are waited for, or find their upload gone. Locked in the order saves take them (the desk, then
-    // the track, then the upload), and everything is read again once locked.
-    const desks = new Set((await db.all<{ user_id: number }>("SELECT user_id FROM senders WHERE lower(email) = ?", e)).map((s) => Number(s.user_id)));
-    for (const u of await unfinished(db, e, [])) desks.add(Number(u.receiver_id));
-    for (const id of [...desks].sort((a, b) => a - b)) await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", id);
-    const ids = await tracksSentBy(db, e, "FOR UPDATE OF t");
+    // the track, then the upload), and everything is read again once locked. Only the locked desks are touched: something
+    // sent to another desk meanwhile is a new send, and stays whole.
+    const found = new Set((await db.all<{ user_id: number }>("SELECT user_id FROM senders WHERE lower(email) = ?", e)).map((s) => Number(s.user_id)));
+    for (const u of await unfinished(db, e, [])) found.add(Number(u.receiver_id));
+    const desks = [...found].sort((a, b) => a - b);
+    for (const id of desks) await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", id);
+    // Desk 0 doesn't exist: it keeps the list valid when there's none.
+    const theirs = `lower(s.email) = ? AND s.user_id IN (0${",?".repeat(desks.length)}) AND ${NOT_OWN_DESK}`;
+    const ids = (await db.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE ${theirs} ORDER BY t.id FOR UPDATE OF t`, e, ...desks)).map((x) => x.id);
     const uploadFiles: string[] = [];
     for (const u of await unfinished(db, e, ids)) {
+      if (!found.has(Number(u.receiver_id))) continue;
       const gone = await db.get<{ file_key: string }>("DELETE FROM uploads WHERE id = ? RETURNING file_key", u.id);
       if (gone) uploadFiles.push(gone.file_key);
     }
     const files = await queueDeletion(db, [...(await trackKeys(db, ids)), ...uploadFiles], "sender erased", now());
-    const gone = await db.run(`DELETE FROM senders s WHERE lower(s.email) = ? AND ${NOT_OWN_DESK}`, e); // cascades to their tracks and stems
+    const gone = await db.run(`DELETE FROM senders s WHERE ${theirs}`, e, ...desks); // cascades to their tracks and stems
     await db.run("DELETE FROM contact_messages WHERE lower(email) = ?", e);
     await db.run("DELETE FROM waitlist WHERE lower(email) = ?", e);
     await db.run("DELETE FROM reopen_alerts WHERE lower(email) = ?", e);

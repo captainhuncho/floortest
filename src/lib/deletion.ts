@@ -66,7 +66,11 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
       .delete(key)
       .then(() =>
         linkLive
-          ? q.run("UPDATE storage_deletions SET not_before = ?, attempts = 0 WHERE file_key = ?", again, key)
+          ? // Put back if the nightly clean-up has just finished with it.
+            q.run(
+              "INSERT INTO storage_deletions (file_key, reason, created_at, not_before) VALUES (?,?,?,?) ON CONFLICT (file_key) DO UPDATE SET not_before = excluded.not_before, attempts = 0",
+              key, reason.slice(0, 120), now(), again,
+            )
           : q.run("DELETE FROM storage_deletions WHERE file_key = ?", key),
       )
       .catch(later);
