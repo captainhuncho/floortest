@@ -148,7 +148,7 @@ async function newPasswordProblem(u: Pick<User, "name" | "email" | "handle">, ne
  * The new password goes in, every other device is signed out and this phone gets new tokens. A failing notice or log
  * line afterwards is logged and raised, never turned into an error, so this phone always gets its new tokens.
  */
-async function setPasswordAndRotate(u: Pick<User, "id" | "name" | "email">, current: string, next: string, action: "password_changed" | "password_reset", detail: string) {
+async function setPasswordAndRotate(u: Pick<User, "id" | "name" | "email" | "email_verified_at">, current: string, next: string, action: "password_changed" | "password_reset", detail: string) {
   const phone = await rotateThisPhone(u.id, current);
   if (!phone) return fail("Sign in again.", 401);
   await changePasswordTo(u.id, next, phone.fresh);
@@ -167,7 +167,7 @@ async function setPasswordAndRotate(u: Pick<User, "id" | "name" | "email">, curr
  * Change password (Phase B), the website's changePassword rules in the same order: the hourly limit, the step-up with
  * the current password, then the new password's checks. Nothing changes until every check passes.
  */
-export async function changeAppPassword(u: Pick<User, "id" | "name" | "email" | "handle">, current: string, b: Record<string, unknown>) {
+export async function changeAppPassword(u: Pick<User, "id" | "name" | "email" | "handle" | "email_verified_at">, current: string, b: Record<string, unknown>) {
   if (!(await allow("password_change", String(u.id), 10, 3_600_000))) return tooMany();
   const old = text(b.current, PASSWORD_MAX);
   const next = typeof b.password === "string" ? b.password : "";
@@ -215,7 +215,7 @@ export async function sendAppSetPasswordCode(u: Pick<User, "id" | "name" | "emai
         to: u.email,
         secrets: [code],
         subject: `${code} is your FloorTest code to set a password`,
-        body: `Hi ${greetName({ name: u.name })},\n\nYour code to set a password in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, on the phone you asked for it on. Setting a password signs out every other device.\n\nIf you didn't ask for this, ignore this email. Nothing has changed.\n\n— FloorTest`,
+        body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nYour code to set a password in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, on the phone you asked for it on. Setting a password signs out every other device.\n\nIf you didn't ask for this, ignore this email. Nothing has changed.\n\n— FloorTest`,
       });
     }, "[app] set-password code email failed");
   }
@@ -226,7 +226,7 @@ export async function sendAppSetPasswordCode(u: Pick<User, "id" | "name" | "emai
  * "Set a password", step 2: the code and the new password. The guess limit runs first (the leaked-password check asks
  * an outside service), then the new password's checks, so a typo there never uses up the code, then the code itself.
  */
-export async function setAppPasswordWithCode(u: Pick<User, "id" | "name" | "email" | "handle">, current: string, b: Record<string, unknown>) {
+export async function setAppPasswordWithCode(u: Pick<User, "id" | "name" | "email" | "handle" | "email_verified_at">, current: string, b: Record<string, unknown>) {
   if (!(await allow("set_password_guess", String(u.id), SET_GUESSES_PER_HOUR, 3_600_000))) return tooMany("Too many tries. Try again in an hour.");
   const next = typeof b.password === "string" ? b.password : "";
   const problem = await newPasswordProblem(u, next, b.confirm);

@@ -682,8 +682,8 @@ export async function revokeIdentity(userId: number, form: FormData): Promise<Op
       userId,
     );
     if (!before) return null;
-    const row = await db.get<{ email: string; name: string; handle: string }>(
-      "UPDATE users SET identity_status = 'rejected', identity_verified_at = NULL, identity_note = ? WHERE id = ? AND identity_status = 'verified' RETURNING email, name, handle",
+    const row = await db.get<{ email: string; name: string; handle: string; email_verified_at: number | null }>(
+      "UPDATE users SET identity_status = 'rejected', identity_verified_at = NULL, identity_note = ? WHERE id = ? AND identity_status = 'verified' RETURNING email, name, handle, email_verified_at",
       note,
       userId,
     );
@@ -695,7 +695,7 @@ export async function revokeIdentity(userId: number, form: FormData): Promise<Op
     audience: "receiver",
     to: u.email,
     subject: "Your FloorTest verification was removed",
-    body: `Hi ${greetName({ name: u.name })},\n\nWe've removed the Verified mark from your FloorTest page: ${note}\n\nYou can apply again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\nIf you think this is a mistake, reply to this email.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nWe've removed the Verified mark from your FloorTest page: ${note}\n\nYou can apply again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\nIf you think this is a mistake, reply to this email.\n\n— FloorTest`,
   });
   await logAdmin(a.id, "revoked verification", `@${u.handle}`, note);
   const item = { user: userId, at: u.before.identity_verified_at, note: u.before.identity_note };
@@ -713,7 +713,7 @@ export async function rejectIdentity(userId: number, form: FormData): Promise<Op
     audience: "receiver",
     to: u.email,
     subject: "About your FloorTest verification",
-    body: `Hi ${greetName({ name: u.name })},\n\nWe couldn't verify your profiles yet${note ? `: ${note}` : "."}\n\nYou can fix it and send it again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nWe couldn't verify your profiles yet${note ? `: ${note}` : "."}\n\nYou can fix it and send it again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\n— FloorTest`,
   });
   await logAdmin(a.id, "rejected identity", `@${u.handle}`, note);
   const item = { user: userId, prev: u.before.identity_status, note: u.before.identity_note };
@@ -1401,8 +1401,8 @@ export async function setOpsMemberDisabled(userId: number, disabled: boolean) {
 /* Plan requests (beta): people ask for Pro or Team; ops gives the plan that fits who they are. */
 
 async function openRequest(id: number) {
-  return q.get<Pick<PlanRequest, "id" | "user_id" | "plan" | "status"> & { email: string; handle: string; name: string; current: string }>(
-    "SELECT r.id, r.user_id, r.plan, r.status, u.email, u.handle, u.name, u.plan AS current FROM plan_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ? AND r.status = 'pending'",
+  return q.get<Pick<PlanRequest, "id" | "user_id" | "plan" | "status"> & { email: string; handle: string; name: string; email_verified_at: number | null; current: string }>(
+    "SELECT r.id, r.user_id, r.plan, r.status, u.email, u.handle, u.name, u.email_verified_at, u.plan AS current FROM plan_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ? AND r.status = 'pending'",
     id,
   );
 }
@@ -1428,7 +1428,7 @@ export async function approvePlanRequest(id: number, form: FormData): Promise<Op
     userId: r.user_id,
     to: r.email,
     subject: `You're on ${plan.name} — FloorTest`,
-    body: `Hi ${greetName({ name: r.name })},\n\nYou're on ${plan.name} now, free for the rest of the beta: room for ${plan.limit.toLocaleString("en")} active tracks.${plan.id !== r.plan ? ` (You asked for ${r.plan}; ${plan.name} fits how you work better for now. Reply if you think otherwise.)` : ""}${note ? `\n\n${note}` : ""}\n\nSee it: ${APP_URL}/dashboard/plans\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: r.name, email_verified_at: r.email_verified_at })},\n\nYou're on ${plan.name} now, free for the rest of the beta: room for ${plan.limit.toLocaleString("en")} active tracks.${plan.id !== r.plan ? ` (You asked for ${r.plan}; ${plan.name} fits how you work better for now. Reply if you think otherwise.)` : ""}${note ? `\n\n${note}` : ""}\n\nSee it: ${APP_URL}/dashboard/plans\n\n— FloorTest`,
   });
   return okUndo(`@${r.handle} is on ${plan.name}`, signUndo({ kind: "plan_approve", items: [{ ref: id, user: r.user_id, prev: r.current }], mail: [mail], admin: a.id }));
 }
@@ -1447,7 +1447,7 @@ export async function declinePlanRequest(id: number, form: FormData): Promise<Op
     userId: r.user_id,
     to: r.email,
     subject: "About your FloorTest plan request",
-    body: `Hi ${greetName({ name: r.name })},\n\nThanks for asking for ${r.plan}. We're not moving you for now:\n\n${reason}\n\nYou keep everything on your current plan, and you can ask again any time from Account → Plans.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: r.name, email_verified_at: r.email_verified_at })},\n\nThanks for asking for ${r.plan}. We're not moving you for now:\n\n${reason}\n\nYou keep everything on your current plan, and you can ask again any time from Account → Plans.\n\n— FloorTest`,
   });
   return okUndo(`Declined @${r.handle}'s request`, signUndo({ kind: "plan_decline", items: [{ ref: id }], mail: [mail], admin: a.id }));
 }

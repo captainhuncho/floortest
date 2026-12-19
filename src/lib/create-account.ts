@@ -109,7 +109,7 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
   if ((await q.get("SELECT 1 FROM users WHERE handle = ?", a.handle)) || (await handleHeld(a.handle))) return { error: "That link is taken." };
   // Never say whether an email has an account: the real owner gets a quiet heads-up instead (at most once a day), sent
   // after the answer has gone back so how long it takes never shows the email has an account (sign-in audit M2).
-  const owner = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ?", a.email);
+  const owner = await q.get<{ id: number; name: string; email_verified_at: number | null }>("SELECT id, name, email_verified_at FROM users WHERE email = ?", a.email);
   if (owner) {
     afterResponse(async () => {
       const once = await claim("signup_exists_notice", a.email, 1, 24 * HOUR);
@@ -123,7 +123,7 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
         to: a.email,
         reserved: true,
         subject: "Someone tried to sign up with your email",
-        body: `Hi ${greetName({ name: owner.name })},\n\nSomeone just tried to create a FloorTest account with this email address. You already have one, so nothing was created.\n\nIf it was you, log in here: ${APP_URL}/login (forgot your password? ${APP_URL}/forgot)\n\nIf it wasn't you, you don't need to do anything.\n\n— FloorTest`,
+        body: `Hi ${greetName({ name: owner.name, email_verified_at: owner.email_verified_at })},\n\nSomeone just tried to create a FloorTest account with this email address. You already have one, so nothing was created.\n\nIf it was you, log in here: ${APP_URL}/login (forgot your password? ${APP_URL}/forgot)\n\nIf it wasn't you, you don't need to do anything.\n\n— FloorTest`,
       });
     }, "[signup] existing-account notice failed");
     return { error: TAKEN };

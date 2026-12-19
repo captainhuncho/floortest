@@ -132,8 +132,8 @@ export async function sweepReopenAlerts() {
  * bell and is emailed, so the receiver always knows where their link goes.
  */
 export async function rerouteClosedLinks(at = now()) {
-  const stuck = await q.all<{ id: number; name: string; first_name: string | null; email: string; handle: string; closed_name: string; closes_at: number }>(
-    `SELECT u.id, u.name, u.first_name, u.email, u.handle, c.name AS closed_name, c.closes_at FROM users u JOIN collections c ON c.id = u.active_collection_id
+  const stuck = await q.all<{ id: number; name: string; first_name: string | null; email: string; email_verified_at: number | null; handle: string; closed_name: string; closes_at: number }>(
+    `SELECT u.id, u.name, u.first_name, u.email, u.email_verified_at, u.handle, c.name AS closed_name, c.closes_at FROM users u JOIN collections c ON c.id = u.active_collection_id
      WHERE u.suspended_at IS NULL AND u.reroute_closed = 1 AND c.closes_at IS NOT NULL AND c.closes_at <= ? AND c.full_at IS NULL LIMIT 500`,
     at,
   );

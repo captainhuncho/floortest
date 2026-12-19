@@ -18,7 +18,7 @@ import {
   type Permission,
 } from "@/lib/share-links";
 import { done } from "./common";
-import { APP_URL, noFullLinks, noLinks, sendMailLater } from "@/lib/mail";
+import { APP_URL, greetName, noFullLinks, sendMailLater } from "@/lib/mail";
 
 export type LinkState = { url?: string; error?: string; problems?: string[]; added?: number } | null;
 
@@ -119,14 +119,14 @@ async function tellAccounts(deskName: string, linkId: number, userIds: number[])
   if (!c) return;
   const callout = noFullLinks(oneLine(c.name));
   for (const id of userIds) {
-    const to = await q.get<{ email: string; first_name: string | null; name: string }>("SELECT email, first_name, name FROM users WHERE id = ? AND suspended_at IS NULL", id);
+    const to = await q.get<{ email: string; first_name: string | null; name: string; email_verified_at: number | null }>("SELECT email, first_name, name, email_verified_at FROM users WHERE id = ? AND suspended_at IS NULL", id);
     if (!to) continue;
     await sendMailLater({
       userId: id,
       audience: "receiver",
       to: to.email,
       subject: `${ownerName} shared "${callout}" with you`,
-      body: `Hi ${noLinks(oneLine(to.first_name || to.name.split(/\s+/)[0]))},\n\n${ownerName} shared a private collection with you on FloorTest: "${callout}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
+      body: `Hi ${greetName(to)},\n\n${ownerName} shared a private collection with you on FloorTest: "${callout}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
     });
   }
 }

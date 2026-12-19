@@ -23,7 +23,7 @@ export async function runNudges(at = now()) {
   for (const t of tracks) byUser.set(t.user_id, [...(byUser.get(t.user_id) ?? []), t]);
   let sent = 0;
   for (const [userId, list] of byUser) {
-    const u = await q.get<{ email: string; name: string }>("SELECT email, name FROM users WHERE id = ?", userId);
+    const u = await q.get<{ email: string; name: string; email_verified_at: number | null }>("SELECT email, name, email_verified_at FROM users WHERE id = ?", userId);
     if (!u) continue;
     const lines = list.slice(0, 10).map((t) => `• ${oneLine(t.artist)} – ${oneLine(t.title)} (from ${oneLine(t.sender)})`);
     if (list.length > 10) lines.push(`• …and ${list.length - 10} more`);
@@ -40,7 +40,7 @@ export async function runNudges(at = now()) {
           audience: "receiver",
           to: u.email,
           subject: `${list.length} track${list.length === 1 ? "" : "s"} still waiting on FloorTest`,
-          body: [`Hi ${greetName({ name: u.name })},`, "", "These have been on your desk for two weeks without a listen:", "", ...lines, "", `Give them a spin: ${APP_URL}/dashboard?view=queue`, "", "You'll only be reminded once per track.", "", "— FloorTest"].join("\n"),
+          body: [`Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},`, "", "These have been on your desk for two weeks without a listen:", "", ...lines, "", `Give them a spin: ${APP_URL}/dashboard?view=queue`, "", "You'll only be reminded once per track.", "", "— FloorTest"].join("\n"),
         },
         db,
       );

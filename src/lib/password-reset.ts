@@ -98,13 +98,13 @@ export async function mailResetLink(user: { id: number; name: string; email_veri
 }
 
 /** Sent after a signed-in password change, from the website or the app. */
-export async function mailPasswordChanged(user: { id: number; name: string; email: string }) {
+export async function mailPasswordChanged(user: { id: number; name: string; email: string; email_verified_at: number | null }) {
   await sendMail({
     userId: user.id,
     audience: "receiver",
     to: user.email,
     reserved: true,
     subject: "Your FloorTest password was changed",
-    body: `Hi ${greetName({ name: user.name })},\n\nYour FloorTest password was just changed and every other device was signed out.\n\nIf this wasn't you, reset your password now from the log-in page and contact us.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: user.name, email_verified_at: user.email_verified_at })},\n\nYour FloorTest password was just changed and every other device was signed out.\n\nIf this wasn't you, reset your password now from the log-in page and contact us.\n\n— FloorTest`,
   });
 }

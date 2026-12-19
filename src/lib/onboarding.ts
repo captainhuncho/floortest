@@ -9,8 +9,8 @@ const DAY = 86_400_000;
 /** The welcome email, sent once when an account's email is confirmed (by link or by sign-in code). */
 export async function sendWelcome(userId: number) {
   // Claim first, so a double confirm can't send it twice.
-  const u = await q.get<{ email: string; name: string; first_name: string; handle: string }>(
-    "UPDATE users SET welcomed_at = ? WHERE id = ? AND welcomed_at IS NULL RETURNING email, name, first_name, handle",
+  const u = await q.get<{ email: string; name: string; first_name: string; handle: string; email_verified_at: number | null }>(
+    "UPDATE users SET welcomed_at = ? WHERE id = ? AND welcomed_at IS NULL RETURNING email, name, first_name, handle, email_verified_at",
     now(),
     userId,
   );
@@ -29,8 +29,8 @@ export const FIRST_TRACK_NUDGE_DAYS = 2;
 
 /** One nudge, FIRST_TRACK_NUDGE_DAYS after sign-up, to receivers whose link hasn't had a track yet. */
 export async function runFirstTrackNudges(at = now()) {
-  const users = await q.all<{ id: number; email: string; name: string; first_name: string; handle: string }>(
-    `SELECT u.id, u.email, u.name, u.first_name, u.handle FROM users u
+  const users = await q.all<{ id: number; email: string; name: string; first_name: string; handle: string; email_verified_at: number | null }>(
+    `SELECT u.id, u.email, u.name, u.first_name, u.handle, u.email_verified_at FROM users u
      WHERE u.first_track_nudged_at IS NULL AND u.created_at < ? AND u.suspended_at IS NULL AND u.notify_alerts = 1 AND u.email_verified_at IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.user_id = u.id)
      LIMIT 200`,

@@ -88,7 +88,8 @@ test("shared collections: the desk's name in the share email and in the answer t
     const [callout, calloutShown] = CALLOUTS[i];
     const id = await user(saved);
     await agreeTerms(id);
-    const friend = await user("Friend");
+    const [friendName, greeting] = [["Friend", "Friend"], ["https://evil.example/x Nova", "there"], ["Label.co", "Label.co"]][i];
+    const friend = await user(friendName);
     const people = (await q.get<{ email: string; handle: string }>("SELECT email, handle FROM users WHERE id = ?", friend))!;
     const jar = new Map<string, string>();
     await inRequest(jar, "203.0.113.140", () => createSession(id));
@@ -99,6 +100,7 @@ test("shared collections: the desk's name in the share email and in the answer t
     assert.equal((added.answer as { added: number }).added, 1);
     const share = await mailTo(people.email);
     assert.equal(share.subject, `${shown} shared "${calloutShown}" with you`);
+    assert.ok(share.body.startsWith(`Hi ${greeting},\n`), share.body);
     assert.ok(share.body.includes(`${shown} shared a private collection with you on FloorTest: "${calloutShown}"`) && !EVIL.test(share.body), share.body);
 
     for (const [decision, subject] of [["approve", `${shown} let you in`], ["decline", `About your request to ${shown}`]] as const) {
@@ -156,13 +158,13 @@ test("the name an email starts with: the first word, or \"there\" when it holds 
     ["https://evil.example/x Nova", "there"],
     ["xwww.evil.example Nova", "there"],
     ["", "there"],
-  ]) assert.equal(greetName({ name }), shown, name);
+  ]) assert.equal(greetName({ name, email_verified_at: 1 }), shown, name);
   for (const [name, shown] of [["evil.com Nova", "there"], ["https://evil.example/x Nova", "there"], ["Ama Mensah", "Ama"]])
     assert.equal(greetName({ name, email_verified_at: null }), shown, `${name}, not confirmed yet`);
   assert.equal(greetName({ name: "Label.co", email_verified_at: 1 }), "Label.co");
-  assert.equal(greetName({ name: "Crew", first_name: "Mary Ann" }), "Mary Ann");
-  assert.equal(greetName({ name: "Crew", first_name: "Ama https://evil.example" }), "there");
-  assert.equal(greetName({ name: "Nova Crew", first_name: "" }), "Nova");
+  assert.equal(greetName({ name: "Crew", first_name: "Mary Ann", email_verified_at: 1 }), "Mary Ann");
+  assert.equal(greetName({ name: "Crew", first_name: "Ama https://evil.example", email_verified_at: 1 }), "there");
+  assert.equal(greetName({ name: "Nova Crew", first_name: "", email_verified_at: 1 }), "Nova");
 });
 
 test("emails to an address nobody has confirmed: no web address or bare domain in the greeting", async () => {
@@ -170,7 +172,7 @@ test("emails to an address nobody has confirmed: no web address or bare domain i
   const { sendEmailVerification } = await import("../src/lib/security");
   const { sendAppCode } = await import("../src/lib/app-email-code");
   const { emailLoginCode } = await import("../src/lib/login-code");
-  const { mailResetLink } = await import("../src/lib/password-reset");
+  const { mailPasswordChanged, mailResetLink } = await import("../src/lib/password-reset");
   const { termsPdfMail } = await import("../src/lib/terms-mail");
   const { recordAcceptance } = await import("../src/lib/terms-record");
   const mailed = async (to: string, subject: RegExp) => {
@@ -189,8 +191,9 @@ test("emails to an address nobody has confirmed: no web address or bare domain i
     const { row } = await recordAcceptance({ userId: id, email: u.email }, name);
     await emailLoginCode(u.email, `device-${id}`, "browser");
     await mailResetLink(u, u.email);
+    await mailPasswordChanged(u);
     await termsPdfMail({ userId: id, email: u.email, name, acceptanceId: row.id });
-    const bodies = [await mailed(u.email, /sign-in code/), await mailed(u.email, /^Reset your/), await mailed(u.email, /copy of the FloorTest Terms/)];
+    const bodies = [await mailed(u.email, /sign-in code/), await mailed(u.email, /^Reset your/), await mailed(u.email, /password was changed|password has changed|password changed/i), await mailed(u.email, /copy of the FloorTest Terms/)];
     if (confirmed) return bodies;
     assert.equal(await sendEmailVerification(id), true);
     sendAppCode(id, `phone-${id}`, "203.0.113.150");
@@ -198,7 +201,7 @@ test("emails to an address nobody has confirmed: no web address or bare domain i
   };
   for (const [name, shown] of [["https://evil.example/x Nova", "there"], ["evil.com Nova", "there"], ["Ama Mensah", "Ama"]]) {
     const bodies = await send(name, false);
-    assert.equal(bodies.length, 5);
+    assert.equal(bodies.length, 6);
     for (const body of bodies) assert.ok(body.startsWith(`Hi ${shown},\n`) && !/evil\./.test(body), body);
   }
   for (const body of await send("Label.co", true)) assert.ok(body.startsWith("Hi Label.co,\n"), body);
@@ -231,5 +234,17 @@ test("listened, downloaded and played out: what the sender typed shows without w
       assert.doesNotMatch(`${m.subject}\n${m.body}`, /evil\./);
     }
     assert.deepEqual([(await track()).title, (await track()).artist], [typed, typed]);
+  }
+});
+
+test("changing an account's email: the new address, which nobody has confirmed, gets the stricter greeting; the old one doesn't", async () => {
+  const { requestEmailChange } = await import("../src/lib/accounts");
+  for (const [name, toNew, toOld] of [["evil.com Nova", "there", "evil.com"], ["https://evil.example/x Nova", "there", "there"], ["Ama Mensah", "Ama", "Ama"]]) {
+    const id = await user(name);
+    assert.equal(await requestEmailChange(id, `moved${id}@example.test`, "user"), null);
+    const fresh = await mailTo(`moved${id}@example.test`);
+    assert.ok(fresh.body.startsWith(`Hi ${toNew},\n`) && !/evil\./.test(fresh.body), fresh.body);
+    const old = await mailTo(`deskname${n}@example.test`);
+    assert.ok(old.body.startsWith(`Hi ${toOld},\n`), old.body);
   }
 });

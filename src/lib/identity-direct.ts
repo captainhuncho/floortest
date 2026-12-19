@@ -5,8 +5,8 @@ import { emailText, VERIFIED_HOW } from "./email-copy";
 import { greetName } from "./mail";
 
 /** The "verified" email (Admin → Site content → Emails), with the line for how the mark was added. */
-export const verifiedEmail = (u: { name: string; handle: string }, how: keyof typeof VERIFIED_HOW) =>
-  emailText("verified", { first_name: greetName({ name: u.name }), link: `${env.appUrl}/${u.handle}`, how_line: VERIFIED_HOW[how] });
+export const verifiedEmail = (u: { name: string; handle: string; email_verified_at: number | null }, how: keyof typeof VERIFIED_HOW) =>
+  emailText("verified", { first_name: greetName({ name: u.name, email_verified_at: u.email_verified_at }), link: `${env.appUrl}/${u.handle}`, how_line: VERIFIED_HOW[how] });
 
 /**
  * Verifying someone without a request (owner, 1 Nov) now needs a reason and proof, and the permission

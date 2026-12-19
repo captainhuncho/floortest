@@ -28,11 +28,12 @@ export const noFullLinks = (s: string) => s.replace(/(?:[a-z][a-z0-9+.-]{0,20}:\
 
 /**
  * The name an email to someone starts with: their first name, or the first word of their name. "there" when that is
- * empty or holds a full web address, or a bare domain too while the address isn't confirmed (`email_verified_at` null).
+ * empty or holds a full web address, or a bare domain too unless the email address it goes to is confirmed
+ * (`email_verified_at`). Pass null when it goes to an address nobody has confirmed yet.
  */
-export function greetName(u: { name: string; first_name?: string | null; email_verified_at?: number | null }) {
+export function greetName(u: { name: string; first_name?: string | null; email_verified_at: number | null }) {
   const who = oneLine(u.first_name?.trim() || u.name.trim().split(/\s+/)[0]);
-  const clean = u.email_verified_at === null ? noLinks(who) : noFullLinks(who);
+  const clean = u.email_verified_at ? noFullLinks(who) : noLinks(who);
   return who && clean === who ? who : "there";
 }
 
