@@ -12,16 +12,31 @@ import { placesFor } from "./places";
 
 const close = () => setDeskMenu(null);
 
+type Props = {
+  needsReview: number;
+  /** Members can't send as the account, so Send isn't offered on a team desk. */
+  canSend: boolean;
+  groups: MenuGroups;
+  cap: { used: number; limit: number; full: boolean };
+  paused: boolean;
+};
+
 /**
  * The desk menu (new design, 19 Dec): the five places, then the newest callouts and projects. From 1024px it is always
  * open beside the page; from 600px it slides in over the page from the Menu button (TopBar); phones have the tabs
  * instead (MobileTabBar).
  */
-export function Sidebar({ needsReview, canSend, groups }: { needsReview: number; /** Members can't send as the account, so Send isn't offered on a team desk. */ canSend: boolean; groups: MenuGroups }) {
+export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
   const path = useNavPath();
   const open = useSyncExternalStore(subscribeDeskMenu, deskMenuPath, () => null) === path;
   const panel = useRef<HTMLElement>(null);
   useFocusTrap(panel, open);
+  // On every page, so nobody forgets a link that isn't taking tracks (19 Dec). Full comes first: turning the link on won't help then.
+  const notice = cap.full
+    ? { href: "/dashboard/plans", icon: "info" as const, tone: "text-danger", text: `Your desk is full (${cap.used}/${cap.limit.toLocaleString("en-US")}), so your link has stopped taking new tracks. Delete tracks you're done with, or see plans →` }
+    : paused
+      ? { href: "/dashboard/settings", icon: "pauseRing" as const, tone: "text-bone", text: "Your link is paused. Turn it back on in Settings →" }
+      : null;
 
   useEffect(() => {
     if (!open) return;
@@ -73,6 +88,12 @@ export function Sidebar({ needsReview, canSend, groups }: { needsReview: number;
             );
           })}
         </nav>
+        {notice && (
+          <Link href={notice.href} onClick={close} className={`mt-1.5 flex min-h-11 shrink-0 items-start gap-3 rounded-lg px-2.5 py-2.5 text-[13px] leading-snug transition-colors hover:bg-ink-4/55 ${notice.tone}`}>
+            <DeskIcon name={notice.icon} className="size-5" />
+            <span className="min-w-0 flex-1">{notice.text}</span>
+          </Link>
+        )}
         <Group label="Callouts" href="/dashboard/collections" items={groups.callouts} path={path} />
         <Group label="Projects" href="/dashboard/collections?tab=projects" items={groups.projects} path={path} />
       </aside>

@@ -96,3 +96,16 @@ test("delete account keeps the two-step check on the server, no password (owner,
 test("Settings keeps the way to your public page", () => {
   assert.match(read("app/dashboard/settings/(index)/page.tsx"), /show\.editProfile && <Row href=\{`\/\$\{user\.handle\}`\} icon="link" title="See your public page" external \/>/);
 });
+
+test("the desk menu says on every page when the link is paused or the desk is full", () => {
+  const menu = read("app/dashboard/Sidebar.tsx");
+  assert.ok(menu.includes("so your link has stopped taking new tracks. Delete tracks you're done with, or see plans →"));
+  assert.ok(menu.includes("Your link is paused. Turn it back on in Settings →"));
+  assert.match(read("app/dashboard/layout.tsx"), /cap=\{cap\} paused=\{isPaused\(user\)\}/);
+});
+
+test("Members, who can't open Analytics, keep their week on the Floor", () => {
+  const floor = read("app/dashboard/floor/page.tsx");
+  assert.match(floor, /const showWeek = member && !newDesk/);
+  assert.match(floor, /aria-label="Your week"/);
+});

@@ -4,7 +4,7 @@ import { LivePulse } from "@/components/LivePulse";
 import { ToastProvider } from "@/components/Toast";
 import { requireUser, viewingAs, currentPerson } from "@/lib/auth";
 import { switchOn } from "@/lib/switches";
-import { collectionsForView } from "@/lib/desk";
+import { capacityForView, collectionsForView, isPaused } from "@/lib/desk";
 import { menuGroups } from "@/lib/desk-menu";
 import { purgeExpired } from "@/lib/retention";
 import { notificationsFor } from "@/lib/notifications";
@@ -31,8 +31,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Retention cleanup runs after the response, so it never slows a page down.
   after(() => purgeExpired().catch((e) => console.error("[purge]", e)));
   // All of the desk's reads at once (speed phase 1: the feedback ask and the send switch used to wait for the rest).
-  const [collections, groups, notices, teams, me, askFeedback, canSend, siteNotice] = await Promise.all([
+  const [collections, cap, groups, notices, teams, me, askFeedback, canSend, siteNotice] = await Promise.all([
     collectionsForView(user.id),
+    capacityForView(user.id, user.plan),
     menuGroups(user),
     notificationsFor(user),
     view ? Promise.resolve([]) : teamsFor(user.actor_id),
@@ -51,7 +52,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <PlayerProvider>
       <ToastProvider>
         <div className="md:grid md:h-dvh lg:grid-cols-[auto_1fr]">
-          <Sidebar needsReview={needsReview} canSend={canSend} groups={groups} />
+          <Sidebar needsReview={needsReview} canSend={canSend} groups={groups} cap={cap} paused={isPaused(user)} />
           {/* The page column. From 768px the player floats inside it, so it never runs under the menu. */}
           <div className="relative min-w-0 md:h-dvh">
           <main id="main" className="min-w-0 pb-48 md:h-full md:overflow-y-auto md:pb-28">
