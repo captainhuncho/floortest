@@ -5,6 +5,8 @@ import { registerHooks } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testDataDir } from "./test-db";
+// Gives server code the server build of next/navigation, as Next's bundler does.
+import "./request-scope";
 
 // The copy of someone's data that the super admin downloads for a privacy request (board #599). Throwaway database and
 // secret, set before the app's modules load.
@@ -66,7 +68,7 @@ test("an account that isn't staff, and staff without the super role, get no file
     const id = await account(`staff${role.toLowerCase().replace(/[^a-z]/g, "")}`);
     await q.run("INSERT INTO ops_members (user_id, role, created_at) VALUES (?, ?, ?)", id, role, t);
     await opsAs(id);
-    await assert.rejects(download({ email: "ada@mail.test" }), /NEXT_REDIRECT.*no-access/, role);
+    await assert.rejects(download({ email: "ada@mail.test" }), (e: { digest?: string }) => /^NEXT_REDIRECT.*no-access/.test(e.digest ?? ""), role);
   }
   const log = await logged();
   assert.equal(log.length, Object.keys(ROLE_PERMS).length);
