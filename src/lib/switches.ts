@@ -149,6 +149,16 @@ export async function switchOn(key: SwitchKey, a?: SwitchSubject | number | Quer
 }
 
 /**
+ * Whether "Pause all uploads" is on right now: read fresh, never this request's cached copy, since a batch runs for
+ * minutes. If it can't be read, yes: the jobs that delete or refuse waiting uploads then leave them for the next run.
+ */
+export const uploadsPaused = () =>
+  switchOn("uploads_paused", q).catch((e) => {
+    console.error("[switches] couldn't read the uploads pause", e);
+    return true;
+  });
+
+/**
  * Turns a site-wide switch on or off. Writes only when it changes (two admins flipping at once, or a double click,
  * make one write, not two generations of the site lock), and runs `log` in the same transaction, so the admin log
  * always matches the switch. True when it changed.
@@ -164,6 +174,9 @@ export async function setSwitch(key: SwitchKey, on: boolean, adminId: number, lo
     );
     if (!r.changes) return false;
     if (log) await log(t);
+    // An upload held for a budget or a failed check has a day before it's refused (HELD_TTL, src/lib/intake.ts): that
+    // day starts again now, since nothing could be checked during the pause. The 30 days from its start stay as they are.
+    if (key === "uploads_paused" && !on) await t.run("UPDATE uploads SET held_at = ? WHERE held_at IS NOT NULL AND COALESCE(held_reason, 'scanner') <> 'scanner'", now());
     return true;
   });
   // After the commit: this process reads the new lock on its next request; the proxy and other instances within ~5 s

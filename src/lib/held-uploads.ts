@@ -7,6 +7,7 @@ import { APP_URL, sendMailLater } from "./mail";
 import { SCAN_REFUSED, wakeScanner } from "./scan";
 import { chargeScanner, refundScanner, senderScope, type ScanCharge } from "./scan-budget";
 import { completeStemUpload } from "./stems";
+import { uploadsPaused } from "./switches";
 import { completeLibraryUpload, isLibraryMeta, libraryForUpload } from "./library";
 import { receiptToken, receiptUrl } from "./receipt-token";
 
@@ -107,6 +108,9 @@ export async function scanHeldUploads(
   { until = Date.now() + HELD_BUDGET_MS, deliveries }: { until?: number; deliveries?: ScanDelivery[] } = {},
 ) {
   const out = { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 };
+  // While "Pause all uploads" is on, nothing is scanned, refused or given up on, and no one is emailed. Looked at again
+  // before each file: a run takes minutes.
+  if (await uploadsPaused()) return { ...out, waiting: (await heldUploads()).count };
 
   // Held for a day for a reason other than the scanner being unavailable (a spent budget, a file it couldn't check), or
   // any hold whose upload started more than HELD_SCANNER_MAX ago: tell the sender and let the file go. A younger scanner
@@ -118,7 +122,11 @@ export async function scanHeldUploads(
     at - CLAIM_MS,
     HELD_BATCH,
   );
-  for (const up of expired) {
+  for (const [i, up] of expired.entries()) {
+    if (await uploadsPaused()) {
+      out.waiting += expired.length - i;
+      return out;
+    }
     const receiver = await q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, up.receiver_id);
     const d = receiver ? await describe(up, receiver) : null;
     if (!(await drop(up, "held upload never scanned"))) {
@@ -194,7 +202,7 @@ export async function scanHeldUploads(
     answered = true;
   };
   for (const [i, up] of due.entries()) {
-    if (left() < HELD_MIN_LEFT_MS) {
+    if (left() < HELD_MIN_LEFT_MS || (await uploadsPaused())) {
       out.waiting += due.length - i;
       break;
     }

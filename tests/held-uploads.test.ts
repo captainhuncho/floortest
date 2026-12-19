@@ -1139,3 +1139,236 @@ test("held-uploads batch: giving up on an upload that can't be marked goes on wi
     delete process.env.SCAN_URL;
   }
 });
+
+/** A desk and a sender whose file has arrived but isn't finished yet, with "Pause all uploads" to turn on and off. */
+async function pauseDesk(handle: string) {
+  const desk = await heldDesk(handle);
+  const { q, uid, store } = desk;
+  const { setSwitch } = await import("../src/lib/switches");
+  const { completeUpload, UploadHeld } = await import("../src/lib/intake");
+  const { USER_COLUMNS } = await import("../src/lib/db");
+  await setSwitch("uploads_paused", false, uid);
+  const arrive = async (id: string, more: object = {}) => {
+    const key = `audio/${uid}/${id}.wav`;
+    await store.put(key, wav(), "audio/wav");
+    const meta = { name: "S", email: `${id}@sender.io`, title: id, artist: "A", message: "", releaseStatus: "unsigned", aiUse: "none", mixStatus: "mastered", genre: "House", originalName: "t.wav", emailConfirmed: true, ...more };
+    await q.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, uid, key, ".wav", wav().length, JSON.stringify(meta), "x", Date.now());
+    return key;
+  };
+  const finish = async (id: string) => completeUpload((await q.get(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, uid)) as never, id, { duration: 61, bpm: 124, peaks: null });
+  const held = (e: unknown) => e instanceof UploadHeld;
+  const row = (id: string) => q.get<{ file_key: string; held_at: number | null; held_reason: string | null; created_at: number; claimed_at: number | null }>("SELECT file_key, held_at, held_reason, created_at, claimed_at FROM uploads WHERE id = ?", id);
+  const pause = (on: boolean) => setSwitch("uploads_paused", on, uid);
+  const incidents = () => q.count("SELECT COUNT(*)::int AS n FROM incidents");
+  return { ...desk, arrive, finish, held, row, pause, incidents };
+}
+
+test("pause all uploads: a send that's finishing is held on its sealed copy without a scan, and delivered once it's off", async () => {
+  const fake = await fakeScanner();
+  fake.state.awake = true;
+  const { arrive, finish, held, row, pause, incidents, titles, store, scanHeldUploads } = await pauseDesk("pa");
+  try {
+    const original = await arrive("pa1");
+    await pause(true);
+    const before = await incidents();
+    await assert.rejects(finish("pa1"), held);
+    const up = (await row("pa1"))!;
+    assert.ok(up.held_at && up.held_reason === "scanner" && up.claimed_at == null);
+    assert.notEqual(up.file_key, original, "it points at the sealed copy");
+    assert.equal(fake.state.scanned.length, 0, "a pause costs no scan");
+    assert.equal(await incidents(), before, "nothing went wrong, so nothing is reported");
+    // The sender's link still works for a while: writing to it again changes nothing.
+    await store.put(original, new Uint8Array([1, 2, 3]), "audio/wav");
+    // The sender asking again is held again; the batch leaves it, and tells no one anything.
+    await assert.rejects(finish("pa1"), held);
+    assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 1 });
+    assert.deepEqual([fake.state.scanned.length, await mailsTo("pa1")], [0, 0]);
+    await pause(false);
+    assert.equal((await scanHeldUploads()).delivered, 1);
+    assert.deepEqual(await titles(), ["pa1"]);
+  } finally {
+    await pause(false);
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("pause all uploads: a file that isn't audio is still refused, and a new send still gets the maintenance notice", async () => {
+  const { q, uid, arrive, finish, row, pause, store } = await pauseDesk("pb");
+  const { checkIntake } = await import("../src/lib/intake");
+  const { USER_COLUMNS } = await import("../src/lib/db");
+  try {
+    await store.put(await arrive("pb1"), new Uint8Array(wav().length), "audio/wav");
+    await pause(true);
+    await assert.rejects(finish("pb1"), (e: { status?: number }) => e.status === 415);
+    assert.equal(await row("pb1"), undefined);
+    const receiver = (await q.get(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, uid)) as never;
+    await assert.rejects(checkIntake(receiver, "new@sender.io", "1.2.3.4"), (e: { status?: number; message?: string }) => e.status === 503 && /paused for maintenance/.test(e.message ?? ""));
+  } finally {
+    await pause(false);
+  }
+});
+
+test("pause all uploads: switched on during the scan, just before the save, the upload is held and delivered later", async () => {
+  const fake = await fakeScanner();
+  fake.state.awake = true;
+  const { arrive, finish, held, row, pause, titles, store, scanHeldUploads } = await pauseDesk("pc");
+  try {
+    await arrive("pc1");
+    fake.state.onScan = async () => void (await pause(true));
+    await assert.rejects(finish("pc1"), held);
+    fake.state.onScan = null;
+    const up = (await row("pc1"))!;
+    assert.ok(up.held_at && (await store.head(up.file_key)), "held, with its file");
+    assert.deepEqual(await titles(), [], "nothing reached the desk");
+    await pause(false);
+    assert.equal((await scanHeldUploads()).delivered, 1);
+    assert.deepEqual(await titles(), ["pc1"]);
+  } finally {
+    await pause(false);
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("pause all uploads: switched on in the middle of a batch, the file in hand and the rest wait, and none is lost", async () => {
+  const fake = await fakeScanner();
+  const { q, hold, row, pause, titles, store, scanHeldUploads } = await pauseDesk("pd");
+  try {
+    for (const [i, id] of ["pd1", "pd2", "pd3"].entries()) {
+      await hold(id);
+      await q.run("UPDATE uploads SET held_last_try = ? WHERE id = ?", i + 1, id);
+    }
+    // After the second file's scan, before it's saved.
+    fake.state.onScan = async () => void (fake.state.scanned.length === 2 && (await pause(true)));
+    assert.deepEqual(await scanHeldUploads(), { delivered: 1, refused: 0, gaveUp: 0, waiting: 2 });
+    fake.state.onScan = null;
+    assert.equal(fake.state.scanned.length, 2, "the third was never sent to the scanner");
+    for (const id of ["pd2", "pd3"]) {
+      const up = (await row(id))!;
+      assert.ok(up.held_at && (await store.head(up.file_key)), `${id} is held, with its file`);
+      assert.equal(await mailsTo(id), 0);
+    }
+    await pause(false);
+    assert.equal((await scanHeldUploads()).delivered, 2);
+    assert.deepEqual((await titles()).sort(), ["pd1", "pd2", "pd3"]);
+  } finally {
+    await pause(false);
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("pause all uploads: switched on between two files, the next one isn't started", async () => {
+  const fake = await fakeScanner();
+  const { q, hold, row, pause, scanHeldUploads } = await pauseDesk("pe");
+  const { get } = q;
+  try {
+    for (const [i, id] of ["pe1", "pe2"].entries()) {
+      await hold(id);
+      await q.run("UPDATE uploads SET held_last_try = ? WHERE id = ?", i + 1, id);
+    }
+    // The first look at the switch after the first file is delivered finds it on.
+    q.get = (async (...args: unknown[]) => {
+      if (/FROM switches/.test(String(args[0])) && !(await get("SELECT 1 FROM uploads WHERE id = 'pe1'"))) await pause(true);
+      return (get as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    const out = await scanHeldUploads();
+    q.get = get;
+    assert.deepEqual(out, { delivered: 1, refused: 0, gaveUp: 0, waiting: 1 });
+    assert.equal(fake.state.scanned.length, 1);
+    assert.ok((await row("pe2"))!.held_at);
+  } finally {
+    q.get = get;
+    await pause(false);
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("pause all uploads: nothing runs out while it's on; off, a budget hold gets a fresh day and the 30 days still count", async () => {
+  const fake = await fakeScanner();
+  const { q, hold, row, pause, store, scanHeldUploads } = await pauseDesk("pf");
+  const { purgeExpired } = await import("../src/lib/retention");
+  const day = 24 * 3_600_000;
+  try {
+    const t = Date.now();
+    const key = await hold("pf1");
+    await hold("pf2");
+    await hold("pf3");
+    await q.run("UPDATE uploads SET held_reason = 'budget', held_at = ?, created_at = ? WHERE id = 'pf1'", t - 3 * day, t - 4 * day);
+    await q.run("UPDATE uploads SET held_at = ?, created_at = ? WHERE id = 'pf2'", t - 31 * day, t - 31 * day);
+    const scannerHeldAt = Number((await row("pf3"))!.held_at);
+    await pause(true);
+    assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 3 });
+    await purgeExpired({ force: true });
+    for (const id of ["pf1", "pf2", "pf3"]) assert.ok(await row(id), `${id} is still there after the batch and the sweep`);
+    assert.ok(await store.head(key));
+    assert.deepEqual([await mailsTo("pf1"), await mailsTo("pf2")], [0, 0]);
+
+    assert.equal(await pause(false), true);
+    const fresh = (await row("pf1"))!;
+    assert.ok(Number(fresh.held_at) >= t, "its day starts again");
+    assert.equal(Number(fresh.created_at), t - 4 * day, "the upload's own start never moves");
+    assert.equal(Number((await row("pf3"))!.held_at), scannerHeldAt, "a scanner hold has no day to start again");
+    await q.run("UPDATE uploads SET held_at = 5 WHERE id = 'pf1'");
+    assert.equal(await pause(false), false, "already off");
+    assert.equal(Number((await row("pf1"))!.held_at), 5, "switching it off twice changes nothing more");
+    await q.run("UPDATE uploads SET held_at = ? WHERE id = 'pf1'", Date.now());
+
+    const out = await scanHeldUploads();
+    assert.deepEqual([out.gaveUp, out.delivered], [1, 2], "only the one past its 30 days ends");
+    assert.equal(await mailsTo("pf2"), 1);
+  } finally {
+    await pause(false);
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("pause all uploads: when the switch can't be read, the batch and the sweep leave held uploads alone", async () => {
+  const fake = await fakeScanner();
+  const { q, hold, row, scanHeldUploads } = await pauseDesk("pg");
+  const { purgeExpired } = await import("../src/lib/retention");
+  const { get } = q;
+  try {
+    await hold("pg1");
+    const old = Date.now() - 31 * 24 * 3_600_000;
+    await q.run("UPDATE uploads SET held_at = ?, created_at = ? WHERE id = 'pg1'", old, old);
+    q.get = (async (...args: unknown[]) => {
+      if (/FROM switches/.test(String(args[0]))) throw new Error("Connection terminated unexpectedly");
+      return (get as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 1 });
+    await purgeExpired({ force: true });
+    assert.ok(await row("pg1"));
+  } finally {
+    q.get = get;
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("a desk's own pause, and a full or a closed callout, still refuse a finishing send as before", async () => {
+  const fake = await fakeScanner();
+  fake.state.awake = true;
+  const { q, uid, arrive, finish, row } = await pauseDesk("ph");
+  try {
+    const refused = (e: unknown) => e instanceof Error && (e as { status?: number }).status === 409;
+    const past = Date.now() - 1000;
+    await arrive("ph1");
+    await q.run("UPDATE users SET paused_at = ? WHERE id = ?", past, uid);
+    await assert.rejects(finish("ph1"), refused);
+    await q.run("UPDATE users SET paused_at = NULL WHERE id = ?", uid);
+    await arrive("ph2");
+    await q.run("UPDATE collections SET full_at = ?, max_tracks = 1 WHERE user_id = ?", past, uid);
+    await assert.rejects(finish("ph2"), refused);
+    await q.run("UPDATE collections SET full_at = NULL, max_tracks = NULL, closes_at = ? WHERE user_id = ?", past, uid);
+    await arrive("ph3");
+    await assert.rejects(finish("ph3"), refused);
+    for (const id of ["ph1", "ph2", "ph3"]) assert.equal(await row(id), undefined, `${id} is refused, not held`);
+  } finally {
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
