@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": false
+  },
+  "installCommand": "npm ci --ignore-scripts",
+  "buildCommand": "npm run vercel-build",
   "regions": ["lhr1"],
   "crons": [
     { "path": "/api/cron/digest", "schedule": "0 8 * * *" },

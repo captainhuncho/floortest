@@ -2,6 +2,12 @@
 
 **The one to-do list.** What gets built, in what order. Older lists (`docs/archive/CLAUDE_NEXT_WORK.md`, `docs/archive/HANDOFF.md`, `docs/beta-launch-plan.md` checklists) are history; new work goes here. Ship something → tick it and move it to Done in the same commit.
 
+## Vercel build cost control (owner request, 14 December 2026)
+
+- [ ] Review and ship the branch deployment gate: routine pull-request branches build and test in GitHub Checks; only `mobile-next` and `main` auto-deploy on Vercel. Confirm the PR check, owner test preview, production build, migrations, and rollback path before considering the gate live.
+- [ ] Build on GitHub, deploy prebuilt (board #574, owner 16 Dec): `deploy.yml` builds `main` and `mobile-next` and uploads with `vercel deploy --prebuilt`; Vercel builds nothing from Git. Owner steps before it is live: the GitHub environments `production` and `preview` with `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, then the first deploy checked (migrations once, test link moved, production healthy).
+- [ ] Check the next Vercel usage export for Build CPU and Function Storage. Existing unsynced branches may keep deploying; if they do, apply a project-wide ignored-build rule after reviewing its effect on `mobile-next` and `main`. Revisit function bundle size and retention separately if storage remains high.
+
 ## SEO foundation (4 December 2026)
 
 Active sequence and acceptance checks: [seo/WORK_LOOP.md](seo/WORK_LOOP.md). The [guideline audit](seo/GUIDELINES-AUDIT-2026-12-04.md) identified ten public pages with generic inherited descriptions and no self-canonical. These repairs and one grounded receiver workflow page shipped in SEO-only PR #882 on 4 December. Production verification passed; Google indexing and performance follow-up remain open.
