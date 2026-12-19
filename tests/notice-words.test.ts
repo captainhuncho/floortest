@@ -14,7 +14,9 @@ test("a new track leads with its name and who sent it; every other notice keeps 
   const ev = (id: number, over: object = {}) => ({ id, type: "submitted", track_id: id, created_at: id, title: "Low Tide", sender: "Esi Quaye", collection: null, send: null, ...over });
   const words = (over: object, more: ReturnType<typeof ev>[] = []) => noticeWords(bellRows([ev(9, over), ...more], 0)[0]);
   assert.deepEqual(words({}), { name: "Low Tide", line: "Esi Quaye sent a track", track: true });
-  assert.deepEqual(words({ collection: "Harmattan · Callout" }), { name: "Low Tide", line: "Esi Quaye sent a track", track: true });
+  // A " · " could belong to the callout or to the sender's own name: the line stays whole.
+  assert.equal(words({ collection: "Harmattan Callout" }).line, "from Esi Quaye · Harmattan Callout");
+  assert.equal(words({ sender: "Esi · Quaye" }).line, "from Esi · Quaye");
   assert.deepEqual(words({ sender: "your projects" }), { name: "Low Tide", line: "from your projects", track: true });
   assert.deepEqual(words({ type: "expired" }), { name: "Auto-deleted: Low Tide", line: "Not kept within the retention period", track: false });
   assert.equal(words({ send: "b:x" }, [ev(8, { send: "b:x" })]).name, "2 new tracks from Esi Quaye");

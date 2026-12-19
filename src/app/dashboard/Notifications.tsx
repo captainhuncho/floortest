@@ -58,18 +58,19 @@ export function Notifications({ items, unread, onClose }: { items: Notice[]; unr
   );
 }
 
-/** A track shows its letters (the list carries no covers); any other notice a bell, or a red mark for a warning. */
+/** A track shows its letters (the list carries no covers); replies to approve an arrow; any other notice a bell, or a red mark for a warning. */
 function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }) {
   const { name, line, track } = noticeWords(n);
-  const alert = n.tone === "alert";
+  const replies = n.id === "held";
+  const alert = n.tone === "alert" && !replies;
   return (
     <li className="border-t border-line first:border-t-0">
       <Link href={n.href} onClick={onOpen} className={`${DESK_ROW} ${DESK_ROW_HOVER}`}>
         {track ? (
           <DeskCover src={null} name={name} className="size-[38px] rounded-lg border border-line text-[12px]" />
         ) : (
-          <span aria-hidden className={`grid size-[38px] shrink-0 place-items-center rounded-lg border border-line ${alert ? "text-danger" : "text-mute"}`}>
-            <DeskIcon name={alert ? "info" : "bell"} />
+          <span aria-hidden className={`grid size-[38px] shrink-0 place-items-center rounded-lg border border-line ${alert ? "text-danger" : replies ? "text-bone" : "text-mute"}`}>
+            <DeskIcon name={replies ? "reply" : alert ? "info" : "bell"} />
           </span>
         )}
         <span className="min-w-0 flex-1">
