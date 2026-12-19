@@ -208,7 +208,7 @@ export function OwnerUpload({
               {it.status === "done" && (
                 <p className="mt-1.5 text-lime">
                   {it.held
-                    ? `Received. Checking for viruses; it appears ${elsewhere ? `in ${elsewhere.label}` : "here"} within 10 minutes.`
+                    ? `Received. Checking for viruses; it appears ${elsewhere ? `in ${elsewhere.label}` : "here"} within 20 minutes.`
                     : elsewhere
                       ? `Added to ${elsewhere.label}`
                       : "Added"}
