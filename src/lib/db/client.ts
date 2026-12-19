@@ -8,6 +8,8 @@
  */
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { postgresHost } from "./host.mjs";
+import { checkMarker, type Asker } from "./marker";
 import { MIGRATIONS } from "./migrations";
 import { withConnectRetry } from "./retry";
 
@@ -23,6 +25,8 @@ export interface Db extends Queryable {
   /** Runs `fn` in a transaction. Keep it free of slow external calls (email, storage). */
   tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T>;
   kind: "postgres" | "pglite";
+  /** The host of an online database, "" when its address isn't one plain host. Not set for a database on this computer. */
+  host?: string;
   close(): Promise<void>;
 }
 
@@ -105,6 +109,7 @@ function wrap(raw: Raw): Queryable {
 export async function openPostgres(url: string): Promise<Db> {
   const { default: postgres } = await import("postgres");
   const max = Math.max(1, Number(process.env.DB_POOL_MAX || 5));
+  const local = /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
   const sql = postgres(url, {
     max,
     idle_timeout: 20,
@@ -116,7 +121,7 @@ export async function openPostgres(url: string): Promise<Db> {
     prepare: false,
     // Any database across the internet (Neon) must be encrypted; it fails rather than falling back to plain text.
     // Only a database on this machine may skip it.
-    ssl: /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url) ? undefined : "require",
+    ssl: local ? undefined : "require",
     // bigint (epoch-ms timestamps, ids, counts) as JS numbers; all values stay well below 2^53.
     types: { bigint: { to: 20, from: [20], serialize: (x: number) => String(x), parse: (x: string) => Number(x) } },
     onnotice: () => {},
@@ -149,6 +154,7 @@ export async function openPostgres(url: string): Promise<Db> {
     // A query that couldn't connect is tried once more; the pause happens outside the slot, so it holds no connection.
     ...wrap({ query: (text, params) => withConnectRetry(() => slot(() => pooled.query(text, params))) }),
     kind: "postgres",
+    ...(local ? {} : { host: postgresHost(url) }),
     async tx(fn) {
       // A transaction holds one connection for its whole length, so it takes one slot. It is tried again only if it
       // couldn't start: once its body has begun, a failure is never repeated.
@@ -194,14 +200,33 @@ export async function openPglite(dir: string): Promise<Db> {
   };
 }
 
-/** Applies pending migrations. On Postgres an advisory lock keeps concurrent cold starts from racing. `starting` hears each id first. */
-export async function migrate(db: Db, starting?: (id: string) => void) {
-  await db.run("create table if not exists schema_migrations (id text primary key, applied_at bigint not null)");
+/** The migrations this code has and the database doesn't. A fresh database is missing all of them. */
+async function waitingMigrations(db: Queryable) {
+  const [table] = await db.all<{ there: boolean }>("select to_regclass('schema_migrations') is not null as there");
+  const done = new Set(table?.there ? (await db.all<{ id: string }>("select id from schema_migrations")).map((r) => r.id) : []);
+  return MIGRATIONS.filter((m) => !done.has(m.id));
+}
+
+/** How many migrations the database is missing: 0 unless a deploy skipped them (src/lib/db/missing.ts). */
+export const countMissing = async (db: Queryable) => (await waitingMigrations(db)).length;
+
+/**
+ * Applies pending migrations. On Postgres an advisory lock keeps concurrent cold starts from racing. `starting` hears
+ * each id first. An online database's marker (marker.ts) is read before anything is written: `asker` says who is asking.
+ */
+export async function migrate(db: Db, starting?: (id: string) => void, asker: Asker = "app") {
   await db.tx(async (q) => {
     if (db.kind === "postgres") await q.run("select pg_advisory_xact_lock(724501)");
-    const done = new Set((await q.all<{ id: string }>("select id from schema_migrations")).map((r) => r.id));
-    for (const m of MIGRATIONS) {
-      if (done.has(m.id)) continue;
+    const waiting = await waitingMigrations(q);
+    if (db.host !== undefined) {
+      const [marker] = await q.all<{ comment: string | null }>("select obj_description(to_regnamespace('public'), 'pg_namespace') as comment");
+      const { run, say } = checkMarker(asker, marker?.comment ?? null, db.host, waiting.length > 0);
+      if (say) console.log(say);
+      if (!run) return;
+    }
+    if (!waiting.length) return;
+    await q.run("create table if not exists schema_migrations (id text primary key, applied_at bigint not null)");
+    for (const m of waiting) {
       starting?.(m.id);
       // Multi-statement scripts: run each statement (postgres.js unsafe() takes one at a time with params).
       for (const stmt of m.sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) await q.run(stmt);

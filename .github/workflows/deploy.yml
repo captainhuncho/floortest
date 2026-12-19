@@ -92,6 +92,8 @@ jobs:
       - name: Build (runs the migrations)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # The marker the migrations must find in that database before they change anything (src/lib/db/marker.ts).
+          DATABASE_EXPECTED: ${{ github.ref_name == 'main' && 'live' || 'test' }}
           # Vercel fills this in on its own builders only; error reports are labelled with it.
           NEXT_PUBLIC_VERCEL_ENV: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
         run: |

@@ -59,7 +59,7 @@ Vercel builds nothing from Git (`vercel.json`: `git.deploymentEnabled: false`), 
 
 - **Set-up, owner only:** GitHub → Settings → Environments: `production` (deployment branches: `main` only, required reviewer: the owner) and `preview` (`mobile-next` only), each with the secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`. No repository-level secrets with those names. Until the environments exist, a push deploys nothing and the run fails at "Pull settings". The token is given only to the pull, upload and test-link steps, and every value `vercel pull` brings is masked in the log straight after it.
 - **The Vercel CLI** is pinned with its own lockfile in `.github/vercel-cli/` (not an app dependency) and installed without install scripts. It carries advisories in its own dependency tree that the app doesn't use; dependency review on the pull request reports them, and the owner decides whether to accept that path (see `SECURITY.md`, Accepted risks).
-- **The database address** for the build comes from GitHub, because Vercel never hands a Sensitive variable to a build outside Vercel. Owner only, values never shared: the environment secret `DATABASE_URL` in `production` (the live database) and in `preview` (the preview database), each the same pooled address Vercel has for that environment, and the repository secret `PRODUCTION_DATABASE_HOST` (the live address's host name on its own: what stands between `@` and the next `/`). **`DATABASE_URL` must never be a repository-level secret:** an environment without its own would then silently use it. Only the check and build steps get the address. Before any migration, the check masks its parts and stops the run if the address is missing, isn't exactly one postgres address, belongs to the other environment, or names a different database from a real address pulled from Vercel. An empty, Sensitive or matching pulled copy is taken out, so the build only sees the secret. After the build, the finished files are searched for the address before the upload. The live app still reads its own `DATABASE_URL` from Vercel. **When the address or its password changes, update both Vercel and GitHub** (and `PRODUCTION_DATABASE_HOST` if the live host changed), or the app and the migrations use different addresses.
+- **The database address** for the build comes from GitHub, because Vercel never hands a Sensitive variable to a build outside Vercel. Owner only, values never shared: the environment secret `DATABASE_URL` in `production` (the live database) and in `preview` (the preview database), each the same pooled address Vercel has for that environment, and the repository secret `PRODUCTION_DATABASE_HOST` (the live address's host name on its own: what stands between `@` and the next `/`). After changing `PRODUCTION_DATABASE_HOST`, start a new run, not a re-run. **`DATABASE_URL` must never be a repository-level secret:** an environment without its own would then silently use it. Only the check and build steps get the address. Before any migration, the check masks its parts and stops the run if the address is missing, isn't exactly one postgres address, belongs to the other environment, or names a different database from a real address pulled from Vercel. An empty, Sensitive or matching pulled copy is taken out, so the build only sees the secret. After the build, the finished files are searched for the address before the upload. The live app still reads its own `DATABASE_URL` from Vercel. **When the address or its password changes, update both Vercel and GitHub** (and `PRODUCTION_DATABASE_HOST` if the live host changed), or the app and the migrations use different addresses.
 - **Redeploying**, wherever this page says "redeploy" for the live site: GitHub → Actions → Deploy → the latest `main` run → Re-run all jobs. Not Vercel's Redeploy button, which reuses the old build. A re-run waits for the owner's approval, and works only for 30 days after the run first started; if it's older, merge any small pull request into `main` instead. Then check in Vercel → Deployments that the new deployment is marked **Current**, and promote it if it isn't: after a rollback, Vercel stops moving the live address by itself. Only then revoke an old key.
 - **A failed migration** says only its id, the error's code and the table or constraint: the log is public and a database's own message can quote a person's row. For the full message, run the same migration against a copy of the data on the Mac.
 - **Other settings the build reads:** `S3_ENDPOINT` (file storage's address, in the security headers of the few paths `src/proxy.ts` skips; the check doesn't look at it), `APP_URL` (the old address's redirect, and the addresses in `robots.txt` and `sitemap.xml`, which are made during the build, so the test link's name the preview's `APP_URL`) and `NEXT_PUBLIC_SENTRY_DSN` (error reports). The last two must be full `https` addresses in Vercel for both environments and not marked Sensitive there: Vercel hands a Sensitive one over as the text `[SENSITIVE]`. The check names the wrong one and stops before the migrations. `NEXT_PUBLIC_VERCEL_ENV` is set by the workflow, since Vercel fills it in only on its own builders.
@@ -107,7 +107,45 @@ Vercel builds nothing from Git (`vercel.json`: `git.deploymentEnabled: false`), 
   ```
 - **Rolling back** is unchanged: promote the previous production deployment in Vercel, unless the database or its password has changed since (see step 7 of Production restore, below).
 
-Database changes are numbered migrations in `src/lib/db/migrations.ts`. They run automatically the first time a new deployment touches the database. Only ever add new migrations; never edit old ones.
+Database changes are numbered migrations in `src/lib/db/migrations.ts`. A deploy runs them, before its build. Only ever add new migrations; never edit old ones.
+
+### Database markers
+
+Each online database carries a marker the owner sets once: the word `live` or `test`, and a fingerprint of that database's own host name. A deploy reads it before it changes anything (`src/lib/db/marker.ts`), so a swapped address can't send one environment's migrations to the other's database. It is a comment on the `public` schema: not a table, not in our backup files, and nothing in the code can set it.
+
+**Every way a migration can reach an online database:**
+
+| Way | Which database it expects | When the marker is wrong or missing |
+|---|---|---|
+| Normal deploy (GitHub Actions) | `deploy.yml` says it: `main` live, `mobile-next` test | Wrong: stops. Missing: stops if a migration is waiting, otherwise only warns |
+| Emergency deploy (the two blocks above) | Vercel builds it and says it: production live, preview test | The same |
+| Restore from a backup file (`scripts/restore-drill-pg.ts`) | An empty database with no marker of its own | Refuses a database marked for its own address |
+| `npm run db:migrate` by hand | Nobody has said, unless `DATABASE_EXPECTED` is `live` or `test` | Stops if a migration is waiting |
+
+The running app is not on the list: on an online database it never runs migrations, whatever `DB_AUTO_MIGRATE` says, and a marker can't stop it. If a deploy skipped them, the email job raises one urgent incident a day ("The database is missing … update(s) this version needs") and the detailed `/api/health` lists it. Deploy again through GitHub. A database on this computer has no marker and isn't checked.
+
+**What the deploy log says:** "marked for the other environment": the saved addresses are probably swapped; compare them before anything else. "Made for a different database": a copy, a restore, or a changed host name; check which database it is, then mark it. "No marker": mark it.
+
+**Setting a marker. Owner only, in the Neon console, once per database** and again after a restore or a move to a new address:
+
+1. Open the live database, then SQL Editor.
+2. **Make sure it's the live one. Don't skip this.** Run `select count(*) from users;` and compare the number with Ops → Accounts on the live site. A different number: stop, it's the other database. If the live and test numbers are the same, don't go on from the number alone.
+3. Copy that database's host name from its Connect window: only the part after `@` and before the next `/`.
+4. Paste this block, put the host name where it says HOST, check that it says `live`, and run it. It refuses anything that isn't one host name, and then saves nothing.
+
+   ```sql
+   do $$
+   declare host text := lower(btrim('HOST', E' \t\r\n'));
+   begin
+     if host !~ '^[a-z0-9-]+(\.[a-z0-9-]+)*\.neon\.tech$' then
+       raise exception 'That is not one database host name. Nothing was saved.';
+     end if;
+     execute format('comment on schema public is %L', 'floortest live ' ||
+       encode(sha256(convert_to(replace(host, '-pooler.', '.'), 'UTF8')), 'hex'));
+   end $$;
+   ```
+5. Read it back: `select obj_description('public'::regnamespace);` must start with `floortest live`.
+6. Do the same in the test database, with `test` instead of `live`. The number in step 2 must match the test link's Ops, and step 5 must start with `floortest test`.
 
 ## Scheduled jobs (Vercel Cron)
 
@@ -163,7 +201,7 @@ From the restore and deletion code (`src/lib/backup.ts`, `src/lib/privacy.ts`, `
    1. Vercel → Settings → Environment Variables → `DATABASE_URL`, Production: the new database's pooled address.
    2. GitHub → Settings → Environments → `production` → secret `DATABASE_URL`: the same address.
    3. GitHub → Settings → Secrets and variables → Actions → repository secret `PRODUCTION_DATABASE_HOST`: the new address's host name.
-   4. Repeat step 2 just before this one, and step 5 for anything new it finds: changes keep landing on the old database until the switch is done. Then deploy through GitHub: Actions → Deploy → the latest `main` run → Re-run all jobs. It runs the migrations on the new database and puts the app on it. A re-run waits for the owner's approval and works only for 30 days after the run first started. If it's older, merge any small pull request into `main`, or use the emergency block (Deploying, above) once Vercel's address is changed.
+   4. Repeat step 2 just before this one, and step 5 for anything new it finds: changes keep landing on the old database until the switch is done. Then mark the new database as live (Database markers, above): until then its deploy stops. Then deploy through GitHub with a new run, not a re-run: merge any small pull request into `main`, or use the emergency block (Deploying, above) once Vercel's address is changed. It runs the migrations on the new database and puts the app on it.
    5. Check that the new deployment is marked Current in Vercel, and promote it if it isn't (Redeploying, above). Check `/api/health` with the cron secret; it doesn't say which database answered, so also look for something only the restored copy shows. Then repeat step 2 once more, and step 5 for anything new it finds. From now on don't roll back to a deployment made before the switch: each one keeps the settings it was made with, the old database address included.
 8. **After going live:**
    - Tracks a receiver deleted after T are back with no file (the vault copy went through the same queue). The nightly fingerprint check holds each missing file back and raises an urgent incident; delete those tracks again. Retention deletes old ones by itself. Copy files back from the vault (`scripts/copy-bucket.ts`) only for files that are still there.
