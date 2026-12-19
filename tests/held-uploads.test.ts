@@ -1140,6 +1140,42 @@ test("held-uploads batch: giving up on an upload that can't be marked goes on wi
   }
 });
 
+test("held-uploads batch: when nobody can say at first whether a refusal was saved, it's asked again; if that fails too, the incident says so", async () => {
+  const fake = await fakeScanner();
+  const { q, hold, store, scanHeldUploads } = await heldDesk("mk4");
+  const { get: real } = q;
+  const asked: Record<string, number> = {};
+  const failing: Record<string, number> = { y1: 1, y2: 2, z1: 1, z2: 2 };
+  try {
+    for (const [i, id] of ["y1", "y2"].entries()) {
+      await store.put(await hold(id), new Uint8Array(wav().length), "audio/wav");
+      await q.run("UPDATE uploads SET held_last_try = ? WHERE id = ?", i + 1, id);
+    }
+    // Two that have run out, refused by the batch itself rather than by the completion.
+    for (const id of ["z1", "z2"]) {
+      await hold(id);
+      await q.run("UPDATE uploads SET held_reason = 'budget', held_at = ? WHERE id = ?", Date.now() - 2 * 24 * 3_600_000, id);
+    }
+    q.get = (async (...args: unknown[]) => {
+      const id = String(args.at(-1));
+      if (String(args[0]) === "SELECT 1 FROM uploads WHERE id = ? AND held_at IS NOT NULL" && failing[id]) {
+        asked[id] = (asked[id] ?? 0) + 1;
+        if (asked[id] <= failing[id]) throw new Error("Connection terminated unexpectedly");
+      }
+      return (real as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    const out = await whileMarkingFails({ y1: "lost", y2: "lost", z1: "lost", z2: "lost" }, () => scanHeldUploads());
+    assert.deepEqual(asked, { y1: 2, y2: 2, z1: 2, z2: 2 });
+    assert.deepEqual(out, { delivered: 0, refused: 1, gaveUp: 1, waiting: 2 });
+    assert.deepEqual([await mailsTo("y1"), await mailsTo("y2"), await mailsTo("z1"), await mailsTo("z2")], [1, 0, 1, 0]);
+    assert.equal(await q.count("SELECT COUNT(*)::int AS n FROM incidents WHERE message LIKE '%may not have been told'"), 2);
+  } finally {
+    q.get = real;
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
 /** A desk and a sender whose file has arrived but isn't finished yet, with "Pause all uploads" to turn on and off. */
 async function pauseDesk(handle: string) {
   const desk = await heldDesk(handle);
