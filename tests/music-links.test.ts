@@ -470,6 +470,9 @@ test("the From name can be changed or cleared by the account holder, on a live o
   assert.equal((await patch(ta, { fromName: null })).status, 200);
   assert.equal((await (await open(secret)).json()).from, "", "null clears it too");
   assert.equal((await patch(ta, { fromName: "x".repeat(61) })).status, 400, "too long is refused");
+  assert.equal((await patch(ta, { fromName: "\u{1F3B5}".repeat(61) })).status, 400);
+  const notes = await patch(ta, { fromName: "\u{1F3B5}".repeat(60) });
+  assert.equal(notes.status, 200, "an emoji counts as one character");
   assert.equal((await patch(ta, { fromName: "Ok", plan: "pro" })).status, 400, "unknown fields are refused");
   assert.equal((await patch(tb, { fromName: "Not mine" })).status, 404, "another person gets the same answer as not found");
   const { q } = await import("../src/lib/db");
@@ -515,7 +518,7 @@ test("every listen response sends its own strict policy, and the proxy doesn't r
 
 const HIDDEN = /[\u200B-\u200D\uFEFF\u202A-\u202E\u2066-\u2069]/;
 
-test("names a recipient sees: no direction or zero-width characters, in the page or the download name", async () => {
+test("names a recipient sees: no direction characters or zero-width spaces, in the page or the download name", async () => {
   await switches(true);
   const a = await user();
   const tok = await token(a);

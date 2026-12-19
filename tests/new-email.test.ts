@@ -174,7 +174,7 @@ test("adding people to a share link: a bad address is reported and never added",
   assert.ok(await q.get("SELECT 1 FROM link_recipients WHERE link_id = ? AND value = 'ama@label.example'", link.id));
 });
 
-test("an odd address saved before the check can still sign in, get a code, reset, use a share link and be erased", async () => {
+test("an odd address saved before the check can still sign in, get a code, reset, check a share link's code and be erased", async () => {
   const q = await db();
   await on("sharing");
   const { hashPassword } = await import("../src/lib/auth");
@@ -201,10 +201,9 @@ test("an odd address saved before the check can still sign in, get a code, reset
 
   const owner = await user();
   const link = await shareLink(owner.id);
-  const { checkLinkCode, sendLinkCode } = await import("../src/lib/share-links");
-  let code = "";
-  await sendLinkCode(link, odd.email, freshIp(), async (_, c) => void (code = c));
-  assert.equal(await checkLinkCode(link, odd.email, code), odd.email);
+  const { checkLinkCode } = await import("../src/lib/share-links");
+  await q.run("INSERT INTO link_codes (link_id, email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, 'x', ?, 0, ?)", link.id, odd.email, Date.now() + 600_000, Date.now());
+  await assert.rejects(checkLinkCode(link as never, odd.email, "000000"), /That code isn't right/, "a code sent before is still found");
 
   // A sender who sent with an odd address before: a resend and a check still find their code.
   const senderCode = await import("../src/app/api/sender-code/route");
@@ -217,6 +216,54 @@ test("an odd address saved before the check can still sign in, get a code, reset
   const { knownEmail } = await import("../src/lib/email-normal");
   await eraseSender(knownEmail("S:old@example.test")!);
   assert.equal(await q.get("SELECT 1 FROM senders WHERE email = 's:old@example.test'"), undefined, "erased");
+});
+
+test("a code for a share link goes only to a plain address, with one answer whether or not the address is on the list", async () => {
+  const q = await db();
+  await on("sharing");
+  const { createLink } = await import("../src/lib/share-links");
+  const { sendCode } = await import("../src/app/c/[token]/actions");
+  const owner = await user();
+  const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, 'Promo', ?) RETURNING id", owner.id, Date.now()))!.id;
+  const { link, url } = await createLink({ id: owner.id, actor_id: owner.id }, col, { permission: "listen", days: null, requests: true });
+  const secret = url.split("/").at(-1)!;
+  const ask = async (email: string) => (await inRequest(new Map(), freshIp(), () => sendCode(secret, undefined as never, form({ email })))).answer as { step: string; error?: string };
+  const { normalEmail } = await import("../src/lib/email-normal");
+  const add = (value: string) => q.run("INSERT INTO link_recipients (link_id, kind, value, permission, added_by, added_at) VALUES (?, 'email', ?, 'listen', ?, ?)", link.id, value, owner.id, Date.now());
+  // Saved on the list before addresses were checked.
+  await add("on<list@example.test");
+  const left = async () =>
+    Promise.all([
+      q.count("SELECT COUNT(*) AS n FROM link_codes WHERE link_id = ?", link.id),
+      q.count("SELECT COUNT(*) AS n FROM link_events WHERE link_id = ?", link.id),
+      q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket LIKE 'link_code%'"),
+      q.count("SELECT COUNT(*) AS n FROM outbox"),
+    ]);
+  const before = await left();
+  for (const [what, email] of [["on the list", "on<list@example.test"], ["a name around it", "x<bad@example.test>"], ["two in a row", "x,bad@example.test"], ...BAD]) {
+    const r = await ask(email);
+    assert.deepEqual([r.step, r.error], ["email", "Enter a valid email."], what);
+  }
+  assert.deepEqual(await left(), before, "nothing sent, counted or noted");
+
+  await add("ama@example.test");
+  for (const email of [" Ama@Example.test ", "new@example.test"]) {
+    const r = await ask(email);
+    assert.deepEqual([r.step, r.error], ["code", undefined], email);
+    assert.ok(await q.get("SELECT 1 FROM link_codes WHERE link_id = ? AND email = ?", link.id, normalEmail(email)), email);
+  }
+});
+
+test("the contact form saves the normalised address, and refuses one that isn't plain", async () => {
+  const q = await db();
+  const { sendContact } = await import("../src/app/contact/actions");
+  const write = async (email: string) =>
+    (await inRequest(new Map(), freshIp(), () => sendContact(undefined, form({ name: "Ada", email, topic: "General", message: "Hi" })))).answer as { ok?: boolean; error?: string };
+  const before = await q.count("SELECT COUNT(*) AS n FROM contact_messages");
+  for (const [what, email] of BAD) assert.equal((await write(email)).error, "Enter a valid email so we can reply.", what);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM contact_messages"), before);
+  assert.equal((await write(" \uFF21da@Example.test ")).ok, true);
+  assert.equal((await q.get<{ email: string }>("SELECT email FROM contact_messages ORDER BY id DESC LIMIT 1"))!.email, "ada@example.test");
 });
 
 test("app sign-in: a body that can't be read is refused before it counts as a wrong password", async () => {
@@ -314,6 +361,8 @@ test("staff: every bad address in an invite list is counted, and a null characte
   assert.equal(invited.ok, true, JSON.stringify(invited));
   assert.match(invited.message!, /Sending 1 invite .* skipped 3:/);
   const before = await q.count("SELECT COUNT(*) AS n FROM takedowns");
-  await inRequest(jar, "192.0.2.41", () => openTakedown(form({ claimant: "C", claimant_email: "c\u0000@example.test", track: "x" })));
-  assert.equal(await q.count("SELECT COUNT(*) AS n FROM takedowns"), before);
+  for (const [what, email] of BAD) {
+    await inRequest(jar, "192.0.2.41", () => openTakedown(form({ claimant: "C", claimant_email: email, track: "x" })));
+    assert.equal(await q.count("SELECT COUNT(*) AS n FROM takedowns"), before, what);
+  }
 });

@@ -197,7 +197,7 @@ export async function updateLink(owner: User, id: number, b: Record<string, unkn
     if (b.fromName !== null && typeof b.fromName !== "string") throw new LinkError("The name must be text.", 400);
     // Cleaned with room to spare, so a long name is refused below rather than cut short.
     fromName = cleanText(b.fromName ?? "", FROM_MAX * 10);
-    if (fromName.length > FROM_MAX) throw new LinkError(`Keep the name to ${FROM_MAX} characters.`, 400);
+    if ([...fromName].length > FROM_MAX) throw new LinkError(`Keep the name to ${FROM_MAX} characters.`, 400);
   }
   if (!(await allow("music_link_change", String(owner.id), ...LIMITS.change))) throw new LinkError("Too many changes. Try again later.", 429);
   return asPerson(owner.id, async () => {

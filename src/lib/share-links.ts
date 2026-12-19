@@ -323,7 +323,8 @@ export async function recipientFor(link: Pick<Link, "id" | "permission">, who: {
 
 /** Emails a 6-digit code to prove the address before anything (getting in, or asking to). Neutral about whether it's on the list. */
 export async function sendLinkCode(link: Pick<Link, "id">, rawEmail: string, ip: string, send: (to: string, code: string) => Promise<void>) {
-  const email = knownEmail(rawEmail);
+  // Only a plain address, on the list or not, so the refusal says nothing about the list.
+  const email = newEmail(rawEmail);
   if (!email) throw new LinkError("Enter a valid email.");
   if (!(await allow("link_code_email", email, 5, HOUR))) throw new LinkError("Too many codes for this email. Try again in an hour.");
   if (!(await allow("link_code_ip", ip, 20, HOUR))) throw new LinkError("Too many codes from this connection. Try again in an hour.");

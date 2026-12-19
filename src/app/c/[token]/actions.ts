@@ -33,10 +33,11 @@ async function visitor(linkId: number) {
 export async function sendCode(secret: string, _prev: GateState, form: FormData): Promise<GateState> {
   const link = await linkByKey(asText(secret), await currentPerson());
   if (!link) return GONE;
-  const email = normalEmail(String(form.get("email") || ""));
+  const typed = String(form.get("email") || "");
+  const email = normalEmail(typed);
   try {
     if (!(await accountEmailAllowed("public"))) throw new LinkError("We can't send codes right now. Try again in a few minutes.");
-    await sendLinkCode(link, email, await requestIp(), async (to, code) => {
+    await sendLinkCode(link, typed, await requestIp(), async (to, code) => {
       await sendMail({
         userId: null,
         audience: "sender",

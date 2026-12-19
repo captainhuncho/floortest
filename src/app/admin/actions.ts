@@ -796,7 +796,7 @@ export async function removePlatformBlock(id: number) {
 export async function openTakedown(form: FormData) {
   const a = await requireAdminAction("super");
   const claimant = String(form.get("claimant") || "").trim().slice(0, 120);
-  const claimantEmail = knownEmail(form.get("claimant_email"));
+  const claimantEmail = newEmail(form.get("claimant_email"));
   const ref = String(form.get("track") || "").trim().slice(0, 100);
   if (!claimant || !claimantEmail || !ref) return fail("Fill in the claimant, a valid email and the track");
   const m = receiptWhere(ref, "t");
