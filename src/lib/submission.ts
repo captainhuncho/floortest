@@ -156,6 +156,12 @@ export async function readSubmission(
   };
 }
 
+/** A request's JSON body, or {} when it isn't a plain object. */
+export const plainBody = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+
+/** The upload id in a finish request: text only, "" for anything else. */
+export const readUploadId = (body: Record<string, unknown>) => (typeof body.uploadId === "string" ? body.uploadId : "");
+
 /** The optional in-browser analysis sent with step 2 (complete): kept only when it's sane. */
 export function readAnalysis(body: Record<string, unknown>) {
   const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) && v > lo && v < hi ? v : null);

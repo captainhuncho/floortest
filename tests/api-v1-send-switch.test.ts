@@ -232,3 +232,16 @@ test("the app and the website use one rule for sending", async () => {
   assert.match(read("src/app/dashboard/account/page.tsx"), /user\.role !== "member" && \(await switchOn\("send_music", user\)\)/);
   assert.match(read("src/app/dashboard/send/page.tsx"), /switchOn\("send_music", user\)/);
 });
+
+test("finishing a send with an id that isn't text is the usual 410, never a failure", async () => {
+  const { q } = await import("../src/lib/db");
+  const { complete } = await routes();
+  const token = await signedIn(await user(41));
+  await user(42);
+  await setSendMusic(true);
+  for (const uploadId of [{ toString: 1 }, { toString: 1, valueOf: 1 }, [["x"]], [[{ toString: 1 }]], 7, null]) {
+    const res = await run(async () => complete.POST(req(token, "/api/v1/sends/complete", { to: "senddesk42", uploadId })));
+    assert.equal(res.status, 410, JSON.stringify(uploadId));
+  }
+  assert.equal(await q.get("SELECT 1 FROM incidents WHERE kind = 'upload_failed' AND message LIKE '%@senddesk42%'"), undefined);
+});

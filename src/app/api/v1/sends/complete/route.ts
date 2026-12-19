@@ -4,7 +4,7 @@ import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { userByHandle } from "@/lib/desk";
 import { recordIncident } from "@/lib/incidents";
 import { completeUpload, IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
-import { readAnalysis } from "@/lib/submission";
+import { readAnalysis, readUploadId } from "@/lib/submission";
 
 /** Room for the virus check of a large file (src/lib/scan.ts, up to 45 s in the request; a sleeping scanner means the file is held instead). */
 export const maxDuration = 90;
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const receiver = await userByHandle(String(data.to ?? "").trim().toLowerCase().slice(0, 30));
   if (!receiver) return fail("No one has that link.", 404);
   try {
-    const track = await completeUpload(receiver, String(data.uploadId ?? ""), readAnalysis(data));
+    const track = await completeUpload(receiver, readUploadId(data), readAnalysis(data));
     return json({ token: track.token });
   } catch (e) {
     if (e instanceof UploadHeld) return json({ held: true, message: e.message }, 202);

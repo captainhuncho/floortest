@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { completeUpload, IntakeError, SaveUnknown, UploadHeld } from "@/lib/intake";
+import { completeUpload, IntakeError, SaveUnknown, UnknownUpload, UploadHeld } from "@/lib/intake";
 import { userByHandle } from "@/lib/desk";
 import { recordIncident } from "@/lib/incidents";
-import { readAnalysis } from "@/lib/submission";
+import { plainBody, readAnalysis, readUploadId } from "@/lib/submission";
 import { q } from "@/lib/db";
 import { RECEIPT_COOKIE } from "@/lib/receipt-proof-core";
 import { RECEIPT_COOKIE_OPTIONS, rememberedValue } from "@/lib/receipt-proof";
@@ -21,12 +21,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
   if (!receiver) return bad("No one has this link. Check the address with the person who shared it.", 404);
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    body = plainBody(await req.json());
   } catch {
     return bad("The upload didn't finish properly. Reload the page and press Send again.");
   }
   try {
-    const track = await completeUpload(receiver, String(body.uploadId ?? ""), readAnalysis(body));
+    const track = await completeUpload(receiver, readUploadId(body), readAnalysis(body));
     const res = NextResponse.json({ token: track.token });
     // The browser it was sent from may see the whole receipt for 30 days (src/lib/receipt-proof.ts): only this upload's
     // owner reaches here (the upload id is its secret, and starting it needed the confirmed email or the account).
@@ -40,8 +40,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
     // The virus scanner is asleep or down: the file is kept and checked in the next batch (src/lib/held-uploads.ts).
     if (e instanceof UploadHeld) return NextResponse.json({ held: true, message: e.message }, { status: 202 });
     if (e instanceof IntakeError) {
-      // A refused file (not audio, wrong size, expired): logged so "why didn't my track arrive?" has an answer.
-      await recordIncident("upload_rejected", `Upload to @${receiver.handle} refused (${e.status})`, e.message, "/api/submit/complete");
+      // A refused file (not audio, wrong size, expired): logged so "why didn't my track arrive?" has an answer. An id
+      // that matches no upload has no track behind it, so there is nothing to log.
+      if (!(e instanceof UnknownUpload)) await recordIncident("upload_rejected", `Upload to @${receiver.handle} refused (${e.status})`, e.message, "/api/submit/complete");
       return bad(e.message, e.status);
     }
     console.error("[submit:complete]", e);

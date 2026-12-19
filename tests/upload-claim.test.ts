@@ -292,6 +292,36 @@ test("website send: 'expired' isn't said either when the look-up behind it fails
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 1);
 });
 
+/** Ids and bodies that aren't what the browser or the app sends. */
+const ODD_IDS = [{ $ne: null }, { toString: 1 }, { toString: 1, valueOf: 1 }, [["up-old"]], ["up-old"], [[{ toString: 1 }]], 7, true, null].map((uploadId) => ({ uploadId }));
+const ODD_BODIES = [null, [], [{ uploadId: "up-old" }], "up-old", 7];
+
+test("website send: only an upload that exists is logged when it can't be finished, and an odd request is never a failure", async () => {
+  const { POST } = await import("../src/app/api/submit/[handle]/complete/route");
+  const { UPLOAD_TTL } = await import("../src/lib/intake");
+  const { q, row } = await oneUpload("logdesk", "up-old");
+  const logged = () => q.all<{ kind: string; message: string }>("SELECT kind, message FROM incidents WHERE message LIKE '%@logdesk%' ORDER BY id");
+  const send = async (body: string) => {
+    const req = new Request("http://localhost/api/submit/logdesk/complete", { method: "POST", body });
+    return (await inRequest(new Map(), "203.0.113.73", () => POST(req, { params: Promise.resolve({ handle: "logdesk" }) } as never))).answer as Response;
+  };
+  const expired = { error: "This upload took too long and expired, so nothing was sent. Send the track again." };
+  for (const body of [{ uploadId: "never-made" }, { uploadId: "a\u0000b" }, { uploadId: "x".repeat(5000) }, ...ODD_IDS, {}, ...ODD_BODIES]) {
+    const res = await send(JSON.stringify(body));
+    assert.equal(res.status, 410, JSON.stringify(body)?.slice(0, 40));
+    assert.deepEqual(await res.json(), expired);
+  }
+  assert.deepEqual(await logged(), []);
+  assert.equal((await row())?.claimed_at, null, "the desk's real upload is untouched");
+
+  // A real one that ran out is still logged, so "why didn't my track arrive?" has an answer.
+  await q.run("UPDATE uploads SET created_at = ? WHERE id = 'up-old'", Date.now() - UPLOAD_TTL - 60_000);
+  const res = await send(JSON.stringify({ uploadId: "up-old" }));
+  assert.equal(res.status, 410);
+  assert.deepEqual(await res.json(), expired);
+  assert.deepEqual(await logged(), [{ kind: "upload_rejected", message: "Upload to @logdesk refused (410)" }]);
+});
+
 test("own upload: it never says nothing was added when the look-up itself fails", async () => {
   const { q, uid } = await oneUpload("owndesk2", "up-own");
   const { createSession } = await import("../src/lib/auth");
@@ -300,10 +330,12 @@ test("own upload: it never says nothing was added when the look-up itself fails"
   await inRequest(jar, "203.0.113.72", () => createSession(uid));
   await agreeTerms(uid);
   const id = String((await q.get<{ id: number }>("SELECT id FROM collections WHERE user_id = ?", uid))!.id);
-  const ask = async () => {
-    const req = new Request(`http://localhost/api/collections/${id}/upload/complete`, { method: "POST", body: JSON.stringify({ uploadId: "up-own" }) });
+  const ask = async (body: unknown = { uploadId: "up-own" }) => {
+    const req = new Request(`http://localhost/api/collections/${id}/upload/complete`, { method: "POST", body: JSON.stringify(body) });
     return (await inRequest(jar, "203.0.113.72", () => POST(req, { params: Promise.resolve({ id }) } as never), { dropAfter: true })).answer as Response;
   };
+  for (const body of [...ODD_IDS, ...ODD_BODIES]) assert.equal((await ask(body)).status, 410, JSON.stringify(body));
+  assert.equal(await q.get("SELECT 1 FROM incidents WHERE message LIKE '%@owndesk2%'"), undefined);
   const first = await ask();
   assert.equal(first.status, 200);
   const made = await first.json();
