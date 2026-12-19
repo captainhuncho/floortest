@@ -84,7 +84,7 @@ export const SWITCHES = {
   },
   uploads_paused: {
     label: "Pause all uploads",
-    description: "Maintenance switch: every receiver's link stops taking new tracks, with a short notice to senders. Nothing is lost.",
+    description: "Maintenance switch: every receiver's link stops taking new tracks, with a short notice to senders. Waiting uploads carry on when you turn this off. Any that started over 30 days ago are refused, and their senders are told.",
     initial: false,
   },
   site_lock: {
@@ -174,9 +174,10 @@ export async function setSwitch(key: SwitchKey, on: boolean, adminId: number, lo
     );
     if (!r.changes) return false;
     if (log) await log(t);
-    // An upload held for a budget or a failed check has a day before it's refused (HELD_TTL, src/lib/intake.ts): that
-    // day starts again now, since nothing could be checked during the pause. The 30 days from its start stay as they are.
-    if (key === "uploads_paused" && !on) await t.run("UPDATE uploads SET held_at = ? WHERE held_at IS NOT NULL AND COALESCE(held_reason, 'scanner') <> 'scanner'", now());
+    // Every waiting upload's hold starts again now, since nothing could be checked during the pause: one held for a
+    // budget or a failed check gets its whole day back (HELD_TTL, src/lib/intake.ts), and none counts as stuck before
+    // the first run has tried it. The 30 days from its start stay as they are.
+    if (key === "uploads_paused" && !on) await t.run("UPDATE uploads SET held_at = ? WHERE held_at IS NOT NULL", now());
     return true;
   });
   // After the commit: this process reads the new lock on its next request; the proxy and other instances within ~5 s

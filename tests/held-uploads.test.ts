@@ -1336,7 +1336,7 @@ test("pause all uploads: nothing runs out while it's on; off, a budget hold gets
     await hold("pf3");
     await q.run("UPDATE uploads SET held_reason = 'budget', held_at = ?, created_at = ? WHERE id = 'pf1'", t - 3 * day, t - 4 * day);
     await q.run("UPDATE uploads SET held_at = ?, created_at = ? WHERE id = 'pf2'", t - 31 * day, t - 31 * day);
-    const scannerHeldAt = Number((await row("pf3"))!.held_at);
+    await q.run("UPDATE uploads SET held_at = ? WHERE id = 'pf3'", t - 5 * 3_600_000);
     await pause(true);
     assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 3 });
     await purgeExpired({ force: true });
@@ -1348,7 +1348,7 @@ test("pause all uploads: nothing runs out while it's on; off, a budget hold gets
     const fresh = (await row("pf1"))!;
     assert.ok(Number(fresh.held_at) >= t, "its day starts again");
     assert.equal(Number(fresh.created_at), t - 4 * day, "the upload's own start never moves");
-    assert.equal(Number((await row("pf3"))!.held_at), scannerHeldAt, "a scanner hold has no day to start again");
+    assert.ok(Number((await row("pf3"))!.held_at) >= t, "so does a scanner hold, though its 30 days don't move");
     await q.run("UPDATE uploads SET held_at = 5 WHERE id = 'pf1'");
     assert.equal(await pause(false), false, "already off");
     assert.equal(Number((await row("pf1"))!.held_at), 5, "switching it off twice changes nothing more");
@@ -1359,6 +1359,106 @@ test("pause all uploads: nothing runs out while it's on; off, a budget hold gets
     assert.equal(await mailsTo("pf2"), 1);
   } finally {
     await pause(false);
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("pause all uploads: switched off, nobody is told an upload is stuck before the first run has tried it", async () => {
+  const fake = await fakeScanner();
+  const { q, hold, pause, scanHeldUploads } = await pauseDesk("pi");
+  const stuck = () => q.count("SELECT COUNT(*)::int AS n FROM incidents WHERE message LIKE '%waited over an hour%'");
+  const forget = () => q.run("DELETE FROM app_state WHERE key LIKE '%held_uploads_stuck%'");
+  try {
+    await hold("pi1");
+    const waited = () => q.run("UPDATE uploads SET held_at = ? WHERE id = 'pi1'", Date.now() - 5 * 3_600_000);
+    await waited();
+    await pause(true);
+    await pause(false);
+    await forget();
+    const before = await stuck();
+    await scanHeldUploads(undefined, { until: Date.now() });
+    assert.equal(await stuck(), before);
+    // The same wait without a pause is still reported.
+    await waited();
+    await scanHeldUploads(undefined, { until: Date.now() });
+    assert.equal(await stuck(), before + 1);
+  } finally {
+    await pause(false);
+    await forget();
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("a held upload that ran out during a pause is left by the sweep to the job, which tells its sender once", async () => {
+  const fake = await fakeScanner();
+  const { q, hold, row, pause, store, scanHeldUploads } = await pauseDesk("pj");
+  const { purgeExpired } = await import("../src/lib/retention");
+  try {
+    const key = await hold("pj1");
+    const old = Date.now() - 31 * 24 * 3_600_000;
+    await q.run("UPDATE uploads SET held_at = ?, created_at = ? WHERE id = 'pj1'", old, old);
+    await pause(true);
+    await pause(false);
+    await q.run("UPDATE uploads SET held_at = ? WHERE id = 'pj1'", old);
+    await purgeExpired({ force: true });
+    assert.ok(await row("pj1"), "still there for the job");
+    assert.ok(await store.head(key));
+    assert.equal((await scanHeldUploads(undefined, { until: Date.now() })).gaveUp, 1);
+    await purgeExpired({ force: true });
+    assert.equal(await row("pj1"), undefined);
+    assert.equal(await store.head(key), null, "its file goes");
+    assert.equal(await mailsTo("pj1"), 1);
+  } finally {
+    await pause(false);
+    fake.close();
+    delete process.env.SCAN_URL;
+  }
+});
+
+test("more held uploads past their 30 days than one run handles: the sweep takes none in between, and each sender is told once", async () => {
+  const { q, uid, row, scanHeldUploads } = await pauseDesk("pk");
+  const { HELD_BATCH } = await import("../src/lib/held-uploads");
+  const { purgeExpired } = await import("../src/lib/retention");
+  const old = Date.now() - 31 * 24 * 3_600_000;
+  const ids = Array.from({ length: HELD_BATCH + 1 }, (_, i) => `pk${i + 1}`);
+  for (const id of ids) {
+    const meta = { name: "S", email: `${id}@sender.io`, title: id, artist: "A", originalName: "t.wav" };
+    await q.run(
+      "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at, held_at, held_reason) VALUES (?,?,?,'.wav',4,?,'x',?,?,'scanner')",
+      id, uid, `audio/${uid}/${id}.wav`, JSON.stringify(meta), old, old,
+    );
+  }
+  assert.equal((await scanHeldUploads(undefined, { until: Date.now() })).gaveUp, HELD_BATCH);
+  await purgeExpired({ force: true });
+  assert.equal((await Promise.all(ids.map(row))).filter(Boolean).length, 1, "the last one still waits for the next run");
+  assert.equal((await scanHeldUploads(undefined, { until: Date.now() })).gaveUp, 1);
+  for (const id of ids) assert.equal(await mailsTo(id), 1, id);
+});
+
+test("pause all uploads: when the switch can't be read as a send finishes, nothing is refused and it can be finished later", async () => {
+  const fake = await fakeScanner();
+  fake.state.awake = true;
+  const { q, arrive, finish, held, row, titles, store } = await pauseDesk("pl");
+  const { IntakeError } = await import("../src/lib/intake");
+  const { get } = q;
+  try {
+    await arrive("pl1");
+    q.get = (async (...args: unknown[]) => {
+      if (/FROM switches WHERE key/.test(String(args[0])) && args[1] === "uploads_paused") throw new Error("Connection terminated unexpectedly");
+      return (get as (...a: unknown[]) => unknown).apply(q, args);
+    }) as never;
+    await assert.rejects(finish("pl1"), (e: unknown) => e instanceof Error && !(e instanceof IntakeError) && !held(e));
+    q.get = get;
+    const up = (await row("pl1"))!;
+    assert.deepEqual([up.claimed_at, up.held_at], [null, null], "its claim is let go");
+    assert.ok(await store.head(up.file_key), "its file is kept");
+    assert.deepEqual([fake.state.scanned.length, await mailsTo("pl1")], [0, 0]);
+    await finish("pl1");
+    assert.deepEqual(await titles(), ["pl1"]);
+  } finally {
+    q.get = get;
     fake.close();
     delete process.env.SCAN_URL;
   }

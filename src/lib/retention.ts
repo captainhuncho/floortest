@@ -5,7 +5,7 @@ import { drainNow, queueDeletion, retireTrackFiles } from "./deletion";
 import { WEB_IDLE_MS } from "./sessions";
 import { now, q } from "./db";
 import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "./plans";
-import { CLAIM_MS, HELD_EXPIRED, heldCutoffs, UPLOAD_TTL } from "./intake";
+import { CLAIM_MS, UPLOAD_TTL } from "./intake";
 import { CLAIM_KEEP_MS } from "./once";
 import { reconcileFiles } from "./file-reservations";
 import { drainOutbox } from "./mail";
@@ -13,7 +13,6 @@ import { sendDueReceipts } from "./send-receipts";
 import { purgeLinkRecords } from "./share-links";
 import { safeFailure } from "./safe-failure";
 import { purgeMusicLinks } from "./music-links";
-import { uploadsPaused } from "./switches";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -157,16 +156,13 @@ export async function purgeExpired({ force = false } = {}) {
   // after a dashboard page and shares that instance's few database connections with the next clicks, so it stays
   // short. Expiry never waits for this: sessions, codes and links are checked against their expiry when read.
 
-  // A held upload (waiting for its virus check) isn't abandoned: the held-uploads job tells its sender and removes it
-  // after HELD_TTL (a scanner hold has no daily clock; every hold goes HELD_SCANNER_MAX after its upload started, src/lib/intake.ts); this only catches one that job somehow
-  // missed, an hour later. One being saved right now (a live claim) isn't abandoned
+  // A held upload (waiting for its virus check) is never abandoned: only the held-uploads job ends one, because it tells
+  // the sender (src/lib/held-uploads.ts). If that job stops, its "waited over an hour" incident says so. A refused
+  // upload's record is no longer held, so it goes here. One being saved right now (a live claim) isn't abandoned
   // either: its file would be deleted under the save.
-  // While "Pause all uploads" is on, no held upload goes: the job above isn't running for them either.
-  const heldToo = (await uploadsPaused()) ? "" : ` OR (${HELD_EXPIRED})`;
   const abandoned = await q.all<{ id: string; file_key: string }>(
-    `SELECT id, file_key FROM uploads WHERE created_at < ? AND (held_at IS NULL${heldToo}) AND (claimed_at IS NULL OR claimed_at < ?) LIMIT 500`,
+    "SELECT id, file_key FROM uploads WHERE created_at < ? AND held_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?) LIMIT 500",
     t - UPLOAD_TTL,
-    ...(heldToo ? heldCutoffs(t - 3_600_000) : []),
     t - CLAIM_MS,
   );
   if (abandoned.length)
