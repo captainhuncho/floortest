@@ -1,5 +1,5 @@
 import "server-only";
-import { discardFiles } from "@/lib/deletion";
+import { discardUpload } from "@/lib/deletion";
 import { now, q, USER_COLUMNS, type User } from "./db";
 import { BEING_SAVED, CLAIM_MS, completeUpload, HELD_EXPIRED, HELD_LIVE, heldCutoffs, IntakeError, SaveUnknown, trackForUpload, UploadHeld, type Analysis, type SubmissionMeta } from "./intake";
 import { recordIncident, recordIncidentOnce } from "./incidents";
@@ -79,10 +79,7 @@ const mailSender = (receiver: Pick<User, "id">, d: Awaited<ReturnType<typeof des
 const couldntFinish = (e: unknown) =>
   recordIncident("upload_failed", "A held upload couldn't be finished", e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e), "held uploads");
 
-async function drop(up: Held, reason: string) {
-  await discardFiles([up.file_key], reason, { linkLive: true });
-  await q.run("DELETE FROM uploads WHERE id = ?", up.id);
-}
+const drop = (up: Held, reason: string) => discardUpload(up.id, [up.file_key], reason, { linkLive: true });
 
 export type ScanDelivery = { kind: "track" | "stem" | "project"; id: number; deskId: number };
 

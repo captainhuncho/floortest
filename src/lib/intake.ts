@@ -2,7 +2,7 @@
 import { metaJson } from "./clean-text";
 import { pendingTermsPdf } from "./terms-record";
 import { SHARING_TERMS_VERSION } from "./legal";
-import { discardFiles } from "@/lib/deletion";
+import { discardFiles, discardUpload } from "@/lib/deletion";
 import { queueDeletion } from "./deletion-core";
 import "server-only";
 import { emailTemplate, fillEmail } from "./email-copy";
@@ -492,10 +492,7 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
   const store = await storage();
   const sharing = await switchOn("sharing");
   let fileKey = up.file_key;
-  const discard = async () => {
-    await discardFiles([fileKey, up.file_key], "upload discarded", { linkLive: true });
-    await q.run("DELETE FROM uploads WHERE id = ?", up.id);
-  };
+  const discard = () => discardUpload(up.id, [fileKey, up.file_key], "upload discarded", { linkLive: true });
 
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);

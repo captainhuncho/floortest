@@ -1,6 +1,6 @@
 import "server-only";
 import { metaJson } from "./clean-text";
-import { discardFiles } from "@/lib/deletion";
+import { discardUpload } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import crypto from "node:crypto";
 import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, type CompleteOpts } from "./intake";
@@ -180,10 +180,7 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
   }
   const store = await storage();
   let fileKey = up.file_key;
-  const discard = async () => {
-    await discardFiles([fileKey, up.file_key], "stem upload discarded", { linkLive: true });
-    await q.run("DELETE FROM uploads WHERE id = ?", up.id);
-  };
+  const discard = () => discardUpload(up.id, [fileKey, up.file_key], "stem upload discarded", { linkLive: true });
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);
     throw new IntakeError("The file didn't finish uploading. Check your signal and upload it again.", 400);

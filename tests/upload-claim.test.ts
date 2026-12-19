@@ -406,10 +406,44 @@ test("when the tracks can't be checked, no file is deleted or queued", async () 
   const { all } = q;
   q.all = (async (...args: never[]) => (/FROM tracks WHERE file_key/.test(args[0]) ? drop() : (all as (...a: never[]) => unknown).apply(q, args))) as never;
   try {
-    await discardFiles([spare], "upload discarded");
+    assert.equal(await discardFiles([spare], "upload discarded"), false);
   } finally {
     q.all = all;
   }
+  const told = await q.get<{ detail: string }>("SELECT detail FROM incidents WHERE message = 'Files couldn''t be cleaned up' AND detail LIKE ?", `%${spare}%`);
+  assert.ok(told, "an incident names the file");
+  assert.equal(await discardFiles([null, undefined], "nothing to do"), true);
   assert.ok(await store.head(spare));
   assert.equal(await q.get("SELECT 1 FROM storage_deletions WHERE file_key = ?", spare), undefined, "the nightly clean-up deletes whatever is queued");
+});
+
+test("a refused upload whose file can't be cleaned up yet keeps its record, out of everyone's way, and the sweep finishes it", async () => {
+  const { completeUpload, IntakeError } = await import("../src/lib/intake");
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { purgeExpired } = await import("../src/lib/retention");
+  const { q, store, receiver, row } = await oneUpload("keepdesk", "up-keep");
+  const none = { duration: null, bpm: null, peaks: null };
+  // The right size, but not audio: refused, and its file would go with it.
+  const at = (await row())!.file_key;
+  await store.put(at, new Uint8Array(wav().length).fill(7), "audio/wav");
+  const { all } = q;
+  q.all = (async (...args: never[]) => (/FROM tracks WHERE file_key/.test(args[0]) ? drop() : (all as (...a: never[]) => unknown).apply(q, args))) as never;
+  try {
+    await assert.rejects(completeUpload(receiver, "up-keep", none), (e: Error) => e instanceof IntakeError);
+  } finally {
+    q.all = all;
+  }
+  const kept = await q.get<{ file_key: string; created_at: number; held_at: number | null }>("SELECT file_key, created_at, held_at FROM uploads WHERE id = 'up-keep'");
+  assert.ok(kept, "the record stays");
+  assert.ok(await store.head(kept.file_key), "and points at the file that's still there");
+  assert.deepEqual([Number(kept.created_at), kept.held_at], [0, null]);
+  await assert.rejects(completeUpload(receiver, "up-keep", none), (e: { status?: number }) => e.status === 410, "nobody can finish it");
+  assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 }, "the scan batch leaves it alone");
+
+  // The claim of the request that refused it has run out by the next sweep.
+  await q.run("UPDATE uploads SET claimed_at = 0 WHERE id = 'up-keep'");
+  (globalThis as { __floortestPurgeAt?: number }).__floortestPurgeAt = undefined;
+  await purgeExpired();
+  assert.equal(await row(), undefined, "the record goes once its file is queued");
+  assert.equal(await store.head(kept.file_key), null);
 });

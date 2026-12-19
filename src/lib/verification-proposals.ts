@@ -96,7 +96,8 @@ async function claimProofs(adminId: number, tickets: string[]): Promise<{ ok: tr
   const sealed: string[] = [];
   // Upload slots are spent either way: queued for deletion (again once their links expire) and their reservations cleared.
   const spend = async (reason: string) => {
-    await discardFiles(incoming, reason, { linkLive: true });
+    // Not cleared if they couldn't be queued: the nightly check finds them by their reservation.
+    if (!(await discardFiles(incoming, reason, { linkLive: true }))) return;
     for (const k of incoming) await settleFile(k);
   };
   const fail = async (why: string) => {

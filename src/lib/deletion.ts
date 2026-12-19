@@ -35,18 +35,21 @@ async function notInUse(keys: (string | null | undefined)[]) {
  * deleted straight away; one that fails stays queued for the nightly retry (and an incident if it keeps failing) instead
  * of being forgotten. Call it after the row that pointed to the file has changed. A file a track, a project track or
  * a stem still points at is always kept; if that can't be checked, nothing is queued or deleted. Never throws.
+ * True once every file is dealt with (deleted, queued, or kept because it's in use). False when they couldn't be checked
+ * or queued: the caller keeps its own record of them, and an incident names them for the files that have none.
  */
-export async function discardFiles(keys: (string | null | undefined)[], reason: string, { linkLive = false } = {}) {
+export async function discardFiles(keys: (string | null | undefined)[], reason: string, { linkLive = false } = {}): Promise<boolean> {
   const list = await notInUse(keys)
     .then(async (free) => {
       await queueDeletion(q, free, reason, now());
       return free;
     })
-    .catch((e) => {
+    .catch(async (e) => {
       console.error(`[deletion] couldn't discard files (${reason})`, e);
-      return [];
+      await recordIncident("server_error", "Files couldn't be cleaned up", `${reason}: ${keys.filter(Boolean).join(", ")}\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
+      return null;
     });
-  if (!list.length) return;
+  if (!list) return false;
   // Deletes the recovery copy too, when there is one.
   const store = await vaultDeleter(await storage());
   // A sender's upload link (15 minutes) can put a file back after it's deleted: those stay queued, due again once the
@@ -60,6 +63,17 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
           : q.run("DELETE FROM storage_deletions WHERE file_key = ?", key),
       () => {},
     );
+  return true;
+}
+
+/**
+ * Discards an upload's files, then its record (`uploads`). If the files couldn't be checked or queued the record stays, so
+ * they are never lost track of. It is marked as long expired: nobody can finish it, it takes no place on the desk, and
+ * the abandoned-upload sweep (retention.ts) queues its file and removes it.
+ */
+export async function discardUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
+  if (await discardFiles(keys, reason, opts)) await q.run("DELETE FROM uploads WHERE id = ?", uploadId);
+  else await q.run("UPDATE uploads SET created_at = 0, held_at = NULL WHERE id = ?", uploadId);
 }
 
 /**
