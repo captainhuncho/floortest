@@ -1,5 +1,6 @@
 "use server";
 
+import { asText } from "@/lib/clean-text";
 import { q } from "@/lib/db";
 import { isProtectedHandle } from "@/lib/identity";
 import { RESERVED_HANDLES } from "@/lib/plans";
@@ -32,7 +33,7 @@ const cleanHandle = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9-_]/g, "
  * names read as taken, so it can't be used to map the protected list. Rate-limited per network.
  */
 export async function checkHandle(raw: string): Promise<"free" | "taken" | "invalid" | "slow"> {
-  const h = cleanHandle(String(raw || ""));
+  const h = cleanHandle(asText(raw));
   if (!/^[a-z0-9][a-z0-9-_]{1,29}$/.test(h)) return "invalid";
   if (!(await allow("handle_check", await requestIp(), 60, 3_600_000))) return "slow";
   if (RESERVED_HANDLES.has(h) || (await isProtectedHandle(h))) return "taken";

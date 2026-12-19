@@ -1,4 +1,7 @@
+import { asText } from "@/lib/clean-text";
 import { canResend, checkCode, CodeError, confirmedEmail, sendCode } from "@/lib/sender-code";
+import { readJsonObject } from "@/lib/api-v1";
+import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { ipFrom } from "@/lib/ratelimit";
 import { BOT_MESSAGE, passedTurnstile } from "@/lib/turnstile";
 import { normalEmail } from "@/lib/email-normal";
@@ -20,8 +23,10 @@ const termsState = senderTermsState;
 
 /** send: bot check, then email a code. resend: a new code after a recent send. check: the typed code; sets the cookie. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const email = normalEmail(String(body.email ?? "")).slice(0, 200);
+  const read = await readJsonObject(req, PUBLIC_JSON_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const body = read ?? {};
+  const email = normalEmail(asText(body.email)).slice(0, 200);
   if (!EMAIL.test(email)) return bad("Enter a valid email.");
   const ip = ipFrom(req.headers);
   try {
@@ -32,7 +37,7 @@ export async function POST(req: Request) {
       if (!(await canResend(email))) return bad("Start again to get a new code.", 403);
       await sendCode(email, ip, "resend");
     } else if (body.action === "check") {
-      await checkCode(email, String(body.code ?? "").slice(0, 12));
+      await checkCode(email, asText(body.code).slice(0, 12));
       return Response.json({ ok: true, ...(await termsState(email)) });
     } else return bad("Unknown request.");
     return Response.json({ ok: true });

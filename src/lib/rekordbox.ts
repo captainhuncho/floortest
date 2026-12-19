@@ -1,14 +1,16 @@
+import { cutText } from "./clean-text";
 import { parseCues } from "./cues";
 import type { Track } from "./db";
 
 /** Rekordbox XML and M3U writing. Pure functions, so they can be tested without the server. */
 
 export const xmlEsc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  // Control characters (but tab, LF, CR) aren't allowed in XML at all, so they go before escaping.
+  s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|\p{Cs}/gu, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** A file or folder name: no path characters, and never "." or "..", which would step up a folder in the ZIP. */
 export const safeName = (s: string) => {
-  const name = s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+  const name = cutText(s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\p{Cs}/gu, "").replace(/\s+/g, " ").trim(), 120);
   return /^[.\s]*$/.test(name) ? "Untitled" : name;
 };
 

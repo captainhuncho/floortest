@@ -1,22 +1,21 @@
 # Checks on GitHub: the same ones run before every push (typecheck, lint, unit tests, permission and RLS checks,
-# production-dependency audit), once per change: on pull requests into main and on pushes to mobile-next (the
-# preview). A merge into main isn't checked again: its pull request already ran on the merged result. Docs-only
-# changes are skipped, and a newer push cancels the older run (owner, 28 Oct: the 2,000 free Actions minutes ran
+# production-dependency audit), once per change: on pull requests into main, and before every deploy of main or
+# mobile-next (deploy.yml calls this workflow and deploys only if it passes, board #574). Docs-only
+# pull requests are skipped, and a newer push cancels the older run (owner, 28 Oct: the 2,000 free Actions minutes ran
 # out). Run it by hand from the Actions tab when needed. They need no secrets: the
 # tests and the RLS check use an in-memory database. e2e stays local (`npm run e2e`, needs port 3000/3210 and a
 # browser). Actions are pinned to full commit SHAs; the tag is in the comment beside each one.
 name: Checks
 on:
-  push:
-    branches: [mobile-next]
-    paths-ignore: ["docs/**", "**/*.md", "graphify-out/**"]
+  workflow_call: {}
   pull_request:
     branches: [main]
     paths-ignore: ["docs/**", "**/*.md", "graphify-out/**"]
   workflow_dispatch: {}
 permissions: {}
 concurrency:
-  group: checks-${{ github.ref }}
+  # Called from Deploy, github.workflow is "Deploy", so a manual Checks run can't cancel a deploy's checks.
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   checks:
@@ -39,5 +38,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run check:perms
+      - name: Production build without Vercel
+        run: npm run build
       - name: Audit production dependencies
         run: npm run audit:prod

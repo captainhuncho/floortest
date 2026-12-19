@@ -1,3 +1,4 @@
+import { asText } from "@/lib/clean-text";
 import { appUser } from "@/lib/app-auth";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { requestDeletion, UNDO_MS } from "@/lib/account-deletion";
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   if (!u) return unauthorized();
   const b = await body(req);
   if (!deletePhraseOk(b.confirm)) return fail(`Type ${DELETE_PHRASE} to confirm. Nothing has been deleted.`, 400);
-  const problem = await codeStepUp(u.id, String(b.code ?? "").slice(0, 40));
+  const problem = await codeStepUp(u.id, asText(b.code).slice(0, 40));
   if (problem) return fail(problem, problem.startsWith("Too many") ? 429 : 403, { needsCode: true });
   const requested = await requestDeletion(u.id);
   if (requested === null) return unauthorized();

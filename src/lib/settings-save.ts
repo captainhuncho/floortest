@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanText } from "@/lib/clean-text";
 import { asPerson, asSystem, q } from "@/lib/db";
 import { resetIfProfilesChanged } from "@/lib/accounts";
 import { LINK_FIELD_CHARS, MAX_LINKS, profileKey, slotLink, type ProfileLink } from "@/lib/socials";
@@ -86,7 +87,7 @@ export function readProfileLinks(platforms: string[], urls: string[]): ProfileLi
  */
 export async function savePublicPage(deskId: number, savedLinks: string | null, page: PublicPage) {
   await asSystem(() =>
-    q.run("UPDATE users SET page_style = ?, role_line = ?, links = ? WHERE id = ?", page.style, page.roleLine.trim().slice(0, ROLE_LINE_MAX), JSON.stringify(page.links), deskId),
+    q.run("UPDATE users SET page_style = ?, role_line = ?, links = ? WHERE id = ?", page.style, cleanText(page.roleLine, ROLE_LINE_MAX), JSON.stringify(page.links), deskId),
   );
   await resetIfProfilesChanged(deskId, savedLinks, page.links);
 }

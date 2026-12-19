@@ -222,3 +222,45 @@ test("Terms not ticked gets 403; the pause cap answers 429 after 20 an hour", as
   for (let i = 0; i < 21; i++) codes.push((await run(() => r.pause.POST(req(a.token, "pause", { method: "POST", body: {} })))).status);
   assert.deepEqual([codes[19], codes[20]], [200, 429]);
 });
+
+test("profile text is saved as plain text; joiners stay", async () => {
+  const { q } = await import("../src/lib/db");
+  const r = await routes();
+  const p = await person();
+  const res = await run(() =>
+    r.profile.POST(
+      req(p.token, "profile", {
+        method: "POST",
+        body: { firstName: "A\u202Eda", lastName: "Men\u200Bsah\u0001", name: "DJ \u0000Ada", kindNote: "n\u2066ote", roleLine: "Sel\u0007ector \u{1F468}\u200D\u{1F469}" },
+      }),
+    ),
+  );
+  assert.equal(res.status, 200, await res.clone().text());
+  const row = await q.get<{ first_name: string; last_name: string; name: string; kind_note: string; role_line: string }>(
+    "SELECT first_name, last_name, name, kind_note, role_line FROM users WHERE id = ?",
+    p.id,
+  );
+  assert.deepEqual(row, { first_name: "Ada", last_name: "Mensah", name: "DJ Ada", kind_note: "note", role_line: "Selector \u{1F468}\u200D\u{1F469}" });
+});
+
+test("pause: a body that can't be read changes nothing; an empty one still pauses", async () => {
+  const { q } = await import("../src/lib/db");
+  const { unusable, withBody } = await import("./unreadable-body");
+  const r = await routes();
+  const a = await person();
+  const send = (body: BodyInit | null) => run(() => r.pause.POST(withBody("http://localhost/api/v1/settings/pause", "POST", a.token, body)));
+  const row = () => q.get("SELECT paused_at, pause_message, pause_until FROM users WHERE id = ?", a.id);
+  const open = await row();
+  for (const [what, body, status] of unusable()) {
+    assert.equal((await send(body)).status, status, what);
+    assert.deepEqual(await row(), open, what);
+  }
+  assert.equal((await send(JSON.stringify({ message: "Back soon", until: "2099-01-02" }))).status, 200);
+  const paused = await row();
+  for (const [what, body] of unusable()) {
+    await send(body);
+    assert.deepEqual(await row(), paused, `${what}: the saved message and date stay`);
+  }
+  assert.equal((await send(null)).status, 200);
+  assert.equal((await (await send(null)).json()).paused, true);
+});

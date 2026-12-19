@@ -1,3 +1,5 @@
+import { cleanText } from "./clean-text";
+
 /* Plans (names, prices, limits, features) live in the database: see plan-store.ts and Admin → Plans. */
 
 export const MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
@@ -106,4 +108,4 @@ export function genresFor(c: { genres: string } | undefined | null): { list: str
   return { list: DEFAULT_GENRES, custom: false };
 }
 
-export const cleanGenre = (g: string) => g.replace(/\s+/g, " ").trim().slice(0, MAX_GENRE_LENGTH);
+export const cleanGenre = (g: string) => cleanText(g, MAX_GENRE_LENGTH);

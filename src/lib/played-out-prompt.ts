@@ -2,6 +2,7 @@ import "server-only";
 import { hasTool, TOOLS } from "./account-types";
 import { EMAILS, emailText } from "./email-copy";
 import { q, type Track, type User } from "./db";
+import { oneLine } from "./clean-text";
 import { APP_URL, queueMail } from "./mail";
 
 const DAY = 86_400_000;
@@ -127,7 +128,7 @@ export async function runPlayedOutReminders(ts = Date.now()) {
     if (!hasTool(u, "played_out")) continue;
     const prompt = await playedOutPrompt({ id: u.id, kind: u.kind, tools: u.tools, tz: u.tz || "UTC" }, ts);
     if (!prompt) continue;
-    const shown = prompt.tracks.slice(0, 5).map((t) => `• ${t.title} · ${t.artist}`);
+    const shown = prompt.tracks.slice(0, 5).map((t) => `• ${oneLine(t.title)} · ${oneLine(t.artist)}`);
     if (prompt.tracks.length > 5) shown.push(`and ${prompt.tracks.length - 5} more`);
     const text = await emailText("played_out_reminder", {
       first_name: u.first_name || u.name.split(/\s+/)[0],

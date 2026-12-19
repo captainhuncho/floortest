@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cronAuthorized, jobProblems } from "@/lib/cron";
 import { q } from "@/lib/db";
+import { missingUpdates } from "@/lib/db/missing";
 import { configProblems, env } from "@/lib/env";
 import { heldUploads } from "@/lib/held-uploads";
 import { ipFrom } from "@/lib/ratelimit";
@@ -66,7 +67,8 @@ export async function GET(req: Request) {
   const held = detailed ? await heldUploads().catch(() => null) : null;
   if (held) checks.held = String(held.count);
   const stuck = held?.oldest && Date.now() - held.oldest > 3_600_000 ? [`${held.count} upload(s) have waited over an hour for their virus check.`] : [];
-  const problems = detailed ? [...configProblems(), ...jobs, ...stuck] : [];
+  const updates = detailed ? await missingUpdates().catch(() => ["Missing database updates couldn't be checked."]) : [];
+  const problems = detailed ? [...configProblems(), ...updates, ...jobs, ...stuck] : [];
   const scannerFails = checks.scanner === "down" || (checks.scanner === "off" && scanRequired());
   const ok = checks.database === "ok" && checks.storage !== "error" && !problems.length && !scannerFails;
   return NextResponse.json({ ok, checks, ...(detailed ? { problems } : {}) }, { status: ok ? 200 : 503 });

@@ -128,7 +128,8 @@ test("Send it emails the reply as written; Turn it down shows the author who dec
   const { q } = await import("../src/lib/db");
   const d = await approvalDesk();
   const [tw, ta] = [await signedIn(d.writer), await signedIn(d.approver)];
-  await hold(r, tw, d.owner, d.track, "Exactly these words");
+  const words = "Exactly these words\nStems: https://stems.example.com/a?b=1 or drop.example.com";
+  await hold(r, tw, d.owner, d.track, words);
   await hold(r, tw, d.owner, d.track, "Second thought");
   const list = (await (await run(async () => r.list.GET(req(ta, "/api/v1/replies", { desk: d.owner })))).json()).waiting;
   const [first, second] = list;
@@ -138,7 +139,11 @@ test("Send it emails the reply as written; Turn it down shows the author who dec
   assert.equal(sent.status, 200);
   assert.deepEqual(await sent.json(), { status: "sent", message: "Reply emailed to Sam Sender." });
   const mail = await q.get<{ body: string }>("SELECT body FROM outbox WHERE user_id = ? ORDER BY id DESC LIMIT 1", d.owner);
-  assert.match(mail!.body, /^Exactly these words/);
+  // Quoted, and an address in it stays as typed (owner, 19 Dec): text in the designed email, not a link.
+  assert.ok(mail!.body.startsWith("> Exactly these words\n> Stems: https://stems.example.com/a?b=1 or drop.example.com\n\n"), mail!.body);
+  const html = (await import("../src/lib/email-html")).emailHtml("Reply", mail!.body, { optional: false, reserved: false });
+  assert.ok(html.includes("https://stems.example.com/a?b=1"));
+  assert.doesNotMatch(html, /href="[^"]*(stems|drop)\.example\.com/);
   assert.ok(!mail!.body.includes("edited"));
   assert.ok((await q.get<{ r: number | null }>("SELECT replied_at AS r FROM tracks WHERE id = ?", d.track))!.r, "track marked replied");
 

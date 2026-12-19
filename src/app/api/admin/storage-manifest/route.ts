@@ -1,3 +1,4 @@
+import { csvCell as cell } from "@/lib/csv";
 import { logAdmin, requireAdminAction } from "@/lib/admin";
 import { expectedFiles } from "@/lib/storage-audit";
 
@@ -10,7 +11,6 @@ export const runtime = "nodejs";
 export async function GET() {
   const a = await requireAdminAction("super");
   const files = await expectedFiles();
-  const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = [["Kind", "Key", "Size (bytes)"], ...files.map((f) => [f.kind, f.key, f.size ?? ""])].map((l) => l.map(cell).join(","));
   await logAdmin(a.id, "downloaded storage file list", "", `${files.length} files`);
   return new Response(lines.join("\r\n"), {

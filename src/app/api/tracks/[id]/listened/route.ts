@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { readJsonObject } from "@/lib/api-v1";
+import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { currentDeskForChange, currentSessionHash, viewingAs } from "@/lib/auth";
 import { audit, trackLabel } from "@/lib/audit";
 import { recordListen } from "@/lib/review";
@@ -21,7 +23,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/tracks/[id]/lis
   if (!user || !session) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
   const t = await ownedTrack(user, Number((await ctx.params).id));
   if (!t) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const { event } = (await req.json().catch(() => ({}))) as { event?: string };
+  const read = await readJsonObject(req, PUBLIC_JSON_MAX);
+  if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
+  const { event } = (read ?? {}) as { event?: string };
   if (event !== "play" && event !== "beat") return NextResponse.json({ error: "Bad request" }, { status: 400 });
   // Ten check-ins a minute is more than any honest player sends (one every ~10 s, plus a play on each resume).
   if (!(await allow("listen", `${user.actor_id}:${t.id}`, 20, 60_000))) return NextResponse.json({ first: false }, { status: 429 });
