@@ -16,7 +16,7 @@ delete process.env.S3_BUCKET;
 delete process.env.TURNSTILE_SITE_KEY;
 delete process.env.TURNSTILE_SECRET_KEY;
 delete process.env.VERCEL_ENV;
-delete process.env.ADMIN_EMAILS;
+process.env.ADMIN_EMAILS = "newemail-super@example.test";
 
 /** [what it is, the address as typed] */
 const BAD: [string, string][] = [
@@ -286,4 +286,33 @@ test("one copy of the address pattern in server code: the browser's own hints ar
   assert.deepEqual(server.sort(), ["src/app/admin/log/page.tsx", "src/lib/email-normal.ts"]);
   // The admin invite form needs an ops session; the page's own code is checked instead.
   assert.match(fs.readFileSync(path.join(root, "src/app/admin/actions.ts"), "utf8"), /get\("emails"\).*\.map\(newEmail\)/);
+});
+
+test("asking to join a share link while signed in: an odd address saved long ago still works, since it's the account's own", async () => {
+  const q = await db();
+  await on("sharing");
+  const owner = await user();
+  const link = await shareLink(owner.id);
+  const { requestAccess } = await import("../src/lib/share-links");
+  const odd = await user("o:dd@example.test");
+  const ask = (userId: number | null) => requestAccess(link as never, { email: odd.email, userId, name: "Odd", note: "", ip: freshIp() });
+  await assert.rejects(ask(null), (e: Error) => e.message === "Enter a valid email.");
+  assert.equal((await ask(odd.id)).status, "sent");
+  assert.deepEqual(await q.all("SELECT email, user_id::int AS user_id FROM link_requests WHERE link_id = ?", link.id), [{ email: odd.email, user_id: odd.id }]);
+});
+
+test("staff: every bad address in an invite list is counted, and a null character in a takedown's email is an ordinary answer", async () => {
+  const q = await db();
+  const { createOpsSession } = await import("../src/lib/ops");
+  const admin = await user("newemail-super@example.test");
+  await q.run("UPDATE users SET totp_enabled_at = ? WHERE id = ?", Date.now(), admin.id);
+  const jar = new Map<string, string>();
+  await inRequest(jar, "192.0.2.41", () => createOpsSession(admin.id));
+  const { inviteByEmail, openTakedown } = await import("../src/app/admin/actions");
+  const invited = (await inRequest(jar, "192.0.2.41", () => inviteByEmail(form({ emails: "nope, a<b@example.test; bad@example good@example.test GOOD@example.test" })))).answer as { ok: boolean; message?: string };
+  assert.equal(invited.ok, true, JSON.stringify(invited));
+  assert.match(invited.message!, /Sending 1 invite .* skipped 3:/);
+  const before = await q.count("SELECT COUNT(*) AS n FROM takedowns");
+  await inRequest(jar, "192.0.2.41", () => openTakedown(form({ claimant: "C", claimant_email: "c\u0000@example.test", track: "x" })));
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM takedowns"), before);
 });

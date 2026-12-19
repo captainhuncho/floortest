@@ -730,3 +730,9 @@ test("a heard sent straight after /play counts nothing; the same id 10 s later c
   assert.deepEqual(await (await heard(secret, 1, undefined, { play: id })).json(), { ok: true });
   assert.equal(await plays(), 1);
 });
+
+test("a download name is cut to 120 without splitting an emoji, so the header can always be written", async () => {
+  const { downloadName } = await import("../src/lib/music-links");
+  const name = downloadName(`${"a".repeat(119)}\u{1F3B5}${"b".repeat(20)}`, "audio/mpeg");
+  assert.equal(name, `attachment; filename="${"a".repeat(119)}.mp3"; filename*=UTF-8''${"a".repeat(119)}.mp3`);
+});

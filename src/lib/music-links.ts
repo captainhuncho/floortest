@@ -5,7 +5,7 @@ import { env } from "./env";
 import { withoutHeld } from "./file-digests";
 import { servableArt } from "./app-projects";
 import { IMAGE_TYPES } from "./images";
-import { cleanLines, cleanText } from "./clean-text";
+import { cleanLines, cleanText, cutText } from "./clean-text";
 import { APP_URL } from "./mail";
 import { allow } from "./ratelimit";
 import { storage } from "./storage";
@@ -510,7 +510,7 @@ export async function musicLinkPlaysFor(ownerId: number, [older, olderArgs]: [st
 
 /** A download name with nothing that could break the header: letters kept, separators and quotes dropped. */
 export function downloadName(title: string, mime: string) {
-  const base = cleanText(title, NAME_MAX).replace(/["\\/]/g, "").trim().slice(0, 120) || "track";
+  const base = cutText(cleanText(title, NAME_MAX).replace(/["\\/]/g, "").trim(), 120) || "track";
   const name = `${base}.${mime === "audio/mpeg" ? "mp3" : "wav"}`;
   return `attachment; filename="${name.replace(/[^\x20-\x7E]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }

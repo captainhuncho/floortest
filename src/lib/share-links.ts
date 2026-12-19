@@ -420,7 +420,8 @@ export async function linkSession(link: Pick<Link, "id" | "generation" | "permis
 export async function requestAccess(link: Link, who: { email: string; userId: number | null; name: string; note: string; ip: string }) {
   if (!link.requests_on) throw new LinkError("You don't have access to this collection.");
   if (link.requests_paused_at) throw new LinkError("This link isn't taking requests right now.");
-  const email = newEmail(who.email);
+  // Signed in: the account's own address, already proven, however oddly it was saved.
+  const email = who.userId ? knownEmail(who.email) : newEmail(who.email);
   if (!email) throw new LinkError("Enter a valid email.");
   const decided = await q.get<{ status: string; decided_at: number }>(
     "SELECT status, decided_at FROM link_requests WHERE collection_id = ? AND email = ? AND status IN ('declined','blocked') ORDER BY decided_at DESC LIMIT 1",

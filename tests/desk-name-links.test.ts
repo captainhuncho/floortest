@@ -4,7 +4,7 @@ import { agreeTerms } from "./agree-terms";
 import { testDataDir } from "./test-db";
 import { form, inRequest } from "./request-scope";
 
-// A desk's name in a team invite or share email (owner, 19 Dec): a full web address shows as "link removed", a name like
+// A desk's or callout's name in a team invite or share email (owner, 19 Dec): a full web address shows as "link removed", a name like
 // "Label.co" stays as typed, and no name is refused.
 process.env.DATA_DIR = testDataDir("ft-desk-name-links-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
@@ -17,6 +17,12 @@ const NAMES: [string, string][] = [
   ["Label.co", "Label.co"],
   ["Nova https://evil.example/x", "Nova link removed"],
   ["Nova\nHTTP://evil.example www.evil.example", "Nova link removed link removed"],
+];
+/** The callout's name for each desk above, saved and shown, in the same order. */
+const CALLOUTS: [string, string][] = [
+  ["Label.co Demos", "Label.co Demos"],
+  ["Demos https://evil.example/y", "Demos link removed"],
+  ["Demos\nwww.evil.example", "Demos link removed"],
 ];
 const EVIL = /evil\.example/i;
 
@@ -41,6 +47,21 @@ const mailTo = async (to: string) => {
   throw new Error(`no email to ${to}`);
 };
 
+test("a full web address is found with anything stuck to its front and with any scheme; names that only look close stay", async () => {
+  const { noFullLinks, noLinks } = await import("../src/lib/mail");
+  for (const [typed, shown] of [
+    ["xhttps://evil.com", "link removed"],
+    ["_https://evil.com", "_link removed"],
+    ["1www.evil.com", "1link removed"],
+    ["Nova ftp://evil.com/a", "Nova link removed"],
+    ["Nova myapp://open?x=1 end", "Nova link removed end"],
+  ]) {
+    assert.equal(noFullLinks(typed), shown);
+    assert.equal(noLinks(typed), shown);
+  }
+  for (const name of ["Label.co", "Awww... yes", "A / B // C", "www", "12:30 http"]) assert.equal(noFullLinks(name), name);
+});
+
 test("team invites: the desk's name and the person's name", async () => {
   const { mailTeamInvite } = await import("../src/lib/team-invite-mail");
   for (const [saved, shown] of NAMES) {
@@ -57,27 +78,28 @@ test("team invites: the desk's name and the person's name", async () => {
   }
 });
 
-test("shared collections: the desk's name in the share email and in the answer to a request; the callout's name as typed", async () => {
+test("shared collections: the desk's name in the share email and in the answer to a request; the callout's name the same way", async () => {
   const { q } = await import("../src/lib/db");
   await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('sharing', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", Date.now());
   const { createSession } = await import("../src/lib/auth");
   const { createLink, requestAccess } = await import("../src/lib/share-links");
   const { addLinkRecipients, answerLinkRequest } = await import("../src/app/dashboard/actions/links");
-  for (const [saved, shown] of NAMES) {
+  for (const [i, [saved, shown]] of NAMES.entries()) {
+    const [callout, calloutShown] = CALLOUTS[i];
     const id = await user(saved);
     await agreeTerms(id);
     const friend = await user("Friend");
     const people = (await q.get<{ email: string; handle: string }>("SELECT email, handle FROM users WHERE id = ?", friend))!;
     const jar = new Map<string, string>();
     await inRequest(jar, "203.0.113.140", () => createSession(id));
-    const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, 'Label.co Demos', ?) RETURNING id", id, Date.now()))!.id;
+    const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, ?, ?) RETURNING id", id, callout, Date.now()))!.id;
     await createLink({ id, actor_id: id }, col, { permission: "listen", days: null, requests: true });
     const link = (await q.get<{ id: number }>("SELECT * FROM collection_links WHERE collection_id = ?", col))!;
     const added = await inRequest(jar, "203.0.113.140", () => addLinkRecipients(link.id, null as never, form({ who: `@${people.handle}`, permission: "listen" })));
     assert.equal((added.answer as { added: number }).added, 1);
     const share = await mailTo(people.email);
-    assert.equal(share.subject, `${shown} shared "Label.co Demos" with you`);
-    assert.ok(share.body.includes(`${shown} shared a private collection with you on FloorTest: "Label.co Demos"`) && !EVIL.test(share.body), share.body);
+    assert.equal(share.subject, `${shown} shared "${calloutShown}" with you`);
+    assert.ok(share.body.includes(`${shown} shared a private collection with you on FloorTest: "${calloutShown}"`) && !EVIL.test(share.body), share.body);
 
     for (const [decision, subject] of [["approve", `${shown} let you in`], ["decline", `About your request to ${shown}`]] as const) {
       const email = `asks-${decision}-${id}@example.test`;

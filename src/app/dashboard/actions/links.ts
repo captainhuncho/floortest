@@ -117,6 +117,7 @@ async function tellAccounts(deskName: string, linkId: number, userIds: number[])
   const ownerName = noFullLinks(oneLine(deskName));
   const c = await q.get<{ name: string }>("SELECT c.name FROM collection_links l JOIN collections c ON c.id = l.collection_id WHERE l.id = ?", linkId);
   if (!c) return;
+  const callout = noFullLinks(oneLine(c.name));
   for (const id of userIds) {
     const to = await q.get<{ email: string; first_name: string | null; name: string }>("SELECT email, first_name, name FROM users WHERE id = ? AND suspended_at IS NULL", id);
     if (!to) continue;
@@ -124,8 +125,8 @@ async function tellAccounts(deskName: string, linkId: number, userIds: number[])
       userId: id,
       audience: "receiver",
       to: to.email,
-      subject: `${ownerName} shared "${oneLine(c.name)}" with you`,
-      body: `Hi ${noLinks(oneLine(to.first_name || to.name.split(/\s+/)[0]))},\n\n${ownerName} shared a private collection with you on FloorTest: "${oneLine(c.name)}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
+      subject: `${ownerName} shared "${callout}" with you`,
+      body: `Hi ${noLinks(oneLine(to.first_name || to.name.split(/\s+/)[0]))},\n\n${ownerName} shared a private collection with you on FloorTest: "${callout}".\n\nListen here while signed in: ${APP_URL}${accountLinkPath(linkId)}\nIt's also under Collections → Shared with you.\n\nYour access is personal and the music may be unreleased: please don't share it.\n\n— FloorTest`,
     });
   }
 }

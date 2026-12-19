@@ -504,15 +504,12 @@ async function mailInviteHeld(admin: { id: number; name: string }, what: string,
 export async function inviteByEmail(form: FormData): Promise<OpsResult> {
   const a = await requireAdminAction("invites");
   const note = String(form.get("note") || "").trim().slice(0, 300);
-  const emails = [...new Set(String(form.get("emails") || "").split(/[\s,;]+/).filter(Boolean).map(newEmail))].slice(0, 50);
+  const typed = String(form.get("emails") || "").split(/[\s,;]+/).filter(Boolean).map(newEmail);
+  const emails = [...new Set(typed.filter((email) => email !== null))].slice(0, 50);
   const items: { code: string }[] = [];
   const mail: number[] = [];
-  let skipped = 0;
+  let skipped = typed.filter((email) => email === null).length;
   for (const email of emails) {
-    if (!email) {
-      skipped++;
-      continue;
-    }
     const taken =
       (await q.get("SELECT 1 FROM users WHERE email = ?", email)) ||
       // A pending invite is one still waiting: an expired one doesn't block sending a new one.
@@ -799,9 +796,9 @@ export async function removePlatformBlock(id: number) {
 export async function openTakedown(form: FormData) {
   const a = await requireAdminAction("super");
   const claimant = String(form.get("claimant") || "").trim().slice(0, 120);
-  const claimantEmail = normalEmail(String(form.get("claimant_email") || "")).slice(0, 200);
+  const claimantEmail = knownEmail(form.get("claimant_email"));
   const ref = String(form.get("track") || "").trim().slice(0, 100);
-  if (!claimant || !claimantEmail.includes("@") || !ref) return fail("Fill in the claimant, a valid email and the track");
+  if (!claimant || !claimantEmail || !ref) return fail("Fill in the claimant, a valid email and the track");
   const m = receiptWhere(ref, "t");
   const t = await q.get<{ id: number; title: string; artist: string; handle: string }>(
     `SELECT t.id, t.title, t.artist, u.handle FROM tracks t JOIN users u ON u.id = t.user_id WHERE ${m.sql} OR t.id::text = ?`,
