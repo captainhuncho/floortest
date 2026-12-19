@@ -92,7 +92,7 @@ test("ops verify someone directly: needs a reason and proof, refuses verified, s
 test("the verified email: one template, the right line for a request and for a direct check, nothing left unfilled", async () => {
   const { verifiedEmail } = await import("../src/lib/identity-direct");
   const { EMAILS, fillEmail } = await import("../src/lib/email-copy");
-  const who = { name: "Ama Mensah", handle: "ama" };
+  const who = { name: "Ama Mensah", handle: "ama", email_verified_at: 1 };
   const request = await verifiedEmail(who, "request");
   const direct = await verifiedEmail(who, "direct");
   for (const e of [request, direct]) {

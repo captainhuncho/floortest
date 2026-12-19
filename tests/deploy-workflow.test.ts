@@ -72,6 +72,8 @@ test("the database address reaches only the check and the build, and the build i
     if (has) assert.match(s.env, /DATABASE_URL: \$\{\{ secrets\.DATABASE_URL \}\}/);
     assert.equal(/secrets\.PRODUCTION_DATABASE_HOST/.test(s.text), s.name === CHECK, s.name);
   }
+  assert.equal(code.match(/DATABASE_EXPECTED/g)?.length, 1, "the marker to expect is said once, in the build step");
+  assert.match(all.find((s) => s.name === BUILD)!.env, /DATABASE_EXPECTED: \$\{\{ github\.ref_name == 'main' && 'live' \|\| 'test' \}\}/);
   const jobEnv = code.slice(0, code.indexOf("\n    steps:\n"));
   assert.doesNotMatch(jobEnv, /secrets\./, "nothing secret at workflow or job level");
   const at = (name: string) => all.findIndex((s) => s.name === name);

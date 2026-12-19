@@ -3,7 +3,7 @@ import "server-only";
 import { emailText } from "./email-copy";
 import crypto from "node:crypto";
 import { asPerson, now, q, USER_COLUMNS, type Collection, type Queryable, type Sender, type Track, type User } from "./db";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { planLimit } from "./plan-store";
 import { atLeast } from "./account-members";
 import { cache } from "react";
@@ -49,13 +49,13 @@ export async function rewardReferral(receiverId: number, senderEmail: string) {
     return r;
   });
   if (!u?.referred_by) return;
-  const referrer = await q.get<{ id: number; email: string; name: string; first_name: string | null }>("SELECT id, email, name, first_name FROM users WHERE id = ?", u.referred_by);
+  const referrer = await q.get<{ id: number; email: string; name: string; first_name: string | null; email_verified_at: number | null }>("SELECT id, email, name, first_name, email_verified_at FROM users WHERE id = ?", u.referred_by);
   if (referrer)
     await sendMail({
       userId: referrer.id,
       audience: "receiver",
       to: referrer.email,
-      ...(await emailText("referral", { first_name: referrer.first_name?.trim() || referrer.name.split(/\s+/)[0], friend: u.name, bonus: REFERRAL_BONUS, referrals_url: `${APP_URL}/dashboard/referrals` })),
+      ...(await emailText("referral", { first_name: greetName(referrer), friend: u.name, bonus: REFERRAL_BONUS, referrals_url: `${APP_URL}/dashboard/referrals` })),
     });
 }
 

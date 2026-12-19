@@ -98,7 +98,7 @@ export function TransferScreen({ receiverName, files, startedAt, onCancel, retry
         {retry
           ? `The signal dropped. Trying again by itself (${retry.attempt} of ${retry.of}), from the start of this file.`
           : checking
-            ? "Uploaded. Checking your file for viruses: this can take up to a minute. Keep this page open."
+            ? "Preparing… Keep this page open."
             : "Keep this page open until it says sent."}
       </p>
       <button type="button" onClick={onCancel} className="btn-ghost min-h-11 rounded-xl px-4 text-[13px]">

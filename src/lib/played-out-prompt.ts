@@ -3,7 +3,7 @@ import { hasTool, TOOLS } from "./account-types";
 import { EMAILS, emailText } from "./email-copy";
 import { q, type Track, type User } from "./db";
 import { oneLine } from "./clean-text";
-import { APP_URL, queueMail } from "./mail";
+import { APP_URL, greetName, queueMail } from "./mail";
 
 const DAY = 86_400_000;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -116,8 +116,8 @@ export async function runPlayedOutReminders(ts = Date.now()) {
   // shortcut: the first 1,000 candidate desks per run; ample for the beta, page through them before it isn't.
   // Candidates: types with the tool on by default, or anyone with a tool choice of their own; hasTool decides.
   const defaults = TOOLS.played_out.for;
-  const users = await q.all<{ id: number; email: string; name: string; first_name: string | null; kind: User["kind"]; tools: string | null; tz: string | null; answered: string | null; reminded: string | null }>(
-    `SELECT id, email, name, first_name, kind, tools, tz, played_out_prompt_week AS answered, played_out_reminded_week AS reminded FROM users
+  const users = await q.all<{ id: number; email: string; name: string; first_name: string | null; email_verified_at: number | null; kind: User["kind"]; tools: string | null; tz: string | null; answered: string | null; reminded: string | null }>(
+    `SELECT id, email, name, first_name, email_verified_at, kind, tools, tz, played_out_prompt_week AS answered, played_out_reminded_week AS reminded FROM users
      WHERE (kind IN (${defaults.map(() => "?").join(", ")}) OR tools IS NOT NULL) AND suspended_at IS NULL AND notify_alerts = 1 AND email_verified_at IS NOT NULL LIMIT 1000`,
     ...defaults,
   );
@@ -131,7 +131,7 @@ export async function runPlayedOutReminders(ts = Date.now()) {
     const shown = prompt.tracks.slice(0, 5).map((t) => `• ${oneLine(t.title)} · ${oneLine(t.artist)}`);
     if (prompt.tracks.length > 5) shown.push(`and ${prompt.tracks.length - 5} more`);
     const text = await emailText("played_out_reminder", {
-      first_name: u.first_name || u.name.split(/\s+/)[0],
+      first_name: greetName(u),
       count: `${prompt.tracks.length} track${prompt.tracks.length === 1 ? "" : "s"}`,
       titles: shown.join("\n"),
       prompt_url: `${APP_URL}/dashboard/played-out`,

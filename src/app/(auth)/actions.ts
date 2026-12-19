@@ -17,7 +17,7 @@ import { afterResponse } from "@/lib/mail";
 import { allow, recentCount, record, requestIp } from "@/lib/ratelimit";
 import { afterRightPassword, claimTry, holdAnswer, loginLocked, passwordHold, recordLoginFailure } from "@/lib/login-limits";
 import { alertGuessedAccount } from "@/lib/login-alert";
-import { normalEmail } from "@/lib/email-normal";
+import { knownEmail, newEmail, normalEmail } from "@/lib/email-normal";
 import { sendWelcome } from "@/lib/onboarding";
 import { checkSecondFactor, finishSignIn, sendEmailVerification } from "@/lib/security";
 import { issueTicket, TICKET_MS, ticketUser, spendTicket } from "@/lib/two-step-ticket";
@@ -64,7 +64,6 @@ async function afterPassword(userId: number, how: "password" | "reset" | "email 
 export type FormState = { error?: string; ok?: boolean; challenge?: boolean; holdLeft?: number; holdFinal?: boolean } | undefined;
 
 const HOUR = 3_600_000;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Keeps "no such account" and "wrong password" equally slow, so timing doesn't reveal which emails exist.
 const DUMMY_HASH = hashPassword("timing-equaliser"); // a promise, made once; awaited where a missing account is checked
 
@@ -73,12 +72,14 @@ const fromForm = (form: FormData, k: string, max: number) => cleanText(form.get(
 export async function signup(_: FormState, form: FormData): Promise<FormState> {
   const firstName = fromForm(form, "first_name", 60);
   const lastName = fromForm(form, "last_name", 60);
-  const email = normalEmail(fromForm(form, "email", 200));
+  const typedEmail = String(form.get("email") || "");
+  const email = newEmail(typedEmail) ?? "";
   const handle = String(form.get("handle") || "").trim().toLowerCase();
   // Public name: their professional name, or the username when they leave it empty.
   const name = fromForm(form, "name", 80) || handle;
   const password = String(form.get("password") || "");
   if (form.get("agree") !== "on") return { error: "Please confirm you're 18 or over and agree to the Terms to create an account." };
+  if (!email && typedEmail.trim()) return { error: "Enter a valid email." };
   // The bot check fails closed for sign-up (Safety audit, 13 Nov): a sign-up it couldn't really check goes on only under
   // the tight caps (taken in createAccount, just before the insert), and the admins hear about it.
   const bot = await turnstileVerdict(form.get("cf-turnstile-response"), await requestIp(), "auth");
@@ -194,15 +195,15 @@ export async function logout() {
 
 /** Always answers the same way, so it can't be used to discover which emails have accounts. */
 export async function requestPasswordReset(_: FormState, form: FormData): Promise<FormState> {
-  const email = normalEmail(String(form.get("email") || "")).slice(0, 200);
-  if (!EMAIL.test(email)) return { error: "Enter the email you signed up with." };
+  const email = knownEmail(form.get("email"));
+  if (!email) return { error: "Enter the email you signed up with." };
   const ip = await requestIp();
   const blocked = await emailRequestBlocked("reset", email, ip, form);
   if (blocked) return blocked;
   // Looked up and sent after the answer has gone back, so how long the page takes never shows whether the address has
   // an account (sign-in audit M2). A suspended account gets no link: it couldn't use the session anyway.
   afterResponse(async () => {
-    const user = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ? AND suspended_at IS NULL", email);
+    const user = await q.get<{ id: number; name: string; email_verified_at: number | null }>("SELECT id, name, email_verified_at FROM users WHERE email = ? AND suspended_at IS NULL", email);
     if (user) await mailResetLink(user, email);
   }, "[reset] reset email failed");
   return { ok: true };
@@ -229,8 +230,8 @@ const CODE_PASS = "floortest_code_pass";
 
 /** Emails a 6-digit sign-in code. Always moves on to the code page, so it can't reveal which emails have accounts. */
 export async function requestLoginCode(_: FormState, form: FormData): Promise<FormState> {
-  const email = normalEmail(String(form.get("email") || "")).slice(0, 200);
-  if (!EMAIL.test(email)) return { error: "Enter the email you signed up with." };
+  const email = knownEmail(form.get("email"));
+  if (!email) return { error: "Enter the email you signed up with." };
   const ip = await requestIp();
   const blocked = await emailRequestBlocked("login_code", email, ip, form);
   if (blocked) return blocked;
@@ -248,9 +249,9 @@ export async function requestLoginCode(_: FormState, form: FormData): Promise<Fo
 /** Checks the emailed code. Five wrong tries uses it up. Two-factor accounts still get the authenticator step. */
 export async function verifyLoginCode(_: FormState, form: FormData): Promise<FormState> {
   const jar = await cookies();
-  const email = jar.get(CODE_EMAIL)?.value ?? "";
+  const email = knownEmail(jar.get(CODE_EMAIL)?.value);
   const device = jar.get(CODE_DEVICE)?.value ?? "";
-  if (email.length > 200 || !EMAIL.test(email) || !DEVICE.test(device)) return { error: CODE_TOO_LONG };
+  if (!email || !DEVICE.test(device)) return { error: CODE_TOO_LONG };
   const checked = await checkLoginCode(email, device, jar.get(CODE_PASS)?.value ?? "", String(form.get("code") || ""), await requestIp());
   if ("error" in checked) return { error: checked.error };
   const { user } = checked;

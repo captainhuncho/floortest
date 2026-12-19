@@ -5,34 +5,16 @@
 //   built <folder>...                                    after the build, before the upload
 import fs from "node:fs";
 import path from "node:path";
+import { HOST, postgresHost, sameHostForm } from "../../src/lib/db/host.mjs";
 import { decoded, mask, partsOf, unquoted } from "./parts.mjs";
 
 const [mode, ...args] = process.argv.slice(2);
 const address = process.env.DATABASE_URL ?? "";
-const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 const stop = (why) => {
   console.log(`${why} See docs/operations.md (Deploying).`);
   process.exit(1);
 };
-
-/** Neon's pooled and direct addresses for one database differ only by "-pooler": the same host here. */
-const sameHostForm = (host) => host.trim().toLowerCase().replace("-pooler.", ".");
-
-/**
- * The host of a postgres address, or "" if it isn't exactly one. A comma, a "#" or a second "@" is refused: the
- * database driver can read a different host from those than the URL parser does.
- */
-function postgresHost(value) {
-  if (/[\s,#]/.test(value) || value.split("@").length !== 2) return "";
-  try {
-    const u = new URL(value);
-    const host = sameHostForm(u.hostname);
-    return /^postgres(ql)?:$/.test(u.protocol) && HOST.test(host) ? host : "";
-  } catch {
-    return "";
-  }
-}
 
 /** Vercel's CLI writes a Sensitive value as the text "[SENSITIVE]", so "not empty" isn't enough. */
 function isHttps(value) {
@@ -81,6 +63,9 @@ function check(target, file) {
   // A pulled address is taken out, so the build can only see the secret. A real one for another database means Vercel
   // and GitHub disagree: someone has to say which is right before anything is migrated.
   if (pulled("DATABASE_URL").some((v) => postgresHost(v) && postgresHost(v) !== host)) stop(`DATABASE_URL for ${target} names a different database in Vercel than in GitHub. Update the one that is out of date.`);
+
+  // deploy.yml alone says which database this is. Whether the build would take a pulled value over it isn't known.
+  if (pulled("DATABASE_EXPECTED").length) stop(`DATABASE_EXPECTED is set in Vercel for ${target}. Take it out there: only deploy.yml may say which database a deploy expects.`);
 
   // The build reads these two. Without them the old address's redirect and error reports would be missing, or the
   // build would fail after the migrations had run.

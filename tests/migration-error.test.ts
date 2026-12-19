@@ -26,7 +26,7 @@ test("the migration that failed is the one named", async () => {
   const db = {
     kind: "pglite",
     run: async (sql: string, ...args: unknown[]) => {
-      if (sql.startsWith("insert into schema_migrations") && args[0] === failing) throw Object.assign(new Error(row.message), row);
+      if (sql.startsWith("insert into public.schema_migrations") && args[0] === failing) throw Object.assign(new Error(row.message), row);
     },
     all: async () => [],
     tx: async (fn: (q: unknown) => Promise<unknown>) => fn(db),

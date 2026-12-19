@@ -59,7 +59,7 @@ async function main() {
   check(`rate limit trips under a 30-request flood (${[...new Set(flood)].join(",")})`, flood.includes(429) && !flood.some((s) => s >= 500));
 
   // 4. Private things without signing in: never 200 with data, never 5xx.
-  const privatePaths = ["/api/tracks/1/audio", "/api/tracks/1/download", "/api/export?files=1", "/api/admin/data?email=a@b.co", "/dashboard", "/admin", "/api/tracks/1/stems/zip"];
+  const privatePaths = ["/api/tracks/1/audio", "/api/tracks/1/download", "/api/export?files=1", "/api/admin/users-csv", "/dashboard", "/admin", "/api/tracks/1/stems/zip"];
   for (const p of privatePaths) {
     const r = await fetch(`${base}${p}`, { redirect: "manual" });
     check(`signed out: ${p} → blocked (${r.status})`, [301, 302, 303, 307, 308, 401, 403, 404].includes(r.status));
