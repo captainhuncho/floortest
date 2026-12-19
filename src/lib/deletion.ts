@@ -46,35 +46,40 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
     })
     .catch(async (e) => {
       console.error(`[deletion] couldn't discard files (${reason})`, e);
-      await recordIncident("server_error", "Files couldn't be cleaned up", `${reason}: ${keys.filter(Boolean).join(", ")}\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
+      await recordIncident("server_error", "Files couldn't be cleaned up", `${reason}: ${keys.filter(Boolean).join(", ")}\nCheck that nothing uses it before deleting by hand.\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
       return null;
     });
   if (!list) return false;
+  // Everything below is queued already, so a failure here leaves it to the nightly retry.
+  const later = (e: unknown) => console.error(`[deletion] left for the nightly retry (${reason})`, e);
   // Deletes the recovery copy too, when there is one.
-  const store = await vaultDeleter(await storage());
+  const store = await storage().then(vaultDeleter).catch(later);
+  if (!store) return true;
   // A sender's upload link (15 minutes) can put a file back after it's deleted: those stay queued, due again once the
   // link has expired, so the nightly clean-up removes anything re-uploaded.
   const again = now() + UPLOAD_LINK_SECONDS * 1000 + 60_000;
   for (const key of list)
-    await store.delete(key).then(
-      () =>
+    await store
+      .delete(key)
+      .then(() =>
         linkLive
           ? q.run("UPDATE storage_deletions SET not_before = ?, attempts = 0 WHERE file_key = ?", again, key)
           : q.run("DELETE FROM storage_deletions WHERE file_key = ?", key),
-      () => {},
-    );
+      )
+      .catch(later);
   return true;
 }
 
 /**
- * Discards an upload's files, then its record (`uploads`). If the files couldn't be checked or queued the record stays, so
- * they are never lost track of. It is marked as long expired: a track, stem or Projects upload can't be finished any more
- * and takes no place on the desk (artwork has no age check: finishing it again runs the same image checks), and the
- * abandoned-upload sweep (retention.ts) queues its file and removes it.
+ * Refuses an upload for good: its record is marked first, then its files go, then the record. The mark (long expired, not
+ * held, no details) means nothing can finish it or count it any more, whatever fails after it. If the files couldn't be
+ * checked or queued, or the record couldn't be removed, the record stays and the abandoned-upload sweep (retention.ts)
+ * finishes the job. If the mark itself fails, nothing has been touched and this throws.
  */
 export async function discardUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
-  if (await discardFiles(keys, reason, opts)) await q.run("DELETE FROM uploads WHERE id = ?", uploadId);
-  else await q.run("UPDATE uploads SET created_at = 0, held_at = NULL WHERE id = ?", uploadId);
+  await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, meta = ? WHERE id = ?", JSON.stringify({ kind: "refused" }), uploadId);
+  if (await discardFiles(keys, reason, opts))
+    await q.run("DELETE FROM uploads WHERE id = ?", uploadId).catch((e) => console.error(`[deletion] an upload's record is left for the nightly sweep (${reason})`, e));
 }
 
 /**

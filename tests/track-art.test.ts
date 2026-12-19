@@ -115,20 +115,20 @@ test("a type or size that isn't a real one is refused like a wrong one", async (
   assert.equal(await pending(), undefined, "no upload was started");
 });
 
-test("refused artwork that can't be cleaned up yet keeps its record, pointing at the file that's still there", async () => {
+test("refused artwork that can't be cleaned up yet keeps its record for the sweep, and can't be finished again", async () => {
   const { storage } = await import("../src/lib/storage");
   const { whileInUseCheckFails } = await import("./fail-in-use");
   const store = await storage();
+  const { q } = await import("../src/lib/db");
   const { call, artKey, pending } = await track("tok-art-keep");
   await call({ type: "image/png", size: 20 });
+  const id = (await q.get<{ id: string }>("SELECT id FROM uploads WHERE file_key = ?", await pending()))!.id;
   await store.put((await pending())!, new Uint8Array(20).fill(7), "image/png");
   assert.equal((await whileInUseCheckFails(() => call({ done: true }))).status, 415);
   assert.equal(await artKey(), null);
-  const kept = await pending();
+  const kept = await q.get<{ file_key: string; meta: string; created_at: number }>("SELECT file_key, meta, created_at FROM uploads WHERE id = ?", id);
   assert.ok(kept, "the record stays");
-  assert.ok(await store.head(kept));
-  // Asked again once the database is back: the same refusal, and nothing is left behind.
-  assert.equal((await call({ done: true })).status, 415);
-  assert.equal(await pending(), undefined);
-  assert.equal(await store.head(kept), null);
+  assert.ok(await store.head(kept.file_key), "and points at the file that's still there");
+  assert.deepEqual([kept.meta, Number(kept.created_at)], ['{"kind":"refused"}', 0], "marked, with nothing about the send left in it");
+  assert.equal((await call({ done: true })).status, 404, "there is nothing to finish any more");
 });

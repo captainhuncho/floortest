@@ -484,3 +484,86 @@ test("a sealed copy that couldn't be recorded is named in an incident", async ()
   assert.equal((await row())!.file_key, original, "the upload still points at its file");
   assert.ok(await q.get("SELECT 1 FROM incidents WHERE message = 'A sealed upload may have no record' AND detail LIKE 'audio/sealed-copy.wav%'"));
 });
+
+test("a kept record of a refused track doesn't count when its sender sends it again in the same batch", async () => {
+  const { completeUpload, startUpload } = await import("../src/lib/intake");
+  const { MAX_UPLOAD_BYTES } = await import("../src/lib/plans");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const { q, store, uid, receiver, row } = await oneUpload("keepbatch", "up-keep-batch");
+  const meta = { name: "S", email: "again@sender.io", title: "T", artist: "A", message: "", releaseStatus: "unsigned", aiUse: "none", mixStatus: "mastered", genre: "House", originalName: "t.wav", emailConfirmed: true, batch: "batch-keep" };
+  await q.run("UPDATE uploads SET meta = ?, checked_at = ? WHERE id = 'up-keep-batch'", JSON.stringify(meta), Date.now());
+  await store.put((await row())!.file_key, new Uint8Array(wav().length).fill(7), "audio/wav");
+  await whileInUseCheckFails(() => assert.rejects(completeUpload(receiver, "up-keep-batch", none)));
+  const kept = await q.get<{ meta: string }>("SELECT meta FROM uploads WHERE id = 'up-keep-batch'");
+  assert.equal(kept?.meta, '{"kind":"refused"}', "the record stays, without the sender's details");
+  // A full-size file fits only if the refused one isn't added to it.
+  const again = await startUpload(receiver, meta as never, MAX_UPLOAD_BYTES, "5.5.5.6");
+  assert.ok(again.uploadId);
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM uploads WHERE receiver_id = ? AND meta::jsonb->>'batch' = 'batch-keep'", uid), 1);
+});
+
+test("a held upload refused while neither its file nor its record can be removed never becomes a track", async () => {
+  const { scanHeldUploads } = await import("../src/lib/held-uploads");
+  const { failOnce } = await import("./fail-once");
+  const { q, store, uid, row } = await oneUpload("keepslot", "up-keep-slot");
+  const t = Date.now();
+  // Held, and the desk is closed: the batch refuses it.
+  await q.run("UPDATE uploads SET held_at = ?, held_reason = 'scanner', meta = (meta::jsonb - 'ownerCollectionId')::text WHERE id = 'up-keep-slot'", t - 60_000);
+  await q.run("UPDATE users SET paused_at = ? WHERE id = ?", t, uid);
+  const file = (await row())!.file_key;
+  const { delete: remove } = store;
+  store.delete = async () => {
+    throw new Error("storage is down");
+  };
+  const restore = failOnce(q as never, /DELETE FROM uploads WHERE id/);
+  try {
+    assert.equal((await scanHeldUploads()).refused, 1);
+  } finally {
+    restore();
+    store.delete = remove;
+  }
+  assert.ok(await store.head(file), "the file is still there, queued for the nightly retry");
+  assert.ok(await q.get("SELECT 1 FROM storage_deletions WHERE file_key = ?", file));
+  assert.ok(await row(), "and so is the record");
+  // The desk opens again: the next run must not save a track on a file that is about to be deleted.
+  await q.run("UPDATE users SET paused_at = NULL WHERE id = ?", uid);
+  assert.deepEqual(await scanHeldUploads(), { delivered: 0, refused: 0, gaveUp: 0, waiting: 0 });
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM tracks WHERE user_id = ?", uid), 0);
+});
+
+test("with the database down altogether, a sealed copy that couldn't be recorded is named in the server's log", async () => {
+  const { pointAtSealed } = await import("../src/lib/intake");
+  const { getDb } = await import("../src/lib/db/client");
+  const { q, row } = await oneUpload("sealdown", "up-sealdown");
+  const original = (await row())!.file_key;
+  const db = (await getDb()) as unknown as { run: unknown };
+  const { tx } = q;
+  const { run } = db;
+  const { error } = console;
+  const logged: string[] = [];
+  q.tx = (async () => drop()) as never;
+  db.run = async () => drop();
+  console.error = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+  try {
+    await assert.rejects(pointAtSealed("up-sealdown", original, "audio/unrecorded-copy.wav"));
+  } finally {
+    q.tx = tx;
+    db.run = run;
+    console.error = error;
+  }
+  assert.ok(logged.some((l) => l.includes("audio/unrecorded-copy.wav")), logged.join("\n"));
+});
+
+test("cleaning up files never throws, even when storage and the queue fail after it has started", async () => {
+  const { discardFiles } = await import("../src/lib/deletion");
+  const { failOnce } = await import("./fail-once");
+  const { q, store } = await oneUpload("nothrow", "up-nothrow");
+  await store.put("audio/nothrow/spare.wav", wav(), "audio/wav");
+  const restore = failOnce(q as never, /DELETE FROM storage_deletions/);
+  try {
+    assert.equal(await discardFiles(["audio/nothrow/spare.wav"], "upload discarded"), true);
+  } finally {
+    restore();
+  }
+  assert.ok(await q.get("SELECT 1 FROM storage_deletions WHERE file_key = 'audio/nothrow/spare.wav'"), "still queued for the nightly retry");
+});
