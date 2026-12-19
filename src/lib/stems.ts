@@ -181,7 +181,9 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
   }
   const store = await storage();
   let fileKey = up.file_key;
-  const discard = () => discardUpload(up.id, [fileKey, up.file_key], "stem upload discarded", { linkLive: true });
+  const discard = async () => {
+    if (await discardUpload(up.id, [fileKey, up.file_key], "stem upload discarded", { linkLive: true })) opts.onEnded?.();
+  };
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);
     throw new IntakeError("The file didn't finish uploading. Check your signal and upload it again.", 400);

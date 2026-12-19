@@ -66,7 +66,11 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
       .delete(key)
       .then(() =>
         linkLive
-          ? q.run("UPDATE storage_deletions SET not_before = ?, attempts = 0 WHERE file_key = ?", again, key)
+          ? // Put back if the nightly clean-up has just finished with it.
+            q.run(
+              "INSERT INTO storage_deletions (file_key, reason, created_at, not_before) VALUES (?,?,?,?) ON CONFLICT (file_key) DO UPDATE SET not_before = excluded.not_before, attempts = 0",
+              key, reason.slice(0, 120), now(), again,
+            )
           : q.run("DELETE FROM storage_deletions WHERE file_key = ?", key),
       )
       .catch(later);
@@ -79,11 +83,14 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
  * the files couldn't be checked or queued, or the record couldn't be removed, the record stays and the abandoned-upload
  * sweep (retention.ts) finishes the job. If the mark itself fails, no file has been touched and this throws; it may have
  * been saved all the same, with only the answer lost.
+ * True when this call ended the upload. False when its record was already gone: someone else ended it (the sender was
+ * erased, another completion finished), so no one should be told anything about it here.
  */
 export async function discardUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
-  await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, ip = '', meta = ? WHERE id = ?", JSON.stringify({ kind: "refused" }), uploadId);
+  const ended = (await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, ip = '', meta = ? WHERE id = ?", JSON.stringify({ kind: "refused" }), uploadId)).changes > 0;
   if (await discardFiles(keys, reason, opts))
     await q.run("DELETE FROM uploads WHERE id = ?", uploadId).catch((e) => console.error(`[deletion] an upload's record is left for the nightly sweep (${reason})`, e));
+  return ended;
 }
 
 /**

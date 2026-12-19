@@ -878,7 +878,7 @@ export async function adminEraseSender(form: FormData) {
   const email = knownEmail(form.get("email"));
   if (!email || knownEmail(form.get("confirm")) !== email) return fail("Nothing erased: the email you typed didn't match");
   const r = await eraseSender(email);
-  await logAdmin(a.id, "erased sender (privacy request)", email.replace(/^(.{2}).*@/, "$1…@"), `${r.senders} sender records, ${r.files} files`);
+  await logAdmin(a.id, "erased sender (privacy request)", email.replace(/^(.{2}).*@/, "$1…@"), `${r.senders} sender records, ${r.uploads} unfinished uploads, ${r.files} files`);
   refresh();
   redirect(`/admin/privacy?done=sender`);
 }
