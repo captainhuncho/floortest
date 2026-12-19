@@ -102,7 +102,8 @@ test("the owner adds a WAV on Projects, not from a callout page; strangers and o
   }).toPass({ timeout: 30_000 });
   await page.getByLabel(/own these recordings/).check();
   await page.getByRole("button", { name: "Add 1 track" }).click();
-  await expect(page.getByText("Added", { exact: true })).toBeVisible({ timeout: 30_000 });
+  // Once every file is in, the panel closes itself and the list shows the track (owner, 12 Dec, board #550).
+  await expect(page.getByRole("region", { name: "Add your own tracks" })).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText("Owner Promo").locator("visible=true").first()).toBeVisible();
 });
 

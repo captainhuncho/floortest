@@ -55,6 +55,9 @@ export function OwnerUpload({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [skipped, setSkipped] = useState("");
+  // After the panel closes itself: how many tracks are still being checked for viruses. No time promise on screen
+  // (owner, 12 Dec) until the scan times are measured.
+  const [heldAfter, setHeldAfter] = useState(0);
   // A dropped folder's name: the project made for these tracks when they're added (pageDrop "project").
   const [newProject, setNewProject] = useState<string | null>(null);
   const madeProject = useRef<number | null>(null);
@@ -109,12 +112,13 @@ export function OwnerUpload({
     );
   }
 
-  async function upload(i: number, it: Item) {
+  /** Uploads one file; answers how it ended, so Add can tell when every file is in. */
+  async function upload(i: number, it: Item): Promise<"done" | "held" | "error"> {
     const post = (url: string, body: object) =>
       fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
     patch(i, { status: "uploading", progress: 0, error: undefined });
     const start = await post(api, { ...fields, ...(madeProject.current ? { folderId: madeProject.current } : {}), fileName: it.file.name, size: it.file.size, title: it.title, artist: it.artist, rights });
-    if (!start.ok) return patch(i, { status: "error", error: start.data.error || "Couldn't start the upload." });
+    if (!start.ok) return fail(i, start.data.error || "Couldn't start the upload.");
     const target = start.data.target as { url: string; headers: Record<string, string> };
     const status = await new Promise<number>((resolve) => {
       const xhr = new XMLHttpRequest();
@@ -125,11 +129,26 @@ export function OwnerUpload({
       xhr.onerror = () => resolve(0);
       xhr.send(it.file);
     });
-    if (status < 200 || status >= 300) return patch(i, { status: "error", error: "The upload didn't go through. Check your connection and try again." });
+    if (status < 200 || status >= 300) return fail(i, "The upload didn't go through. Check your connection and try again.");
     const analysis = await analyzeAudio(it.file).catch(() => null);
     const done = await post(`${api}/complete`, { uploadId: start.data.uploadId, ...(analysis ?? {}) });
-    if (!done.ok) return patch(i, { status: "error", error: done.data.error || "The file didn't save, so nothing was added. Try again." });
+    if (!done.ok) return fail(i, done.data.error || "The file didn't save, so nothing was added. Try again.");
     patch(i, { status: "done", progress: 1, held: !!done.data.held });
+    return done.data.held ? "held" : "done";
+  }
+
+  function fail(i: number, error: string): "error" {
+    patch(i, { status: "error", error });
+    return "error";
+  }
+
+  /** Closes the panel and forgets its files; the page's track list shows what was added. */
+  function close() {
+    setOpen(false);
+    setItems([]);
+    setSkipped("");
+    setNewProject(null);
+    madeProject.current = null;
   }
 
   async function sendAll() {
@@ -145,29 +164,44 @@ export function OwnerUpload({
       }
       madeProject.current = made.id;
     }
-    for (let i = 0; i < items.length; i++) if (items[i].status !== "done") await upload(i, items[i]);
+    const ended = [];
+    for (let i = 0; i < items.length; i++) if (items[i].status !== "done") ended.push(await upload(i, items[i]));
     setBusy(false);
     router.refresh();
+    // Every file in (owner, 12 Dec): the panel closes itself and the page shows the tracks with "Add tracks" again. Any
+    // failure keeps it open with its message, so nothing is lost. Not when the tracks land elsewhere or in a new
+    // project: those keep their "Open …" link.
+    if (!ended.includes("error") && !elsewhere && !newProject) {
+      setHeldAfter(ended.filter((e) => e === "held").length + items.filter((it) => it.status === "done" && it.held).length);
+      close();
+    }
   }
 
   const picker = (
     <input ref={input} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" multiple hidden aria-label="Choose WAV or MP3 files to add" onChange={(e) => (setOpen(true), pick(e.target.files), (e.target.value = ""))} />
   );
   const outline = <DropOutline show={dragging} label={pageDrop === "project" ? "Drop a folder to make a project, or tracks to add" : "Drop tracks to add them here"} />;
+  const heldNote = heldAfter > 0 && (
+    <p role="status" className="mt-2 text-[12px] text-mute">
+      {heldAfter === 1 ? "Received. Checking for viruses; it appears here when the check passes." : `Received ${heldAfter} tracks. Checking for viruses; they appear here when the check passes.`}
+    </p>
+  );
   if (!open && fromMenu) return (
     <>
       {picker}
       {outline}
+      {heldNote}
     </>
   );
   if (!open)
     return (
       <>
       {outline}
-      <button type="button" onClick={() => setOpen(true)} className={GHOST}>
+      <button type="button" onClick={() => (setHeldAfter(0), setOpen(true))} className={GHOST}>
         <Icon name="plus" className="size-3.5" />
         Add tracks
       </button>
+      {heldNote}
       </>
     );
 
@@ -179,7 +213,7 @@ export function OwnerUpload({
           <h3 className="text-[13px] font-semibold text-bone">{newProject ? `New project: ${newProject}` : heading}</h3>
           {note && <p className="mt-1 text-[12px] text-mute">{note}</p>}
         </div>
-        <button type="button" onClick={() => (setOpen(false), setItems([]), setSkipped(""), setNewProject(null), (madeProject.current = null))} disabled={busy} className="tap-text text-[11px] font-bold text-mute hover:text-bone">
+        <button type="button" onClick={close} disabled={busy} className="tap-text text-[11px] font-bold text-mute hover:text-bone">
           Close
         </button>
       </div>
@@ -208,7 +242,7 @@ export function OwnerUpload({
               {it.status === "done" && (
                 <p className="mt-1.5 text-lime">
                   {it.held
-                    ? `Received. Checking for viruses; it appears ${elsewhere ? `in ${elsewhere.label}` : "here"} within 10 minutes.`
+                    ? `Received. Checking for viruses; it appears ${elsewhere ? `in ${elsewhere.label}` : "here"} within 20 minutes.`
                     : elsewhere
                       ? `Added to ${elsewhere.label}`
                       : "Added"}
