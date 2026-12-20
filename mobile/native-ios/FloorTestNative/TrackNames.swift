@@ -2,7 +2,7 @@ import AVFoundation
 
 /// The title and artist a music file suggests: its own tags first, then its name (board #637). Read on the phone,
 /// nothing is uploaded. The file-name rule is the website's (src/lib/tags.ts); both are tested against
-/// tests/fixtures/track-file-names.json.
+/// tests/fixtures/file-names.json.
 struct TrackNames: Equatable, Sendable {
     var title = ""
     var artist = ""
@@ -17,35 +17,34 @@ struct TrackNames: Equatable, Sendable {
 
     // MARK: The file's name
 
-    /// "01 - Artist - Album - Title.wav": a clear track number and the album are left out. When it isn't clear who the
-    /// artist is, the whole name is the title and the artist stays empty.
+    /// "01 - Artist - Album - Title.wav": a clear track number and the album are left out. A name that doesn't say who
+    /// the artist is gives only a title.
     init(fileName: String) {
         let base = fileName.replacing(#/\.(wav|mp3)$/#.ignoresCase(), with: "").replacing("_", with: " ")
-        let name = Self.withoutTrackNumber(Self.clean(base))
-        let parts = name.split(separator: #/\s+[-–—]\s+/#).map(String.init)
-        guard parts.count > 1, let first = parts.first, first.wholeMatch(of: #/\d{1,2}/#) == nil else {
-            title = name
-            return
-        }
+        let parts = Self.withoutTrackNumber(Self.clean(base)).split(separator: #/\s+[-–—]\s+/#).map(String.init)
+        guard let first = parts.first else { return }
+        guard parts.count > 1 else { title = first; return }
         artist = first
-        // "Title - Extended Mix" stays together.
-        let keep = parts.count > 2 && Self.isVersion(parts[parts.count - 1]) ? 2 : 1
-        title = parts.suffix(keep).joined(separator: " - ")
+        // The title is the last part, with any version parts after it.
+        var at = parts.count - 1
+        while at > 1, Self.isVersion(parts[at]) { at -= 1 }
+        title = parts[at...].joined(separator: " - ")
     }
 
-    /// Only a clear number goes: "01 …", "1. …", or "12 - Artist - Title". "50 Cent - …" and "99 Problems" keep theirs.
+    /// Only a clear number goes: "01 Title", "1 - Title", "1. Title", "1) Title". "50 Cent" and "99 Problems" keep theirs.
     private static func withoutTrackNumber(_ name: String) -> String {
-        if let m = name.wholeMatch(of: #/0[1-9][\s.)\-–—]+(.+)/#) { return String(m.1) }
-        if let m = name.wholeMatch(of: #/[1-9]\d?[.)]\s+(.+)/#) { return String(m.1) }
-        if let m = name.wholeMatch(of: #/[1-9]\d?\s+[-–—]\s+(.+\s[-–—]\s.+)/#) { return String(m.1) }
+        if let m = name.wholeMatch(of: #/0[1-9][\s.\-–—)]+(.+)/#) { return String(m.1) }
+        if let m = name.wholeMatch(of: #/[1-9]\d?(?:\s*[-–—]\s+|[.)]\s*(?=\D))(.+)/#) { return String(m.1) }
         return name
     }
 
-    /// Whether a last part only says which version this is, so the title is the part before it.
+    /// Whether a part says which version this is, not the title: "Extended Mix", "(Ade Remix)", "Master v3",
+    /// "Live at Fabric", "Part 2", "feat. Ade", "128 BPM".
     private static func isVersion(_ part: String) -> Bool {
-        let endings = #/(.*[\s(\[])?(mix|remix|edit|version|extended|original|clean|dirty|explicit|dub|instrumental|acapella|bootleg|rework|vip|demo|live|master|mastered|final|v\d+)[)\]]?/#
-        let others = #/\d{2,3}\s*bpm|[(\[]?(feat|ft)\.?\s.+/#
-        return part.wholeMatch(of: endings.ignoresCase()) != nil || part.wholeMatch(of: others.ignoresCase()) != nil
+        let inside = part.wholeMatch(of: #/[(\[]([^()\[\]]+)[)\]]/#).map { String($0.1) } ?? part
+        let ending = #/(?:.*\s)?(?:mix|remix|edit|version|extended|original|dub|vip|bootleg|rework|flip|instrumental|acapella|live|demo|clean|dirty|explicit|master|mastered|remaster|remastered|final|v\d+)(?:\s*\d+)?/#
+        let whole = #/live (?:at|from|in) .+|(?:part|pt\.?) \w+|(?:feat|ft)\.? .+|\d{2,3} ?bpm/#
+        return inside.wholeMatch(of: ending.ignoresCase()) != nil || inside.wholeMatch(of: whole.ignoresCase()) != nil
     }
 
     // MARK: The file's tags

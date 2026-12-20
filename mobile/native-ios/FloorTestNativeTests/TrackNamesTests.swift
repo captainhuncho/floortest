@@ -5,17 +5,17 @@ import XCTest
 final class TrackNamesTests: XCTestCase {
     // MARK: The file's name
 
-    private struct Example: Decodable { let name: String; let artist: String; let title: String }
+    private struct Example: Decodable { let file: String; let artist: String; let title: String }
 
     /// The same list as the website's test.
     func testEveryExampleNameGivesItsArtistAndTitle() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/track-file-names.json"))
+        let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/file-names.json"))
         let examples = try JSONDecoder().decode([Example].self, from: data)
         XCTAssertGreaterThan(examples.count, 25)
         for e in examples {
-            XCTAssertEqual(TrackNames(fileName: e.name), TrackNames(title: e.title, artist: e.artist), e.name)
+            XCTAssertEqual(TrackNames(fileName: e.file), TrackNames(title: e.title, artist: e.artist), e.file)
         }
     }
 
