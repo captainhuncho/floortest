@@ -1,7 +1,7 @@
 "use client";
 
 import { fmtTime } from "@/lib/format";
-import { DESK_CARD, DESK_EYE, DESK_ICON_BUTTON, DESK_SECONDARY, deskInitials, DeskIcon, type DeskIconName } from "../DeskLook";
+import { DESK_CARD, DESK_EYE, DESK_ICON_BUTTON, DESK_PRIMARY, DESK_SECONDARY, deskInitials, DeskIcon, type DeskIconName } from "../DeskLook";
 import { bigCover, keepsWords, type QueueRow } from "./queueRow";
 import type { SheetKind } from "./TrackSheets";
 
@@ -15,10 +15,10 @@ function Key({ children }: { children: string }) {
   );
 }
 
-type Props = { row: QueueRow; playing: boolean; onToggle: () => void; onDecide: (d: "kept" | "passed") => void; onSheet: (s: SheetKind) => void; onClose: () => void };
+type Props = { row: QueueRow; playing: boolean; onToggle: () => void; onDecide: (d: "kept" | "passed") => void; onSheet: (s: SheetKind) => void; onDownload: () => void; onClose: () => void };
 
 /** Beside the laptop's list while one of its tracks is in the player: what it is, the decision, and what its sender wrote. */
-export function PlayingPanel({ row: r, playing, onToggle, onDecide, onSheet, onClose }: Props) {
+export function PlayingPanel({ row: r, playing, onToggle, onDecide, onSheet, onDownload, onClose }: Props) {
   const waiting = !r.decision;
   const round = (icon: DeskIconName, label: string) => (
     <>
@@ -61,10 +61,12 @@ export function PlayingPanel({ row: r, playing, onToggle, onDecide, onSheet, onC
       </div>
       {waiting ? (
         <div role="group" aria-label="Decision" className="flex gap-2">
-          <button type="button" onClick={() => onDecide("passed")} aria-keyshortcuts="X" className={`${DESK_SECONDARY} flex-1 whitespace-nowrap px-1.5!`}>
+          <button type="button" onClick={() => onDecide("passed")} aria-keyshortcuts="X" className={`${DESK_SECONDARY} flex-1 gap-1.5! whitespace-nowrap px-1.5!`}>
+            <DeskIcon name="x" className="size-[18px]" />
             Not for me <Key>X</Key>
           </button>
-          <button type="button" onClick={() => onDecide("kept")} aria-keyshortcuts="K" className={`${DESK_SECONDARY} flex-1 whitespace-nowrap bg-(--desk-fill)! px-1.5! text-(--desk-on-fill)!`}>
+          <button type="button" onClick={() => onDecide("kept")} aria-keyshortcuts="K" className={`${DESK_PRIMARY} flex-1 gap-1.5! whitespace-nowrap px-1.5!`}>
+            <DeskIcon name="check" className="size-[18px]" />
             Keep <Key>K</Key>
           </button>
         </div>
@@ -88,7 +90,7 @@ export function PlayingPanel({ row: r, playing, onToggle, onDecide, onSheet, onC
             {round("reply", "Reply")}
           </button>
         )}
-        <a href={`/api/tracks/${r.id}/download`} download className={ROUND}>
+        <a href={`/api/tracks/${r.id}/download`} download onClick={onDownload} className={ROUND}>
           {round("dl", "Download")}
         </a>
         <button type="button" onClick={() => onSheet("details")} aria-haspopup="dialog" className={ROUND}>

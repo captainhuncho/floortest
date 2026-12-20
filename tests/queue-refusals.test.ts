@@ -157,3 +157,16 @@ test("shortlisting answers true when it changed, false for a track that isn't on
   const marked = await q.all<{ track_id: number }>("SELECT track_id FROM track_shortlist WHERE track_id IN (?, ?)", id, theirs);
   assert.deepEqual(marked.map((r) => Number(r.track_id)), [id]);
 });
+
+test("energy and cues save on this desk's track and answer false for another desk's", async () => {
+  const { savePrep } = await import("../src/app/dashboard/actions/review");
+  const { q } = await import("../src/lib/db");
+  const mine = await person();
+  const theirs = await person();
+  const [own, other] = [await track(mine, await senderOf(mine, "seven@example.test"), "Own"), await track(theirs, await senderOf(theirs, "eight@example.test"), "Other")];
+  const jar = await signIn(mine);
+  assert.equal(await run(jar, () => savePrep(own, 4, [{ at: 1, label: "drop" }])), true);
+  assert.equal(await run(jar, () => savePrep(other, 4, [])), false);
+  const energy = await q.all<{ energy: number | null }>("SELECT energy FROM tracks WHERE id IN (?, ?) ORDER BY id", own, other);
+  assert.deepEqual(energy.map((r) => r.energy), [4, null]);
+});

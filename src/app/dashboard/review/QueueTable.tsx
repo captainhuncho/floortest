@@ -11,12 +11,12 @@ import { toPlayer } from "@/lib/player-track";
 import { useRenderProbe } from "@/lib/render-probe";
 import { clearDecision, decideRelease, decideTrack, undoDecision } from "../actions/review";
 import { shortlistTrack } from "../actions/team";
-import { DESK_CARD, DESK_ICON_BUTTON, DESK_LINK, DeskCover, DeskIcon } from "../DeskLook";
+import { DESK_CARD, DESK_ICON_BUTTON, DESK_LINK, DeskBars, DeskCover, DeskIcon } from "../DeskLook";
 import { age } from "../list/ListRows";
 import { PlayingPanel } from "./PlayingPanel";
 import { QUEUE } from "./queueAddress";
 import { QueueCard } from "./QueueCard";
-import { laterLast, nextSort, sortRows, SORTS, type QueueCan, type QueueRow, type Sort, type SortKey } from "./queueRow";
+import { downloadedWords, laterLast, nextSort, sortRows, SORTS, type QueueCan, type QueueRow, type Sort, type SortKey } from "./queueRow";
 import { SelectBar } from "./SelectBar";
 import { StatusTabs } from "./StatusTabs";
 import { trackItems, type TrackAction } from "./trackItems";
@@ -212,6 +212,8 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     else setSheet({ id: r.id, kind: a });
   };
 
+  const downloaded = (r: QueueRow) => toast.show({ message: downloadedWords(r) });
+
   const copyLink = async (r: QueueRow) => {
     try {
       await navigator.clipboard.writeText(new URL(`${QUEUE}?view=queue&s=all&t=${r.id}`, window.location.origin).href);
@@ -337,6 +339,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
               </div>
               {shown.map((r, i) => {
                 const here = on === r.id;
+                const loaded = playerId === r.id;
                 const playing = isPlaying(r);
                 const ticked = !!picked?.has(r.id);
                 const last = later.includes(r.id) && !r.decision;
@@ -346,15 +349,15 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
                     role="row"
                     data-row={r.id}
                     aria-current={here && !picked ? "true" : undefined}
-                    className={`${grid} relative flex min-h-14 items-center gap-3 border-t border-line py-1.5 pl-3 pr-1 text-[14px] transition-colors first:border-t-0 lg:border-transparent lg:py-0 ${(here && !picked) || ticked ? "bg-ink-4" : "hover:bg-ink-4/45"}`}
+                    className={`${grid} relative flex min-h-14 items-center gap-3 border-t border-line py-1.5 pl-3 pr-1 text-[14px] transition-colors first:border-t-0 lg:border-transparent lg:py-0 ${ticked ? "bg-ink-4" : `hover:bg-ink-4/45 ${panel?.id === r.id ? "lg:bg-ink-4" : ""}`}`}
                   >
                     <span role="cell" className={`font-mono text-[13px] text-mute tnum ${picked ? "" : "max-lg:hidden"}`}>
                       {picked ? (
                         <span aria-hidden className={`grid size-6 place-items-center rounded-full ${ticked ? "bg-(--desk-pri) text-(--desk-on-pri)" : "border-[1.5px] border-field"}`}>
                           {ticked && <DeskIcon name="check" className="size-[15px] [stroke-width:2.6]" />}
                         </span>
-                      ) : here ? (
-                        <DeskIcon name={playing ? "pause" : "play"} className="size-4 text-lime" />
+                      ) : loaded ? (
+                        <DeskBars playing={playing} />
                       ) : (
                         i + 1
                       )}
@@ -369,9 +372,17 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
                         onClick={() => (picked ? tick(r.id) : toggle(r))}
                         className="flex w-full min-w-0 items-center gap-3 text-left before:absolute before:inset-0 before:content-[''] focus-visible:outline-none focus-visible:before:rounded-[6px] focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-bone"
                       >
-                        <DeskCover src={r.cover ?? null} name={r.title} className="size-[42px] rounded-md text-[12px] lg:size-[38px]" />
+                        <span className="relative shrink-0">
+                          <DeskCover src={r.cover ?? null} name={r.title} className="size-[42px] rounded-md text-[12px] lg:size-[38px]" />
+                          {/* Below 1024px there is no number to put the bars in place of. */}
+                          {loaded && !picked && (
+                            <span className="absolute inset-0 grid place-items-center rounded-md bg-[#0d0d0db0] lg:hidden">
+                              <DeskBars playing={playing} className="text-white" />
+                            </span>
+                          )}
+                        </span>
                         <span className="min-w-0 flex-1">
-                          <span className={`flex items-center gap-2 text-[15px] font-semibold ${here && !picked ? "text-lime" : "text-bone"}`}>
+                          <span className={`flex items-center gap-2 text-[15px] font-semibold ${playing && !picked ? "text-lime" : "text-bone"}`}>
                             <span className="truncate">{r.title}</span>
                             {last && <span className="shrink-0 rounded-md bg-(--desk-sec) px-1.5 text-[12px] font-semibold text-mute">Later</span>}
                           </span>
@@ -421,12 +432,13 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
             onToggle={() => toggle(panel)}
             onDecide={(d) => decide(panel, d)}
             onSheet={(kind) => setSheet({ id: panel.id, kind })}
+            onDownload={() => downloaded(panel)}
             onClose={() => setOn(null)}
           />
         )}
       </div>
       </div>
-      {menu && menuRow && <TrackMenu title={menuRow.title} items={trackItems(menuRow, can, callouts.length)} anchor={menu.anchor} onAct={(a) => act(menuRow, a)} onClose={() => setMenu(null)} />}
+      {menu && menuRow && <TrackMenu title={menuRow.title} items={trackItems(menuRow, can, callouts.length)} anchor={menu.anchor} onAct={(a) => act(menuRow, a)} onDownload={() => downloaded(menuRow)} onClose={() => setMenu(null)} />}
       {sheetRow && <TrackSheets key={sheetRow.id} row={sheetRow} open={sheet.kind} onClose={() => setSheet((s) => s && { ...s, kind: null })} can={can} callouts={callouts} />}
     </div>
   );

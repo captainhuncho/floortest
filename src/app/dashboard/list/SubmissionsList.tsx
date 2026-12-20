@@ -16,8 +16,7 @@ import { DESK_COLUMN, DESK_PRIMARY } from "../DeskLook";
 import { QueueFilters, type FilterField } from "../review/QueueFilters";
 import { narrowedBy, queueHref, queueParams } from "../review/queueAddress";
 import type { QueueRow } from "../review/queueRow";
-import { FirstSteps } from "../review/FirstSteps";
-import { DecidedLinks } from "../review/QueueCard";
+import { DecidedLinks, ShareLink } from "../review/QueueCard";
 import { QueueTable } from "../review/QueueTable";
 import { QueueTools } from "../review/QueueTools";
 import { LIST_COLUMNS, QUEUE_SEARCH, type ListTrack } from "../rows";
@@ -188,6 +187,14 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
       ] as [string, string | null | undefined][]
     ).filter((f): f is [string, string] => !!f[1]),
     senderLinks: readLinks(t.sender_links),
+    // What happened to a sent track, oldest first. A copy added from Projects was never sent.
+    history: t.project_track_id != null ? [] : (
+      [
+        ["Sent", t.created_at],
+        ["Listened", t.played_at],
+        [t.decision === "kept" ? "Kept" : "Not for me", t.decision ? t.decided_at : null],
+      ] as [string, number | null][]
+    ).flatMap(([what, at]): [string, string][] => (at ? [[what, fmtDay(at)]] : [])),
   }));
 
   const params = queueParams({ get: (k) => (sp as Record<string, string | undefined>)[k] ?? null });
@@ -226,7 +233,10 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
         cardFor={card ? queueHref(params) : undefined}
       >
         {!hasTracks ? (
-          <FirstSteps link={`${APP_URL}/${user.handle}`} />
+          <div className="flex flex-col items-center gap-3 px-4 py-14 text-center text-mute">
+            <p>No tracks yet. Share your link to start receiving.</p>
+            <ShareLink link={`${APP_URL}/${user.handle}`} />
+          </div>
         ) : (
           <div className="flex flex-col items-center gap-3 px-4 py-14 text-center text-mute">
             <p>

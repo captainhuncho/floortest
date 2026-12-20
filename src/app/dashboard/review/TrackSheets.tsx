@@ -10,8 +10,8 @@ import { addNote, moveTrack, playedOut, replyToSender } from "../actions/review"
 import { batchTracks } from "../actions/batch";
 import { reportTrack } from "../actions/report";
 import { DESK_CARD, DESK_LINK, DESK_ROW, DESK_ROW_HOVER, DeskCover, DeskIcon } from "../DeskLook";
-import { PrepBox } from "../PrepBox";
-import { ReportTrack } from "../ReportTrack";
+import { PrepDialog } from "../PrepBox";
+import { ReportForm } from "../ReportTrack";
 import { ReplyPanel } from "./ReplyCard";
 import { keepsWords, type QueueCan, type QueueRow } from "./queueRow";
 import { fullReview, type TrackAction } from "./trackItems";
@@ -38,11 +38,9 @@ export function TrackSheets({ row: r, open, onClose, can, callouts }: Props) {
       {r.canReply !== false && <ReplyPanel open={open === "reply"} onClose={onClose} senderName={r.sender} onReply={replyToSender.bind(null, r.senderId, r.id)} />}
       <NoteSheet row={r} open={open === "note"} onClose={onClose} />
       <MoveSheet row={r} open={open === "move"} onClose={onClose} callouts={callouts} />
-      <Dialog open={open === "prep"} onClose={onClose} title="Energy and cues" description={r.title}>
-        <PrepBox track={toPlayer(r)} energy={r.energy} cues={r.cues} />
-      </Dialog>
+      <PrepDialog open={open === "prep"} onClose={onClose} track={toPlayer(r)} energy={r.energy} cues={r.cues} />
       <Dialog open={open === "report"} onClose={onClose} title="Report this track" description={r.title}>
-        {open === "report" && <ReportTrack startOpen onCancel={onClose} action={reportTrack.bind(null, r.id)} senderName={r.sender} canBlock={can.manage && r.canReply !== false} />}
+        {open === "report" && <ReportForm action={reportTrack.bind(null, r.id)} senderName={r.sender} canBlock={can.manage && r.canReply !== false} />}
       </Dialog>
       <DetailsSheet row={r} open={open === "details"} onClose={onClose} />
       <ConfirmDialog
@@ -122,13 +120,13 @@ function MoveSheet({ row: r, open, onClose, callouts }: { row: QueueRow; open: b
       try {
         const moved = await moveTrack(r.id, form);
         onClose();
-        toast.show(moved ? { message: `Moved 1 track to ${c.name}`, tone: "done" } : { message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
+        toast.show(moved ? { message: `Moved ${r.title} to ${c.name}`, tone: "done" } : { message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
       } catch {
         toast.show({ message: "That didn't go through, so nothing changed. Check your connection and try again.", tone: "error" });
       }
     });
   return (
-    <Dialog open={open} onClose={onClose} busy={busy} title="Move to">
+    <Dialog open={open} onClose={onClose} busy={busy} title="Move to callout">
       <CalloutList callouts={callouts.filter((c) => c.id !== r.callout?.id)} busy={busy} onPick={move} />
     </Dialog>
   );
@@ -197,6 +195,19 @@ function DetailsSheet({ row: r, open, onClose }: { row: QueueRow; open: boolean;
           <ProfileLinks links={r.senderLinks} size={20} />
           <span className="text-[13px] text-mute">Links not verified</span>
         </div>
+      )}
+      {r.history.length > 0 && (
+        <section className="mt-4">
+          <h4 className="text-[13px] font-semibold text-mute">History</h4>
+          <dl className="mt-1 text-[14px]">
+            {r.history.map(([what, day]) => (
+              <div key={what} className="flex justify-between gap-4 py-1.5">
+                <dt>{what}</dt>
+                <dd className="text-mute tnum">{day}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       )}
       {r.canReply !== false && (
         <Link href={`/dashboard/contacts/${r.senderId}`} className={`mt-2 ${DESK_LINK}`}>

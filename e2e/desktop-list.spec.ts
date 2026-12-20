@@ -64,10 +64,12 @@ test("laptop: a row plays, the heads sort, the menu works from the keyboard, K a
   const id = await first.getAttribute("data-row");
   await first.getByRole("button", { name: /^Play / }).click();
   await expect(panel).toContainText("Playing");
+  await expect(first.locator('[data-bars="playing"]').filter({ visible: true })).toHaveCount(1);
   await expect(first).toHaveAttribute("aria-current", "true");
   await expect(page.locator("[data-player-bar]")).toBeVisible();
   await page.keyboard.press("Space");
   await expect(panel).toContainText("Paused");
+  await expect(first.locator('[data-bars="paused"]').filter({ visible: true })).toHaveCount(1);
 
   // The menu opens on its first item, wraps, and gives focus back to its button.
   const more = first.getByRole("button", { name: /^More for / });
@@ -91,6 +93,44 @@ test("laptop: a row plays, the heads sort, the menu works from the keyboard, K a
   await expect(panel).toBeVisible();
   await page.keyboard.press("u");
   await expect(page.locator(`[data-row="${id}"]`)).toBeVisible();
+});
+
+test("laptop: Energy and cues, Report and Move open as one window each, and a download says the sender is told", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=list&s=kept");
+  const row = page.locator("[data-row]").first();
+  const more = row.getByRole("button", { name: /^More for / });
+  await hydrated(more);
+  const choose = async (item: string) => {
+    await more.click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+
+  await choose("Energy and cues");
+  const prep = page.getByRole("dialog", { name: "Energy and cues" });
+  await expect(prep.getByText("Set prep")).toHaveCount(0);
+  const four = prep.getByRole("group", { name: "Energy" }).getByRole("button", { name: "4" });
+  const box = (await four.boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  await four.click();
+  await expect(four).toHaveAttribute("aria-pressed", "true");
+  await prep.getByRole("button", { name: "Close" }).click();
+
+  await choose("Report");
+  const report = page.getByRole("dialog", { name: "Report this track" });
+  await expect(report.getByText("Report this track")).toHaveCount(1);
+  await expect(report.getByRole("button", { name: "Send report" })).toBeVisible();
+  await report.getByRole("button", { name: "Close" }).click();
+
+  await choose("Move to callout");
+  const move = page.getByRole("dialog", { name: "Move to callout" });
+  await expect(move).toBeVisible();
+  await move.getByRole("button", { name: "Close" }).click();
+
+  const file = page.waitForEvent("download");
+  await choose("Download");
+  await file;
+  await expect(page.locator("[data-toast]").filter({ hasText: "downloaded. The sender is told." })).toBeVisible();
 });
 
 test("laptop: the search and Filters in the top bar narrow the list through the address", async ({ page }) => {

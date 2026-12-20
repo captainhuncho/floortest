@@ -20,6 +20,7 @@ const PATHS = {
   back: <path d="m15 6-6 6 6 6" />,
   down: <path d="m6 9 6 6 6-6" />,
   x: <path d="M6 6l12 12M18 6 6 18" />,
+  plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   prev: <path d="M18 6v12l-9-6zM6 6v12" />,
   next: <path d="M6 6v12l9-6zM18 6v12" />,
@@ -131,6 +132,27 @@ export function DeskCover({ src, name, className = "size-[26px] rounded-md text-
   return (
     <span aria-hidden className={`grid shrink-0 place-items-center bg-card font-bold text-faint ${className}`}>
       {deskInitials(name)}
+    </span>
+  );
+}
+
+/** Where a list marks the track in the player: four bars that move while it plays, four still dots while it is paused. */
+export function DeskBars({ playing, className = "text-lime" }: { playing: boolean; className?: string }) {
+  if (playing)
+    return (
+      <span aria-hidden data-bars="playing" className={`hero-bars flex h-3.5 items-end gap-[2px] ${className}`}>
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+    );
+  return (
+    <span aria-hidden data-bars="paused" className={`flex h-3.5 items-center gap-[2px] [&>i]:size-[3px] [&>i]:rounded-full [&>i]:bg-current ${className}`}>
+      <i />
+      <i />
+      <i />
+      <i />
     </span>
   );
 }

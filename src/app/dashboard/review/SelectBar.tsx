@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
 import { useToast } from "@/components/Toast";
 import { batchTracks, type BatchAction } from "../actions/batch";
-import { DESK_SECONDARY } from "../DeskLook";
+import { DESK_PRIMARY, DESK_SECONDARY } from "../DeskLook";
+import { downloadedCount } from "./queueRow";
 import { CalloutList, type CalloutChoice } from "./TrackSheets";
 
 const tracks = (n: number) => `${n} track${n === 1 ? "" : "s"}`;
@@ -65,7 +66,15 @@ export function SelectBar({ ids, callouts, canDelete, onAll, onDone, onDecide, o
               Move to…
             </button>
           )}
-          <a className={WORD} href={`/api/export?ids=${ids.join(",")}&files=1&name=${encodeURIComponent("FloorTest - Selected")}`}>
+          <a
+            className={WORD}
+            href={`/api/export?ids=${ids.join(",")}&files=1&name=${encodeURIComponent("FloorTest - Selected")}`}
+            onClick={() => {
+              toast.show({ message: downloadedCount(n) });
+              // After the browser has followed the link.
+              setTimeout(onDone);
+            }}
+          >
             Download
           </a>
           {canDelete && (
@@ -79,7 +88,7 @@ export function SelectBar({ ids, callouts, canDelete, onAll, onDone, onDecide, o
         <button type="button" className={`${DESK_SECONDARY} flex-1 whitespace-nowrap`} disabled={busy || !n} onClick={() => go({ type: "passed" }, (k) => `${tracks(k)}: Not for me`)}>
           Not for me
         </button>
-        <button type="button" className={`${DESK_SECONDARY} flex-1 bg-(--desk-fill)! text-(--desk-on-fill)!`} disabled={busy || !n} onClick={() => go({ type: "kept" }, (k) => `${tracks(k)}: Kept`)}>
+        <button type="button" className={`${DESK_PRIMARY} flex-1`} disabled={busy || !n} onClick={() => go({ type: "kept" }, (k) => `${tracks(k)}: Kept`)}>
           Keep
         </button>
       </span>

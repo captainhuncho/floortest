@@ -16,7 +16,7 @@ const EDGE = 8;
  * a sheet along the bottom on phones. Arrows, Home and End move through it, Tab and Escape close it, and the button gets
  * focus back before anything opens.
  */
-export function TrackMenu({ title, items, anchor, onAct, onClose }: { title: string; items: (TrackItem | string)[]; anchor: HTMLElement; onAct: (a: TrackAction) => void; onClose: () => void }) {
+export function TrackMenu({ title, items, anchor, onAct, onDownload, onClose }: { title: string; items: (TrackItem | string)[]; anchor: HTMLElement; onAct: (a: TrackAction) => void; onDownload: () => void; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const close = () => {
     onClose();
@@ -95,7 +95,15 @@ export function TrackMenu({ title, items, anchor, onAct, onClose }: { title: str
             const props = { role: "menuitem", tabIndex: -1, href: item.href, onClick: close, className: look };
             // A page of the desk opens in place, so the music plays on; a file is a plain download.
             return item.download ? (
-              <a key={item.label} {...props} download>
+              <a
+                key={item.label}
+                {...props}
+                download
+                onClick={() => {
+                  close();
+                  onDownload();
+                }}
+              >
                 {body}
               </a>
             ) : (

@@ -19,6 +19,8 @@ export type QueueRow = ListRow & {
   shortlisted: boolean;
   energy: number | null;
   cues: Cue[];
+  /** Sent, listened and decided, each with its day. */
+  history: [string, string][];
 };
 
 /** What the signed-in person and this desk may do with a track. The server checks each one again. */
@@ -67,6 +69,10 @@ export function laterLast(rows: QueueRow[], later: readonly number[]): QueueRow[
 
 /** The full picture behind a row's small one. */
 export const bigCover = (url: string): string => url.replace("&size=thumb", "");
+
+/** What a download says. A copy added from Projects has no sender to tell. */
+export const downloadedWords = (r: Pick<QueueRow, "title" | "canReply">) => `${r.title} downloaded.${r.canReply === false ? "" : " The sender is told."}`;
+export const downloadedCount = (n: number) => (n === 1 ? "1 track downloaded. The sender is told." : `${n} tracks downloaded. The senders are told.`);
 
 /** When the file goes, in the desk's words. */
 export function keepsWords(decision: QueueRow["decision"], daysLeft: number | null): string {

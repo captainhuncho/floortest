@@ -207,15 +207,16 @@ export async function askForStems(trackId: number) {
   done();
 }
 
-/** Set prep on a kept track: energy (1–5, or null) and labelled cue points. */
-export async function savePrep(trackId: number, energy: number | null, cues: { at: number; label: string }[]) {
+/** Set prep on a kept track: energy (1–5, or null) and labelled cue points. False when the track is no longer on this desk. */
+export async function savePrep(trackId: number, energy: number | null, cues: { at: number; label: string }[]): Promise<boolean> {
   const u = await requireUser();
   const t = await ownedTrack(u, trackId);
-  if (!t) return;
+  if (!t) return false;
   const e = energy && Number.isInteger(energy) && energy >= 1 && energy <= 5 ? energy : null;
   const clean = parseCues(JSON.stringify(cues), t.duration);
   await q.run("UPDATE tracks SET energy = ?, cues = ? WHERE id = ?", e, JSON.stringify(clean), t.id);
   done();
+  return true;
 }
 
 export async function blockSender(senderId: number, blocked: boolean) {

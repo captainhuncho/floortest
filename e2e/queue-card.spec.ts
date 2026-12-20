@@ -51,6 +51,14 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await play.click();
     await expect(play).toContainText("Paused");
 
+    // The artist, the title and the line under them all open Details.
+    const words = (await title.boundingBox())!;
+    await page.mouse.click(words.x + words.width / 2, words.y + words.height / 2);
+    const details = page.getByRole("dialog", { name: "Details" });
+    await expect(details.getByRole("heading", { name: "History" })).toBeVisible();
+    await details.getByRole("button", { name: "Close" }).click();
+    await expect(details).toBeHidden();
+
     // A row under Up next takes the card, playing.
     const next = page.getByRole("region", { name: "Up next" }).getByRole("button", { name: /^Play / }).first();
     const name = (await next.getAttribute("aria-label"))!.replace(/^Play /, "").replace(/ by .*$/, "");
@@ -60,19 +68,15 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
   });
 }
 
-test("a new desk with no tracks: the link in full, Share link and the first steps, phone and laptop", async ({ page }) => {
+test("a new desk with no tracks: one line and Share link, phone and laptop", async ({ page }) => {
   const stamp = Date.now();
   const handle = `empty${stamp}`;
   await signUp(page, { kind: "DJ", first: "Empty", last: "Desk", handle, email: `${handle}@example.test`, password: "Correct-Horse-Battery-77" });
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(size);
     await page.goto("/dashboard/review");
-    const box = page.locator("[data-first-steps]").filter({ visible: true });
-    await expect(box).toHaveCount(1);
-    await expect(box.getByRole("heading", { name: "Share your link in your next callout." })).toBeVisible();
-    await expect(box).toContainText(`/${handle}`);
-    await expect(box.getByRole("button", { name: "Share link" })).toBeVisible();
-    await expect(box.getByRole("listitem")).toHaveCount(3);
+    await expect(page.getByText("No tracks yet. Share your link to start receiving.").filter({ visible: true })).toHaveCount(1);
+    await expect(page.locator("main").getByRole("button", { name: "Share link" }).filter({ visible: true })).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });

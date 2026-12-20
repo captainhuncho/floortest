@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepsWords, laterLast, nextSort, sortRows, type QueueCan, type QueueRow } from "../src/app/dashboard/review/queueRow";
+import { downloadedCount, downloadedWords, keepsWords, laterLast, nextSort, sortRows, type QueueCan, type QueueRow } from "../src/app/dashboard/review/queueRow";
 import { narrowedBy, queueHref, queueParams } from "../src/app/dashboard/review/queueAddress";
 import { trackItems } from "../src/app/dashboard/review/trackItems";
 
@@ -8,7 +8,7 @@ const row = (id: number, over: Partial<QueueRow> = {}): QueueRow => ({
   id, title: `Track ${id}`, artist: "A", sender: "Sam", senderId: 1, senderEmail: "s@send.io", senderVerified: true, meta: [], mixLabel: null,
   duplicateOf: null, message: "", duration: 200, peaks: null, decision: null, played: false, downloaded: false, replied: false, canReply: true,
   createdAt: 0, genre: "House", bpm: 120, key: null, callout: { id: 1, name: "One" }, folder: null, okToPlay: true, daysLeft: 12, mine: false,
-  playedOut: false, shortlisted: false, energy: null, cues: [], ...over,
+  playedOut: false, shortlisted: false, energy: null, cues: [], history: [], ...over,
 });
 const ids = (rows: QueueRow[]) => rows.map((r) => r.id);
 const all: QueueCan = { manage: true, playOut: true, team: true, stems: true };
@@ -66,4 +66,11 @@ test("when a file goes is said in the desk's words", () => {
   assert.equal(keepsWords(null, 1), "Deletes in 1 day unless you keep it");
   assert.equal(keepsWords("passed", 24), "Deletes in 24 days");
   assert.equal(keepsWords("kept", null), "Kept until you delete it");
+});
+
+test("a download says who is told; a Projects copy has no sender to tell", () => {
+  assert.equal(downloadedWords(row(1)), "Track 1 downloaded. The sender is told.");
+  assert.equal(downloadedWords(row(1, { canReply: false })), "Track 1 downloaded.");
+  assert.equal(downloadedCount(1), "1 track downloaded. The sender is told.");
+  assert.equal(downloadedCount(3), "3 tracks downloaded. The senders are told.");
 });

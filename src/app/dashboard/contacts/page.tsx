@@ -86,12 +86,12 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
         <nav aria-label="Contacts view" className={`${SEG} flex`}>
           {(
             [
-              ["people", "People", totals.people, href({ tab: undefined })],
-              ["messages", "Messages", messages.length, href({ tab: "messages" })],
+              ["people", "People", href({ tab: undefined })],
+              ["messages", "Messages", href({ tab: "messages" })],
             ] as const
-          ).map(([k, label, count, to]) => (
-            <Link key={k} href={to} aria-current={tab === k ? "page" : undefined} className={`${segTab(tab === k)} flex-1 gap-1.5 pointer-coarse:min-h-11`}>
-              {label} <span className="tnum">{count}</span>
+          ).map(([k, label, to]) => (
+            <Link key={k} href={to} aria-current={tab === k ? "page" : undefined} className={`${segTab(tab === k)} flex-1 pointer-coarse:min-h-11`}>
+              {label}
             </Link>
           ))}
         </nav>
