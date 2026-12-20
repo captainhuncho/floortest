@@ -49,10 +49,10 @@ const OFFLINE_LINK_SECONDS = 300;
 export async function libraryFileAccess(desk: { id: number; actor_id: number } | null | undefined, libraryId: number) {
   if (!desk || !Number.isSafeInteger(libraryId) || libraryId <= 0) return null;
   const row = await asPerson(desk.actor_id, () =>
-    q.get<{ file_key: string; mime: string }>("SELECT file_key, mime FROM library_tracks WHERE id = ? AND user_id = ?", libraryId, desk.id),
+    q.get<{ file_key: string; mime: string; peaks: string | null }>("SELECT file_key, mime, peaks FROM library_tracks WHERE id = ? AND user_id = ?", libraryId, desk.id),
   );
   if (!row || (await quarantined(row.file_key))) return null;
-  return { key: row.file_key, mime: row.mime, maxLinkSeconds: PLAY_LINK_SECONDS };
+  return { key: row.file_key, mime: row.mime, maxLinkSeconds: PLAY_LINK_SECONDS, peaks: row.peaks };
 }
 
 export async function fileAccess(
