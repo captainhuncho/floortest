@@ -40,9 +40,23 @@ export async function readTags(file: File): Promise<Tags> {
  */
 const TRACK_NO = /^(?:(0[1-9])[\s.\-–—)]+|([1-9]\d?)(?:\s*[-–—]\s+|[.)]\s*(?=\D)))(.+)$/;
 
-/** A last part that says which version, not the title: "Extended Mix", "Ade Remix", "Master v3", "Live at Fabric", "Part 2". */
-const VERSION =
-  /(?:\b(?:(?:re)?mix|edit|version|dub|vip|bootleg|rework|flip|instrumental|acapella|live|demo|clean|dirty|explicit|(?:re)?master(?:ed)?|final|v\d+)(?:\s*\d+)?|^live (?:at|from|in) .+|^(?:part|pt\.?) \w+)$/i;
+/**
+ * A last part that says which version, not the title: "Extended Mix", "(Ade Remix)", "Master v3", "Live at Fabric",
+ * "feat. Ade", "128 BPM", "Part 2". When unsure it counts as one: the title then keeps more of the name, never less.
+ */
+const VERSION = new RegExp(
+  [
+    /\b(?:(?:re)?mix|edit|version|dub|vip|bootleg|rework|flip|instrumental|acapella|live|demo|clean|dirty|explicit|extended|original|(?:re)?master(?:ed)?|final|v\d+)(?:\s*\d+)?$/,
+    /^\(.*\)$|^\[.*\]$/,
+    /^live (?:at|from|in) /,
+    /^(?:feat\.?|ft\.?|featuring) /,
+    /^(?:part|pt\.?) \w+$/,
+    /^\d{2,3} ?bpm$/,
+  ]
+    .map((r) => r.source)
+    .join("|"),
+  "i",
+);
 
 /**
  * "01 - Artist - Title (Extended Mix).wav" → track 1, artist, title. In "Artist - Album - Title" the album is left out.
