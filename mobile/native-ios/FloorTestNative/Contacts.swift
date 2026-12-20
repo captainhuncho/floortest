@@ -228,7 +228,7 @@ enum ContactsWords {
 
     /// What VoiceOver reads for a person: "name, verified, 4 tracks, last sent 3 October".
     static func personSpoken(_ p: ContactsList.Person, now: Date = Date(), calendar: Calendar = .current) -> String {
-        var parts = [p.name]
+        var parts = [display(p.name)]
         if p.verified { parts.append("verified") }
         if p.blocked { parts.append("blocked") }
         parts.append("\(p.tracks) \(p.tracks == 1 ? "track" : "tracks")")
@@ -244,9 +244,9 @@ enum ContactsWords {
         return line
     }
 
-    static func emailName(_ name: String) -> String { "Email \(name)" }
+    static func emailName(_ name: String) -> String { "Email \(display(name))" }
     static func noConversation(_ name: String) -> String {
-        "No messages yet. Email \(name) below, or keep a private note only you can see."
+        "No messages yet. Email \(display(name)) below, or keep a private note only you can see."
     }
     static func noMatch(_ search: String) -> String {
         "No contacts match \u{201C}\(search)\u{201D}. Try part of a name or an email address."
@@ -254,9 +254,9 @@ enum ContactsWords {
     static func blockLine(_ email: String) -> String { "Blocking refuses future uploads from \(email). Existing tracks stay." }
     static func blockedLine(_ day: String, _ email: String) -> String { "Blocked on \(day). Uploads from \(email) are refused." }
     static func blockAsk(_ name: String) -> String {
-        "Block \(name)? They can't send to your link any more, and they won't be told. You can unblock them here."
+        "Block \(display(name))? They can't send to your link any more, and they won't be told. You can unblock them here."
     }
-    static func unblockAsk(_ name: String) -> String { "Unblock \(name)? They can send to your link again." }
+    static func unblockAsk(_ name: String) -> String { "Unblock \(display(name))? They can send to your link again." }
     static func offline(_ time: String) -> String { "Offline. Showing what was loaded at \(time)." }
 
     /// A track's line on a contact's page: "{callout} · 3 days ago · listened".
@@ -296,12 +296,11 @@ extension ContactsWords {
         return c.url
     }
 
-    /// Text from senders as shown: direction overrides, isolates and zero-width marks removed, so a name or message
+    /// Text from senders as shown: direction marks, zero-width marks and line separators removed, so a name or message
     /// can't reorder what is around it.
     static func display(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.filter { s in
-            !((0x202A...0x202E).contains(s.value) || (0x2066...0x2069).contains(s.value) || (0x200B...0x200F).contains(s.value) || s.value == 0xFEFF)
-        }))
+        let hidden: [ClosedRange<UInt32>] = [0x061C...0x061C, 0x200B...0x200F, 0x2028...0x202E, 0x2060...0x2064, 0x2066...0x2069, 0xFEFF...0xFEFF]
+        return String(String.UnicodeScalarView(text.unicodeScalars.filter { s in !hidden.contains { $0.contains(s.value) } }))
     }
 
     /// A message as plain text: never Markdown; only https: and mailto: addresses become links.

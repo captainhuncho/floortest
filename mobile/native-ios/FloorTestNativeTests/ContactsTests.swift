@@ -174,6 +174,12 @@ final class ContactsTests: XCTestCase {
         XCTAssertEqual(ContactsWords.display("Ama\u{202E}txt.exe"), "Amatxt.exe")
         XCTAssertEqual(ContactsWords.display("a\u{2066}b\u{2069}c\u{200B}d\u{FEFF}"), "abcd")
         XCTAssertEqual(ContactsWords.display("Kofi Mensah"), "Kofi Mensah")
+        XCTAssertEqual(ContactsWords.display("a\u{061C}b\u{2060}c\u{2064}d\u{2028}e\u{2029}f"), "abcdef")
+        let name = "Ama\u{202E}"
+        XCTAssertEqual(ContactsWords.emailName(name), "Email Ama")
+        XCTAssertTrue(ContactsWords.blockAsk(name).hasPrefix("Block Ama? "))
+        XCTAssertTrue(ContactsWords.unblockAsk(name).hasPrefix("Unblock Ama? "))
+        XCTAssertTrue(ContactsWords.noConversation(name).contains("Email Ama below"))
     }
 
     func testMessagesStayPlainAndOnlySafeLinksTap() {
@@ -213,6 +219,37 @@ final class ContactsTests: XCTestCase {
         cache.wipe() // sign out, sign in or a switch while the load was out
         cache.save(["old"], key: "people-everyone", ticket: ticket)
         XCTAssertTrue(cache.files().isEmpty)
+    }
+
+    /// Blocking someone, then switching desk or signing out before the answer comes.
+    func testAnAnswerAfterADeskChangeOrSignOutIsNotKept() {
+        let defaults = UserDefaults(suiteName: "ContactsTests-\(UUID().uuidString)")!
+        let cache = DeskCache(root: root)
+        let choice = DeskChoice(defaults: defaults, cache: cache)
+        for (from, to) in [(nil, 7), (7, 8), (7, nil), (nil, nil)] as [(Int?, Int?)] {
+            choice.set(from)
+            let ticket = cache.ticket(desk: choice.current)
+            choice.set(to) // a switch, or a sign-out
+            cache.save(["late"], key: DeskCacheKey.contact(3), ticket: ticket)
+            XCTAssertTrue(cache.files().isEmpty, "\(String(describing: from)) to \(String(describing: to))")
+        }
+    }
+
+    /// The app started before the open desk could be read, so a load began as if on the person's own desk.
+    func testALoadStartedBeforeTheOpenDeskWasReadIsNotKept() {
+        let defaults = UserDefaults(suiteName: "ContactsTests-\(UUID().uuidString)")!
+        let cache = DeskCache(root: root)
+        let choice = DeskChoice(defaults: defaults, cache: cache)
+        let early = cache.ticket(desk: choice.current)
+        XCTAssertNil(early.desk)
+        defaults.set(7, forKey: DeskChoice.key)
+        XCTAssertEqual(choice.current, 7)
+        cache.save(["early"], key: "people-everyone", ticket: early)
+        XCTAssertTrue(cache.files().isEmpty)
+        // Found once, it isn't wiped again at every look.
+        cache.save(["kept"], key: "people-everyone", ticket: cache.ticket(desk: choice.current))
+        XCTAssertEqual(choice.current, 7)
+        XCTAssertEqual(cache.files().count, 1)
     }
 
     func testAnOldTicketCannotReadANewSignInsCopy() {

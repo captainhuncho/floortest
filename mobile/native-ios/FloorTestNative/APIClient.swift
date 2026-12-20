@@ -2899,9 +2899,14 @@ final class DeskChoice: @unchecked Sendable {
 
     /// The open team desk. None in memory is looked up again: the app can start before the saved one can be read.
     var current: Int? {
-        lock.lock(); defer { lock.unlock() }
-        if id == nil { id = Self.saved(in: defaults) }
-        return id
+        lock.lock()
+        let found = id == nil ? Self.saved(in: defaults) : nil
+        if let found { id = found }
+        let open = id
+        lock.unlock()
+        // Until now the person's own desk looked open: anything loading for it isn't kept. Outside the lock, as in `set`.
+        if found != nil { cache.wipe() }
+        return open
     }
 
     private static func saved(in defaults: UserDefaults) -> Int? {

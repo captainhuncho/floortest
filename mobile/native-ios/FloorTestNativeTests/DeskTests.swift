@@ -86,20 +86,29 @@ final class DeskTests: XCTestCase {
         XCTAssertEqual(DeskChoice.shared.header(for: "/api/v1/floor"), "7")
     }
 
+    /// Never the folder the app itself uses.
+    private func temporaryCache() -> DeskCache {
+        let root = FileManager.default.temporaryDirectory.appending(path: "DeskTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        return DeskCache(root: root)
+    }
+
     func testChoiceIsRememberedAndCleared() {
         let defaults = UserDefaults(suiteName: "DeskTests")!
+        let cache = temporaryCache()
         defaults.removePersistentDomain(forName: "DeskTests")
-        DeskChoice(defaults: defaults).set(9)
-        XCTAssertEqual(DeskChoice(defaults: defaults).current, 9)
-        DeskChoice(defaults: defaults).set(nil)
-        XCTAssertNil(DeskChoice(defaults: defaults).current)
+        DeskChoice(defaults: defaults, cache: cache).set(9)
+        XCTAssertEqual(DeskChoice(defaults: defaults, cache: cache).current, 9)
+        DeskChoice(defaults: defaults, cache: cache).set(nil)
+        XCTAssertNil(DeskChoice(defaults: defaults, cache: cache).current)
     }
 
     /// The app can start before the saved desk can be read: it's looked up again, and a cleared one stays cleared.
     func testADeskReadableOnlyLaterIsPickedUp() {
         let defaults = UserDefaults(suiteName: "DeskLaterTests")!
+        let cache = temporaryCache()
         defaults.removePersistentDomain(forName: "DeskLaterTests")
-        let choice = DeskChoice(defaults: defaults)
+        let choice = DeskChoice(defaults: defaults, cache: cache)
         XCTAssertNil(choice.current)
         defaults.set(9, forKey: DeskChoice.key)
         XCTAssertEqual(choice.current, 9)

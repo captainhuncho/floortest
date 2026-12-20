@@ -230,7 +230,7 @@ private struct MessageRow: View {
 private struct Initials: View {
     let name: String
     var body: some View {
-        let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+        let letters = ContactsWords.display(name).split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
         Text(verbatim: letters.isEmpty ? "?" : letters)
             .font(.footnote.weight(.semibold)).foregroundStyle(Color.bone)
             .frame(width: 40, height: 40)
@@ -406,6 +406,8 @@ struct ContactDetailView: View {
 
     private func setBlocked(_ blocked: Bool) async {
         let id = id
+        // Taken before asking, as in every load: after a desk change or a sign-out the answer isn't kept.
+        let ticket = DeskCache.shared.ticket()
         working = true
         defer { working = false }
         do {
@@ -420,7 +422,7 @@ struct ContactDetailView: View {
                     readout: p.readout, conversation: p.conversation, tracks: p.tracks, moreTracks: p.moreTracks, canBlock: p.canBlock)
                 page = updated
                 offlineAt = nil
-                DeskCache.shared.save(updated, key: DeskCacheKey.contact(id), ticket: DeskCache.shared.ticket())
+                DeskCache.shared.save(updated, key: DeskCacheKey.contact(id), ticket: ticket)
             }
             notice = nil
             await load()
@@ -550,14 +552,14 @@ private struct ContactTextSheet: View {
                     .padding(8)
                     .frame(minHeight: 160)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.boothCard))
-                    .accessibilityLabel(kind == .reply ? "Message to \(name)" : TrackMenu.noteLabel)
+                    .accessibilityLabel(kind == .reply ? "Message to \(ContactsWords.display(name))" : TrackMenu.noteLabel)
                 Text(kind == .reply ? "Sent by email." : "Only your desk sees this.").font(.footnote).foregroundStyle(Color.mute)
                 if let refused { Text(verbatim: refused).font(.footnote).foregroundStyle(Color.danger) }
                 Spacer()
             }
             .padding(16)
             .background(Color.boothBlack)
-            .navigationTitle(kind == .reply ? "Reply to \(name)" : ContactsWords.addNote)
+            .navigationTitle(kind == .reply ? "Reply to \(ContactsWords.display(name))" : ContactsWords.addNote)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
