@@ -34,11 +34,11 @@ export default async function SiteContent({ searchParams }: { searchParams: Prom
       </div>
       <nav aria-label="Pages" className="flex flex-wrap gap-2">
         {PAGES.map((p) => (
-          <Link key={p} href={`/admin/content?page=${p}`} aria-current={p === page && sp.page !== "emails" ? "page" : undefined} className={`chip ${p === page && sp.page !== "emails" ? "border-lime/50 text-lime" : "border-line text-mute hover:text-bone"}`}>
+          <Link key={p} href={`/admin/content?page=${p}`} aria-current={p === page && sp.page !== "emails" ? "page" : undefined} className={`chip ${p === page && sp.page !== "emails" ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : "border-line text-mute hover:text-bone"}`}>
             {SITE_PAGES[p].label}
           </Link>
         ))}
-        <Link href="/admin/content?page=emails" aria-current={sp.page === "emails" ? "page" : undefined} className={`chip ${sp.page === "emails" ? "border-lime/50 text-lime" : "border-line text-mute hover:text-bone"}`}>
+        <Link href="/admin/content?page=emails" aria-current={sp.page === "emails" ? "page" : undefined} className={`chip ${sp.page === "emails" ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : "border-line text-mute hover:text-bone"}`}>
           Emails
         </Link>
       </nav>

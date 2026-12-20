@@ -36,11 +36,11 @@ function HourSelect({ name, value, label }: { name: string; value: number; label
   );
 }
 
-/** One choice row: the control's mark on the left, title and line beside it. Selected rows get a lime edge. */
+/** One choice row: the control's mark on the left, title and line beside it. The selected row is raised grey. */
 function Choice({ type, name, value, checked, onChange, title, sub }: { type: "radio" | "checkbox"; name: string; value?: string; checked: boolean; onChange: (on: boolean) => void; title: string; sub: string }) {
   return (
     <label
-      className={`flex min-h-11 cursor-pointer items-start gap-3 border-t border-line px-3.5 py-3 first:border-t-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-lime ${checked ? "bg-lime/[0.05]" : "hover:bg-card"}`}
+      className={`flex min-h-11 cursor-pointer items-start gap-3 border-t border-line px-3.5 py-3 first:border-t-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-lime ${checked ? "bg-well" : "hover:bg-card"}`}
     >
       <input type={type} name={name} value={value} checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
       <span

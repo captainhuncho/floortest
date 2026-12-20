@@ -44,7 +44,7 @@ export default async function Partners({ searchParams }: { searchParams: Promise
             key={String(label)}
             href={v ? `/admin/partners?show=${v}` : "/admin/partners"}
             aria-current={show === v ? "page" : undefined}
-            className={`chip px-3 py-1 ${show === v ? "border-lime/60 text-lime" : v === "stuck" && stuck ? "border-[var(--admin-amber)]/60 text-[var(--admin-amber)]" : "border-line text-mute hover:text-bone"}`}
+            className={`chip px-3 py-1 ${show === v ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : v === "stuck" && stuck ? "border-[var(--admin-amber)]/60 text-[var(--admin-amber)]" : "border-line text-mute hover:text-bone"}`}
           >
             {label}
           </Link>

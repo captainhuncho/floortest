@@ -352,6 +352,16 @@ th.ou-c-tracks {
   color: var(--admin-violet, #9b8cff);
 }
 
+/* By day the accounts sit on white, as Admin's other cards do (owner, 20 Dec). */
+.theme-day :is(.ou-tablewrap, .ou-list) {
+  background: var(--color-ink-3);
+}
+@media (prefers-color-scheme: light) {
+  .theme-system :is(.ou-tablewrap, .ou-list) {
+    background: var(--color-ink-3);
+  }
+}
+
 /* ---------- The list (List layout and phones) ---------- */
 .ou-list {
   margin-top: 12px;

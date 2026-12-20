@@ -74,7 +74,7 @@ export default async function Speed({ searchParams }: { searchParams: Promise<{ 
           ["tablet", "Tablets"],
           ["desktop", "Desktop"],
         ].map(([d, l]) => (
-          <a key={l} href={d ? `/admin/speed?device=${d}` : "/admin/speed"} aria-current={dev === d ? "page" : undefined} className={`chip ${dev === d ? "border-lime/60 text-lime" : "border-line text-mute"}`}>
+          <a key={l} href={d ? `/admin/speed?device=${d}` : "/admin/speed"} aria-current={dev === d ? "page" : undefined} className={`chip ${dev === d ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : "border-line text-mute"}`}>
             {l}
           </a>
         ))}

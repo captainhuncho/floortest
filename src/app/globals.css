@@ -265,7 +265,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 /* Admin areas: each group of the admin menu has its own accent, carried onto the Overview numbers that belong to it. */
 [data-area="monitor"] { --area: #6ec8ff; }
 [data-area="support"] { --area: #ffb648; }
-[data-area="growth"] { --area: #d5ff48; }
+[data-area="growth"] { --area: var(--color-lime); }
 [data-area="trust"] { --area: #ff8a7a; }
 /* Plans page Year/Month: both versions sit in one grid cell (so nothing moves) and cross-fade when data-period flips. */
 .period-stack { display: grid; }
@@ -275,7 +275,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 /* The silver ops crest is dark-on-dark at small sizes: lift it so it reads clearly. */
 [data-area="product"] { --area: #b9a2ff; }
 [data-area="admin"] { --area: #a8ac9f; }
-[data-area="overview"] { --area: #d5ff48; }
+[data-area="overview"] { --area: var(--color-lime); }
 .area-card { border-top: 2px solid var(--area); }
 .area-dot { background: var(--area); }
 /* Player buffering (Player.tsx BufferRing): a lit arc turning on a faint track. Hidden until the button has been
