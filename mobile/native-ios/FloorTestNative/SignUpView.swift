@@ -124,7 +124,16 @@ private struct SignUpForm_: View {
     let onChoices: () -> Void
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var focused: SignUpField?
+    @FocusState private var box: Box?
+    /// The field being typed in. The password counts as one field, whichever of its two boxes is seen.
+    private var focused: SignUpField? {
+        get { box?.field }
+        nonmutating set { box = newValue.map { $0 == .password && showPassword ? .shownPassword : .field($0) } }
+    }
+    private enum Box: Hashable {
+        case field(SignUpField), shownPassword
+        var field: SignUpField { if case .field(let field) = self { return field } else { return .password } }
+    }
     @State private var lastFocused: SignUpField?
     @State private var showPassword = false
 
@@ -216,7 +225,7 @@ private struct SignUpForm_: View {
                 TextField("", text: value)
                     .textContentType(content).keyboardType(keyboard)
                     .textInputAutocapitalization(caps).autocorrectionDisabled()
-                    .focused($focused, equals: field).submitLabel(.next)
+                    .focused($box, equals: .field(field)).submitLabel(.next)
                     .onSubmit { focused = next(after: field) }
                     .accessibilityLabel(label)
                     .accessibilityValue(flow.issue(field).map { "\(value.wrappedValue), \($0)" } ?? value.wrappedValue)
@@ -231,7 +240,7 @@ private struct SignUpForm_: View {
             FieldBox(label: "Username") {
                 TextField("", text: Binding(get: { flow.form.handle }, set: { flow.form.handle = SignUpEntry.cleanHandle($0) }))
                     .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .focused($focused, equals: .handle).submitLabel(.next)
+                    .focused($box, equals: .field(.handle)).submitLabel(.next)
                     .onSubmit { focused = .email }
                     .accessibilityLabel("Username")
             }
@@ -262,27 +271,10 @@ private struct SignUpForm_: View {
     private var password: some View {
         VStack(alignment: .leading, spacing: 6) {
             FieldBox(label: "Password") {
-                HStack(spacing: 0) {
-                    Group {
-                        if showPassword {
-                            TextField("", text: $flow.form.password)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        } else {
-                            SecureField("", text: $flow.form.password)
-                        }
-                    }
-                    .textContentType(.newPassword)
-                    .focused($focused, equals: .password).submitLabel(.done)
+                PasswordInput(text: $flow.form.password, isShown: $showPassword, content: .newPassword,
+                              focus: $box, hidden: .field(.password), shown: .shownPassword)
+                    .submitLabel(.done)
                     .onSubmit { focused = nil }
-                    .accessibilityLabel("Password")
-                    Button { showPassword.toggle() } label: {
-                        Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 44, height: 44)
-                            // The largest size at which the symbol still fits its 44 pt slot, inside the box.
-                            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    }
-                    .foregroundStyle(Color.mute)
-                    .accessibilityLabel(showPassword ? "Hide password" : "Show password")
-                }
             }
             issueLine(.password)
             Text("At least 8 characters.").font(.footnote).foregroundStyle(Color.faint)

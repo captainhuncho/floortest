@@ -10,7 +10,7 @@ struct SignInView: View {
     var onBack: (() -> Void)? = nil
     @State var email = ""; @State var password = ""; @State var code = ""
     @State private var showPassword = false
-    @FocusState private var passwordFocused: Bool
+    @FocusState private var passwordFocus: PasswordBox?
     /// The confirm-code screen's state when log-in meets an unconfirmed email (#208); filled from the form.
     @StateObject private var confirm = SignUpFlow()
 
@@ -65,30 +65,12 @@ struct SignInView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("Email")
                         .submitLabel(.next)
-                        .onSubmit { passwordFocused = true }
+                        .onSubmit { passwordFocus = showPassword ? .shown : .hidden }
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     FieldBox(label: "Password") {
-                        HStack(spacing: 0) {
-                            Group {
-                                if showPassword {
-                                    TextField("", text: $password)
-                                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                } else {
-                                    SecureField("", text: $password)
-                                }
-                            }
-                            .textContentType(.password)
-                            .focused($passwordFocused)
-                            .accessibilityLabel("Password")
-                            Button { showPassword.toggle() } label: {
-                                Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 44, height: 44)
-                                    // The largest size at which the symbol still fits its 44 pt slot, inside the box.
-                                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                            }
-                            .foregroundStyle(Color.mute)
-                            .accessibilityLabel(showPassword ? "Hide password" : "Show password")
-                        }
+                        PasswordInput(text: $password, isShown: $showPassword, content: .password,
+                                      focus: $passwordFocus, hidden: .hidden, shown: .shown)
                     }
                     link("Forgot your password?", .forgot)
                 }
@@ -116,6 +98,8 @@ struct SignInView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color.boothBlack.ignoresSafeArea())
     }
+
+    private enum PasswordBox { case hidden, shown }
 
     /// Back from the code screen to the form: the code and its message are dropped, email and password kept.
     private func leaveCode() {
