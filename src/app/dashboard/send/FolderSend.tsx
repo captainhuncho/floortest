@@ -23,6 +23,8 @@ type Item = {
   file: File; tags: Tags; state: "waiting" | "sending" | "sent" | "failed"; progress: number; error?: string; genre?: string;
   /** Received and stored, waiting for the next virus-check batch: the track and its receipt email follow. */
   held?: boolean;
+  /** Its last upload, named when the file is sent again so that one gives its place back. */
+  uploadId?: string;
 };
 type Kind = "ep" | "album";
 
@@ -207,7 +209,7 @@ export function FolderSend({
         (p) => update(i, { progress: p }),
         abort.current.signal,
         undefined,
-        { onChecking: setScanning },
+        { onChecking: setScanning, replaces: it.uploadId, onStarted: (uploadId) => update(i, { uploadId }) },
       );
       if ("error" in r && r.error === CANCELLED) {
         update(i, { state: "waiting", progress: 0 });

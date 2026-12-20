@@ -31,6 +31,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/collections/[id
       artist: asText(body.artist),
       genre: asText(body.genre),
       rights: body.rights === true,
+      replaces: body.replaces,
     });
     return NextResponse.json(r);
   } catch (e) {
