@@ -75,5 +75,5 @@ test("a download says who is told; a Projects copy has no sender to tell", () =>
   assert.equal(downloadedCount(3, 0), "3 tracks downloaded. The senders are told.");
   assert.equal(downloadedCount(1, 1), "1 track downloaded.");
   assert.equal(downloadedCount(3, 3), "3 tracks downloaded.");
-  assert.equal(downloadedCount(3, 1), "3 tracks downloaded.", "not all of them have a sender to tell");
+  assert.equal(downloadedCount(3, 1), "3 tracks downloaded. The senders are told.", "the owner's line for a mix");
 });
