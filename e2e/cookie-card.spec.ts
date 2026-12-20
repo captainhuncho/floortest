@@ -52,6 +52,20 @@ test("on a laptop, the sign-in page's slide text and pause button are clear of t
     const b = await box(part);
     expect(b.x + b.width <= card.x || b.y + b.height <= card.y).toBe(true);
   }
+  // Nothing is under the card here, so the page gets no extra room.
+  await expect(page.locator("body")).toHaveCSS("padding-bottom", "0px");
+});
+
+test("on a small laptop, the sign-in page's slide text waits for the answer, and the links are clear", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/login");
+  await expect(cardOf(page)).toBeVisible();
+  await expect(page.locator(".st-cap")).toBeHidden();
+  await toTheEnd(page);
+  for (const link of ["Terms", "Privacy", "Cookies", "Cookie settings"])
+    await expect.poll(() => uncovered(page.locator(".af-legal").getByRole("link", { name: link, exact: true })), link).toBe(true);
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page.locator(".st-cap")).toBeVisible();
 });
 
 test("on a phone, Email me my link sits above the card, and drops back after the answer", async ({ page }) => {
