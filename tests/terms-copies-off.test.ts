@@ -177,7 +177,7 @@ for (const tracks of [1, 3])
 
 test("the accept screen promises a copy only while copies are on", async () => {
   const off = await acceptPage("page-off@example.test");
-  assert.match(off, /We email you to confirm\./);
+  assert.match(off, /We'll email you a receipt\./);
   assert.doesNotMatch(off, /stamped copy/);
   await termsCopies(true);
   assert.match(await acceptPage("page-on@example.test"), /We email you a stamped copy\./);

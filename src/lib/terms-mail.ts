@@ -23,7 +23,7 @@ export const TERMS_EMAIL_WORDS = {
     body: () => "Attached is a copy of the FloorTest Terms you accepted, stamped with your name, email, the time (UTC) and the Terms version. Keep it for your records.",
   },
   noCopy: {
-    note: "We email you to confirm.",
+    note: "We'll email you a receipt.",
     subject: "You accepted the FloorTest Terms",
     body: (a: { version: string; accepted_at: number }) => `You accepted the FloorTest Terms (version ${a.version}) on ${acceptedOn(Number(a.accepted_at))}. You can read them any time at ${APP_URL}/terms.`,
   },
