@@ -174,7 +174,11 @@ test("every answer carries only the listed fields", async () => {
   same(page.contact, FIELDS.contact, "contact");
   same(page.readout, FIELDS.contactReadout, "contact readout");
   assert.ok(page.conversation.length >= 2, "their message and the note");
-  for (const l of page.conversation) same(l, FIELDS.line, "conversation line");
+  for (const l of page.conversation) {
+    same(l, FIELDS.line, "conversation line");
+    if (l.kind === "note") assert.equal(l.track, null);
+    if (l.kind === "them") assert.deepEqual(l.track, { id: page.tracks[0].id, title: page.tracks[0].title });
+  }
   for (const t of page.tracks) same(t, FIELDS.contactTrack, "track");
 
   for (const view of ["mine", "all", "decisions", "sent", "arrivals"]) {
@@ -366,6 +370,7 @@ test("a message has the same id in Messages and on the contact's page", async ()
   const listed = ((await (await routes.messages(token)).json()).messages as { id: string; contactId: number }[]).filter((m) => m.contactId === s);
   const page = (await (await routes.one(token, String(s))).json()).conversation as { id: string; kind: string }[];
   assert.equal(listed.length, 2, "their message and the reply");
+  assert.ok(page.some((l) => l.kind === "you" && "track" in l && l.track === null), "a general email stays on the contact");
   for (const m of listed) assert.ok(page.some((l) => l.id === m.id), `${m.id} is on the page`);
   assert.equal(new Set(page.map((l) => l.id)).size, page.length, "ids are unique");
 });
@@ -457,4 +462,31 @@ test("a desk header naming a desk the person isn't on gets 409 or 400, never the
   const bad = await run(async () => (await import("../src/app/api/v1/contacts/route")).GET(new Request("http://localhost/api/v1/contacts", { headers: { authorization: `Bearer ${token}`, "x-floortest-desk": "abc" } })));
   assert.equal(bad.status, 400);
   assert.ok(!(await bad.text()).includes("Own Desk Sender"));
+});
+
+test("a track conversation joins only the sender's original message and shared replies to that submission", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const owner = await account();
+  const sender = await contact(owner, "Aster", "First\nmix");
+  const other = await contact(owner, "Other");
+  const token = await signedIn(owner);
+  const track = (await q.get<{ id: number; title: string }>("SELECT id, title FROM tracks WHERE sender_id = ?", sender))!;
+  await q.run(
+    "INSERT INTO tracks (user_id, sender_id, token, title, artist, original_name, mime, size, created_at, file_key, message) VALUES (?, ?, ?, ?, 'A', 'b.wav', 'audio/wav', 1, ?, ?, 'Another mix')",
+    owner, sender, "mix-" + owner, track.title, now(), "audio/other-" + owner,
+  );
+  for (const type of ["reply", "note"]) {
+    await q.run("INSERT INTO events (user_id, sender_id, track_id, type, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      owner, sender, track.id, type, type === "reply" ? "Shared feedback" : "Private", now() + 100);
+  }
+  const read = (id: number, value: string) => routes.one(token, String(id), undefined, "?conversationTrack=" + value);
+  const result = await read(sender, String(track.id));
+  assert.equal(result.status, 200);
+  const page = await result.json();
+  assert.equal(page.tracks.length, 1);
+  assert.equal(page.tracks[0].id, track.id);
+  assert.deepEqual(page.conversation.map((line: { text: string }) => line.text), ["First\nmix", "Shared feedback"]);
+  for (const line of page.conversation) assert.deepEqual(line.track, track);
+  assert.equal((await read(other, String(track.id))).status, 404);
+  assert.equal((await read(sender, "01")).status, 404);
 });

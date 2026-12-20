@@ -45,7 +45,7 @@ export const FIELDS = {
   contactPage: ["contact", "readout", "conversation", "tracks", "moreTracks", "canBlock"],
   contact: ["id", "name", "email", "verified", "blocked", "blockedAt", "since", "firstSent", "lastSent"],
   contactReadout: ["sent", "kept", "downloaded"],
-  line: ["id", "kind", "text", "at"],
+  line: ["id", "kind", "text", "at", "track"],
   contactTrack: ["id", "title", "callout", "sentAt", "listened", "decision", "deleted"],
   activity: ["entries", "more", "teammate"],
   entry: ["what", "title", "trackId", "contactId", "who", "at", "deleted"],

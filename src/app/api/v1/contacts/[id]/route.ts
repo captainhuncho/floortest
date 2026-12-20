@@ -21,9 +21,14 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]
   const id = pickId((await ctx.params).id);
   const s = id ? await ownedSender(u, id) : undefined;
   if (!s) return fail("Not found", 404);
-  const offset = pickOffset(new URL(req.url).searchParams.get("tracksOffset"), CONTACT_TRACK_MAX_OFFSET);
+  const params = new URL(req.url).searchParams;
+  const raw = params.get("conversationTrack");
+  const trackId = raw === null ? undefined : pickId(raw);
+  if (trackId === 0) return fail("Not found", 404);
+  const offset = pickOffset(params.get("tracksOffset"), CONTACT_TRACK_MAX_OFFSET);
   if (offset instanceof Response) return offset;
-  const h = await contactHistory(u.actor_id, u.id, s.id, offset + CONTACT_TRACK_PAGE + 1);
+  const h = await contactHistory(u.actor_id, u.id, s.id, offset + CONTACT_TRACK_PAGE + 1, trackId);
+  if (trackId && (!h.tracks.length || offset)) return fail("Not found", 404);
   const page = h.tracks.slice(offset, offset + CONTACT_TRACK_PAGE);
   return json(only(FIELDS.contactPage, {
     contact: only(FIELDS.contact, {
@@ -38,7 +43,12 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]
       lastSent: h.lastSent ?? null,
     }),
     readout: only(FIELDS.contactReadout, { sent: h.sent, kept: h.kept, downloaded: h.downloaded }),
-    conversation: h.thread.map((m) => only(FIELDS.line, { id: m.id, kind: LINE_KIND[m.kind], text: m.text, at: m.at })),
+    conversation: h.thread.map((m) => only(FIELDS.line, {
+      id: m.id, kind: LINE_KIND[m.kind], text: m.text, at: m.at,
+      track: m.kind !== "note" && m.trackId != null && m.track != null
+        ? only(FIELDS.messageTrack, { id: m.trackId, title: m.track })
+        : null,
+    })),
     tracks: page.map((t) => only(FIELDS.contactTrack, {
       id: t.id,
       title: t.title,
