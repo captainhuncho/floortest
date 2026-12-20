@@ -16,7 +16,8 @@ import { DESK_COLUMN, DESK_PRIMARY } from "../DeskLook";
 import { QueueFilters, type FilterField } from "../review/QueueFilters";
 import { narrowedBy, queueHref, queueParams } from "../review/queueAddress";
 import type { QueueRow } from "../review/queueRow";
-import { DecidedLinks, ShareLink } from "../review/QueueCard";
+import { FirstSteps } from "../review/FirstSteps";
+import { DecidedLinks } from "../review/QueueCard";
 import { QueueTable } from "../review/QueueTable";
 import { QueueTools } from "../review/QueueTools";
 import { LIST_COLUMNS, QUEUE_SEARCH, type ListTrack } from "../rows";
@@ -224,24 +225,25 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
         selectable={hasTracks}
         cardFor={card ? queueHref(params) : undefined}
       >
-        <div className="flex flex-col items-center gap-3 px-4 py-14 text-center text-mute">
-          <p>
-            {!hasTracks
-              ? "No tracks yet. Share your link to start receiving."
-              : search || narrowedBy(params)
+        {!hasTracks ? (
+          <FirstSteps link={`${APP_URL}/${user.handle}`} />
+        ) : (
+          <div className="flex flex-col items-center gap-3 px-4 py-14 text-center text-mute">
+            <p>
+              {search || narrowedBy(params)
                 ? "No tracks match that search."
                 : status[0] === "review"
                   ? "Queue is clear. New ones show up here as they arrive."
                   : "Nothing here yet."}
-          </p>
-          {hasTracks && status[0] === "review" && !search && counts.kept > 0 && (
-            <Link href="/dashboard/prepare" className={DESK_PRIMARY}>
-              Go to Prepare
-            </Link>
-          )}
-          {card && hasTracks && <DecidedLinks kept={queueHref(params, { s: "kept" })} passed={queueHref(params, { s: "passed" })} />}
-          {!hasTracks && <ShareLink link={`${APP_URL}/${user.handle}`} />}
-        </div>
+            </p>
+            {status[0] === "review" && !search && counts.kept > 0 && (
+              <Link href="/dashboard/prepare" className={DESK_PRIMARY}>
+                Go to Prepare
+              </Link>
+            )}
+            {card && <DecidedLinks kept={queueHref(params, { s: "kept" })} passed={queueHref(params, { s: "passed" })} />}
+          </div>
+        )}
       </QueueTable>
       <QueueFilters fields={fields} params={params} />
     </div>

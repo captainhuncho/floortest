@@ -1,4 +1,4 @@
-import { expect, hydrated, logIn, test } from "./fixtures";
+import { expect, hydrated, logIn, signUp, test } from "./fixtures";
 
 /** The Queue on a phone (new design, 19 Dec; review/QueueCard.tsx): tap to play, swipe or press a round button to decide. */
 for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
@@ -59,3 +59,20 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await expect(play).toHaveAccessibleName(/^Pause /);
   });
 }
+
+test("a new desk with no tracks: the link in full, Share link and the first steps, phone and laptop", async ({ page }) => {
+  const stamp = Date.now();
+  const handle = `empty${stamp}`;
+  await signUp(page, { kind: "DJ", first: "Empty", last: "Desk", handle, email: `${handle}@example.test`, password: "Correct-Horse-Battery-77" });
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/dashboard/review");
+    const box = page.locator("[data-first-steps]").filter({ visible: true });
+    await expect(box).toHaveCount(1);
+    await expect(box.getByRole("heading", { name: "Share your link in your next callout." })).toBeVisible();
+    await expect(box).toContainText(`/${handle}`);
+    await expect(box.getByRole("button", { name: "Share link" })).toBeVisible();
+    await expect(box.getByRole("listitem")).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
