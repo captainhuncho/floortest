@@ -106,6 +106,7 @@ struct FloorButtonStyle: ButtonStyle {
         let dayGrey = !prominent && scheme == .light
         return configuration.label
             .font(.body.weight(.semibold))
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
             .foregroundStyle(prominent ? Color.onPrimary : Color.bone)

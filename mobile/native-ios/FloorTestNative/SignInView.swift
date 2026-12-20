@@ -10,6 +10,7 @@ struct SignInView: View {
     var onBack: (() -> Void)? = nil
     @State var email = ""; @State var password = ""; @State var code = ""
     @State private var showPassword = false
+    @FocusState private var passwordFocused: Bool
     /// The confirm-code screen's state when log-in meets an unconfirmed email (#208); filled from the form.
     @StateObject private var confirm = SignUpFlow()
 
@@ -63,6 +64,8 @@ struct SignInView: View {
                         .textContentType(.username).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("Email")
+                        .submitLabel(.next)
+                        .onSubmit { passwordFocused = true }
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     FieldBox(label: "Password") {
@@ -76,6 +79,7 @@ struct SignInView: View {
                                 }
                             }
                             .textContentType(.password)
+                            .focused($passwordFocused)
                             .accessibilityLabel("Password")
                             Button { showPassword.toggle() } label: {
                                 Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 44, height: 44)
