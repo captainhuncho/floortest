@@ -124,8 +124,8 @@ export function FolderSend({
     const size = files.reduce((n, f) => n + f.size, 0);
     if (size > folderBytes) return setError(`That's ${fmtBytes(size)}. ${receiverName} can receive up to ${fmtBytes(folderBytes)} in one folder.`);
     const read = await Promise.all(files.map(async (file) => ({ file, tags: await readTags(file), state: "waiting" as const, progress: 0 })));
-    // Track order from the files' own numbers, then by name.
-    read.sort((a, b) => (a.tags.trackNo ?? 99) - (b.tags.trackNo ?? 99) || a.file.name.localeCompare(b.file.name));
+    // Track order from the files' own numbers, then by name ("2 Song" before "10 Song").
+    read.sort((a, b) => (a.tags.trackNo ?? 99) - (b.tags.trackNo ?? 99) || a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
     const albums = new Set(read.map((r) => r.tags.album).filter(Boolean));
     const artists = new Set(read.map((r) => r.tags.artist).filter(Boolean));
     setRelease({
