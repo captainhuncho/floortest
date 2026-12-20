@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Icon, type IconName } from "@/components/Kit";
 
 /**
@@ -55,11 +55,12 @@ export function Disc({ status, strong = true }: { status: string; strong?: boole
  * The bar with a screen's action. On phones it's the last thing on the page and stays at the bottom while the rest
  * scrolls, above the home bar; the content fades out under it, and because it sits in the page's flow it never covers
  * the last step. From 640px wide, and on screens too short to spare the room, nothing is pinned: it sits in the flow.
- * `lift` raises it by that many px, for the on-screen keyboard (ShowDetails).
+ * `lift` raises it by that many px, for the on-screen keyboard (ShowDetails); the cookie
+ * card raises it too while it shows (globals.css [data-receipt-bar]).
  */
 export function PinnedBar({ children, lift }: { children: ReactNode; lift?: number }) {
   return (
-    <div style={lift ? { bottom: lift } : undefined} className="sticky bottom-0 z-10 order-last -mx-3.5 flex flex-col items-center gap-1 bg-[linear-gradient(to_bottom,transparent,var(--color-ink)_1.5rem)] px-3.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-8 sm:static sm:order-none sm:mx-0 sm:bg-none sm:p-0 [@media(max-height:499px)]:static [@media(max-height:499px)]:bg-none [@media(max-height:499px)]:pt-3">
+    <div data-receipt-bar style={lift ? ({ "--kb": `${lift}px` } as CSSProperties) : undefined} className="sticky bottom-[var(--kb,0px)] z-10 order-last -mx-3.5 flex flex-col items-center gap-1 bg-[linear-gradient(to_bottom,transparent,var(--color-ink)_1.5rem)] px-3.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-8 sm:static sm:order-none sm:mx-0 sm:bg-none sm:p-0 [@media(max-height:499px)]:static [@media(max-height:499px)]:bg-none [@media(max-height:499px)]:pt-3">
       {children}
     </div>
   );
