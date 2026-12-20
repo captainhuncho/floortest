@@ -18,11 +18,11 @@ const LAPTOP = { width: 1440, height: 900 };
 const cardOf = (page: Page) => page.locator("[data-cookie-card]");
 const box = async (target: Locator) => (await target.boundingBox())!;
 
-/** The middle and the four corners (4px in) of `target` belong to it: nothing is drawn over them. */
+/** The middle and the four corners (6px in, past any rounding) of `target` belong to it: nothing is drawn over them. */
 const uncovered = (target: Locator) =>
   target.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const spots = [[r.x + r.width / 2, r.y + r.height / 2], [r.left + 4, r.top + 4], [r.right - 4, r.top + 4], [r.left + 4, r.bottom - 4], [r.right - 4, r.bottom - 4]];
+    const spots = [[r.x + r.width / 2, r.y + r.height / 2], [r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]];
     return spots.every(([x, y]) => {
       const top = document.elementFromPoint(x, y);
       return !!top && (el.contains(top) || top.contains(el));
