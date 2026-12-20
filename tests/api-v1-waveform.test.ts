@@ -196,6 +196,23 @@ for (const route of ROUTES) {
       await refused(asked, () => route.play(unticked, track.id), 403, "Terms not ticked");
     }));
 
+  test(`${route.name}: a suspended desk cannot get a play link`, () =>
+    withLinks(async (asked) => {
+      const { q, now } = await import("../src/lib/db");
+      await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('teams', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now());
+      const owner = await account("team");
+      const member = await account("pro");
+      const track = await route.make(owner, STORED);
+      await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)", owner, member, now());
+      const ownerToken = await signedIn(owner);
+      const memberToken = await signedIn(member);
+      await plays(await route.play(ownerToken, track.id), track, VALUES, "before suspension, owner");
+      await plays(await route.play(memberToken, track.id, owner), track, VALUES, "before suspension, member");
+      await q.run("UPDATE users SET suspended_at = ? WHERE id = ?", now(), owner);
+      await refused(asked, () => route.play(ownerToken, track.id), 401, "suspended owner");
+      await refused(asked, () => route.play(memberToken, track.id, owner), 409, "suspended team desk");
+    }));
+
   test(`${route.name}: a team member gets them on the team's desk, and nothing after leaving the team`, () =>
     withLinks(async (asked) => {
       const { q, now } = await import("../src/lib/db");
