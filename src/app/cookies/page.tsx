@@ -2,6 +2,12 @@ import { LegalPage } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 import { SHARING_LEGAL, sharingWording } from "@/lib/legal-sharing";
 
+/**
+ * This page's own date (owner, 19 Dec 2026): the day its newest text goes live, so set it on the day it ships. Never
+ * LEGAL.updated or SHARING_LEGAL.updated: those are also the version of the Terms people accept.
+ */
+const UPDATED = "20 December 2026";
+
 export const metadata = { title: "Cookie Policy — FloorTest", description: "Learn which cookies and browser storage FloorTest uses, when optional analytics runs, and how to change your cookie choice.", alternates: { canonical: "/cookies" } };
 
 export default async function Cookies() {
@@ -9,7 +15,7 @@ export default async function Cookies() {
   return (
     <LegalPage
       title="Cookie Policy"
-      updated={sharing ? SHARING_LEGAL.updated : LEGAL.updated}
+      updated={UPDATED}
       sections={[
         [
           "The short version",
@@ -29,8 +35,10 @@ export default async function Cookies() {
             "ft_team_invite: holds a team invitation while you sign in or sign up to accept it. Strictly necessary. Lasts 1 hour.",
             "ft_desk: remembers which desk you're working on, if you're on a team. Strictly necessary. Lasts 1 year.",
             "ft_sender: remembers that this browser confirmed your email with a 6-digit code, so you aren't asked again each time you send music without an account. Strictly necessary. Lasts 30 days.",
+            "ft_receipt: remembers that this browser sent a track, or confirmed the sender's email with a code, so your receipts open in full. Strictly necessary. Lasts 30 days.",
             "ft_gate: lets you through while the site is open by invitation only. Strictly necessary. Lasts 30 days.",
             "ft_consent: remembers whether you chose Accept or Not now on the cookie banner. Strictly necessary. Lasts 1 year.",
+            "ft_consent_floor: remembers when you last chose Not now or opened Cookie settings, so an older Accept can't switch anything back on. Strictly necessary. Lasts 1 year.",
             "ft_theme: remembers whether you chose Night, Day or match your device. A setting you asked for. Lasts 1 year.",
             "ft_submissions_view: remembers whether you prefer the Queue or List layout in your Review Queue. A setting you asked for. Lasts 1 year.",
             "__Host-ft_ops, ft_flash, floortest_view_as, ft_preview: used only by FloorTest staff in their admin area. Never set for users.",
@@ -42,6 +50,7 @@ export default async function Cookies() {
           [
             "When you send a track without an account, the upload page saves your name and email in your browser's local storage so you don't have to retype them next time. It never leaves your device unless you send another track. Clear it any time by clearing site data in your browser.",
             "Small display choices are remembered the same way, only in your browser: your Review Queue export folder name, whether keyboard shortcuts and the details panel are on, and the last page you used in the app. An upload form you haven't sent yet is kept until you close the tab.",
+            "ft_consent_last: remembers the last cookie choice you made in this tab, so that choice is the one we keep. It's cleared when you close the tab.",
           ],
         ],
         [
