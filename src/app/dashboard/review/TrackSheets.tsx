@@ -88,6 +88,7 @@ function NoteSheet({ row: r, open, onClose }: { row: QueueRow; open: boolean; on
       }
     >
       <form
+        method="post"
         id={form}
         onSubmit={(e) => {
           e.preventDefault();
