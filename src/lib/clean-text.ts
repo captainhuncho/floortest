@@ -60,7 +60,8 @@ export function cleanLines(raw: unknown, max: number) {
     .join("\n")
     .replace(/^\n+/, "")
     .trimEnd();
-  return cutText(text.includes("\n") ? text : text.trimStart(), max).trimEnd();
+  const cut = cutText(text.includes("\n") ? text : text.trimStart(), max).trimEnd();
+  return cut.includes("\n") ? cut : cut.trimStart();
 }
 
 /** JSON for a row's meta column. Plain text only; a guard behind the cleaners above. */

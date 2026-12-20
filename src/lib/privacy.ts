@@ -1,6 +1,6 @@
 import "server-only";
 import { now, q, type Queryable } from "@/lib/db";
-import { accountKeys, drainNow, queueDeletion, trackKeys } from "@/lib/deletion";
+import { accountKeys, discardFiles, drainNow, queueDeletion, trackKeys } from "@/lib/deletion";
 import { forgetLinkEmail, forgetLinkPerson, linkDataFor } from "@/lib/share-links";
 import { DELETED_HANDLE_HOLD_DAYS } from "@/lib/accounts";
 import { normalEmail } from "./email-normal";
@@ -59,11 +59,12 @@ async function forgetAddress(db: Queryable, e: string) {
 export async function dataFor(email: string) {
   const e = normalEmail(email);
   const account = await q.get<Record<string, unknown>>(
-    "SELECT id, name, handle, email, plan, created_at, email_verified_at, tz, suspended_at, suspended_reason, waitlist_joined_at, waitlist_invited_at, waitlist_source FROM users WHERE lower(email) = ?",
+    "SELECT id, name, handle, email, plan, created_at, email_verified_at, tz, suspended_at, waitlist_joined_at, waitlist_invited_at, waitlist_source FROM users WHERE lower(email) = ?",
     e,
   );
+  // The receiver's decision, and whether they deleted the track, stay out: senders are never told either.
   const sent = await q.all<Record<string, unknown>>(
-    `SELECT s.id AS sender_id, s.name, s.email, s.created_at, u.handle AS sent_to, t.title, t.artist, t.message, t.genre, t.created_at AS sent_at, t.decision, t.deleted_at
+    `SELECT s.name, s.email, s.created_at, u.handle AS sent_to, t.title, t.artist, t.message, t.genre, t.created_at AS sent_at
      FROM senders s JOIN users u ON u.id = s.user_id LEFT JOIN tracks t ON t.sender_id = s.id WHERE lower(s.email) = ? ORDER BY s.id, t.created_at`,
     e,
   );
@@ -126,17 +127,69 @@ export async function dataFor(email: string) {
   return { email: e, account, sent, messages, emails, waitlist, newsletter, reopenAlerts, comments, shareLinks, teams, verification, projects, termsAcceptances };
 }
 
+/** A desk owner's own tracks on their own desk are stored as if they had sent them: those belong to the account. */
+const NOT_OWN_DESK = "s.account_id IS DISTINCT FROM s.user_id AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.user_id AND lower(u.email) = lower(s.email))";
+
 /**
- * Erases someone as a sender: their sender records and the tracks they sent (files and stems), plus their messages,
- * waitlist and newsletter entries, reopen requests, every email to them and everything tied to that email on share links.
+ * Uploads this person started as a sender and hasn't finished, held ones included: those with their address, and stems
+ * and artwork for the given tracks of theirs. Never an upload to a desk of their own, or a Projects one: those go with the
+ * account. A record whose details can't be read is skipped.
+ */
+async function unfinished(db: Queryable, e: string, trackIds: number[]) {
+  const rows = await db.all<{ id: string; receiver_id: number; meta: string; own_desk: boolean }>(
+    `SELECT id, receiver_id, meta, EXISTS (SELECT 1 FROM users u WHERE u.id = receiver_id AND lower(u.email) = ?) AS own_desk
+     FROM uploads WHERE strpos(lower(meta), ?) > 0 OR strpos(meta, '"trackId"') > 0`,
+    e,
+    JSON.stringify(e).slice(1, -1),
+  );
+  const tracks = new Set(trackIds.map(Number));
+  return rows.filter((r) => {
+    try {
+      const m = JSON.parse(r.meta) as { kind?: string; email?: string; ownerCollectionId?: number; accountId?: number; trackId?: number };
+      if (m.kind === "stem" || m.kind === "track_art") return tracks.has(Number(m.trackId));
+      return !m.kind && !m.ownerCollectionId && !r.own_desk && Number(m.accountId) !== Number(r.receiver_id) && normalEmail(String(m.email ?? "")) === e;
+    } catch {
+      return false;
+    }
+  });
+}
+
+const tracksSentBy = async (db: Queryable, e: string) =>
+  (await db.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE lower(s.email) = ? AND ${NOT_OWN_DESK}`, e)).map((x) => x.id);
+
+/** How many uploads Erase would remove that aren't tracks yet, for the privacy page. */
+export async function unfinishedUploads(email: string) {
+  const e = normalEmail(email);
+  return (await unfinished(q, e, await tracksSentBy(q, e))).length;
+}
+
+/**
+ * Erases someone as a sender: their sender records and the tracks they sent (files and stems), the uploads they haven't
+ * finished, plus their messages, waitlist and newsletter entries, reopen requests, every email to them and everything
+ * tied to that email on share links. Their own desk, if they have one, and the tracks they added to it stay.
  */
 export async function eraseSender(email: string) {
   const e = normalEmail(email);
   if (!e.includes("@")) throw new Error("Not an email address.");
-  const r = await q.tx(async (db) => {
-    const ids = (await db.all<{ id: number }>("SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE lower(s.email) = ?", e)).map((x) => x.id);
-    const files = await queueDeletion(db, await trackKeys(db, ids), "sender erased", now());
-    const gone = await db.run("DELETE FROM senders WHERE lower(email) = ?", e); // cascades to their tracks and stems
+  const { uploadFiles, ...r } = await q.tx(async (db) => {
+    // Saves running now are waited for, or find their upload gone. Locked in the order saves take them (the desk, then
+    // the track, then the upload), and everything is read again once locked. Only the locked desks are touched: something
+    // sent to another desk meanwhile is a new send, and stays whole.
+    const found = new Set((await db.all<{ user_id: number }>(`SELECT s.user_id FROM senders s WHERE lower(s.email) = ? AND ${NOT_OWN_DESK}`, e)).map((s) => Number(s.user_id)));
+    for (const u of await unfinished(db, e, [])) found.add(Number(u.receiver_id));
+    const desks = [...found].sort((a, b) => a - b);
+    for (const id of desks) await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", id);
+    // Desk 0 doesn't exist: it keeps the list valid when there's none.
+    const theirs = `lower(s.email) = ? AND s.user_id IN (0${",?".repeat(desks.length)}) AND ${NOT_OWN_DESK}`;
+    const ids = (await db.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE ${theirs} ORDER BY t.id FOR UPDATE OF t`, e, ...desks)).map((x) => x.id);
+    const uploadFiles: string[] = [];
+    for (const u of await unfinished(db, e, ids)) {
+      if (!found.has(Number(u.receiver_id))) continue;
+      const gone = await db.get<{ file_key: string }>("DELETE FROM uploads WHERE id = ? RETURNING file_key", u.id);
+      if (gone) uploadFiles.push(gone.file_key);
+    }
+    const files = await queueDeletion(db, [...(await trackKeys(db, ids)), ...uploadFiles], "sender erased", now());
+    const gone = await db.run(`DELETE FROM senders s WHERE ${theirs}`, e, ...desks); // cascades to their tracks and stems
     await db.run("DELETE FROM contact_messages WHERE lower(email) = ?", e);
     await db.run("DELETE FROM waitlist WHERE lower(email) = ?", e);
     await db.run("DELETE FROM reopen_alerts WHERE lower(email) = ?", e);
@@ -151,8 +204,10 @@ export async function eraseSender(email: string) {
     // Terms acceptances stay: they are the proof of what was agreed, kept for possible legal claims and deleted 6 years
     // after the tick by the nightly clean-up (owner, 15 Nov; lib/retention.ts purgeTermsProof). The Privacy Policy
     // wording for this is the owner's.
-    return { senders: gone.changes, files };
+    return { senders: gone.changes, files, uploads: uploadFiles.length, uploadFiles };
   });
+  // An upload link still open could put a file back, so these are deleted now and again once it has expired.
+  await discardFiles(uploadFiles, "sender erased", { linkLive: true });
   await drainNow();
   return r;
 }

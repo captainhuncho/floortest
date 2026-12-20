@@ -96,7 +96,8 @@ async function claimProofs(adminId: number, tickets: string[]): Promise<{ ok: tr
   const sealed: string[] = [];
   // Upload slots are spent either way: queued for deletion (again once their links expire) and their reservations cleared.
   const spend = async (reason: string) => {
-    await discardFiles(incoming, reason, { linkLive: true });
+    // Not cleared if they couldn't be queued: the nightly check finds them by their reservation.
+    if (!(await discardFiles(incoming, reason, { linkLive: true }))) return;
     for (const k of incoming) await settleFile(k);
   };
   const fail = async (why: string) => {
@@ -174,10 +175,10 @@ async function insertProofs(db: Queryable, proposalId: number, files: Proof[]) {
  * own settings read that column, so staff's reason lives only in verification_proposals (Safety review, 1 Nov).
  */
 const markVerified = (db: Queryable, userId: number) =>
-  db.get<{ email: string; name: string; handle: string }>(
+  db.get<{ email: string; name: string; handle: string; email_verified_at: number | null }>(
     `UPDATE users SET identity_status = 'verified', identity_verified_at = ?, identity_note = ''
      WHERE id = ? AND identity_status <> 'verified' AND suspended_at IS NULL AND email_verified_at IS NOT NULL
-     RETURNING email, name, handle`,
+     RETURNING email, name, handle, email_verified_at`,
     now(), userId,
   );
 
@@ -191,7 +192,7 @@ const identityBefore = async (db: Queryable, userId: number) =>
   };
 
 /** The "verified" email, held for Undo (ops server design §2); "sent" goes in the admin log once it has gone. */
-const sendVerified = async (actorId: number, userId: number, row: { email: string; name: string; handle: string }, how: "direct" | "request") =>
+const sendVerified = async (actorId: number, userId: number, row: { email: string; name: string; handle: string; email_verified_at: number | null }, how: "direct" | "request") =>
   sendMailHeld(
     { userId, audience: "receiver", to: row.email, ...(await verifiedEmail(row, how)) },
     { onSent: (status) => logAdmin(actorId, "sent", "verified email", `@${row.handle}: ${status}`) },
@@ -241,7 +242,7 @@ export async function verifyDirect(actor: Actor, userId: number, input: ProofInp
   const claimed = await claimProofs(actor.id, input.tickets);
   if (!claimed.ok) return claimed;
   const t = now();
-  let done: { id: number; row: { email: string; name: string; handle: string }; before: { identity_status: string; identity_note: string }; closed: number[] };
+  let done: { id: number; row: { email: string; name: string; handle: string; email_verified_at: number | null }; before: { identity_status: string; identity_note: string }; closed: number[] };
   try {
     done = await q.tx(async (db) => {
       const before = await identityBefore(db, userId);
@@ -285,7 +286,7 @@ async function approveAs(actorId: number, proposalId: number): Promise<Result> {
   );
   if (!p || p.status !== "pending") return no("That proposal has already been decided");
   if (p.proposer_id === actor.id) return no("You proposed this one, so someone else has to approve it");
-  let row: { email: string; name: string; handle: string };
+  let row: { email: string; name: string; handle: string; email_verified_at: number | null };
   let before = { identity_status: "none", identity_note: "" };
   try {
     row = await q.tx(async (db) => {
@@ -372,7 +373,7 @@ export async function approveRequest(actor: Actor, userId: number, approve = () 
     "INSERT INTO verification_proposals (user_id, proposer_id, source, reason, links, status, created_at, decided_by, decided_at) VALUES (?, NULL, 'own_request', ?, ?, 'approved', ?, ?, ?) RETURNING id",
     userId, reason, links.join("\n"), t, actor.id, t,
   );
-  const mail = await sendVerified(actor.id, userId, row, "request");
+  const mail = await sendVerified(actor.id, userId, { ...row, email_verified_at: u.email_verified_at }, "request");
   await logAdmin(actor.id, "verified identity", `@${row.handle}`, `proposal #${p!.id}`);
   const item = { user: userId, prev: "pending", note: u.identity_note, ref: p!.id, code: "close" };
   return { ok: true, handle: row.handle, id: p!.id, undo: { mail, item } };

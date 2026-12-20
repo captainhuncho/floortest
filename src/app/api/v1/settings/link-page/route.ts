@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { body, fail, json } from "@/lib/api-v1";
+import { fail, json, readJsonObject, V1_MAX_BODY } from "@/lib/api-v1";
 import { CHECK_SETTINGS, deskSettingsUser, profileView, str } from "@/lib/app-settings";
 import { audit } from "@/lib/audit";
 import { q, USER_COLUMNS, type User } from "@/lib/db";
@@ -28,7 +28,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const d = await deskSettingsUser(req, "app_settings_link_page", 30);
   if (d instanceof Response) return d;
-  const b = await body(req);
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
   const roleIn = str(b.roleLine, ROLE_LINE_MAX);
   const styleIn = b.pageStyle;
   const linksIn = b.links;

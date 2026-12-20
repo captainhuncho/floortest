@@ -4,7 +4,7 @@ import { now, q, type Queryable, type User } from "./db";
 import { allow } from "./ratelimit";
 import { switchOn } from "./switches";
 import { env } from "./env";
-import { normalEmail } from "./email-normal";
+import { newEmail, normalEmail } from "./email-normal";
 import { maskEmail } from "./mask-email";
 
 /**
@@ -23,7 +23,6 @@ export const ROLE_LABEL: Record<TeamRole, string> = { owner: "Owner", admin: "A&
 const DAY = 86_400_000;
 const INVITE_DAYS = 7;
 const fingerprint = (t: string) => crypto.createHash("sha256").update(t, "utf8").digest("hex");
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class TeamError extends Error {}
 
@@ -118,8 +117,8 @@ export async function inviteToTeam(desk: Pick<User, "id" | "role" | "actor_id" |
   if (!atLeast(desk.role, "admin")) throw new TeamError("Only the owner or an A&R / Admin can invite people.");
   needTwoStep(desk);
   if (role === "admin" && desk.role !== "owner") throw new TeamError("Only the owner can invite A&R / Admins.");
-  const email = rawEmail.trim().toLowerCase().slice(0, 200);
-  if (!EMAIL.test(email)) throw new TeamError("Enter a valid email.");
+  const email = newEmail(rawEmail);
+  if (!email) throw new TeamError("Enter a valid email.");
   if (email === desk.email.toLowerCase()) throw new TeamError("That's the account's own email.");
   if (await q.get("SELECT 1 FROM account_members m JOIN users u ON u.id = m.user_id WHERE m.account_id = ? AND lower(u.email) = ?", desk.id, email))
     throw new TeamError("They're already on the team.");

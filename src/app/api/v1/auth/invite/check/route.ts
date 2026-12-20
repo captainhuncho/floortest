@@ -1,7 +1,7 @@
 import { fail, json, readJsonObject } from "@/lib/api-v1";
 import { isDeviceId } from "@/lib/app-email-code";
 import { countInviteFail, INVITE_LOCKED, INVITE_ONLY, inviteLocked } from "@/lib/create-account";
-import { normalEmail } from "@/lib/email-normal";
+import { knownEmail } from "@/lib/email-normal";
 import { resolveInvite } from "@/lib/invites";
 import { allow, requestIp } from "@/lib/ratelimit";
 import { switchOn } from "@/lib/switches";
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   const b = await readJsonObject(req, MAX_BODY);
   if (b === "too big") return fail("That request is too big.", 413);
   if (!b || !isDeviceId(b.deviceId)) return fail(UPDATE_APP, 400);
-  const email = normalEmail(String(typeof b.email === "string" ? b.email : "").trim().slice(0, 200));
+  const email = knownEmail(b.email);
   const invite = typeof b.invite === "string" ? b.invite.trim().slice(0, APP_INVITE_MAX) : "";
   // No email: nothing to look up, and no cap or count is spent on an empty key.
   if (!email) return fail(INVITE_ONLY, 400);

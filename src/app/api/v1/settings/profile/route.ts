@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { cleanText } from "@/lib/clean-text";
-import { body, fail, json } from "@/lib/api-v1";
+import { fail, json, readJsonObject, V1_MAX_BODY } from "@/lib/api-v1";
 import { CHECK_SETTINGS, profileView, settingsUser, str } from "@/lib/app-settings";
 import { isAccountType } from "@/lib/account-types";
 import { resetVerified } from "@/lib/accounts";
@@ -28,7 +28,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const u = await settingsUser(req, "app_settings_profile", 30);
   if (u instanceof Response) return u;
-  const b = await body(req);
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
   const firstIn = str(b.firstName, 60);
   const lastIn = str(b.lastName, 60);
   const nameIn = str(b.name, 80);
