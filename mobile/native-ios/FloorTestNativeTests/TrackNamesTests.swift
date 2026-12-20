@@ -32,6 +32,14 @@ final class TrackNamesTests: XCTestCase {
         XCTAssertEqual(TrackNames.clean("Zoë 👩‍🎤"), "Zoë 👩‍🎤")
     }
 
+    func testTextWithNothingVisibleIsEmpty() {
+        for blank in ["\u{200C}\u{200D}", "\u{3164}", "\u{115F}\u{1160} \u{FFA0}\u{2800}", "\u{0301}", ""] {
+            XCTAssertEqual(TrackNames.clean(blank), "")
+        }
+        XCTAssertEqual(TrackNames.clean("!"), "!")
+        XCTAssertEqual(TrackNames.clean("음악"), "음악")
+    }
+
     func testLongTextIsCutToTheServersLimit() {
         XCTAssertEqual(TrackNames.clean(String(repeating: "a", count: 1_000_000)).count, TrackNames.maxLength)
         let emoji = TrackNames.clean(String(repeating: "🎧", count: 300))
@@ -131,7 +139,7 @@ final class TrackNamesTests: XCTestCase {
     }
 
     func testATagOfOnlyHiddenCharactersLeavesTheFileName() async throws {
-        let url = try file("mp3", id3([("TIT2", "\u{202E}\u{200B}\n \t"), ("TPE1", "\u{FEFF}")]) + mp3Frames)
+        let url = try file("mp3", id3([("TIT2", "\u{202E}\u{200B}\n \t"), ("TPE1", "\u{200D}\u{3164}")]) + mp3Frames)
         let names = await TrackNames.read(from: url, fileName: "Burna Boy - Last Last.mp3")
         XCTAssertEqual(names, TrackNames(title: "Last Last", artist: "Burna Boy"))
     }

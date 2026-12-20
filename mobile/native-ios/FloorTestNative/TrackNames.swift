@@ -92,7 +92,21 @@ struct TrackNames: Equatable, Sendable {
             if length > maxLength { break }
             cut.append(character)
         }
-        return cut.trimmingCharacters(in: .whitespaces)
+        return isVisible(cut) ? cut.trimmingCharacters(in: .whitespaces) : ""
+    }
+
+    /// Whether text shows anything: joiners, fillers and marks alone count as empty, as on the server
+    /// (src/lib/clean-text.ts).
+    private static func isVisible(_ text: String) -> Bool {
+        let fillers: Set<UInt32> = [0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800]
+        return text.unicodeScalars.contains { s in
+            guard !fillers.contains(s.value) else { return false }
+            switch s.properties.generalCategory {
+            case .control, .format, .surrogate, .privateUse, .unassigned, .lineSeparator, .paragraphSeparator, .spaceSeparator,
+                 .nonspacingMark, .spacingMark, .enclosingMark: return false
+            default: return true
+            }
+        }
     }
 }
 
