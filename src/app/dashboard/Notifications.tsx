@@ -65,7 +65,7 @@ function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }
   const { name, line, track } = noticeWords(n);
   const alert = n.tone === "alert";
   const time = noticeTime(n);
-  // A warning's title is read in full, however long the callout's name; a track's name keeps to one line.
+  // A track's name keeps to one line; every other title is read in full, since this list may be the only place it shows.
   return (
     <li className="border-t border-line first:border-t-0">
       <Link href={n.href} onClick={onOpen} className={`${DESK_ROW} ${DESK_ROW_HOVER}`}>
@@ -80,7 +80,7 @@ function NoticeRow({ notice: n, onOpen }: { notice: Notice; onOpen: () => void }
         )}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className={`min-w-0 ${alert ? "break-words" : "truncate"} font-semibold`}>{name}</span>
+            <span className={`min-w-0 ${track ? "truncate" : "break-words"} font-semibold`}>{name}</span>
             {n.unread && (
               <>
                 <span aria-hidden className="size-2 shrink-0 rounded-full bg-(--color-lime)" />
