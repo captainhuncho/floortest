@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { CookieSettings } from "@/components/CookieSettings";
 import { Icon, type IconName } from "@/components/Kit";
 
 /**
@@ -71,7 +72,7 @@ export function BarGap() {
   return <div aria-hidden className="order-last h-[max(1.5rem,env(safe-area-inset-bottom))] shrink-0 sm:hidden" />;
 }
 
-/** A short screen: the icon, one headline and a line, centred in the middle; its one action in the bar. */
+/** A short screen: the icon, one headline and a line, centred in the middle; Cookie settings under it, its one action in the bar. */
 export function ShortScreen({ status, title, children, action }: { status: string; title: string; children: ReactNode; action: ReactNode }) {
   return (
     <main className={PAGE}>
@@ -80,6 +81,9 @@ export function ShortScreen({ status, title, children, action }: { status: strin
         <h1 className="mt-1 text-balance text-[28px] font-semibold leading-[1.1] tracking-[-0.02em] text-mute">{title}</h1>
         <div className="max-w-[34ch] text-pretty text-[13px] leading-[1.5] text-mute">{children}</div>
       </div>
+      <footer className="flex justify-center text-[12px] text-dim">
+        <CookieSettings />
+      </footer>
       <PinnedBar>{action}</PinnedBar>
     </main>
   );
