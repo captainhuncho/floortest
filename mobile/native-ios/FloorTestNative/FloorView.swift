@@ -8,6 +8,7 @@ struct FloorView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.switchTab) private var switchTab
     @Environment(\.openCollection) private var openCollection
+    @Environment(\.meLoaded) private var meLoaded
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -114,6 +115,7 @@ struct FloorView: View {
             if stats.fresh {
                 linkCard
                 StartHere(link: link, onShare: { sharing = true })
+                FloorMoreRows(howItWorks: false) // Start here has it
             } else {
                 if let banner = topBanner { NewTracksBanner(banner: banner, open: openBanner) }
                 FloorBriefList(rows: rows(stats), calloutArt: calloutArt, open: open)
@@ -289,6 +291,7 @@ struct FloorView: View {
         refreshing = true
         if showLoading { loading = true }
         defer { refreshing = false; loading = false }
+        let desk = DeskChoice.shared.current
         async let floorRead = read { try await APIClient.shared.floor(token: $0) }
         async let meRead = read { try await APIClient.shared.me(token: $0) }
         async let crateRead = read { try await APIClient.shared.prepare(token: $0) }
@@ -306,6 +309,7 @@ struct FloorView: View {
             if case .success(let value) = waiting { queue = value }
             if case .success(let value) = callouts { collections = value }
         }
+        if case .success(let value) = person, desk == DeskChoice.shared.current { meLoaded(value) }
         switch floor {
         case .success(let value):
             withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) { stats = value }
@@ -353,6 +357,12 @@ private struct SwitchTabKey: EnvironmentKey {
     static let defaultValue: (AppTab) -> Void = { _ in }
 }
 
+/// Tells the tab bar what the Floor just read about the person, so Send shows again after a launch without a
+/// connection. MainTabView sets it.
+private struct MeLoadedKey: EnvironmentKey {
+    static let defaultValue: (Me) -> Void = { _ in }
+}
+
 /// Opens one collection inside the Collections tab, from anywhere (owner, 5 Dec). MainTabView sets it.
 private struct OpenCollectionKey: EnvironmentKey {
     static let defaultValue: (CollectionSummary) -> Void = { _ in }
@@ -376,6 +386,10 @@ extension EnvironmentValues {
     var openInQueue: (Int) -> Void {
         get { self[OpenInQueueKey.self] }
         set { self[OpenInQueueKey.self] = newValue }
+    }
+    var meLoaded: (Me) -> Void {
+        get { self[MeLoadedKey.self] }
+        set { self[MeLoadedKey.self] = newValue }
     }
     var switchTab: (AppTab) -> Void {
         get { self[SwitchTabKey.self] }
@@ -732,6 +746,7 @@ private struct BriefRowStyle: ButtonStyle {
 /// Contacts, Activity and How it works, below the Your link card (owner, 9 Dec: moved here from Settings). Same card
 /// and row look as the brief list above. Contacts and Activity open their own screens (board #506).
 struct FloorMoreRows: View {
+    var howItWorks = true
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 28
 
@@ -756,7 +771,7 @@ struct FloorMoreRows: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(Row.allCases.enumerated()), id: \.element) { index, row in
+            ForEach(Array(Row.allCases.filter { howItWorks || $0 != .howItWorks }.enumerated()), id: \.element) { index, row in
                 if index > 0 {
                     Rectangle().fill(line).frame(height: 1).padding(.leading, 16 + iconSize + 14)
                         .accessibilityHidden(true)

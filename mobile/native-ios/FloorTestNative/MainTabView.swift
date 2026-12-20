@@ -63,6 +63,7 @@ struct MainTabView<Floor: View>: View {
         .environment(\.playerOpen, expandedOpen)
         // The Floor's tiles open Queue or Prepare.
         .environment(\.switchTab) { tab = $0 }
+        .environment(\.meLoaded) { showSend(for: $0) }
         // Open in Queue from a callout's track menu.
         .environment(\.openInQueue) { id in
             queueFocus = id
@@ -160,6 +161,10 @@ struct MainTabView<Floor: View>: View {
             if me != nil || Task.isCancelled { break }
         }
         guard let me else { return }
+        showSend(for: me)
+    }
+
+    private func showSend(for me: Me) {
         sendOn = me.sendMusic
         // Switched off while open on Send: go back to the Floor rather than show a tab that's gone.
         if !sendOn && tab == .send { tab = .floor }

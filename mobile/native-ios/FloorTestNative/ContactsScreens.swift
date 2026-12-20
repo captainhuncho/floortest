@@ -13,6 +13,9 @@ struct ContactsView: View {
     @State private var messagesFilter: MessagesFilter = .all
     @State private var search = ""
     @State private var people: ContactsList?
+    /// What `people` was loaded for: an empty list's line stays right while the next one loads.
+    @State private var shownSearch = ""
+    @State private var shownFilter: ContactsFilter = .everyone
     @State private var messages: ContactMessages?
     @State private var failed = false
     @State private var offlineAt: Date?
@@ -28,6 +31,15 @@ struct ContactsView: View {
                     ForEach(ContactsPane.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                // The control is about 32 points high: a tap just above or below it counts too.
+                .background {
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { at in pane = at.x < geo.size.width / 2 ? .people : .messages }
+                    }
+                    .padding(.vertical, -8)
+                    .accessibilityHidden(true)
+                }
                 .listRowBackground(Color.boothBlack)
                 .listRowSeparator(.hidden)
             } header: {
@@ -69,8 +81,9 @@ struct ContactsView: View {
             }
         } label: {
             Label(pane == .people ? filter.title : messagesFilter.title, systemImage: "line.3.horizontal.decrease.circle")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .frame(minWidth: 44, minHeight: 44)
     }
 
     @ViewBuilder private var peopleRows: some View {
@@ -117,13 +130,13 @@ struct ContactsView: View {
     private var trimmedSearch: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var emptyPeopleLine: String {
-        if !trimmedSearch.isEmpty { return ContactsWords.noMatch(trimmedSearch) }
-        return filter.emptyLine ?? ContactsWords.noContacts
+        if !shownSearch.isEmpty { return ContactsWords.noMatch(shownSearch) }
+        return shownFilter.emptyLine ?? ContactsWords.noContacts
     }
 
     private var emptyPeopleAction: (title: String, run: () -> Void)? {
-        if !trimmedSearch.isEmpty { return (ContactsWords.clearSearch, { search = "" }) }
-        if filter != .everyone { return (ContactsWords.showEveryone, { filter = .everyone }) }
+        if !shownSearch.isEmpty { return (ContactsWords.clearSearch, { search = "" }) }
+        if shownFilter != .everyone { return (ContactsWords.showEveryone, { filter = .everyone }) }
         return nil
     }
 
@@ -145,7 +158,7 @@ struct ContactsView: View {
             case .people:
                 let list = try await session.access { try await APIClient.shared.contacts(filter: f, search: q, offset: 0, token: $0) }
                 guard mine == gen else { return }
-                people = list
+                people = list; shownSearch = q; shownFilter = f
                 if q.isEmpty { DeskCache.shared.save(list, key: key, ticket: ticket) }
             case .messages:
                 let list = try await session.access { try await APIClient.shared.contactMessages(filter: mf, token: $0) }
@@ -162,7 +175,7 @@ struct ContactsView: View {
                 return
             case .offline:
                 if p == .people, q.isEmpty, let saved = DeskCache.shared.load(ContactsList.self, key: key, ticket: ticket) {
-                    people = saved.value; offlineAt = saved.at; failed = false; return
+                    people = saved.value; shownSearch = q; shownFilter = f; offlineAt = saved.at; failed = false; return
                 }
                 if p == .messages, let saved = DeskCache.shared.load(ContactMessages.self, key: key, ticket: ticket) {
                     messages = saved.value; offlineAt = saved.at; failed = false; return
@@ -233,6 +246,8 @@ private struct Initials: View {
         let letters = ContactsWords.display(name).split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
         Text(verbatim: letters.isEmpty ? "?" : letters)
             .font(.footnote.weight(.semibold)).foregroundStyle(Color.bone)
+            // The circle keeps its size, so the initials stop growing where they still fit it.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: 40, height: 40)
             .background(Circle().fill(Color.boothRaised))
             .accessibilityHidden(true)
@@ -632,8 +647,9 @@ struct ActivityView: View {
                     Picker("View", selection: $choice) { ForEach(ActivityChoice.allCases) { Text($0.title).tag($0) } }
                 } label: {
                     Label(choice.title, systemImage: "line.3.horizontal.decrease.circle")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .frame(minWidth: 44, minHeight: 44)
             }
         }
         .onChange(of: choice) { _ in Task { await load() } }
@@ -646,7 +662,8 @@ struct ActivityView: View {
             Text(choice.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone)
             if let offlineAt {
                 Text(ContactsWords.offline(ContactDates.clock(offlineAt.timeIntervalSince1970 * 1000)))
-            } else {
+            } else if choice != .sent {
+                // "Everything done on your desk" isn't true of what was sent to senders.
                 Text(log?.teammate == true ? ActivityWords.teammateSubtitle : ActivityWords.subtitle)
             }
         }
