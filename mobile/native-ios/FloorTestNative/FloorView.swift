@@ -127,6 +127,8 @@ struct FloorView: View {
             failed
             // Offline with a link already read: the card still works (sharing needs no connection to FloorTest).
             linkCard
+            // Their last loaded lists are on the phone.
+            FloorMoreRows(howItWorks: false)
         }
     }
 
