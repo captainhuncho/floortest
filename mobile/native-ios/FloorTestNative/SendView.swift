@@ -10,6 +10,9 @@ struct SendView: View {
     @State private var receiver: Receiver?
     @State private var form = SendForm()
     @State private var file: URL?
+    /// What the app last put in Title and Artist, and the read of the file's tags that may improve on it.
+    @State private var suggested = TrackNames()
+    @State private var reading: Task<Void, Never>?
     @State private var progress: Double?
     @State private var outcome: SendOutcome?
     /// What's shown after the upload: a problem, or that it isn't confirmed yet and the same upload is asked again
@@ -389,12 +392,22 @@ struct SendView: View {
         file = copy
         form.fileName = name
         form.size = size
-        if form.title.isEmpty { form.title = SendEntry.title(fromFileName: name) }
+        let fromName = TrackNames(fileName: name)
+        form.fill(fromName, over: suggested, newFile: true)
+        suggested = fromName
+        // The tags come a moment later and never hold up Send.
+        reading = Task {
+            let read = await TrackNames.read(from: copy, fileName: name)
+            guard !Task.isCancelled, file == copy else { return }
+            form.fill(read, over: suggested, newFile: false)
+            suggested = read
+        }
         state.problem = nil
     }
 
     /// The copy and the choice go together, so Send never lights up for a file that's gone.
     private func forgetFile() {
+        reading?.cancel()
         if let file { try? FileManager.default.removeItem(at: file) }
         file = nil
         form.fileName = ""
@@ -406,6 +419,7 @@ struct SendView: View {
     private func begin(_ r: Receiver) {
         guard canSend, file != nil else { return }
         acted()
+        reading?.cancel()
         state.problem = nil
         progress = 0
         guard let task = BackgroundWork.run("Send", { await sendIt(to: r) }) else {

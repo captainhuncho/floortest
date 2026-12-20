@@ -1,0 +1,42 @@
+[
+  { "name": "Burna Boy - Last Last.wav", "artist": "Burna Boy", "title": "Last Last" },
+  { "name": "Burna_Boy_-_Last_Last.mp3", "artist": "Burna Boy", "title": "Last Last" },
+  { "name": "Kwame Asante – Tro Tro Rush.WAV", "artist": "Kwame Asante", "title": "Tro Tro Rush" },
+  { "name": "My Track.wav", "artist": "", "title": "My Track" },
+  { "name": "final_master_v7.mp3", "artist": "", "title": "final master v7" },
+
+  { "name": "50 Cent - In Da Club.wav", "artist": "50 Cent", "title": "In Da Club" },
+  { "name": "2 Chainz - Birthday Song.mp3", "artist": "2 Chainz", "title": "Birthday Song" },
+  { "name": "112 - Peaches and Cream.wav", "artist": "112", "title": "Peaches and Cream" },
+  { "name": "99 Problems.wav", "artist": "", "title": "99 Problems" },
+
+  { "name": "01 - Burna Boy - Last Last.wav", "artist": "Burna Boy", "title": "Last Last", "trackNo": 1 },
+  { "name": "12 - Burna Boy - Last Last.wav", "artist": "Burna Boy", "title": "Last Last", "trackNo": 12 },
+  { "name": "01 - 50 Cent - In Da Club.wav", "artist": "50 Cent", "title": "In Da Club", "trackNo": 1 },
+  { "name": "1. Burna Boy - Last Last.mp3", "artist": "Burna Boy", "title": "Last Last", "trackNo": 1 },
+  { "name": "03_Night_Drive.wav", "artist": "", "title": "Night Drive", "trackNo": 3 },
+  { "name": "3_Night_Drive.wav", "artist": "", "title": "3 Night Drive" },
+  { "name": "50_Cent_-_In_Da_Club.wav", "artist": "50 Cent", "title": "In Da Club" },
+  { "name": "99_Problems.wav", "artist": "", "title": "99 Problems" },
+  { "name": "07 Night Drive.wav", "artist": "", "title": "Night Drive", "trackNo": 7 },
+  { "name": "7 - Night Drive.wav", "artist": "", "title": "7 - Night Drive" },
+  { "name": "01.wav", "artist": "", "title": "01" },
+
+  { "name": "Artist-Title.wav", "artist": "", "title": "Artist-Title" },
+  { "name": "Jay-Z - Run This Town.wav", "artist": "Jay-Z", "title": "Run This Town" },
+
+  { "name": "Burna Boy - Love, Damini - Last Last.wav", "artist": "Burna Boy", "title": "Last Last" },
+  { "name": "04 - Burna Boy - Love, Damini - Last Last.wav", "artist": "Burna Boy", "title": "Last Last", "trackNo": 4 },
+  { "name": "Burna Boy - Last Last - Extended Mix.wav", "artist": "Burna Boy", "title": "Last Last - Extended Mix" },
+  { "name": "Burna Boy - Last Last - Kofi Remix.wav", "artist": "Burna Boy", "title": "Last Last - Kofi Remix" },
+  { "name": "Burna Boy - Last Last - final v3.wav", "artist": "Burna Boy", "title": "Last Last - final v3" },
+  { "name": "Burna Boy - Last Last - 128 BPM.wav", "artist": "Burna Boy", "title": "Last Last - 128 BPM" },
+  { "name": "Burna Boy - Last Last - Clean.mp3", "artist": "Burna Boy", "title": "Last Last - Clean" },
+  { "name": "Burna Boy - Last Last - (Kofi Remix).wav", "artist": "Burna Boy", "title": "Last Last - (Kofi Remix)" },
+  { "name": "Burna Boy - Last Last - feat. Kofi.wav", "artist": "Burna Boy", "title": "Last Last - feat. Kofi" },
+  { "name": "Burna Boy - Love, Damini - Last Last - Extended Mix.wav", "artist": "Burna Boy", "title": "Last Last - Extended Mix" },
+
+  { "name": "Burna Boy - Last Last (Extended Mix).wav", "artist": "Burna Boy", "title": "Last Last (Extended Mix)" },
+  { "name": "Burna Boy - Last Last feat. Kofi.wav", "artist": "Burna Boy", "title": "Last Last feat. Kofi" },
+  { "name": "Burna Boy - Last Last final v3 master.wav", "artist": "Burna Boy", "title": "Last Last final v3 master" }
+]

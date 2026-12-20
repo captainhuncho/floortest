@@ -2151,12 +2151,6 @@ enum SendEntry {
         return String(s.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
     }
 
-    /// The title a file suggests: its name without the extension, underscores as spaces.
-    static func title(fromFileName name: String) -> String {
-        let base = (name as NSString).deletingPathExtension
-        return base.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-    }
-
     /// Why a chosen file can't go, or nil when it can.
     static func fileProblem(name: String, size: Int) -> String? {
         let ext = (name as NSString).pathExtension.lowercased()
