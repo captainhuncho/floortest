@@ -363,7 +363,16 @@ private struct OpenInQueueKey: EnvironmentKey {
     static let defaultValue: (Int) -> Void = { _ in }
 }
 
+/// Whether the full-screen player is open over the tabs. MainTabView sets it.
+private struct PlayerOpenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    var playerOpen: Bool {
+        get { self[PlayerOpenKey.self] }
+        set { self[PlayerOpenKey.self] = newValue }
+    }
     var openInQueue: (Int) -> Void {
         get { self[OpenInQueueKey.self] }
         set { self[OpenInQueueKey.self] = newValue }

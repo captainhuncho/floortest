@@ -104,9 +104,13 @@ struct QueueDeck: Equatable {
     struct Pending: Equatable {
         let track: FloorTrack
         let decision: String
+        /// The desk and sign-in it was decided on: it is sent only while they are still the open ones.
+        var scope: SendScope = .current
 
         /// Keep and Not for me go to the server; Later never does.
         var needsSending: Bool { decision != QueueDeck.later }
+        /// False after a desk switch or a sign-out: the decision is dropped, never sent somewhere else.
+        func stillOurs(_ now: SendScope = .current) -> Bool { scope == now }
     }
 
     private(set) var tracks: [FloorTrack]

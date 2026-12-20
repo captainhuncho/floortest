@@ -95,6 +95,18 @@ final class DeskTests: XCTestCase {
         XCTAssertNil(DeskChoice(defaults: defaults).current)
     }
 
+    /// The app can start before the saved desk can be read: it's looked up again, and a cleared one stays cleared.
+    func testADeskReadableOnlyLaterIsPickedUp() {
+        let defaults = UserDefaults(suiteName: "DeskLaterTests")!
+        defaults.removePersistentDomain(forName: "DeskLaterTests")
+        let choice = DeskChoice(defaults: defaults)
+        XCTAssertNil(choice.current)
+        defaults.set(9, forKey: DeskChoice.key)
+        XCTAssertEqual(choice.current, 9)
+        choice.set(nil)
+        XCTAssertNil(choice.current)
+    }
+
     func testWords() {
         let member = Desk(id: 7, name: "Rhythm Lab", role: "member")
         let admin = Desk(id: 8, name: "Kora", role: "admin")
