@@ -13,6 +13,8 @@ const WORD = "inline-flex min-h-11 items-center px-1 text-[15px] font-semibold t
 
 type Props = {
   ids: number[];
+  /** How many of them came from Projects: those have no sender to tell. */
+  copies: number;
   callouts: CalloutChoice[];
   canDelete: boolean;
   onAll: () => void;
@@ -23,7 +25,7 @@ type Props = {
 };
 
 /** Select mode's line over the list: how many are ticked and what to do with them all. */
-export function SelectBar({ ids, callouts, canDelete, onAll, onDone, onDecide, onUndecide }: Props) {
+export function SelectBar({ ids, copies, callouts, canDelete, onAll, onDone, onDecide, onUndecide }: Props) {
   const toast = useToast();
   const [busy, start] = useTransition();
   const [open, setOpen] = useState<"move" | "delete" | null>(null);
@@ -70,7 +72,7 @@ export function SelectBar({ ids, callouts, canDelete, onAll, onDone, onDecide, o
             className={WORD}
             href={`/api/export?ids=${ids.join(",")}&files=1&name=${encodeURIComponent("FloorTest - Selected")}`}
             onClick={() => {
-              toast.show({ message: downloadedCount(n) });
+              toast.show({ message: downloadedCount(n, copies) });
               // After the browser has followed the link.
               setTimeout(onDone);
             }}

@@ -72,7 +72,9 @@ export const bigCover = (url: string): string => url.replace("&size=thumb", "");
 
 /** What a download says. A copy added from Projects has no sender to tell. */
 export const downloadedWords = (r: Pick<QueueRow, "title" | "canReply">) => `${r.title} downloaded.${r.canReply === false ? "" : " The sender is told."}`;
-export const downloadedCount = (n: number) => (n === 1 ? "1 track downloaded. The sender is told." : `${n} tracks downloaded. The senders are told.`);
+/** Several at once. `copies`: how many came from Projects. Who is told is said only when it's true of all of them. */
+export const downloadedCount = (n: number, copies: number) =>
+  `${n} track${n === 1 ? "" : "s"} downloaded.${copies ? "" : n === 1 ? " The sender is told." : " The senders are told."}`;
 
 /** When the file goes, in the desk's words. */
 export function keepsWords(decision: QueueRow["decision"], daysLeft: number | null): string {

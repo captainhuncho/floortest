@@ -19,7 +19,7 @@ import type { QueueRow } from "../review/queueRow";
 import { DecidedLinks, ShareLink } from "../review/QueueCard";
 import { QueueTable } from "../review/QueueTable";
 import { QueueTools } from "../review/QueueTools";
-import { LIST_COLUMNS, QUEUE_SEARCH, type ListTrack } from "../rows";
+import { LIST_COLUMNS, QUEUE_SEARCH, QUEUE_SENDER, QUEUE_SENDERS, type ListTrack } from "../rows";
 import { ViewToggle } from "../ViewToggle";
 
 type Search = { c?: string; s?: string; t?: string; q?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string; old?: string };
@@ -79,7 +79,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     args.push(type);
   }
   if (senderId) {
-    where.push("t.sender_id = ?");
+    where.push(QUEUE_SENDER);
     args.push(senderId);
   }
   if (genre) {
@@ -116,8 +116,8 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     if (one) tracks.unshift(one);
   }
 
-  const senders = (await asMe(() => q.all<{ id: number; name: string; n: number }>(`SELECT s.id, s.name, COUNT(t.id) AS n FROM senders s JOIN tracks t ON t.sender_id = s.id AND t.deleted_at IS NULL
-       WHERE s.user_id = ? GROUP BY s.id ORDER BY lower(s.name)`, user.id)));
+  const senders = await asMe(() => q.all<{ id: number; name: string }>(QUEUE_SENDERS, user.id));
+  const hasTracks = !!(await asMe(() => q.get("SELECT 1 AS yes FROM tracks WHERE user_id = ? AND deleted_at IS NULL LIMIT 1", user.id)));
   const genres = (await asMe(() => q.all<{ genre: string; n: number }>(`SELECT genre, COUNT(*) AS n FROM tracks WHERE user_id = ? AND deleted_at IS NULL AND genre != ''
        GROUP BY genre ORDER BY n DESC, lower(genre)`, user.id)));
 
@@ -139,7 +139,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     sender: t.sender_name,
     senderId: t.sender_id,
     senderEmail: t.sender_email,
-    senderVerified: !!t.sender_verified,
+    senderVerified: t.project_track_id == null && !!t.sender_verified,
     meta: [],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,
@@ -186,7 +186,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
         ["Downloaded", t.downloaded_at ? fmtDay(t.downloaded_at) : "Not yet"],
       ] as [string, string | null | undefined][]
     ).filter((f): f is [string, string] => !!f[1]),
-    senderLinks: readLinks(t.sender_links),
+    senderLinks: t.project_track_id == null ? readLinks(t.sender_links) : [],
     // What happened to a sent track, oldest first. A copy added from Projects was never sent.
     history: t.project_track_id != null ? [] : (
       [
@@ -205,7 +205,6 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     { name: "bpm", label: "BPM", any: "Any tempo", options: BPM.map(([value, label]) => ({ value, label })) },
     { name: "sender", label: "Sender", any: "Everyone", options: senders.map((s) => ({ value: String(s.id), label: s.name })) },
   ];
-  const hasTracks = senders.length > 0;
 
   return (
     <div className={`desk-look ${DESK_COLUMN} pb-10`}>

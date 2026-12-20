@@ -303,6 +303,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
       {picked && (
         <SelectBar
           ids={[...picked]}
+          copies={rows.filter((r) => picked.has(r.id) && r.canReply === false).length}
           callouts={callouts}
           canDelete={can.manage}
           onAll={() => setPicked(all.every((id) => picked.has(id)) ? new Set() : new Set(all))}
