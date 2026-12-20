@@ -341,7 +341,7 @@ export async function ReviewPanel({
         )}
 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <form action={moveTrack.bind(null, t.id)} className="flex min-h-11 min-w-0 flex-1 sm:max-w-sm">
+          <form action={moveTrack.bind(null, t.id) as unknown as (form: FormData) => Promise<void>} className="flex min-h-11 min-w-0 flex-1 sm:max-w-sm">
             <label className="sr-only" htmlFor={`move-${t.id}`}>
               Collection
             </label>

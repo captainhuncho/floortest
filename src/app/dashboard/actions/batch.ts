@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { allow } from "@/lib/ratelimit";
 import { trackUse } from "@/lib/usage";
 import { BATCH_MAX } from "@/lib/batch";
-import { audit } from "@/lib/audit";
+import { audit, trackLabel } from "@/lib/audit";
 import { asPerson, asSystem, logEvents, q, type Track } from "@/lib/db";
 import { clearDecisions, decideMany, deleteTracks } from "@/lib/review";
 import { done, ownCollection } from "./common";
@@ -65,9 +65,10 @@ export async function batchTracks(ids: number[], action: BatchAction): Promise<B
   } else {
     return { done: 0, skipped: wanted.length, error: "That action isn't available. Reload the page and try again." };
   }
-  // One line in the activity log for the whole batch.
+  // One line in the activity log for the whole batch; a single track is named, as the one-by-one actions do.
   const kind = ({ kept: "kept", passed: "passed", clear: "decision_cleared", move: "moved", delete: "deleted_track" } as const)[type];
-  await audit(u.id, kind, `batch · ${changed} track${changed === 1 ? "" : "s"}${where}`);
+  const what = tracks.length === 1 && changed === 1 ? trackLabel(tracks[0]) : `batch · ${changed} track${changed === 1 ? "" : "s"}`;
+  await audit(u.id, kind, `${what}${where}`);
   done();
   return { done: changed, skipped: wanted.length - tracks.length + locked };
 }

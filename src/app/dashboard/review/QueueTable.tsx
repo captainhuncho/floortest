@@ -133,6 +133,10 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     setDecisions((m) => Object.fromEntries(Object.entries(m).filter(([id]) => Number(id) !== r.id)));
     player.markDecision(r.id, r.decision);
   };
+  const notSaved = (r: QueueRow) => {
+    unput(r);
+    toast.show({ message: `Couldn't save that for “${r.title}”. ${FAILED}`, tone: "error" });
+  };
   /** A track opened by its link leads the list even from another tab; once it is dealt with, the address lets it go. */
   const letGo = (r: QueueRow) => {
     if (linked !== r.id) return;
@@ -160,7 +164,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
       try {
         const token = await decideTrack(r.id, d);
         // An owner's or admin's call stands against a member's.
-        if (!token) return unput(r);
+        if (!token) return notSaved(r);
         toast.show({
           message: `${r.title}: ${d === "kept" ? "Kept" : "Not for me"}`,
           action: {
@@ -173,22 +177,20 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
           },
         });
       } catch {
-        unput(r);
+        notSaved(r);
         setOn(r.id);
-        toast.show({ message: `Couldn't save that for “${r.title}”. ${FAILED}`, tone: "error" });
       }
     });
   };
 
-  /** Runs a change on the server, then says so; a failure says nothing changed. */
+  /** Runs a change on the server, then says so; a failure, or a false from the server, says nothing changed. */
   const change = (r: QueueRow, run: () => Promise<unknown>, said: string) =>
     start(async () => {
       try {
-        await run();
+        if ((await run()) === false) return notSaved(r);
         toast.show({ message: said });
       } catch {
-        unput(r);
-        toast.show({ message: `Couldn't save that for “${r.title}”. ${FAILED}`, tone: "error" });
+        notSaved(r);
       }
     });
 

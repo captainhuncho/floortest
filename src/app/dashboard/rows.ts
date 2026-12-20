@@ -13,6 +13,9 @@ const LIST_FIELDS = [
   "played_at", "downloaded_at", "replied_at", "created_at", "release_status", "mix_status", "duplicate_of", "release_id", "track_no",
 ] as const;
 export type ListTrack = Pick<Track, (typeof LIST_FIELDS)[number]>;
+/** What the Review Queue's search looks in (five values). A copy added from Projects never matches on the address behind it. */
+export const QUEUE_SEARCH = "(t.title ILIKE ? OR t.artist ILIKE ? OR s.name ILIKE ? OR (s.email ILIKE ? AND t.project_track_id IS NULL) OR t.genre ILIKE ?)";
+
 export const LIST_COLUMNS = LIST_FIELDS.map((f) => `t.${f}`).join(", ");
 
 /**

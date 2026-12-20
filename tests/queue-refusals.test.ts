@@ -1,0 +1,144 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { testDataDir } from "./test-db";
+import { form, inRequest, type Jar } from "./request-scope";
+import { agreeTerms } from "./agree-terms";
+
+// The Review Queue says what really happened: a change the server refuses answers false, a single track keeps its name
+// in the activity log, and search never finds a Projects copy by the address behind it. Real actions, real sessions.
+process.env.DATA_DIR = testDataDir("ft-queue-refusals-");
+process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
+delete process.env.DATABASE_URL;
+delete process.env.RESEND_API_KEY;
+delete process.env.S3_BUCKET;
+delete process.env.VERCEL_ENV;
+
+const IP = "10.9.0.7";
+let n = 0;
+
+async function person(plan = "free") {
+  const { q, now } = await import("../src/lib/db");
+  n++;
+  const id = Number((await q.get<{ id: number }>(
+    "INSERT INTO users (email, password_hash, name, handle, plan, kind, tz, created_at, email_verified_at, totp_enabled_at) VALUES (?, 'h', ?, ?, ?, 'dj', 'UTC', ?, ?, ?) RETURNING id",
+    `qr${n}@example.test`, `Person ${n}`, `qruser${n}`, plan, now(), now(), now(),
+  ))!.id);
+  await agreeTerms(id);
+  return id;
+}
+
+async function senderOf(desk: number, email: string) {
+  const { q, now } = await import("../src/lib/db");
+  return Number((await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, 'S', ?) RETURNING id", desk, email, now()))!.id);
+}
+
+async function track(desk: number, sender: number, title: string) {
+  const { q, now } = await import("../src/lib/db");
+  n++;
+  return Number((await q.get<{ id: number }>(
+    "INSERT INTO tracks (user_id, sender_id, title, artist, token, file_key, original_name, mime, size, created_at) VALUES (?, ?, ?, 'Ama', ?, ?, 'u.wav', 'audio/wav', 1, ?) RETURNING id",
+    desk, sender, title, `qrtok-${n}`, `audio/qr${n}.wav`, now(),
+  ))!.id);
+}
+
+async function signIn(userId: number, desk?: number) {
+  const { createSession } = await import("../src/lib/auth");
+  const jar: Jar = new Map();
+  await inRequest(jar, IP, () => createSession(userId));
+  if (desk) jar.set("ft_desk", String(desk));
+  return jar;
+}
+
+const run = async <T,>(jar: Jar, fn: () => Promise<T>) => (await inRequest(jar, IP, fn, { dropAfter: true })).answer as T;
+const decisionOf = async (id: number) => {
+  const { q } = await import("../src/lib/db");
+  return (await q.get<{ decision: string | null }>("SELECT decision FROM tracks WHERE id = ?", id))!.decision;
+};
+const logOf = async (desk: number, action: string) => {
+  const { q } = await import("../src/lib/db");
+  return (await q.all<{ detail: string }>("SELECT detail FROM account_log WHERE user_id = ? AND action = ? ORDER BY id", desk, action)).map((r) => r.detail);
+};
+
+async function team() {
+  const { q, now } = await import("../src/lib/db");
+  await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('teams', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now());
+  const owner = await person("team");
+  const member = await person();
+  await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)", owner, member, now());
+  return { owner, member };
+}
+
+test("a Member can't take the owner's decision back, and is told so; their own they can", async () => {
+  const { clearDecision, decideTrack } = await import("../src/app/dashboard/actions/review");
+  const { owner, member } = await team();
+  const id = await track(owner, await senderOf(owner, "one@example.test"), "Night Bus");
+
+  assert.ok(await run(await signIn(owner), () => decideTrack(id, "kept")));
+  assert.equal(await run(await signIn(member, owner), () => clearDecision(id)), false, "refused, and the answer says so");
+  assert.equal(await decisionOf(id), "kept", "the owner's decision stands");
+  assert.deepEqual(await logOf(owner, "decision_cleared"), [], "nothing in the log");
+
+  assert.equal(await run(await signIn(owner), () => clearDecision(id)), true);
+  assert.equal(await decisionOf(id), null);
+
+  assert.ok(await run(await signIn(member, owner), () => decideTrack(id, "passed")));
+  assert.equal(await run(await signIn(member, owner), () => clearDecision(id)), true, "a Member's own decision clears");
+});
+
+test("another desk's track: clearing and moving answer false and change nothing", async () => {
+  const { clearDecision, moveTrack } = await import("../src/app/dashboard/actions/review");
+  const { q, now } = await import("../src/lib/db");
+  const mine = await person();
+  const theirs = await person();
+  const id = await track(theirs, await senderOf(theirs, "two@example.test"), "Harbour");
+  await q.run("UPDATE tracks SET decision = 'kept', decided_at = ? WHERE id = ?", now(), id);
+  const callout = Number((await q.get<{ id: number }>("SELECT id FROM collections WHERE user_id = ? LIMIT 1", mine))?.id ?? 999999);
+  const jar = await signIn(mine);
+  assert.equal(await run(jar, () => clearDecision(id)), false);
+  assert.equal(await run(jar, () => moveTrack(id, form({ collection: String(callout) }))), false);
+  assert.equal(await decisionOf(id), "kept");
+});
+
+test("moving to a callout that is gone answers false; a real one answers true", async () => {
+  const { moveTrack } = await import("../src/app/dashboard/actions/review");
+  const { addCollection } = await import("../src/lib/desk");
+  const { q } = await import("../src/lib/db");
+  const desk = await person("pro");
+  const id = await track(desk, await senderOf(desk, "three@example.test"), "Low Orbit");
+  await addCollection(desk, "Villagers");
+  const to = Number((await q.get<{ id: number }>("SELECT id FROM collections WHERE user_id = ? AND name = 'Villagers'", desk))!.id);
+  const jar = await signIn(desk);
+  assert.equal(await run(jar, () => moveTrack(id, form({ collection: "999999" }))), false);
+  assert.deepEqual(await logOf(desk, "moved"), []);
+  assert.equal(await run(jar, () => moveTrack(id, form({ collection: String(to) }))), true);
+  assert.deepEqual(await logOf(desk, "moved"), ["Ama – Low Orbit to Villagers"]);
+});
+
+test("deleting one track from the menu keeps its name in the activity log; several are counted", async () => {
+  const { batchTracks } = await import("../src/app/dashboard/actions/batch");
+  const desk = await person();
+  const sender = await senderOf(desk, "four@example.test");
+  const [a, b, c] = [await track(desk, sender, "Solo"), await track(desk, sender, "Pair 1"), await track(desk, sender, "Pair 2")];
+  const jar = await signIn(desk);
+  assert.equal((await run(jar, () => batchTracks([a], { type: "delete", confirm: "delete" }))).done, 1);
+  assert.equal((await run(jar, () => batchTracks([b, c], { type: "delete", confirm: "delete" }))).done, 2);
+  assert.deepEqual(await logOf(desk, "deleted_track"), ["Ama – Solo", "batch · 2 tracks"]);
+});
+
+test("search finds a sent track by its sender's email, never a copy from Projects", async () => {
+  const { QUEUE_SEARCH } = await import("../src/app/dashboard/rows");
+  const { likeContains, q, now } = await import("../src/lib/db");
+  const desk = await person();
+  const sender = await senderOf(desk, "hidden-address@example.test");
+  const sent = await track(desk, sender, "Sent");
+  const copy = await track(desk, sender, "Copy");
+  const source = Number((await q.get<{ id: number }>(
+    "INSERT INTO library_tracks (user_id, title, artist, file_key, original_name, mime, size, duration, created_at) VALUES (?, 'Copy', 'Ama', 'library/qr.mp3', 'n.mp3', 'audio/mpeg', 1, 1, ?) RETURNING id",
+    desk, now(),
+  ))!.id);
+  await q.run("UPDATE tracks SET project_track_id = ? WHERE id = ?", source, copy);
+  const find = async (text: string) =>
+    (await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${QUEUE_SEARCH} ORDER BY t.id`, desk, ...Array(5).fill(likeContains(text)))).map((r) => Number(r.id));
+  assert.deepEqual(await find("hidden-address"), [sent]);
+  assert.deepEqual(await find("copy"), [copy], "its title still finds it");
+});

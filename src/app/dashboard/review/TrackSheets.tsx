@@ -52,7 +52,8 @@ export function TrackSheets({ row: r, open, onClose, can, callouts }: Props) {
         body="We'll email the sender of this track that you played it. This can't be undone."
         confirmLabel="Mark played out"
         onConfirm={async () => {
-          if (await playedOut(r.id, "")) toast.show({ message: `${r.sender} will hear their track was played out`, tone: "done" });
+          const told = await playedOut(r.id, "");
+          toast.show(told ? { message: `${r.sender} will hear their track was played out`, tone: "done" } : { message: "Nothing was sent.", tone: "error" });
         }}
       />
       <ConfirmDialog
@@ -119,9 +120,9 @@ function MoveSheet({ row: r, open, onClose, callouts }: { row: QueueRow; open: b
       const form = new FormData();
       form.set("collection", String(c.id));
       try {
-        await moveTrack(r.id, form);
+        const moved = await moveTrack(r.id, form);
         onClose();
-        toast.show({ message: `Moved 1 track to ${c.name}`, tone: "done" });
+        toast.show(moved ? { message: `Moved 1 track to ${c.name}`, tone: "done" } : { message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
       } catch {
         toast.show({ message: "That didn't go through, so nothing changed. Check your connection and try again.", tone: "error" });
       }

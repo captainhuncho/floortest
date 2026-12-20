@@ -65,7 +65,7 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
     start(async () => {
       try {
         if (kept) {
-          await clearDecision(track.id);
+          if (!(await clearDecision(track.id))) return failed();
           toast.show({
             message: `“${track.title}” is back in Needs review`,
             action: {

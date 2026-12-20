@@ -35,14 +35,15 @@ export async function decideTrack(trackId: number, decision: Decision): Promise<
   return { trackId, ...r };
 }
 
-/** Back to Needs review. Used when a receiver toggles off Keep or Not for me. */
-export async function clearDecision(trackId: number) {
+/** Back to Needs review. Used when a receiver toggles off Keep or Not for me. False when nothing changed: the track is gone, or an owner's or admin's call stands against a member. */
+export async function clearDecision(trackId: number): Promise<boolean> {
   const u = await requireUser();
   const t = await ownedTrack(u, trackId);
-  if (!t || decisionLocked(u, t)) return done();
-  if (!(await asPerson(u.actor_id, () => clearTrackDecision(u, t)))) return done();
+  if (!t || decisionLocked(u, t)) return done(), false;
+  if (!(await asPerson(u.actor_id, () => clearTrackDecision(u, t)))) return done(), false;
   await audit(u.id, "decision_cleared", trackLabel(t), t.id);
   done();
+  return true;
 }
 
 export async function undoDecision(token: UndoToken) {
@@ -54,11 +55,13 @@ export async function undoDecision(token: UndoToken) {
   done();
 }
 
-export async function moveTrack(trackId: number, form: FormData) {
+/** Moves a track to another callout. False when the track or the callout is gone. */
+export async function moveTrack(trackId: number, form: FormData): Promise<boolean> {
   const u = await requireUser();
   const t = await ownedTrack(u, trackId);
   const target = await asPerson(u.actor_id, () => ownCollection(u.id, Number(form.get("collection"))));
-  if (!t || !target || t.collection_id === target.id) return;
+  if (!t || !target) return false;
+  if (t.collection_id === target.id) return true;
   // The move and its activity line, together or not at all, as the person (B8), as the batch move does.
   await asPerson(u.actor_id, () =>
     q.tx(async (db) => {
@@ -68,6 +71,7 @@ export async function moveTrack(trackId: number, form: FormData) {
   );
   await audit(u.id, "moved", `${trackLabel(t)} to ${target.name}`, t.id);
   done();
+  return true;
 }
 
 export async function deleteTrack(trackId: number, back: string) {

@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { collectionsFor } from "@/lib/desk";
 import { asPerson, q, likeContains, type Sender, type Track } from "@/lib/db";
 import { ReviewPanel } from "../ReviewPanel";
-import { LIST_COLUMNS, type ListTrack } from "../rows";
+import { LIST_COLUMNS, QUEUE_SEARCH, type ListTrack } from "../rows";
 import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
 import { toPlayer } from "@/lib/player-track";
 import { SubmissionsList } from "../list/SubmissionsList";
@@ -66,7 +66,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     args.push(collection.id);
   }
   if (search) {
-    base.push("(t.title ILIKE ? OR t.artist ILIKE ? OR s.name ILIKE ? OR s.email ILIKE ? OR t.genre ILIKE ?)");
+    base.push(QUEUE_SEARCH);
     args.push(...Array(5).fill(likeContains(search)));
   }
   const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";

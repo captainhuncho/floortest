@@ -148,7 +148,12 @@ export function ListRows({
       player.markDecision(r.id, next);
       start(async () => {
         if (next === null) {
-          await clearDecision(r.id);
+          if (!(await clearDecision(r.id))) {
+            setDecisions((m) => ({ ...m, [r.id]: current }));
+            player.markDecision(r.id, current);
+            toast.show({ message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
+            return;
+          }
           toast.show({ message: `“${r.title}” is back in Needs review` });
           return;
         }
