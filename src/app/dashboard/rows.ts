@@ -14,6 +14,10 @@ const LIST_FIELDS = [
 ] as const;
 export type ListTrack = Pick<Track, (typeof LIST_FIELDS)[number]>;
 /** What the Review Queue's search looks in (five values). A copy added from Projects never matches on the name or address behind it. */
+/** The Queue's Sender filter. A copy added from Projects never shows who is behind it, so it isn't under anyone's name. */
+export const QUEUE_SENDER = "(t.sender_id = ? AND t.project_track_id IS NULL)";
+export const QUEUE_SENDERS = `SELECT s.id, s.name FROM senders s JOIN tracks t ON t.sender_id = s.id AND t.deleted_at IS NULL AND t.project_track_id IS NULL
+       WHERE s.user_id = ? GROUP BY s.id ORDER BY lower(s.name)`;
 export const QUEUE_SEARCH = "(t.title ILIKE ? OR t.artist ILIKE ? OR ((s.name ILIKE ? OR s.email ILIKE ?) AND t.project_track_id IS NULL) OR t.genre ILIKE ?)";
 
 export const LIST_COLUMNS = LIST_FIELDS.map((f) => `t.${f}`).join(", ");

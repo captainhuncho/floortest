@@ -125,23 +125,58 @@ test("deleting one track from the menu keeps its name in the activity log; sever
   assert.deepEqual(await logOf(desk, "deleted_track"), ["Ama – Solo", "batch · 2 tracks"]);
 });
 
-test("search finds a sent track by its sender's name or email, never a copy from Projects", async () => {
-  const { QUEUE_SEARCH } = await import("../src/app/dashboard/rows");
-  const { likeContains, q, now } = await import("../src/lib/db");
+/** A desk with one sent track and one copy from Projects, both behind the same sender. */
+async function withCopy(email: string, name: string) {
+  const { q, now } = await import("../src/lib/db");
   const desk = await person();
-  const sender = await senderOf(desk, "hidden-address@example.test", "Hidden Name");
+  const sender = await senderOf(desk, email, name);
   const sent = await track(desk, sender, "Sent");
   const copy = await track(desk, sender, "Copy");
   const source = Number((await q.get<{ id: number }>(
-    "INSERT INTO library_tracks (user_id, title, artist, file_key, original_name, mime, size, duration, created_at) VALUES (?, 'Copy', 'Ama', 'library/qr.mp3', 'n.mp3', 'audio/mpeg', 1, 1, ?) RETURNING id",
-    desk, now(),
+    "INSERT INTO library_tracks (user_id, title, artist, file_key, original_name, mime, size, duration, created_at) VALUES (?, 'Copy', 'Ama', ?, 'n.mp3', 'audio/mpeg', 1, 1, ?) RETURNING id",
+    desk, `library/qr${copy}.mp3`, now(),
   ))!.id);
   await q.run("UPDATE tracks SET project_track_id = ? WHERE id = ?", source, copy);
+  return { desk, sender, sent, copy };
+}
+
+test("search finds a sent track by its sender's name or email, never a copy from Projects", async () => {
+  const { QUEUE_SEARCH } = await import("../src/app/dashboard/rows");
+  const { likeContains, q } = await import("../src/lib/db");
+  const { desk, sent, copy } = await withCopy("hidden-address@example.test", "Hidden Name");
   const find = async (text: string) =>
     (await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${QUEUE_SEARCH} ORDER BY t.id`, desk, ...Array(5).fill(likeContains(text)))).map((r) => Number(r.id));
   assert.deepEqual(await find("hidden-address"), [sent]);
   assert.deepEqual(await find("hidden name"), [sent]);
   assert.deepEqual(await find("copy"), [copy], "its title still finds it");
+});
+
+test("the Sender filter never names or finds a copy from Projects", async () => {
+  const { QUEUE_SENDER, QUEUE_SENDERS } = await import("../src/app/dashboard/rows");
+  const { q, now } = await import("../src/lib/db");
+  const { desk, sender, sent } = await withCopy("filter@example.test", "Filter Name");
+  const names = async () => (await q.all<{ name: string }>(QUEUE_SENDERS, desk)).map((r) => r.name);
+  const found = await q.all<{ id: number }>(`SELECT t.id FROM tracks t WHERE t.user_id = ? AND ${QUEUE_SENDER}`, desk, sender);
+  assert.deepEqual(found.map((r) => Number(r.id)), [sent]);
+  assert.deepEqual(await names(), ["Filter Name"]);
+  await q.run("UPDATE tracks SET deleted_at = ? WHERE id = ?", now(), sent);
+  assert.deepEqual(await names(), [], "only the copy is left, so the name goes");
+});
+
+test("a note answers true once saved, and false when nothing was: empty, another desk's, gone, or a copy", async () => {
+  const { addNote } = await import("../src/app/dashboard/actions/review");
+  const { q } = await import("../src/lib/db");
+  const { desk, sender, sent, copy } = await withCopy("note@example.test", "Note Name");
+  const other = await withCopy("note2@example.test", "Other Name");
+  const jar = await signIn(desk);
+  const note = (s: number, t: number, body: string) => run(jar, () => addNote(s, t, form({ body })));
+  assert.equal(await note(sender, sent, "   "), false);
+  assert.equal(await note(sender, copy, "On a copy"), false);
+  assert.equal(await note(other.sender, other.sent, "Not mine"), false);
+  assert.equal(await note(sender, 999999, "Gone"), false);
+  assert.equal(await note(sender, sent, "Play this late"), true);
+  const saved = await q.all<{ detail: string }>("SELECT detail FROM events WHERE type = 'note' AND user_id IN (?, ?)", desk, other.desk);
+  assert.deepEqual(saved.map((r) => r.detail), ["Play this late"]);
 });
 
 test("shortlisting answers true when it changed, false for a track that isn't on this desk", async () => {

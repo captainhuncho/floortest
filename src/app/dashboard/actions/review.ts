@@ -170,19 +170,21 @@ export async function deleteReplyTemplate(index: number): Promise<string[]> {
   return list;
 }
 
-export async function addNote(senderId: number, trackId: number | null, form: FormData) {
+/** A private note on a sender, or on one of their tracks. False when nothing was saved: it was empty, or the track or sender is gone. */
+export async function addNote(senderId: number, trackId: number | null, form: FormData): Promise<boolean> {
   const u = await requireUser();
   const body = cleanLines(form.get("body"), 4000);
   const s = await ownedSender(u, senderId);
-  if (!body || !s) return;
+  if (!body || !s) return false;
   // The track must be this sender's, so a note can't be filed against someone else's music.
-  if (trackId && (await ownedTrack(u, trackId))?.sender_id !== s.id) return;
+  if (trackId && (await ownedTrack(u, trackId))?.sender_id !== s.id) return false;
   // A copy added from Projects has no note box (ReviewPanel), so a note can't be filed against one here either.
-  if (await asPerson(u.actor_id, () => isProjectCopy(u.id, trackId))) return;
+  if (await asPerson(u.actor_id, () => isProjectCopy(u.id, trackId))) return false;
   // Written as the person (B8): the database also checks the note lands on a desk they may work.
   await asPerson(u.actor_id, () => logEvent({ user_id: u.id, actor_id: u.actor_id, sender_id: senderId, track_id: trackId, type: "note", detail: body }));
   await audit(u.id, "noted", s.name, trackId);
   done();
+  return true;
 }
 
 export type { ReplyResult } from "@/lib/prepare-actions";

@@ -96,7 +96,8 @@ function NoteSheet({ row: r, open, onClose }: { row: QueueRow; open: boolean; on
           const el = e.currentTarget;
           start(async () => {
             try {
-              await addNote(r.senderId, r.id, new FormData(el));
+              // Refused: the window stays open with the words still in it.
+              if (!(await addNote(r.senderId, r.id, new FormData(el)))) return void toast.show({ message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
               el.reset();
               onClose();
               toast.show({ message: "Note saved", tone: "done" });
