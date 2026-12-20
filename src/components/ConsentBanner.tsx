@@ -9,7 +9,7 @@ import { useConsent } from "@/lib/use-consent";
 
 /**
  * Asks before Vercel Analytics or browser Sentry run (owner's rule, 20 Oct 2026). Accept and Not now are the same size
- * on the same bar, and both are remembered. Any link to #cookie-settings (footer, sign-in pages) brings it back.
+ * on the same bar, and both are remembered. Any link to #cookie-settings (CookieSettings.tsx) brings it back.
  * Main site only: the root layout leaves it off the ops host. Not on the pages the app opens in a sheet (app-sheet.ts).
  */
 export function ConsentBanner() {

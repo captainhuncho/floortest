@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Logo } from "@/components/Logo";
+import { CookieSettings } from "@/components/CookieSettings";
 import { CARD, Icon } from "@/components/Kit";
 import { MessagePage, PRIMARY } from "@/app/_ui/MessagePage";
 import { currentPerson } from "@/lib/auth";
@@ -106,6 +107,9 @@ export default async function SharedLink({ params }: { params: Promise<{ token: 
           )}
         </section>
         <p className="mt-auto px-1 pt-6 text-center text-[11.5px] leading-[1.5] text-dim">{legal}</p>
+        <footer className="flex justify-center text-[11.5px] text-dim">
+          <CookieSettings />
+        </footer>
       </main>
     );
   }
