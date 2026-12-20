@@ -40,7 +40,8 @@ type Ctx = {
   buffering: boolean;
   /** Not the playing position: that changes about 4 times a second, so it has its own store (usePlayerTime). */
   duration: number;
-  play: (t: PlayerTrack, queue?: PlayerTrack[]) => void;
+  /** A delayed rollback may only replace its own automatic advance while it is still playing. */
+  play: (t: PlayerTrack, queue?: PlayerTrack[], onlyIfPlaying?: number) => void;
   toggle: () => void;
   seek: (fraction: number) => void;
   seekBy: (seconds: number) => void;
@@ -320,9 +321,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [current, playing, duration, seekedAt]);
 
   const play = useCallback(
-    (t: PlayerTrack, q?: PlayerTrack[]) => {
+    (t: PlayerTrack, q?: PlayerTrack[], onlyIfPlaying?: number) => {
+      const a = audio.current;
+      if (!a || (onlyIfPlaying !== undefined && (listened.current.id !== onlyIfPlaying || a.paused))) return;
       if (q) queue.current = q;
-      const a = audio.current!;
       // The track loaded right now (a ref, so a play() from an older render, like a decision's rollback, sees it too).
       if (listened.current.id === t.id) {
         if (q) syncNeighbours(t.id);

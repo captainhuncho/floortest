@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
 import { DIALOG_MAIN, DIALOG_QUIET } from "@/components/Dialog";
 import type { ReportState } from "./actions/report";
 import { DESK_CARD, DESK_ROW } from "./DeskLook";
@@ -41,7 +41,8 @@ export function ReportTrack(props: Props) {
 /** The report itself: the reasons, a note, and for admins and owners, blocking the sender in the same step. */
 export function ReportForm({ action, senderName, canBlock, onCancel }: Props & { onCancel?: () => void }) {
   const noteId = useId();
-  const [state, submit, pending] = useActionState(action, undefined);
+  const [state, setState] = useState<ReportState>(undefined);
+  const [pending, start] = useTransition();
 
   if (state?.ok)
     return (
@@ -51,7 +52,16 @@ export function ReportForm({ action, senderName, canBlock, onCancel }: Props & {
     );
 
   return (
-    <form action={submit} className="flex flex-col gap-4 text-left">
+    <form
+      method="post"
+      className="flex flex-col gap-4 text-left"
+      // A plain submit, not a form action: React clears a form after its action, and a refused report keeps its note.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        start(async () => setState(await action(undefined, form).catch(() => ({ error: "That didn't go through. Check your connection and try again." }))));
+      }}
+    >
       <fieldset aria-label="Report this track" className={DESK_CARD}>
         {REASONS.map((r, i) => (
           <label key={r.value} className={DESK_ROW}>

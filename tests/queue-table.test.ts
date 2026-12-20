@@ -45,12 +45,14 @@ test("the address keeps the search, tab and filters, and drops the open track an
 test("the menu offers each person only what they may do", () => {
   const waiting = labels(row(1, { folder: { id: "f", title: "Dust EP" } }));
   assert.deepEqual(waiting, [
-    "Later", "Keep all undecided in Dust EP", "Not for me: all undecided", "Add a note", "Team note", "Shortlist", "Comment for the team", "Reply to Sam",
+    "Keep", "Not for me", "Later", "Keep all undecided in Dust EP", "Not for me: all undecided", "Add a note", "Team note", "Shortlist", "Comment for the team", "Reply to Sam",
     "Stems", "Download", "Copy link", "Move to callout", "Details", "Report", "Delete",
   ]);
   const member = labels(row(1, { decision: "kept" }), { manage: false, playOut: false, team: true, stems: true });
   assert.ok(!member.includes("Delete") && !member.includes("Played it out"), "a member neither deletes nor marks played out");
   assert.ok(member.includes("Back to Needs review") && !member.includes("Later"));
+  assert.ok(member.includes("Not for me") && !member.includes("Keep"), "the answer it already has is left out");
+  assert.deepEqual(labels(row(1, { decision: "passed" })).slice(0, 2), ["Keep", "Back to Needs review"]);
   assert.ok(!labels(row(1), { ...all, team: false }).includes("Team note"), "a desk of one has no team notes");
   assert.ok(!labels(row(1), all, 1).includes("Move to callout"), "nowhere else to move it");
 });

@@ -9,15 +9,16 @@ import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
 import { toPlayer } from "@/lib/player-track";
 import { useRenderProbe } from "@/lib/render-probe";
-import { clearDecision, decideRelease, decideTrack, undoDecision } from "../actions/review";
+import { clearDecision, decideFolder, decideTrack, undoDecision } from "../actions/review";
 import { shortlistTrack } from "../actions/team";
 import { DESK_CARD, DESK_ICON_BUTTON, DESK_LINK, DeskBars, DeskCover, DeskIcon } from "../DeskLook";
 import { age } from "../list/ListRows";
+import { answered, droppedAnswers, onFreshList, savedAnswers, type Answers } from "./answers";
 import { PlayingPanel } from "./PlayingPanel";
 import { QUEUE } from "./queueAddress";
 import { QueueCard } from "./QueueCard";
 import { downloadedWords, laterLast, nextSort, sortRows, SORTS, type QueueCan, type QueueRow, type Sort, type SortKey } from "./queueRow";
-import { SelectBar } from "./SelectBar";
+import { NONE_CHANGED, SelectBar } from "./SelectBar";
 import { StatusTabs } from "./StatusTabs";
 import { trackItems, type TrackAction } from "./trackItems";
 import { ActionMenu } from "../ActionMenu";
@@ -64,7 +65,10 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const [sort, setSort] = useState<Sort>(null);
   const [later, setLater] = useState<number[]>([]);
   // Decisions made here that the server's list doesn't have yet.
-  const [decisions, setDecisions] = useState<Record<number, Decision | null>>({});
+  const [answers, setAnswers] = useState<Answers>({});
+  const lastSave = useRef(0);
+  /** Each track's newest save: an older one that fails leaves the player's heart alone. */
+  const newest = useRef(new Map<number, number>());
   const [picked, setPicked] = useState<ReadonlySet<number> | null>(null);
   const [menu, setMenu] = useState<{ id: number; anchor: HTMLElement } | null>(null);
   const [sheet, setSheet] = useState<{ id: number; kind: SheetKind | null } | null>(null);
@@ -77,7 +81,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   if (seen.rows !== rows || seen.linked !== linked || seen.playerId !== playerId) {
     setSeen({ rows, linked, playerId });
     if (seen.rows !== rows) {
-      setDecisions({});
+      setAnswers(onFreshList);
       if (picked) setPicked(new Set(rows.filter((r) => picked.has(r.id)).map((r) => r.id)));
     }
     if (linked && seen.linked !== linked) setOn(linked);
@@ -92,8 +96,8 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const shown = sortRows(
     laterLast(
       rows
-        .filter((r) => !(r.id in decisions) || status === "all" || (decisions[r.id] ?? "review") === status)
-        .map((r) => (r.id in decisions ? { ...r, decision: decisions[r.id], mine: true } : r)),
+        .filter((r) => !(r.id in answers) || status === "all" || (answers[r.id].decision ?? "review") === status)
+        .map((r) => (r.id in answers ? { ...r, decision: answers[r.id].decision, mine: true } : r)),
       later,
     ),
     sort,
@@ -124,17 +128,23 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     show(r.id);
     if (playing) player.play(toPlayer(r), queue);
   };
-  const put = (id: number, d: Decision | null) => {
-    setDecisions((m) => ({ ...m, [id]: d }));
-    player.markDecision(id, d);
+  /** Shows an answer at once, here and on the player's heart. Returns the number its save goes by. */
+  const put = (ids: number[], d: Decision | null) => {
+    const save = ++lastSave.current;
+    setAnswers((all) => answered(all, ids, d, save));
+    for (const id of ids) {
+      newest.current.set(id, save);
+      player.markDecision(id, d);
+    }
+    return save;
   };
-  /** Takes back what `put` showed: the server's own row counts again. */
-  const unput = (r: QueueRow) => {
-    setDecisions((m) => Object.fromEntries(Object.entries(m).filter(([id]) => Number(id) !== r.id)));
-    player.markDecision(r.id, r.decision);
+  const saved = (save: number) => setAnswers((all) => savedAnswers(all, save));
+  /** Takes back what `put` showed: the server's own rows count again. */
+  const unput = (save: number, rs: Pick<QueueRow, "id" | "decision">[]) => {
+    setAnswers((all) => droppedAnswers(all, save));
+    for (const r of rs) if (newest.current.get(r.id) === save) player.markDecision(r.id, r.decision);
   };
   const notSaved = (r: QueueRow) => {
-    unput(r);
     toast.show({ message: `Couldn't save that for “${r.title}”. ${FAILED}`, tone: "error" });
   };
   /** A track opened by its link leads the list even from another tab; once it is dealt with, the address lets it go. */
@@ -153,60 +163,92 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     return list.slice(list.findIndex((x) => x.id === r.id) + 1).find((x) => !x.decision);
   };
 
+  /** Focus on a row that is about to leave the list goes to the track that follows, or else the one before. */
+  const keepFocus = (r: QueueRow, next?: QueueRow | null) => {
+    const row = (id: number) => list.current?.querySelector(`[data-row="${id}"]`);
+    if (status === "all" || !row(r.id)?.contains(document.activeElement)) return;
+    const i = shown.findIndex((x) => x.id === r.id);
+    const to = next ?? shown[i + 1] ?? shown[i - 1];
+    if (to) row(to.id)?.querySelector("button")?.focus({ preventScroll: true });
+  };
+
   const decide = (r: QueueRow, d: Decision) => {
     if (r.decision === d) return;
     const next = r.decision ? null : after(r);
     const playing = isPlaying(r);
-    put(r.id, d);
+    const save = put([r.id], d);
     letGo(r);
+    keepFocus(r, next);
     if (next) goTo(next, playing);
+    const failed = () => {
+      unput(save, [r]);
+      notSaved(r);
+      // A late refusal must not interrupt a later decision, a manual track change or a pause.
+      if (lastSave.current !== save) return;
+      setOn((id) => (id === next?.id ? r.id : id));
+      if (playing && next) player.play(toPlayer(r), queue, next.id);
+    };
     start(async () => {
       try {
         const token = await decideTrack(r.id, d);
         // An owner's or admin's call stands against a member's.
-        if (!token) return notSaved(r);
+        if (!token) return failed();
+        saved(save);
         toast.show({
           message: `${r.title}: ${d === "kept" ? "Kept" : "Not for me"}`,
           action: {
             label: "Undo",
             run: async () => {
-              put(r.id, token.prev.decision);
+              const undo = put([r.id], token.prev.decision);
               setOn(r.id);
-              await undoDecision(token);
+              const undone = await undoDecision(token).catch(() => false);
+              if (undone) saved(undo);
+              else {
+                unput(undo, [{ id: r.id, decision: d }]);
+                notSaved(r);
+              }
+              return undone;
             },
           },
         });
       } catch {
-        notSaved(r);
-        setOn(r.id);
+        failed();
       }
     });
   };
 
   /** Runs a change on the server, then says so; a failure, or a false from the server, says nothing changed. */
-  const change = (r: QueueRow, run: () => Promise<unknown>, said: string) =>
+  const change = (r: QueueRow, run: () => Promise<unknown>, said: string, save = 0) =>
     start(async () => {
-      try {
-        if ((await run()) === false) return notSaved(r);
-        toast.show({ message: said });
-      } catch {
-        notSaved(r);
+      const done = await run().catch(() => false);
+      if (done === false) {
+        if (save) unput(save, [r]);
+        return notSaved(r);
       }
+      saved(save);
+      toast.show({ message: said });
     });
 
   const act = (r: QueueRow, a: TrackAction) => {
-    if (a === "later") {
+    if (a === "keep" || a === "pass") decide(r, a === "keep" ? "kept" : "passed");
+    else if (a === "later") {
       const next = after(r);
       if (next && on === r.id) goTo(next, isPlaying(r));
       setLater((l) => [...l.filter((id) => id !== r.id), r.id]);
       toast.show({ message: `${r.title}: Later` });
     } else if (a === "back") {
-      put(r.id, null);
+      const save = put([r.id], null);
       letGo(r);
-      change(r, () => clearDecision(r.id), `${r.title} is back in Needs review`);
+      change(r, () => clearDecision(r.id), `${r.title} is back in Needs review`, save);
     } else if (a === "folderKeep" || a === "folderPass") {
       const d = a === "folderKeep" ? "kept" : "passed";
-      if (r.folder) change(r, () => decideRelease(r.folder!.id, d), `${r.folder.title}: ${d === "kept" ? "Kept" : "Not for me"}`);
+      const folder = r.folder;
+      if (folder)
+        start(async () => {
+          const changed = await decideFolder(folder.id, d).catch(() => null);
+          if (changed === null) return notSaved(r);
+          toast.show({ message: changed ? `${folder.title}: ${d === "kept" ? "Kept" : "Not for me"}` : NONE_CHANGED });
+        });
     } else if (a === "shortlist") change(r, () => shortlistTrack(r.id), r.shortlisted ? "Removed from shortlist" : "Shortlisted");
     else if (a === "copy") void copyLink(r);
     else setSheet({ id: r.id, kind: a });
@@ -308,8 +350,11 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
           canDelete={can.manage}
           onAll={() => setPicked(all.every((id) => picked.has(id)) ? new Set() : new Set(all))}
           onDone={() => setPicked(null)}
-          onDecide={(d) => setDecisions((m) => ({ ...m, ...Object.fromEntries([...picked].map((id) => [id, d])) }))}
-          onUndecide={() => setDecisions({})}
+          onDecide={(d) => {
+            const before = rows.filter((r) => picked.has(r.id));
+            const save = put([...picked], d);
+            return (all) => (all ? saved(save) : unput(save, before));
+          }}
         />
       )}
       <div className={`review-list ${panel ? "lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5" : ""}`}>

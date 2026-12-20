@@ -9,6 +9,8 @@ import { downloadedCount } from "./queueRow";
 import { PlaceList } from "../PlaceList";
 import type { CalloutChoice } from "./TrackSheets";
 
+/** A change that touched no track: each was already that way, or isn't this person's to change. */
+export const NONE_CHANGED = "No tracks changed.";
 const tracks = (n: number) => `${n} track${n === 1 ? "" : "s"}`;
 const WORD = "inline-flex min-h-11 items-center px-1 text-[15px] font-semibold text-bone underline-offset-4 hover:underline disabled:opacity-45";
 
@@ -20,32 +22,31 @@ type Props = {
   canDelete: boolean;
   onAll: () => void;
   onDone: () => void;
-  /** Shows the new decision at once; null puts it back as the server has it. */
-  onDecide: (d: "kept" | "passed" | null) => void;
-  onUndecide: () => void;
+  /** Shows the new decision at once; null is back to Needs review. What it returns is called when the save ends, with whether every track changed. */
+  onDecide: (d: "kept" | "passed" | null) => (all: boolean) => void;
 };
 
 /** Select mode's line over the list: how many are ticked and what to do with them all. */
-export function SelectBar({ ids, copies, callouts, canDelete, onAll, onDone, onDecide, onUndecide }: Props) {
+export function SelectBar({ ids, copies, callouts, canDelete, onAll, onDone, onDecide }: Props) {
   const toast = useToast();
   const [busy, start] = useTransition();
   const [open, setOpen] = useState<"move" | "delete" | null>(null);
   const n = ids.length;
 
   const run = async (action: BatchAction, said: (done: number) => string) => {
-    if (action.type === "kept" || action.type === "passed") onDecide(action.type);
-    if (action.type === "clear") onDecide(null);
+    const ended = action.type === "move" || action.type === "delete" ? undefined : onDecide(action.type === "clear" ? null : action.type);
     try {
       const r = await batchTracks(ids, action);
       if (r.error) {
-        onUndecide();
+        ended?.(false);
         return toast.show({ message: r.error, tone: "error" });
       }
-      toast.show({ message: said(r.done) + (r.skipped ? ` (${r.skipped} skipped)` : "") });
+      ended?.(!r.skipped);
+      toast.show({ message: r.done ? said(r.done) + (r.skipped ? ` (${r.skipped} skipped)` : "") : NONE_CHANGED });
       setOpen(null);
       onDone();
     } catch {
-      onUndecide();
+      ended?.(false);
       toast.show({ message: "That didn't go through, so nothing changed. Check your connection and try again.", tone: "error" });
     }
   };

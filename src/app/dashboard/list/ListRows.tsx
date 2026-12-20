@@ -10,6 +10,8 @@ import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
 import { toPlayer } from "@/lib/player-track";
 import { clearDecision, decideTrack, replyToSender, undoDecision } from "../actions/review";
+import { REPLY_UNSURE } from "../ClientBits";
+import { answered, droppedAnswers, onFreshList, savedAnswers, type Answers } from "../review/answers";
 import { QuickReplies } from "../QuickReplies";
 import { ReplyTemplates } from "../ReplyTemplates";
 import { BatchBar } from "./BatchBar";
@@ -82,7 +84,8 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
   // Goes up each time Reply, R or Enter asks for the open row's reply box, which puts the cursor there; Details sets it to 0.
   const [toReply, setToReply] = useState(0);
   const [menu, setMenu] = useState<{ id: number; anchor: HTMLElement } | null>(null);
-  const [decisions, setDecisions] = useState<Record<number, Decision | null>>({});
+  const [answers, setAnswers] = useState<Answers>({});
+  const lastSave = useRef(0);
   const [, start] = useTransition();
   const queue = rows.map(toPlayer);
   const listRef = useRef<HTMLUListElement>(null);
@@ -99,14 +102,14 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
   const allPicked = rows.length > 0 && rows.slice(0, BATCH_MAX).every((r) => picked.has(r.id));
   const stopPicking = () => (setPicking(false), setPicked(new Set()));
 
-  // Server data wins once it arrives.
+  // Server data wins once it arrives, except over an answer still being saved.
   const [rowsSeen, setRowsSeen] = useState(rows);
   if (rowsSeen !== rows) {
     setRowsSeen(rows);
-    setDecisions({});
+    setAnswers(onFreshList);
   }
 
-  const decisionOf = (r: ListRow) => (r.id in decisions ? decisions[r.id] : r.decision);
+  const decisionOf = (r: ListRow) => (r.id in answers ? answers[r.id].decision : r.decision);
 
   const select = useCallback((id: number | null) => {
     setSelected(id);
@@ -115,35 +118,44 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
 
   const decide = useCallback(
     (r: ListRow, d: Decision, advance: boolean) => {
-      const current = r.id in decisions ? decisions[r.id] : r.decision;
+      const current = r.id in answers ? answers[r.id].decision : r.decision;
       // Pressing the active decision again clears it (back to Needs review).
       const next = current === d ? null : d;
       const wasPlaying = player.current?.id === r.id && player.playing;
-      setDecisions((m) => ({ ...m, [r.id]: next }));
-      // The player's own heart shows the same answer.
-      player.markDecision(r.id, next);
+      // Shown at once; the player's own heart shows the same answer.
+      const put = (shown: Decision | null) => {
+        const save = ++lastSave.current;
+        setAnswers((all) => answered(all, [r.id], shown, save));
+        player.markDecision(r.id, shown);
+        return save;
+      };
+      const save = put(next);
       // Refused, or it never arrived: the row and the player go back.
-      const notSaved = () => {
-        setDecisions((m) => ({ ...m, [r.id]: current }));
-        player.markDecision(r.id, current);
+      const notSaved = (failed = save, before: Decision | null = current) => {
+        setAnswers((all) => droppedAnswers(all, failed));
+        player.markDecision(r.id, before);
         toast.show({ message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
       };
       start(async () => {
         if (next === null) {
           if (!(await clearDecision(r.id).catch(() => false))) return notSaved();
+          setAnswers((all) => savedAnswers(all, save));
           toast.show({ message: `“${r.title}” is back in Needs review` });
           return;
         }
         const token = await decideTrack(r.id, next).catch(() => null);
         if (!token) return notSaved();
+        setAnswers((all) => savedAnswers(all, save));
         toast.show({
           message: `${next === "kept" ? `“${r.title}” added to Prepare for set` : `Not for me: “${r.title}”`}`,
           action: {
             label: "Undo",
             run: async () => {
-              setDecisions((m) => ({ ...m, [r.id]: token.prev.decision }));
-              player.markDecision(r.id, token.prev.decision);
-              await undoDecision(token);
+              const undo = put(token.prev.decision);
+              const undone = await undoDecision(token).catch(() => false);
+              if (undone) setAnswers((all) => savedAnswers(all, undo));
+              else notSaved(undo, next);
+              return undone;
             },
           },
         });
@@ -157,7 +169,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
         }
       }
     },
-    [decisions, player, rows, queue, select, toast],
+    [answers, player, rows, queue, select, toast],
   );
 
   useEffect(() => {
@@ -326,7 +338,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
           ids={[...picked]}
           collections={collections}
           onDone={stopPicking}
-          onDecide={(d) => setDecisions((m) => ({ ...m, ...Object.fromEntries([...picked].map((id) => [id, d])) }))}
+          onDecide={(d) => setAnswers((all) => answered(all, [...picked], d, null))}
         />
       )}
       <p className="mt-1.5 hidden flex-wrap gap-x-4 gap-y-1 px-2 pb-1 pt-2.5 text-[12px] text-faint lg:flex">
@@ -366,7 +378,7 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
       <div className="space-y-3 text-sm">
         {r.message ? (
           <figure className="rounded-[11px] border border-line bg-card p-3">
-            <figcaption className="label mb-1">Message from {r.sender}</figcaption>
+            <figcaption className="label mb-1">{r.canReply === false ? "Message" : `Message from ${r.sender}`}</figcaption>
             <blockquote className="whitespace-pre-wrap text-[15px] text-bone">{r.message}</blockquote>
           </figure>
         ) : (
@@ -417,9 +429,9 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
           const fd = new FormData(e.currentTarget);
           start(async () => {
             // Says what really happened; a refused reply (a limit) stays open with its text.
-            const res = await replyToSender(r.senderId, r.id, fd);
-            toast.show({ message: res.message, tone: res.status === "refused" ? "error" : "done" });
-            if (res.status === "refused") return;
+            const res = await replyToSender(r.senderId, r.id, fd).catch(() => null);
+            toast.show({ message: res?.message ?? REPLY_UNSURE, tone: !res || res.status === "refused" ? "error" : "done" });
+            if (!res || res.status === "refused") return;
             form.current?.reset();
             onClose();
           });

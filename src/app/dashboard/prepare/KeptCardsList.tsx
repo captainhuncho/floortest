@@ -9,6 +9,7 @@ import { fmtTime } from "@/lib/format";
 import { toPlayer } from "@/lib/player-track";
 import type { PlayedOutStatus } from "@/lib/played-out-prompt";
 import { downloadedWords } from "../review/queueRow";
+import { REPLY_UNSURE } from "../ClientBits";
 import { playedOutBatch, replyToSender } from "../actions/review";
 import { MoreDots, ROUND } from "../collections/FolderRow";
 import type { Row } from "../TrackList";
@@ -54,9 +55,9 @@ export function KeptCardsList({ rows, status, senders, canMark }: { rows: Row[];
   const reply = (r: Row, fd: FormData) =>
     start(async () => {
       // Says what really happened; a refused reply (a limit) stays open with its text.
-      const res = await replyToSender(senders[r.id], r.id, fd);
-      toast.show({ message: res.message, tone: res.status === "refused" ? "error" : "done" });
-      if (res.status !== "refused") close();
+      const res = await replyToSender(senders[r.id], r.id, fd).catch(() => null);
+      toast.show({ message: res?.message ?? REPLY_UNSURE, tone: !res || res.status === "refused" ? "error" : "done" });
+      if (res && res.status !== "refused") close();
     });
 
   return (

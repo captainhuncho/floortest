@@ -13,7 +13,8 @@ import { createPortal } from "react-dom";
  * - A polite live region: screen readers hear each message once, without interrupting.
  * - Auto-dismiss pauses while the pointer, a finger or keyboard focus is on a message, and picks up where it left off.
  */
-type Action = { label: string; run: () => void | Promise<void>; undoable?: boolean };
+/** `run` may answer false: it didn't work and has said so itself. */
+type Action = { label: string; run: () => void | Promise<void | boolean>; undoable?: boolean };
 type Tone = "done" | "error";
 type Toast = { id: number; message: string; tone: Tone; action?: Action; leaving?: boolean };
 type ShowArgs = { message: string; tone?: Tone; action?: Action };
@@ -151,8 +152,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const action = lastAction.current;
     if (!action) return false;
     lastAction.current = undefined;
-    void action.run();
-    show({ message: "Undone" });
+    void Promise.resolve(action.run()).then((done) => done !== false && show({ message: "Undone" }));
     return true;
   }, [show]);
 

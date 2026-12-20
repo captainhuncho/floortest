@@ -57,7 +57,7 @@ export function NameSheet({ title, label, initial = "", extra, onSave, onClose }
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
           start(async () => {
-            const err = await onSave(String(fd.get("name") ?? ""), fd);
+            const err = await onSave(String(fd.get("name") ?? ""), fd).catch(() => "Couldn't save. Try again.");
             if (err) setError(err);
             else onClose();
           });

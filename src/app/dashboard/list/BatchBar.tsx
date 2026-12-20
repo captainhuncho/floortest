@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useToast } from "@/components/Toast";
 import { batchTracks, type BatchAction } from "../actions/batch";
+import { NONE_CHANGED } from "../review/SelectBar";
 
 /**
  * The List view's batch bar: what to do with the selected tracks. Keep and Not for me stay private from senders, as one by one.
@@ -32,7 +33,7 @@ export function BatchBar({
       if (action.type === "clear") onDecide(null);
       const r = await batchTracks(ids, action);
       if (r.error) return void toast.show({ message: r.error, tone: "error" });
-      toast.show({ message: said(r.done) + (r.skipped ? ` (${r.skipped} skipped)` : "") });
+      toast.show({ message: r.done ? said(r.done) + (r.skipped ? ` (${r.skipped} skipped)` : "") : NONE_CHANGED });
       setConfirming(false);
       onDone();
     });

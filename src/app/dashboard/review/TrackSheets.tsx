@@ -173,7 +173,7 @@ function DetailsSheet({ row: r, open, onClose }: { row: QueueRow; open: boolean;
       </dl>
       {r.message ? (
         <section className="mt-4">
-          <h4 className="text-[13px] font-semibold text-mute">Message from {r.sender}</h4>
+          <h4 className="text-[13px] font-semibold text-mute">{r.canReply === false ? "Message" : `Message from ${r.sender}`}</h4>
           <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed [overflow-wrap:anywhere]">{r.message}</p>
         </section>
       ) : (

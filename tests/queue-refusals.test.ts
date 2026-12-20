@@ -85,6 +85,41 @@ test("a Member can't take the owner's decision back, and is told so; their own t
   assert.equal(await run(await signIn(member, owner), () => clearDecision(id)), true, "a Member's own decision clears");
 });
 
+test("Undo answers true when it put the decision back, false when someone has answered since, another desk's or gone", async () => {
+  const { decideTrack, undoDecision } = await import("../src/app/dashboard/actions/review");
+  const { owner, member } = await team();
+  const id = await track(owner, await senderOf(owner, "undo@example.test"), "Undo");
+  const asOwner = await signIn(owner);
+  const asMember = await signIn(member, owner);
+
+  const own = await run(asMember, () => decideTrack(id, "kept"));
+  assert.equal(await run(asMember, () => undoDecision(own!)), true);
+  assert.equal(await decisionOf(id), null);
+  assert.equal((await logOf(owner, "decision_undone")).length, 1);
+
+  const before = await run(asMember, () => decideTrack(id, "kept"));
+  assert.ok(await run(asOwner, () => decideTrack(id, "passed")));
+  assert.equal(await run(asMember, () => undoDecision(before!)), false, "the owner has answered since");
+  assert.equal(await decisionOf(id), "passed", "and their answer stands");
+  assert.equal(await run(await signIn(await person()), () => undoDecision(before!)), false, "another desk's");
+  assert.equal(await run(asOwner, () => undoDecision({ ...before!, trackId: 999999 })), false, "gone");
+  assert.equal((await logOf(owner, "decision_undone")).length, 1, "nothing more in the log");
+});
+
+test("a folder's undecided tracks are answered and counted; a second press changes none", async () => {
+  const { decideFolder } = await import("../src/app/dashboard/actions/review");
+  const { q } = await import("../src/lib/db");
+  const desk = await person();
+  const sender = await senderOf(desk, "folder@example.test");
+  const [a, b] = [await track(desk, sender, "EP 1"), await track(desk, sender, "EP 2")];
+  await q.run("UPDATE tracks SET release_id = 'rel-count' WHERE id IN (?, ?)", a, b);
+  const jar = await signIn(desk);
+  assert.equal(await run(jar, () => decideFolder("rel-count", "kept")), 2);
+  assert.equal(await run(jar, () => decideFolder("rel-count", "passed")), 0, "nothing is left undecided");
+  assert.equal(await run(await signIn(await person()), () => decideFolder("rel-count", "passed")), 0, "another desk's folder");
+  assert.deepEqual([await decisionOf(a), await decisionOf(b)], ["kept", "kept"]);
+});
+
 test("another desk's track: clearing and moving answer false and change nothing", async () => {
   const { clearDecision, moveTrack } = await import("../src/app/dashboard/actions/review");
   const { q, now } = await import("../src/lib/db");
@@ -170,10 +205,10 @@ test("Verified only leaves a copy from Projects out, and a list row says nothing
   await q.run("UPDATE senders SET verified_at = ? WHERE id = ?", now(), sender);
   const found = await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${QUEUE_VERIFIED}`, desk);
   assert.deepEqual(found.map((r) => Number(r.id)), [sent]);
-  const row = { sender_name: "Verified Name", sender_email: "verified@example.test", sender_verified: 1, sender_links: JSON.stringify([{ kind: "website", url: "https://example.test/" }]) };
-  assert.deepEqual(senderShown({ ...row, project_track_id: 7 }), { sender: "From your projects", senderEmail: "", senderVerified: false, canReply: false });
+  const row = { sender_id: 9, sender_name: "Verified Name", sender_email: "verified@example.test", sender_verified: 1, sender_links: JSON.stringify([{ kind: "website", url: "https://example.test/" }]) };
+  assert.deepEqual(senderShown({ ...row, project_track_id: 7 }), { senderId: 0, sender: "From your projects", senderEmail: "", senderVerified: false, canReply: false });
   assert.deepEqual(senderLinksShown({ ...row, project_track_id: 7 }), []);
-  assert.deepEqual(senderShown({ ...row, project_track_id: null }), { sender: "Verified Name", senderEmail: "verified@example.test", senderVerified: true, canReply: true });
+  assert.deepEqual(senderShown({ ...row, project_track_id: null }), { senderId: 9, sender: "Verified Name", senderEmail: "verified@example.test", senderVerified: true, canReply: true });
 });
 
 test("a note answers true once saved, and false when nothing was: empty, another desk's, gone, or a copy", async () => {

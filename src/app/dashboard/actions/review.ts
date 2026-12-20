@@ -46,13 +46,15 @@ export async function clearDecision(trackId: number): Promise<boolean> {
   return true;
 }
 
-export async function undoDecision(token: UndoToken) {
+/** False when nothing changed: the track is gone, or someone else has answered it since. */
+export async function undoDecision(token: UndoToken): Promise<boolean> {
   const u = await requireUser();
   const t = await ownedTrack(u, Number(token?.trackId));
-  if (!t || decisionLocked(u, t)) return done();
-  await asPerson(u.actor_id, () => restoreDecision(u, t, token.prev ?? {}, Number(token.eventId)));
+  if (!t || decisionLocked(u, t)) return done(), false;
+  if (!(await asPerson(u.actor_id, () => restoreDecision(u, t, token.prev ?? {}, Number(token.eventId))))) return done(), false;
   await audit(u.id, "decision_undone", trackLabel(t), t.id);
   done();
+  return true;
 }
 
 /** Moves a track to another callout. False when the track or the callout is gone. */
@@ -232,18 +234,25 @@ export async function blockSender(senderId: number, blocked: boolean) {
 
 /** Keep or pass every track of a release still waiting for a decision, in one go. */
 export async function decideRelease(releaseId: string, decision: Decision) {
+  await decideFolder(releaseId, decision);
+}
+
+/** Answers every undecided track of a folder. Returns how many changed. */
+export async function decideFolder(releaseId: string, decision: Decision): Promise<number> {
   const u = await requireUser();
-  if (!isDecision(decision)) return;
+  if (!isDecision(decision)) return 0;
   const tracks = await q.all<{ id: number }>(
     "SELECT id FROM tracks WHERE user_id = ? AND release_id = ? AND deleted_at IS NULL AND decision IS NULL",
     u.id,
     releaseId,
   );
+  let changed = 0;
   for (const { id } of tracks) {
     const t = await ownedTrack(u, id);
-    if (t) await decide(u, t, decision);
+    if (t && (await decide(u, t, decision))) changed++;
   }
   await trackUse(u.id, "decide");
   await audit(u.id, decision, `release · ${tracks.length} tracks`);
   done();
+  return changed;
 }

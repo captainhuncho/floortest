@@ -7,6 +7,8 @@ import { useToast } from "@/components/Toast";
 import { QuickReplies } from "./QuickReplies";
 import type { ReplyResult } from "./actions/review";
 
+/** The connection dropped while a reply was on its way: it may have gone, so nobody is told nothing changed. */
+export const REPLY_UNSURE = "We couldn't confirm your reply was sent. Check the conversation before sending it again.";
 const NOT_SAVED = "Couldn't save that. Nothing changed. Try again.";
 
 /**
@@ -127,9 +129,9 @@ export function Composer({
           if (mode === "note") {
             if (!(await onNote(fd).catch(() => false))) return void toast.show({ message: NOT_SAVED, tone: "error" });
           } else {
-            const r = await onReply(fd);
-            setNotice(r.message);
-            if (r.status === "refused") return; // keep the text to try again
+            const r = await onReply(fd).catch(() => null);
+            setNotice(r?.message ?? REPLY_UNSURE);
+            if (!r || r.status === "refused") return; // keep the text to try again
           }
           ref.current?.reset();
         });

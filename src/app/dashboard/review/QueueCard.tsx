@@ -30,6 +30,9 @@ type Props = {
   children: React.ReactNode;
 };
 
+/** How many waiting tracks Up next draws; the line over the card counts them all, and List shows them. */
+const UP_NEXT = 30;
+
 /**
  * The Queue below 1024px (new design, 19 Dec): one track at a time on a card. Tap its artwork to play, swipe right to
  * keep and left for not for me, or use the two round buttons; the waiting tracks follow under Up next. The list, its tabs
@@ -58,7 +61,7 @@ export function QueueCard({ row, next, later, playing, listHref, onToggle, onDec
           <h2 id="up-next-h" className={DESK_EYE}>
             Up next
           </h2>
-          {next.map((r) => (
+          {next.slice(0, UP_NEXT).map((r) => (
             <button key={r.id} type="button" onClick={() => pick(r)} aria-label={`Play ${r.title} by ${r.artist}`} className="flex min-h-14 w-full items-center gap-3 py-1.5 text-left">
               <DeskCover src={r.cover ?? null} name={r.title} className="size-[42px] rounded-md text-[12px]" />
               <span className="min-w-0 flex-1">

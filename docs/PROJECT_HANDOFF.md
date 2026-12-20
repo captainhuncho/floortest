@@ -1,5 +1,7 @@
 # FloorTest project handoff
 
+**Review Queue, 20 December 2026.** Website part 2 (#563) recovered on main e0296031 with the changes after ac189302. The Queue now tracks each pending answer separately, checks Undo results, preserves unsent drafts and restores playback after a refused decision. The approved phone menu and wording are in the receiver guide. Local only. Safety and both readers need the new changes, followed by full checks, browser tests and Design pictures. The live reply fix (#664) remains separate.
+
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.
 **Status:** SEO and Ops Metrics handoff refreshed on 4 December 2026 against `origin/main` `7a4eff39`; the Ops Metrics code was verified at `mobile-next` `73d67cc1`. The broader project reconciliation originated in merged
 [#879](https://github.com/captainhuncho/floortest/pull/879); verify older non-SEO items against current code and board before acting on them.

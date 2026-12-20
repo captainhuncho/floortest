@@ -72,7 +72,6 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     title: t.title,
     artist: t.artist,
     ...senderShown(t),
-    senderId: t.sender_id,
     meta: [t.genre || null, t.bpm ? `${Math.round(t.bpm)} BPM` : null].filter(Boolean) as string[],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,

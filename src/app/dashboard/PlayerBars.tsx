@@ -57,8 +57,8 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
     if (busy || sending.current) return;
     sending.current = true;
     const before = track.decision ?? null;
-    const failed = () => {
-      markDecision(track.id, before);
+    const failed = (back = before) => {
+      markDecision(track.id, back);
       toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
     };
     markDecision(track.id, kept ? null : "kept");
@@ -72,7 +72,9 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
               label: "Undo",
               run: async () => {
                 markDecision(track.id, "kept");
-                await decideTrack(track.id, "kept");
+                const undone = !!(await decideTrack(track.id, "kept").catch(() => null));
+                if (!undone) failed(null);
+                return undone;
               },
             },
           });
@@ -87,7 +89,9 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
             label: "Undo",
             run: async () => {
               markDecision(track.id, token.prev.decision);
-              await undoDecision(token);
+              const undone = await undoDecision(token).catch(() => false);
+              if (!undone) failed("kept");
+              return undone;
             },
           },
         });

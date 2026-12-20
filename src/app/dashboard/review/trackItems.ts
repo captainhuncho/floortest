@@ -3,7 +3,7 @@ import type { QueueCan, QueueRow } from "./queueRow";
 
 /** What a menu item does: the list acts on it at once, or a small window opens for it (TrackSheets.tsx). */
 export type TrackAction =
-  | "later" | "back" | "folderKeep" | "folderPass" | "shortlist" | "copy"
+  | "keep" | "pass" | "later" | "back" | "folderKeep" | "folderPass" | "shortlist" | "copy"
   | "note" | "reply" | "playedOut" | "prep" | "move" | "details" | "report" | "delete";
 
 export type TrackItem = { label: string; icon: DeskIconName; danger?: boolean } & ({ act: TrackAction } | { href: string; download?: boolean });
@@ -17,6 +17,8 @@ export function trackItems(r: QueueRow, can: QueueCan, callouts: number): (Track
   const kept = r.decision === "kept";
   const sent = r.canReply !== false;
   const out: (TrackItem | string | false)[] = [
+    !kept && { label: "Keep", icon: "check", act: "keep" },
+    r.decision !== "passed" && { label: "Not for me", icon: "x", act: "pass" },
     waiting && { label: "Later", icon: "clock", act: "later" },
     !waiting && { label: "Back to Needs review", icon: "queue", act: "back" },
     waiting && !!r.folder && { label: `Keep all undecided in ${r.folder.title}`, icon: "check", act: "folderKeep" },

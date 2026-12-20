@@ -27,10 +27,10 @@ export const QUEUE_SEARCH = "(t.title ILIKE ? OR t.artist ILIKE ? OR ((s.name IL
  * What a list row says about who sent the track. A copy added from Projects (board #406) has no sender: no name, address,
  * links or verified state, and no Reply.
  */
-export const senderShown = (t: { project_track_id: number | null; sender_name: string; sender_email: string; sender_verified: number | null }) =>
+export const senderShown = (t: { sender_id: number; project_track_id: number | null; sender_name: string; sender_email: string; sender_verified: number | null }) =>
   t.project_track_id == null
-    ? { sender: t.sender_name, senderEmail: t.sender_email, senderVerified: !!t.sender_verified, canReply: true }
-    : { sender: "From your projects", senderEmail: "", senderVerified: false, canReply: false };
+    ? { senderId: t.sender_id, sender: t.sender_name, senderEmail: t.sender_email, senderVerified: !!t.sender_verified, canReply: true }
+    : { senderId: 0, sender: "From your projects", senderEmail: "", senderVerified: false, canReply: false };
 export const senderLinksShown = (t: { project_track_id: number | null; sender_links: string | null }) => (t.project_track_id == null ? readLinks(t.sender_links) : []);
 
 export const LIST_COLUMNS = LIST_FIELDS.map((f) => `t.${f}`).join(", ");

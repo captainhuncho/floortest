@@ -137,7 +137,6 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     title: t.title,
     artist: t.artist,
     ...senderShown(t),
-    senderId: t.sender_id,
     meta: [],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,

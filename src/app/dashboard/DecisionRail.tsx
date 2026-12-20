@@ -113,8 +113,13 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
               label: "Undo",
               run: async () => {
                 player.markDecision(track.id, token.prev.decision);
-                await undoDecision(token);
+                const undone = await undoDecision(token).catch(() => false);
+                if (!undone) {
+                  player.markDecision(track.id, d);
+                  toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
+                }
                 router.replace(selfHref, { scroll: false });
+                return undone;
               },
             },
           });

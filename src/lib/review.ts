@@ -183,13 +183,14 @@ export async function decideMany(user: User, tracks: Pick<Track, "id" | "decisio
   return { changed, locked: ids.length - changed };
 }
 
+/** Puts back the decision before the undoer's own. False when the track no longer holds their call. */
 export async function undoDecision(user: User, t: Track, prev: { decision: unknown; decided_at: unknown }, eventId: number) {
   // The undo token round-trips through the browser: accept only values this app could have produced.
   const decision = isDecision(prev.decision) ? prev.decision : null;
   const decidedAt = decision && typeof prev.decided_at === "number" ? prev.decided_at : null;
   // Who made the restored call isn't in the undo token, so it comes back unlocked rather than credited to the undoer.
   // Only while the track still holds the undoer's own call: one a teammate made since stands (Batch C, 28 Oct).
-  await q.run(
+  const { changes } = await q.run(
     "UPDATE tracks SET decision = ?, decided_at = ?, decided_by = NULL, decided_role = NULL, expiry_warned_at = NULL WHERE id = ? AND decided_by = ?",
     decision,
     decidedAt,
@@ -206,6 +207,7 @@ export async function undoDecision(user: User, t: Track, prev: { decision: unkno
       t.id,
       user.actor_id ?? user.id,
     );
+  return changes > 0;
 }
 
 /** Clears a call. False when a member meets an owner's or admin's call, checked on the row as it is now. */

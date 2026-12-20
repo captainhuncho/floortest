@@ -23,8 +23,8 @@ export function PlayerActions({ track }: { track: PlayerTrack }) {
     if (busy || sending.current) return;
     sending.current = true;
     const before = track.decision ?? null;
-    const failed = () => {
-      markDecision(track.id, before);
+    const failed = (back = before) => {
+      markDecision(track.id, back);
       toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
     };
     markDecision(track.id, to);
@@ -39,7 +39,9 @@ export function PlayerActions({ track }: { track: PlayerTrack }) {
             label: "Undo",
             run: async () => {
               markDecision(track.id, token.prev.decision);
-              await undoDecision(token);
+              const undone = await undoDecision(token).catch(() => false);
+              if (!undone) failed(to);
+              return undone;
             },
           },
         });
