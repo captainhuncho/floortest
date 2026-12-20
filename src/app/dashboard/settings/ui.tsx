@@ -24,16 +24,16 @@ export const BTN_GHOST = "btn-ghost btn-sm min-h-11 rounded-[12px] px-4!";
 export const BTN_DANGER = "btn-danger btn-sm min-h-11 rounded-[12px] px-4!";
 
 /**
- * The result of an action, right where it happened: green tick for done, red cross for a problem. `next` is the
+ * The result of an action, right where it happened: accent tick for done, red cross for a problem. `next` is the
  * step to take now, shown under the message. Errors are announced at once (alert); good news politely (status).
  */
 export function Notice({ tone, children, next, className = "" }: { tone: "ok" | "error" | "info"; children: React.ReactNode; next?: React.ReactNode; className?: string }) {
   const look = {
-    ok: "border-[color-mix(in_oklab,#9be15d_35%,transparent)] bg-[color-mix(in_oklab,#9be15d_8%,transparent)]",
+    ok: "border-lime/35 bg-lime/[0.07]",
     error: "border-danger/35 bg-danger/[0.07]",
     info: "border-line bg-well",
   }[tone];
-  const mark = { ok: "text-[#6aa636]", error: "text-danger", info: "text-mute" }[tone];
+  const mark = { ok: "text-lime", error: "text-danger", info: "text-mute" }[tone];
   return (
     <div role={tone === "error" ? "alert" : "status"} className={`flex items-start gap-2.5 rounded-[12px] border px-3 py-2.5 text-[12.5px] leading-snug ${look} ${className}`}>
       <span className={`mt-px ${mark}`}>

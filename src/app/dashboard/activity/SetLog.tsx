@@ -23,10 +23,10 @@ export type LogEntry = {
   tone?: "up" | "acc";
 };
 
-/** An entry's icon box: green for a keep, lime for a reply, plain for the rest. */
+/** An entry's icon box: lime for a keep or a reply, plain for the rest. */
 function EntryIcon({ icon = "activity", tone }: { icon?: IconName; tone?: LogEntry["tone"] }) {
   const tones = {
-    up: "border-transparent bg-[color-mix(in_oklab,#9be15d_14%,transparent)] text-[#6aa636]",
+    up: "border-transparent bg-lime/12 text-lime",
     acc: "border-transparent bg-lime/12 text-lime",
   };
   return (

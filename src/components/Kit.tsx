@@ -59,13 +59,13 @@ export function Icon({ name, className = "size-[18px]" }: { name: IconName; clas
 /** The one card surface every section sits on. */
 export const CARD = "rounded-[18px] border border-line bg-card shadow-[0_10px_28px_-18px_rgba(0,0,0,0.6)]";
 
-/** A small rounded label: amber needs attention, green is good news, lime is ours, red is a problem, flat is context. */
+/** A small rounded label: the word in its colour with a thin edge, no tint. Amber needs attention, lime is good news or ours, red is a problem, flat (grey) is context. */
 export function Chip({ tone = "flat", children }: { tone?: "warn" | "up" | "flat" | "acc" | "down"; children: React.ReactNode }) {
   const tones = {
-    warn: "bg-[color-mix(in_oklab,#ffb35a_14%,transparent)] text-(--desk-amber)",
-    up: "bg-[color-mix(in_oklab,#9be15d_14%,transparent)] text-[#6aa636]",
-    acc: "bg-lime/12 text-lime",
-    down: "bg-danger/12 text-danger",
+    warn: "ring-1 ring-inset ring-current text-(--desk-amber)",
+    up: "ring-1 ring-inset ring-current text-lime",
+    acc: "ring-1 ring-inset ring-current text-lime",
+    down: "ring-1 ring-inset ring-current text-danger",
     flat: "bg-ink-4 text-mute",
   };
   return <span className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold ${tones[tone]}`}>{children}</span>;

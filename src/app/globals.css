@@ -19,7 +19,7 @@
   --color-faint: #939393; /* meta, help text and labels; ≥4.5:1 on every surface, raised ink-4 included */
   --color-dim: var(--color-faint); /* old name, kept so existing text-dim classes work: same colour as faint. Use faint. */
   --color-field: #737373; /* field edges (inputs): ≥3:1 against every surface (WCAG 1.4.11) */
-  --color-wave: #6a6a6a; /* unplayed waveform bars: ≥3:1 against the played (lime) bars */
+  --color-wave: #808080; /* unplayed waveform bars, drawn at 85%: ≥3:1 beside the played (bone) bars and on every surface */
   --color-lime: #d5ff48;
   --color-danger: #ff6b5a;
   /* Text on a solid danger fill (a confirm dialog's final yes): dark at night, white by day. */
@@ -494,7 +494,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 /* Pieces designed as dark objects (the desktop sidebar, the floating phone tab bar) stay dark in Day mode. */
 .theme-root .keep-night {
   --color-ink: #101010; --color-ink-2: #171717; --color-ink-3: #1d1d1d; --color-ink-4: #292929;
-  --color-line: #2c2c2c; --color-line-2: #3a3a3a; --color-field: #737373; --color-wave: #6a6a6a;
+  --color-line: #2c2c2c; --color-line-2: #3a3a3a; --color-field: #737373; --color-wave: #808080;
   --color-bone: #efefef; --color-mute: #a1a1a1; --color-faint: #939393; --color-dim: var(--color-faint);
   --color-lime: #d5ff48; --color-danger: #ff6b5a; --color-on-danger: #0d0d0d; --color-card: #1d1d1d; --color-well: #292929;
   --desk-pri: #efefef; --desk-on-pri: #0d0d0d; --desk-fill: #d5ff48; --desk-on-fill: #0d0d0d; --desk-sec: #292929; --desk-amber: #d98a2b;

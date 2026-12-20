@@ -68,7 +68,7 @@ export function ApprovalForm({ on, approver, people }: { on: boolean; approver: 
           {pending ? "Saving…" : "Save"}
         </button>
         {state?.ok && (
-          <p role="status" className="text-[12.5px] font-semibold text-[#6aa636]">
+          <p role="status" className="text-[12.5px] font-semibold text-lime">
             {state.ok}
           </p>
         )}

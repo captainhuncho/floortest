@@ -71,12 +71,12 @@ export function Waveform({ peaks, progress = 0, height = 36, onSeek, label, clas
             width={2}
             height={h}
             rx={1}
-            className={`transition-[fill-opacity] duration-100 ${i < cut ? "fill-lime" : dim ? "fill-dim" : "fill-wave"}`}
+            className={`transition-[fill-opacity] duration-100 ${i < cut ? "fill-bone" : dim ? "fill-dim" : "fill-wave"}`}
             fillOpacity={i >= cut && i < hoverCut ? 1 : i < cut ? 1 : 0.85}
           />
         );
       })}
-      {interactive && progress > 0 && progress < 1 && <rect x={Math.max(0, cut * 3 - 1)} y={0} width={1.5} height={height} rx={0.75} className="fill-bone" opacity={0.9} />}
+      {interactive && progress > 0 && progress < 1 && <rect x={Math.max(0, cut * 3 - 1)} y={0} width={1.5} height={height} rx={0.75} className="fill-lime" opacity={0.9} />}
       {hover != null && <rect x={Math.max(0, hover * n * 3 - 0.75)} y={0} width={1} height={height} className="fill-bone" opacity={0.45} />}
     </svg>
   );

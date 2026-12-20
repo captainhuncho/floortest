@@ -177,7 +177,7 @@ export async function ReviewPanel({
       : t.decision && desk && desk.actor_id !== desk.id && t.decided_role === "owner"
         ? desk.name
         : null;
-  // Small chips (redesign, 30 Oct): flat for facts, green for good news, amber for what needs attention before deciding,
+  // Small chips (redesign, 30 Oct): flat for facts, lime for good news, amber for what needs attention before deciding,
   // red for a likely mistake.
   const tags = (
     <div className="contents">

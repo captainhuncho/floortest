@@ -13,7 +13,7 @@ export const metadata = { title: "Activity — FloorTest" };
 
 type Key = ActivityView;
 
-/** Each desk event's icon; a keep is good news (green), a reply our own words (lime). */
+/** Each desk event's icon; a keep is good news and a reply our own words (both lime). */
 const EVENT_ICON: Record<EventRow["type"], { icon: IconName; tone?: LogEntry["tone"] }> = {
   submitted: { icon: "inbox" },
   played: { icon: "head" },

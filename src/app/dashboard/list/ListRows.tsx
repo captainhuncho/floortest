@@ -691,8 +691,8 @@ function ActionButton({
 }
 
 /**
- * Keep and Not for me on a desktop row, worded as on the decision rail. Kept takes the green the Kept tag uses; Not for
- * me stays plain. Lime stays the page's one main action. Never red, never a thumbs-down. 36px, 44px on touch screens.
+ * Keep and Not for me on a desktop row, worded as on the decision rail. Kept takes the Kept tag's accent word and thin
+ * edge; Not for me stays plain. Never red, never a thumbs-down. 36px, 44px on touch screens.
  */
 function DecisionButton({ kind, title, pressed, onClick }: { kind: "kept" | "passed"; title: string; pressed: boolean; onClick: () => void }) {
   const keep = kind === "kept";
@@ -706,7 +706,7 @@ function DecisionButton({ kind, title, pressed, onClick }: { kind: "kept" | "pas
       className={`inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border px-2.5 text-[12px] font-semibold transition pointer-coarse:min-h-11 ${
         pressed
           ? keep
-            ? "border-transparent bg-[color-mix(in_oklab,#9be15d_14%,transparent)] text-[#6aa636]"
+            ? "border-lime text-lime"
             : "border-field bg-card text-bone"
           : `border-line bg-well hover:border-line-2 ${keep ? "text-bone" : "text-mute hover:text-bone"}`
       }`}

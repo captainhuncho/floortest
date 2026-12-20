@@ -137,7 +137,7 @@ export function NotificationsForm({ prefs, pending }: { prefs: Prefs; pending: n
           >
             {sending ? "Sending…" : `Send digest now${pending ? ` (${pending})` : ""}`}
           </button>
-          <p role="status" className={state?.ok ? "text-[12.5px] font-semibold text-[#6aa636]" : "sr-only"}>
+          <p role="status" className={state?.ok ? "text-[12.5px] font-semibold text-lime" : "sr-only"}>
             {state?.ok ? "✓ Saved. Your next emails follow these choices." : ""}
           </p>
         </div>

@@ -71,7 +71,7 @@ export function Callout({
             aria-pressed={kept}
             aria-keyshortcuts="K"
             title="Keep (K)"
-            className={kept ? "inline-flex min-h-11 items-center rounded-full bg-[color-mix(in_oklab,#9be15d_14%,transparent)] px-6 text-[14px] font-semibold text-[#6aa636]" : "btn-lime min-h-11 rounded-full! px-6 text-[14px]"}
+            className={kept ? "inline-flex min-h-11 items-center rounded-full ring-1 ring-inset ring-current px-6 text-[14px] font-semibold text-lime" : "btn-lime min-h-11 rounded-full! px-6 text-[14px]"}
           >
             {kept ? "Kept" : "Keep"}
           </button>

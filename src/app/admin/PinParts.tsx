@@ -9,10 +9,10 @@ import type { ReactNode } from "react";
 export type Tone = "lime" | "violet" | "danger" | "amber" | "mute";
 
 const RING: Record<Tone, string> = {
-  lime: "bg-lime/12 text-lime ring-lime/35",
-  violet: "bg-[var(--admin-violet)]/14 text-[var(--admin-violet)] ring-[var(--admin-violet)]/40",
-  danger: "bg-danger/12 text-danger ring-danger/40",
-  amber: "bg-[var(--admin-amber)]/12 text-[var(--admin-amber)] ring-[var(--admin-amber)]/40",
+  lime: "text-lime ring-current",
+  violet: "text-[var(--admin-violet)] ring-current",
+  danger: "text-danger ring-current",
+  amber: "text-[var(--admin-amber)] ring-current",
   mute: "bg-ink-4 text-mute ring-line-2",
 };
 const DOT: Record<Tone, string> = {
@@ -38,7 +38,7 @@ export function PageHead({ eyebrow, title, children, aside }: { eyebrow: string;
   );
 }
 
-/** Pin 96's INFO / DEBUG / ERROR label: a mono word in a tinted, outlined box with a small mark in front. */
+/** Pin 96's INFO / DEBUG / ERROR label: a mono word in an outlined box with a small mark in front. */
 export function LevelPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-[3px] font-mono text-[11px] font-semibold uppercase tracking-[0.06em] ring-1 ${RING[tone]}`}>
@@ -48,10 +48,10 @@ export function LevelPill({ tone, children }: { tone: Tone; children: ReactNode 
   );
 }
 
-/** Pin 107's status pill: a soft fill, a dot and one word. */
+/** Pin 107's status pill: a thin edge, a dot and one word. */
 export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${RING[tone]} ring-0`}>
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${RING[tone]} ${tone === "mute" ? "" : "ring-1 ring-inset"}`}>
       <span aria-hidden className={`size-1.5 rounded-full ${DOT[tone]}`} />
       {children}
     </span>

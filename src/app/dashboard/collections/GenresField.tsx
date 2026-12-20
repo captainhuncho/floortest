@@ -21,7 +21,7 @@ export function GenresField({ initial }: { initial: string[] }) {
       <div className="flex flex-wrap gap-2" aria-label="Genres senders can pick">
         {list.length === 0 && <span className="text-[12px] text-mute">None set: senders pick from the standard list.</span>}
         {list.map((g) => (
-          <span key={g} className="inline-flex items-center gap-1 rounded-[10px] border border-lime/50 bg-lime/10 py-0.5 pl-3 pr-0.5 text-[12px] font-semibold text-lime">
+          <span key={g} className="inline-flex items-center gap-1 rounded-[10px] border border-lime py-0.5 pl-3 pr-0.5 text-[12px] font-semibold text-lime">
             {g}
             <button type="button" onClick={() => setList(list.filter((x) => x !== g))} aria-label={`Remove ${g}`} className="grid size-7 place-items-center rounded-[8px] hover:bg-lime/20 pointer-coarse:size-9">
               ×

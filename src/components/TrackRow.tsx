@@ -45,7 +45,7 @@ export type TrackRowProps = {
   waveform?: ReactNode;
   /**
    * A status tag in words: "Kept", "Not for me", "Played out", "Needs review". The words carry the meaning; the chip's
-   * tint follows the redesign (green kept, lime played out, amber needs review, plain otherwise). Several tags as an
+   * tint follows the redesign (lime kept and played out, amber needs review, plain otherwise). Several tags as an
    * array (empty entries are skipped).
    */
   status?: ReactNode | ReactNode[];
