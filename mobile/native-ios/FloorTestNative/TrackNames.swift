@@ -39,12 +39,11 @@ struct TrackNames: Equatable, Sendable {
     }
 
     /// Whether a part says which version this is, not the title: "Extended Mix", "(Ade Remix)", "Master v3",
-    /// "Live at Fabric", "Part 2", "feat. Ade", "128 BPM".
+    /// "Live at Fabric", "Part 2", "feat. Ade", "128 BPM". When unsure it is: the title then keeps more of the name.
     private static func isVersion(_ part: String) -> Bool {
-        let inside = part.wholeMatch(of: #/[(\[]([^()\[\]]+)[)\]]/#).map { String($0.1) } ?? part
-        let ending = #/(?:.*\s)?(?:mix|remix|edit|version|extended|original|dub|vip|bootleg|rework|flip|instrumental|acapella|live|demo|clean|dirty|explicit|master|mastered|remaster|remastered|final|v\d+)(?:\s*\d+)?/#
-        let whole = #/live (?:at|from|in) .+|(?:part|pt\.?) \w+|(?:feat|ft)\.? .+|\d{2,3} ?bpm/#
-        return inside.wholeMatch(of: ending.ignoresCase()) != nil || inside.wholeMatch(of: whole.ignoresCase()) != nil
+        let ending = #/\b(?:mix|remix|edit|version|extended|original|dub|vip|bootleg|rework|flip|instrumental|acapella|live|demo|clean|dirty|explicit|master|mastered|remaster|remastered|final|v\d+)(?:\s*\d+)?$/#
+        let whole = #/\(.*\)|\[.*\]|live (?:at|from|in) .+|(?:part|pt\.?) \w+|(?:feat\.?|ft\.?|featuring) .+|\d{2,3} ?bpm/#
+        return part.firstMatch(of: ending.ignoresCase()) != nil || part.wholeMatch(of: whole.ignoresCase()) != nil
     }
 
     // MARK: The file's tags
