@@ -2,6 +2,7 @@ import { appDesk, rateKey } from "@/lib/app-desk";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
 import { NOTE_MAX, pickId } from "@/lib/app-contacts";
 import { audit } from "@/lib/audit";
+import { cleanLines } from "@/lib/clean-text";
 import { asPerson, logEvent } from "@/lib/db";
 import { ownedSender } from "@/lib/desk";
 import { claimOnce } from "@/lib/once";
@@ -23,8 +24,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/contacts/[id
   const id = pickId((await ctx.params).id);
   const s = id ? await ownedSender(u, id) : undefined;
   if (!s) return fail("Not found", 404);
-  const raw = (await body(req)).body;
-  const text = (typeof raw === "string" ? raw : "").trim().slice(0, NOTE_MAX);
+  const text = cleanLines((await body(req)).body, NOTE_MAX);
   if (!text) return fail("Write a note first.", 400);
   // Only a real note spends the hourly allowance.
   if (!(await allow("app_note", rateKey(u), 60, 3_600_000))) return fail("Too many notes. Try again later.", 429);

@@ -16,30 +16,81 @@ export async function retireTrackFiles(db: Queryable, trackIds: number[], reason
   await db.run(`DELETE FROM stems WHERE track_id IN (${trackIds.map(() => "?").join(",")})`, ...trackIds);
 }
 
+/** The given files, each once, without any a track, a project track or a stem still points at. */
+async function notInUse(keys: (string | null | undefined)[]) {
+  const unique = [...new Set(keys.filter((k): k is string => !!k))];
+  if (!unique.length) return [];
+  const marks = unique.map(() => "?").join(",");
+  const used = await q.all<{ file_key: string }>(
+    `SELECT file_key FROM tracks WHERE file_key IN (${marks})
+     UNION ALL SELECT file_key FROM library_tracks WHERE file_key IN (${marks})
+     UNION ALL SELECT file_key FROM stems WHERE file_key IN (${marks})`,
+    ...unique, ...unique, ...unique,
+  );
+  return unique.filter((k) => !used.some((t) => t.file_key === k));
+}
+
 /**
  * Deletes files that nothing points to any more (a replaced cover, a discarded upload). Each key is queued first, then
  * deleted straight away; one that fails stays queued for the nightly retry (and an incident if it keeps failing) instead
- * of being forgotten. Call it after the row that pointed to the file has changed. Never throws.
+ * of being forgotten. Call it after the row that pointed to the file has changed. A file a track, a project track or
+ * a stem still points at is always kept; if that can't be checked, nothing is queued or deleted. Never throws.
+ * True once every file is dealt with (deleted, queued, or kept because it's in use). False when they couldn't be checked
+ * or queued: the caller keeps its own record of them, and an incident (or the server's log, when the incident can't be
+ * saved either) names them for the files that have none.
  */
-export async function discardFiles(keys: (string | null | undefined)[], reason: string, { linkLive = false } = {}) {
-  const list = await queueDeletion(q, keys, reason, now()).then(
-    () => [...new Set(keys.filter((k): k is string => !!k))],
-    () => [],
-  );
-  if (!list.length) return;
+export async function discardFiles(keys: (string | null | undefined)[], reason: string, { linkLive = false } = {}): Promise<boolean> {
+  const list = await notInUse(keys)
+    .then(async (free) => {
+      await queueDeletion(q, free, reason, now());
+      return free;
+    })
+    .catch(async (e) => {
+      console.error(`[deletion] couldn't discard files (${reason})`, e);
+      const names = keys.filter(Boolean).join(", ");
+      const told = await recordIncident("server_error", "Files couldn't be cleaned up", `${reason}: ${names}\nCheck that nothing uses it before deleting by hand.\n${e instanceof Error ? e.message : String(e)}`, "clean-up");
+      if (!told) console.error("[deletion] files couldn't be cleaned up", names);
+      return null;
+    });
+  if (!list) return false;
+  // Everything below is queued already, so a failure here leaves it to the nightly retry.
+  const later = (e: unknown) => console.error(`[deletion] left for the nightly retry (${reason})`, e);
   // Deletes the recovery copy too, when there is one.
-  const store = await vaultDeleter(await storage());
+  const store = await storage().then(vaultDeleter).catch(later);
+  if (!store) return true;
   // A sender's upload link (15 minutes) can put a file back after it's deleted: those stay queued, due again once the
   // link has expired, so the nightly clean-up removes anything re-uploaded.
   const again = now() + UPLOAD_LINK_SECONDS * 1000 + 60_000;
   for (const key of list)
-    await store.delete(key).then(
-      () =>
+    await store
+      .delete(key)
+      .then(() =>
         linkLive
-          ? q.run("UPDATE storage_deletions SET not_before = ?, attempts = 0 WHERE file_key = ?", again, key)
+          ? // Put back if the nightly clean-up has just finished with it.
+            q.run(
+              "INSERT INTO storage_deletions (file_key, reason, created_at, not_before) VALUES (?,?,?,?) ON CONFLICT (file_key) DO UPDATE SET not_before = excluded.not_before, attempts = 0",
+              key, reason.slice(0, 120), now(), again,
+            )
           : q.run("DELETE FROM storage_deletions WHERE file_key = ?", key),
-      () => {},
-    );
+      )
+      .catch(later);
+  return true;
+}
+
+/**
+ * Refuses an upload for good: its record is marked first, then its files go, then the record. The mark (long expired, not
+ * held, no details, no connection address) means nothing can finish it or count it any more, whatever fails after it. If
+ * the files couldn't be checked or queued, or the record couldn't be removed, the record stays and the abandoned-upload
+ * sweep (retention.ts) finishes the job. If the mark itself fails, no file has been touched and this throws; it may have
+ * been saved all the same, with only the answer lost.
+ * True when this call ended the upload. False when its record was already gone: someone else ended it (the sender was
+ * erased, another completion finished), so no one should be told anything about it here.
+ */
+export async function discardUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
+  const ended = (await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, ip = '', meta = ? WHERE id = ?", JSON.stringify({ kind: "refused" }), uploadId)).changes > 0;
+  if (await discardFiles(keys, reason, opts))
+    await q.run("DELETE FROM uploads WHERE id = ?", uploadId).catch((e) => console.error(`[deletion] an upload's record is left for the nightly sweep (${reason})`, e));
+  return ended;
 }
 
 /**

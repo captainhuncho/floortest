@@ -1,9 +1,10 @@
+import { asText, cleanText } from "@/lib/clean-text";
 import { body, fail, json } from "@/lib/api-v1";
 import { appEmailSlot, isDeviceId, sendAppCode } from "@/lib/app-email-code";
 import { hashPassword } from "@/lib/auth";
 import { breachedError } from "@/lib/breached";
 import { createAccount, INVITE_ONLY, TAKEN } from "@/lib/create-account";
-import { normalEmail } from "@/lib/email-normal";
+import { newEmail } from "@/lib/email-normal";
 import { passwordStrength } from "@/lib/password-strength";
 import { allow, claim, handBack, requestIp } from "@/lib/ratelimit";
 import { switchOn } from "@/lib/switches";
@@ -19,7 +20,7 @@ export const APP_INVITE_MAX = 100;
 /** One reply for a new account and for an email that already has one, so sign-up never says who has an account. */
 const CHECK_EMAIL = { verify: true, message: "Check your email for a 6-digit code to finish signing up." };
 
-const text = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+const text = (v: unknown, max: number) => asText(v).trim().slice(0, max);
 
 /**
  * Whether the app may offer sign-up without an invite (board #179): { open }. The same for everyone; a failed read
@@ -40,21 +41,22 @@ export async function POST(req: Request) {
   const b = await body(req);
   if (b.agree !== true) return fail("Please confirm you're 18 or over and agree to the Terms to create an account.", 400);
   if (!isDeviceId(b.deviceId)) return fail("Update the app to sign up.", 400);
-  const email = normalEmail(text(b.email, 200));
+  const email = newEmail(b.email);
   const ip = await requestIp();
   // Before any check that touches an account, a row or an email.
   if (!(await allow("app_signup_ip", ip, APP_SIGNUP_CAPS.ipDay, DAY))) return fail("Too many sign-ups from this connection. Try again tomorrow.", 429);
+  if (!email) return fail("Enter a valid email.", 400);
   if (!(await allow("app_signup_email", email, APP_SIGNUP_CAPS.emailDay, DAY))) return fail("Too many tries with this email. Try again tomorrow.", 429);
   // While sign-up is invite-only, a try with no invite answers here, the same words as the website; one with an
   // invite goes to createAccount, which counts a wrong one and applies the lockout (board #179). Only the personal
   // invite field is passed: never "team" or a proven email, so team invites finish on the website.
   const invite = typeof b.invite === "string" ? b.invite.trim().slice(0, APP_INVITE_MAX) : "";
   if (!invite && !(await switchOn("open_signup").catch(() => false))) return fail(INVITE_ONLY, 400);
-  const firstName = text(b.firstName, 60);
-  const lastName = text(b.lastName, 60);
-  const handle = String(b.handle ?? "").trim().toLowerCase();
-  const name = text(b.name, 80) || handle;
-  const password = String(b.password ?? "").slice(0, 200);
+  const firstName = cleanText(b.firstName, 60);
+  const lastName = cleanText(b.lastName, 60);
+  const handle = asText(b.handle).trim().toLowerCase();
+  const name = cleanText(b.name, 80) || handle;
+  const password = asText(b.password).slice(0, 200);
   if (!password) return fail("Choose a password.", 400);
   const strength = passwordStrength(password, [name, firstName, lastName, email, handle]);
   if (!strength.ok) return fail(strength.tip ?? "Choose a stronger password.", 400);

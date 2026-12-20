@@ -262,3 +262,20 @@ test("an owner without two-step reads but can't manage; teams off answers 404 ev
   assert.equal((await cancel(owner, 1)).status, 404);
   await teams(true);
 });
+
+test("leaving a desk: a body that can't be read removes no one; an empty one still leaves", async () => {
+  const { q } = await import("../src/lib/db");
+  const { unusable, withBody } = await import("./unreadable-body");
+  const { DELETE } = await import("../src/app/api/v1/team/members/[id]/route");
+  await teams(true);
+  const owner = await person();
+  const mem = await person({ twoStep: false });
+  const id = await join(owner.id, mem.id);
+  const send = (body: BodyInit | null) => run(() => DELETE(withBody(`http://localhost/api/v1/team/members/${id}`, "DELETE", mem.token, body, { "x-floortest-desk": String(owner.id) }), params(id) as never));
+  const there = () => q.count("SELECT COUNT(*) AS n FROM account_members WHERE id = ?", id);
+  for (const [what, body, status] of unusable()) {
+    assert.equal((await send(body)).status, status, what);
+    assert.equal(await there(), 1, what);
+  }
+  assert.deepEqual(await (await send(null)).json(), { ok: true, left: true });
+});

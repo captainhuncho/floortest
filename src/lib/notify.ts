@@ -1,7 +1,9 @@
 import "server-only";
 import { cache } from "react";
 import { now, q, type Queryable } from "./db";
-import { APP_URL, deliverLater, queueMail, sendMail } from "./mail";
+import { APP_URL, deliverLater, greetName, noLinks, queueMail, sendMail } from "./mail";
+import { oneLine } from "./clean-text";
+import { quoted } from "./email-html";
 import { recordIncident } from "./incidents";
 import { RETAIN_PASSED_DAYS, RETAIN_UNREVIEWED_DAYS } from "./plans";
 import { choicesFor, type Choices } from "./notification-prefs";
@@ -11,6 +13,7 @@ export type NotifyPrefs = {
   id: number;
   email: string;
   name: string;
+  email_verified_at: number | null;
   notify_submissions: "instant" | "digest" | "off";
   digest_hour: number;
   quiet_start: number | null;
@@ -27,7 +30,7 @@ export const prefsForView = cache((userId: number) => prefsFor(userId));
 
 export async function prefsFor(userId: number, db: Queryable = q) {
   return (await db.get<NotifyPrefs>(
-    `SELECT id, email, name, notify_submissions, digest_hour, quiet_start, quiet_end, notify_alerts, notify_product, notify_marketing, tz, last_digest_at, alert_full_sent_at
+    `SELECT id, email, name, email_verified_at, notify_submissions, digest_hour, quiet_start, quiet_end, notify_alerts, notify_product, notify_marketing, tz, last_digest_at, alert_full_sent_at
      FROM users WHERE id = ?`,
     userId,
   ))!;
@@ -53,7 +56,9 @@ export function inQuietHours(p: Pick<NotifyPrefs, "quiet_start" | "quiet_end" | 
 export type NewTrack = { id: number; title: string; artist: string; message: string; sender: string; collection: string | null };
 
 /** The receiver's email about new tracks: one track keeps its own wording; a send of several lists them in one email. */
-export function newTracksMail(p: Pick<NotifyPrefs, "id" | "email">, tracks: NewTrack[]) {
+export function newTracksMail(p: Pick<NotifyPrefs, "id" | "email">, raw: NewTrack[]) {
+  // Names and messages show as plain text; the button is the Listen line.
+  const tracks = raw.map((x) => ({ ...x, title: noLinks(oneLine(x.title)), artist: noLinks(oneLine(x.artist)), sender: noLinks(oneLine(x.sender)), collection: x.collection && oneLine(x.collection), message: noLinks(x.message ?? "", 2000) }));
   const [t] = tracks;
   const many = tracks.length > 1;
   const to = t.collection ? ` to ${t.collection}` : "";
@@ -65,7 +70,8 @@ export function newTracksMail(p: Pick<NotifyPrefs, "id" | "email">, tracks: NewT
     subject: many ? `New tracks: ${t.sender} sent ${tracks.length}` : `New track: ${t.artist} – ${t.title}`,
     body: [
       many ? `${t.sender} sent ${tracks.length} tracks${to}:\n\n${tracks.map((x) => `• ${x.artist} – ${x.title}`).join("\n")}` : `${t.sender} sent "${t.title}"${to}.`,
-      t.message ? `\n"${t.message}"` : "",
+      // The sender's words as one quoted block.
+      t.message ? `\n${quoted(t.message)}` : "",
       `\nListen: ${APP_URL}/dashboard?view=queue&s=all&t=${t.id}`,
       `\nChange how often you hear from us: ${APP_URL}/dashboard/settings/notifications`,
       "\n— FloorTest",
@@ -183,7 +189,7 @@ export async function warnExpiring(at = now()) {
           body: [
             `These tracks are deleted automatically in about ${WARN_DAYS} days:`,
             "",
-            ...list.slice(0, 20).map((r) => `- ${r.artist} – ${r.title}${r.decision ? " (Not for me)" : ""}`),
+            ...list.slice(0, 20).map((r) => `- ${oneLine(r.artist)} – ${oneLine(r.title)}${r.decision ? " (Not for me)" : ""}`),
             list.length > 20 ? `…and ${list.length - 20} more.` : "",
             "",
             undecided
@@ -259,7 +265,7 @@ export async function sendDigest(userId: number) {
     return 0;
   }
   const marks = items.map(() => "?").join(",");
-  const lines = items.slice(0, 25).map((t) => `• ${t.artist} – ${t.title} (from ${t.sender})`);
+  const lines = items.slice(0, 25).map((t) => `• ${oneLine(t.artist)} – ${oneLine(t.title)} (from ${oneLine(t.sender)})`);
   if (items.length > 25) lines.push(`• …and ${items.length - 25} more`);
   if (activity.length) lines.push(...(lines.length ? [""] : []), ...activity);
   return q.tx(async (db) => {
@@ -289,7 +295,7 @@ export async function sendDigest(userId: number) {
         audience: "receiver",
         to: p.email,
         subject: items.length ? `${plural(items.length, "new track")} waiting on FloorTest` : "New activity on your FloorTest links",
-        body: [`Hi ${p.name.split(/\s+/)[0]},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
+        body: [`Hi ${greetName({ name: p.name, email_verified_at: p.email_verified_at })},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
       },
       db,
     );

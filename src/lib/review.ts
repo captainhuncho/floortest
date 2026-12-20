@@ -1,10 +1,12 @@
 /** Reviewing: listened, downloaded, played out, decisions, replies, deleting and blocking. */
+import { cleanLines, cleanText, oneLine } from "./clean-text";
+import { quoted } from "./email-html";
 import "server-only";
 import { viewingAdminFor } from "./audit";
 import { emailText } from "./email-copy";
 import { drainNow, retireTrackFiles } from "./deletion";
 import { isDecision, logEvent, logEvents, now, q, type Decision, type Sender, type Track, type User } from "./db";
-import { APP_URL, deliverLater, queueMail } from "./mail";
+import { APP_URL, deliverLater, noFullLinks, noLinks, queueMail } from "./mail";
 import { alertIfFull } from "./notify";
 import { LISTEN_BEAT_CAP_MS, listenThreshold } from "./plans";
 import { capacity, reopenCallouts } from "./desk";
@@ -67,6 +69,13 @@ async function signal(user: User, t: Track, type: "played" | "downloaded" | "pla
   return true;
 }
 
+/** What the sender typed, shown without links: these emails go to whatever address they entered. */
+const typedBy = (s: Pick<Sender, "name">, t: Pick<Track, "title" | "artist">) => ({
+  sender: noLinks(oneLine(s.name)),
+  title: noLinks(oneLine(t.title)),
+  artist: noLinks(oneLine(t.artist)),
+});
+
 /**
  * Listened: called with seconds the server has credited (recordListen), never a number from the browser. Counts once it
  * clears the published threshold.
@@ -75,14 +84,14 @@ async function markListened(user: User, t: Track, secondsHeard: number) {
   if (t.played_at) return false;
   if (!(secondsHeard >= listenThreshold(t.duration) - 0.5)) return false;
   return signal(user, t, "played", `${Math.round(secondsHeard)}s`, ["UPDATE tracks SET played_at = ? WHERE id = ? AND played_at IS NULL", now(), t.id], (s) =>
-    emailText("listened", { sender: s.name, receiver: user.name, title: t.title, artist: t.artist, receipt_url: receiptUrl(t), sent_url: `${APP_URL}/sent` }),
+    emailText("listened", { ...typedBy(s, t), receiver: user.name, receipt_url: receiptUrl(t), sent_url: `${APP_URL}/sent` }),
   );
 }
 
 /** Downloaded: called only once the original file has been fully sent. */
 export async function markDownloaded(user: User, t: Track) {
   await signal(user, t, "downloaded", "", ["UPDATE tracks SET downloaded_at = ? WHERE id = ? AND downloaded_at IS NULL", now(), t.id], (s) =>
-    emailText("downloaded", { sender: s.name, receiver: user.name, title: t.title, artist: t.artist, receipt_url: receiptUrl(t), sent_url: `${APP_URL}/sent` }),
+    emailText("downloaded", { ...typedBy(s, t), receiver: user.name, receipt_url: receiptUrl(t), sent_url: `${APP_URL}/sent` }),
   );
 }
 
@@ -90,9 +99,9 @@ export async function markDownloaded(user: User, t: Track) {
 export async function markPlayedOut(user: User, t: Track, note: string) {
   // A track sent for evaluation only is never marked played (owner, 15 Nov): no signal, no email, no receipt line.
   if (!t.sets_ok) return false;
-  const clean = note.replace(/\s+/g, " ").trim().slice(0, 140);
+  const clean = cleanText(note, 140);
   return signal(user, t, "played_out", clean, ["UPDATE tracks SET played_out_at = ?, played_out_note = ? WHERE id = ? AND played_out_at IS NULL", now(), clean, t.id], (s) =>
-    emailText("played_out", { sender: s.name, receiver: user.name, title: t.title, artist: t.artist, receipt_url: receiptUrl(t), sent_url: `${APP_URL}/sent`, note: clean ? ` (${clean})` : "" }),
+    emailText("played_out", { ...typedBy(s, t), receiver: user.name, receipt_url: receiptUrl(t), sent_url: `${APP_URL}/sent`, note: clean ? ` (${clean})` : "" }),
   );
 }
 
@@ -223,20 +232,26 @@ export async function clearDecisions(user: Pick<User, "id" | "role">, tracks: Pi
   return { changed: r.changes, locked: ids.length - r.changes };
 }
 
+/** The longest reply a sender gets. */
+const REPLY_MAX = 4000;
+
 export async function reply(user: User, s: Sender, t: Track | undefined, body: string) {
+  const text = cleanLines(body, REPLY_MAX);
+  const desk = noFullLinks(oneLine(user.name));
   // The email, the track's "replied" mark and the log entry together (Codex review, phase B item 4).
   const id = await q.tx(async (db) => {
     // Never emails about a copy added from Projects (board #406); the callers refuse first, this is the backstop.
     if (t && (await db.get<{ p: number | null }>("SELECT project_track_id AS p FROM tracks WHERE id = ?", t.id))?.p != null) return 0;
     if (t) await db.run("UPDATE tracks SET replied_at = COALESCE(replied_at, ?) WHERE id = ?", now(), t.id);
-    await logEvent({ user_id: user.id, actor_id: user.actor_id, sender_id: s.id, track_id: t?.id ?? null, type: "reply", detail: body }, db);
+    await logEvent({ user_id: user.id, actor_id: user.actor_id, sender_id: s.id, track_id: t?.id ?? null, type: "reply", detail: text }, db);
     return queueMail(
       {
         userId: user.id,
         to: s.email,
         secrets: [t ? receiptToken(t) : null],
-        subject: t ? `${user.name} replied about "${t.title}"` : `Message from ${user.name}`,
-        body: `${body}\n\n— ${user.name}${t ? `\n\nYour receipt: ${receiptUrl(t)}` : ""}\n\nSent via FloorTest`,
+        subject: t ? `${desk} replied about "${noLinks(t.title)}"` : `Message from ${desk}`,
+        // The reply as one quoted block. Addresses in it stay, as text (owner, 19 Dec).
+        body: `${quoted(text)}\n\n— ${desk}${t ? `\n\nYour receipt: ${receiptUrl(t)}` : ""}\n\nSent via FloorTest`,
       },
       db,
     );

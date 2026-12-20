@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { testDataDir } from "./test-db";
 
 // A throwaway local database and file storage for this test only, set before the app's modules load.
@@ -100,4 +102,95 @@ test("artwork is decoded and re-encoded, so nothing rides along behind a valid i
   const head = (await store.head(art))!;
   assert.ok(head.size < 10 * 1024, "the appended payload is gone");
   assert.ok(isWebp(await store.read(art, 0, 11)));
+});
+
+test("a type or size that isn't a real one is refused like a wrong one", async () => {
+  const { q } = await import("../src/lib/db");
+  const { call, pending } = await track("tok-art-odd");
+  const ask = async (body: object) => {
+    await q.run("DELETE FROM rate_events");
+    return call(body);
+  };
+  const odd = [{ toString: 1, valueOf: 1 }, [[{ toString: 1 }]], "a\u0000b"];
+  for (const type of [...odd, "constructor", "toString"]) assert.deepEqual(await ask({ type, size: 10 }), await ask({ type: "nope", size: 10 }), JSON.stringify(type));
+  for (const size of odd) assert.deepEqual(await ask({ type: "image/png", size }), await ask({ type: "image/png", size: "nope" }), JSON.stringify(size));
+  assert.equal(await pending(), undefined, "no upload was started");
+});
+
+test("refused artwork that can't be cleaned up yet keeps its record for the sweep, and can't be finished again", async () => {
+  const { storage } = await import("../src/lib/storage");
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const store = await storage();
+  const { q } = await import("../src/lib/db");
+  const { call, artKey, pending } = await track("tok-art-keep");
+  await call({ type: "image/png", size: 20 });
+  const id = (await q.get<{ id: string }>("SELECT id FROM uploads WHERE file_key = ?", await pending()))!.id;
+  await store.put((await pending())!, new Uint8Array(20).fill(7), "image/png");
+  assert.equal((await whileInUseCheckFails(() => call({ done: true }))).status, 415);
+  assert.equal(await artKey(), null);
+  const kept = await q.get<{ file_key: string; meta: string; created_at: number }>("SELECT file_key, meta, created_at FROM uploads WHERE id = ?", id);
+  assert.ok(kept, "the record stays");
+  assert.ok(await store.head(kept.file_key), "and points at the file that's still there");
+  assert.deepEqual([kept.meta, Number(kept.created_at)], ['{"kind":"refused"}', 0], "marked, with nothing about the send left in it");
+  assert.equal((await call({ done: true })).status, 404, "there is nothing to finish any more");
+});
+
+test("a re-encoded copy that couldn't be recorded is named in an incident, and the checked copy stays", async () => {
+  const { storage } = await import("../src/lib/storage");
+  const { q } = await import("../src/lib/db");
+  const store = await storage();
+  const { call, artKey, pending } = await track("tok-art-named");
+  const PNG = await realPng();
+  await call({ type: "image/png", size: PNG.length });
+  await store.put((await pending())!, PNG, "image/png");
+  const { tx } = q;
+  let steps = 0;
+  q.tx = (async (...args: unknown[]) => {
+    if (++steps === 2) throw new Error("Connection terminated unexpectedly");
+    return (tx as (...a: unknown[]) => unknown).apply(q, args);
+  }) as never;
+  try {
+    await assert.rejects(call({ done: true }), /Connection terminated/);
+  } finally {
+    q.tx = tx;
+  }
+  assert.ok(await store.head((await pending())!), "the upload still points at a file that's there");
+  assert.ok(await q.get("SELECT 1 FROM incidents WHERE message = 'A sealed upload may have no record' AND detail LIKE 'track-art/%.webp%'"));
+  assert.equal((await call({ done: true })).status, 200, "a retry finishes it");
+  assert.ok(isWebp(await store.read((await artKey())!, 0, 11)));
+});
+
+test("a sender erased while their artwork is checked: the answer is Not found and no picture is kept", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage, localStoragePath } = await import("../src/lib/storage");
+  const { eraseSender } = await import("../src/lib/privacy");
+  const store = await storage();
+  const { call, pending } = await track("tok-erased");
+  const PNG = await realPng();
+  await call({ type: "image/png", size: PNG.length });
+  const staging = (await pending())!;
+  await store.put(staging, PNG, "image/png");
+  const dir = path.dirname(localStoragePath(staging));
+  const before = fs.readdirSync(dir).filter((f) => localStoragePath(staging) !== path.join(dir, f));
+  // Erased after the first check copy is recorded, before the picture itself is written.
+  const { stream } = store;
+  let erased = false;
+  store.stream = (async (...args: Parameters<typeof stream>) => {
+    const answer = await stream.apply(store, args);
+    if (!erased && args[1] === undefined) {
+      const bytes = new Uint8Array(await new Response(answer.body).arrayBuffer());
+      erased = true;
+      await eraseSender("tok-erased@x.io");
+      return { ...answer, body: new Response(bytes).body! };
+    }
+    return answer;
+  }) as typeof stream;
+  try {
+    assert.deepEqual(await call({ done: true }), { status: 404, body: { error: "Not found" } });
+  } finally {
+    store.stream = stream;
+  }
+  assert.ok(erased);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => !before.includes(f)), [], "nothing new is left in storage");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM senders WHERE email = 'tok-erased@x.io'"), 0);
 });

@@ -5,6 +5,7 @@ import { env } from "./env";
 import { withoutHeld } from "./file-digests";
 import { servableArt } from "./app-projects";
 import { IMAGE_TYPES } from "./images";
+import { cleanLines, cleanText, cutText } from "./clean-text";
 import { APP_URL } from "./mail";
 import { allow } from "./ratelimit";
 import { storage } from "./storage";
@@ -75,13 +76,6 @@ export class LinkError extends Error {
   }
 }
 
-/** Trimmed plain text with control characters and direction overrides removed, so a name can't pretend to be another. */
-export function plainText(v: unknown, max: number) {
-  if (typeof v !== "string") return "";
-  const s = v.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF؜‎‏‪-‮⁦-⁩]/g, "").trim();
-  return [...s].slice(0, max).join("").trim();
-}
-
 /** The account holder working their own desk; anyone else (a teammate, staff viewing it) gets null. */
 export const linkOwner = (u: User | null | undefined) => (u && u.actor_id === u.id ? u : null);
 
@@ -115,8 +109,8 @@ export async function createLink(owner: User, b: Record<string, unknown>) {
   const days = b.days === undefined ? DEFAULT_LINK_DAYS : b.days;
   if (!LINK_DAYS.includes(days as never)) throw new LinkError("Choose how long the link works.", 400);
   if (b.allowDownload !== undefined && typeof b.allowDownload !== "boolean") throw new LinkError("Choose whether they can download.", 400);
-  const fromName = plainText(b.fromName, FROM_MAX);
-  const message = plainText(b.message, MESSAGE_MAX);
+  const fromName = cleanText(b.fromName, FROM_MAX);
+  const message = cleanLines(b.message, MESSAGE_MAX);
   if (!(await allow("music_link_create_h", String(owner.id), ...LIMITS.createHour)) || !(await allow("music_link_create_d", String(owner.id), ...LIMITS.createDay)))
     throw new LinkError("Too many links made. Try again later.", 429);
   const found = await asPerson(owner.id, () => itemTracks(owner.id, b.kind as LinkKind, b.itemId as number));
@@ -201,7 +195,8 @@ export async function updateLink(owner: User, id: number, b: Record<string, unkn
   let fromName: string | undefined;
   if (b.fromName !== undefined) {
     if (b.fromName !== null && typeof b.fromName !== "string") throw new LinkError("The name must be text.", 400);
-    fromName = plainText(b.fromName ?? "", FROM_MAX + 1);
+    // Cleaned with room to spare, so a long name is refused below rather than cut short.
+    fromName = cleanText(b.fromName ?? "", FROM_MAX * 10);
     if ([...fromName].length > FROM_MAX) throw new LinkError(`Keep the name to ${FROM_MAX} characters.`, 400);
   }
   if (!(await allow("music_link_change", String(owner.id), ...LIMITS.change))) throw new LinkError("Too many changes. Try again later.", 429);
@@ -324,7 +319,7 @@ async function liveTracks(l: LinkRow): Promise<LiveTrack[]> {
 
 async function linkTitle(l: LinkRow) {
   const sql = { track: "SELECT title AS name FROM library_tracks", project: "SELECT name FROM library_folders", folder: "SELECT name FROM desk_folders" }[l.kind];
-  return plainText((await q.get<{ name: string }>(`${sql} WHERE id = ? AND user_id = ?`, l.item_id, l.user_id))?.name, NAME_MAX);
+  return cleanText((await q.get<{ name: string }>(`${sql} WHERE id = ? AND user_id = ?`, l.item_id, l.user_id))?.name, NAME_MAX);
 }
 
 async function coverKey(l: LinkRow) {
@@ -401,7 +396,7 @@ export async function openLink(req: Request, ip: string) {
     cover: cover ? `/api/listen/i/${mediaAddress("i", link.id, 0, mediaExp(null, t))}` : null,
     from: link.from_name,
     message: link.message,
-    tracks: tracks.map((tr) => ({ n: Number(tr.n), title: plainText(tr.title, NAME_MAX), artist: plainText(tr.artist, NAME_MAX), duration: tr.duration === null ? null : Number(tr.duration) })),
+    tracks: tracks.map((tr) => ({ n: Number(tr.n), title: cleanText(tr.title, NAME_MAX), artist: cleanText(tr.artist, NAME_MAX), duration: tr.duration === null ? null : Number(tr.duration) })),
     allowDownload: !!link.allow_download,
     expiresAt: Number(link.expires_at),
     pausedToday: link.plays_day === utcDay(t) && Number(link.plays_today) >= DAILY_PLAYS,
@@ -515,7 +510,7 @@ export async function musicLinkPlaysFor(ownerId: number, [older, olderArgs]: [st
 
 /** A download name with nothing that could break the header: letters kept, separators and quotes dropped. */
 export function downloadName(title: string, mime: string) {
-  const base = plainText(title, NAME_MAX).replace(/["\\/]/g, "").trim().slice(0, 120) || "track";
+  const base = cutText(cleanText(title, NAME_MAX).replace(/["\\/]/g, "").trim(), 120) || "track";
   const name = `${base}.${mime === "audio/mpeg" ? "mp3" : "wav"}`;
   return `attachment; filename="${name.replace(/[^\x20-\x7E]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }

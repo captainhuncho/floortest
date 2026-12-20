@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanLines } from "./clean-text";
 import { now, q, type Track, type User } from "./db";
 import { teamsOn } from "./account-members";
 
@@ -33,7 +34,7 @@ export const commentsFor = (trackId: number) =>
 
 /** Comments are signed by the person who wrote them (on a team desk, the actor, not the account). */
 export async function addComment(authorId: number, t: Pick<Track, "id">, body: string) {
-  const text = body.trim().slice(0, 1000);
+  const text = cleanLines(body, 1000);
   if (!text) return;
   await q.run("INSERT INTO track_comments (track_id, user_id, body, created_at) VALUES (?,?,?,?)", t.id, authorId, text, now());
 }

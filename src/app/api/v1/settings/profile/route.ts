@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
-import { body, fail, json } from "@/lib/api-v1";
+import { cleanText } from "@/lib/clean-text";
+import { fail, json, readJsonObject, V1_MAX_BODY } from "@/lib/api-v1";
 import { CHECK_SETTINGS, profileView, settingsUser, str } from "@/lib/app-settings";
 import { isAccountType } from "@/lib/account-types";
 import { resetVerified } from "@/lib/accounts";
@@ -27,7 +28,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const u = await settingsUser(req, "app_settings_profile", 30);
   if (u instanceof Response) return u;
-  const b = await body(req);
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
   const firstIn = str(b.firstName, 60);
   const lastIn = str(b.lastName, 60);
   const nameIn = str(b.name, 80);
@@ -45,15 +48,16 @@ export async function POST(req: Request) {
   const profileTouched = [firstIn, lastIn, nameIn, noteIn, kindIn].some((v) => v !== undefined);
   if (profileTouched) {
     // The same trimming and limits as the website's updateSettings.
-    const firstName = (firstIn ?? u.first_name ?? "").trim().slice(0, 60);
-    const lastName = (lastIn ?? u.last_name ?? "").trim().slice(0, 60);
+    const firstName = cleanText(firstIn ?? u.first_name ?? "", 60);
+    const lastName = cleanText(lastIn ?? u.last_name ?? "", 60);
     if (!firstName || !lastName) return fail("Add your first name and surname.", 400);
-    const name = (nameIn ?? u.name).trim().slice(0, 80) || u.handle;
+    const name = cleanText(nameIn ?? u.name, 80) || u.handle;
     const kind = isAccountType(kindIn) ? kindIn : u.kind;
-    const kindNote = (noteIn ?? u.kind_note ?? "").trim().slice(0, 80);
+    const kindNote = cleanText(noteIn ?? u.kind_note ?? "", 80);
     const unsaved = await saveProfile(u.actor_id, u.id, { name, firstName, lastName, kind, kindNote, tools: u.tools });
     if (unsaved) return fail(unsaved, 500);
-    if (name !== u.name) {
+    // As updateSettings: an old name that only lost a double space isn't a new name.
+    if (name !== (cleanText(u.name, 80) || u.handle)) {
       await resetVerified(q, u.id);
       await audit(u.id, "settings_updated", name);
     }

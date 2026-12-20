@@ -28,8 +28,8 @@ export async function rejectPendingIdentity(userId: number, note: string) {
   return q.tx(async (db) => {
     const before = await db.get<{ identity_note: string }>("SELECT identity_note FROM users WHERE id = ? AND identity_status = 'pending' FOR UPDATE", userId);
     if (!before) return null;
-    const row = await db.get<{ email: string; name: string; handle: string }>(
-      "UPDATE users SET identity_status = 'rejected', identity_note = ? WHERE id = ? AND identity_status = 'pending' RETURNING email, name, handle",
+    const row = await db.get<{ email: string; name: string; handle: string; email_verified_at: number | null }>(
+      "UPDATE users SET identity_status = 'rejected', identity_note = ? WHERE id = ? AND identity_status = 'pending' RETURNING email, name, handle, email_verified_at",
       note,
       userId,
     );

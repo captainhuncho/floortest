@@ -1,11 +1,12 @@
 import "server-only";
+import { cleanLines, cleanText } from "./clean-text";
 import { CODE_EMAIL_TTL_MS } from "./code-mail";
 import crypto from "node:crypto";
 import { asPerson, now, q, type Collection, type Queryable, type Track, type User } from "./db";
 import { env } from "./env";
 import { allow } from "./ratelimit";
 import { switchOn } from "./switches";
-import { normalEmail } from "./email-normal";
+import { knownEmail, newEmail, normalEmail } from "./email-normal";
 import { receiptWhere } from "./receipt-token";
 
 /**
@@ -58,7 +59,6 @@ const fingerprint = (secret: string) => crypto.createHash("sha256").update(secre
 const newSecret = () => crypto.randomBytes(24).toString("base64url");
 const codeHash = (linkId: number, email: string, code: string) => crypto.createHmac("sha256", env.secret).update(`link-code:${linkId}:${email}:${code}`).digest("base64url");
 const cleanEmail = (e: string) => normalEmail(e).slice(0, 200);
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Personal email providers can't be added as a "company domain": that would let almost anyone in. */
 const PUBLIC_DOMAINS = new Set(["gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "outlook.com", "hotmail.com", "hotmail.co.uk", "live.com", "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "gmx.de", "mail.com", "yandex.com", "zoho.com"]);
 export const linkUrl = (secret: string) => `${env.appUrl}/c/${secret}`;
@@ -104,7 +104,7 @@ export async function createLink(owner: Owner, collectionId: number, opts: { per
     `INSERT INTO collection_links (collection_id, created_by, label, token_hash, permission, requests_on, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?) RETURNING *`,
     c.id,
     owner.id,
-    (opts.label ?? "").trim().slice(0, 60),
+    cleanText(opts.label, 60),
     fingerprint(secret),
     opts.permission === "download" ? "download" : "listen",
     opts.requests ? 1 : 0,
@@ -158,9 +158,10 @@ export async function addRecipients(owner: Owner, linkId: number, raw: string, p
   for (const part of raw.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean).slice(0, 100)) {
     let kind: Recipient["kind"];
     let value: string;
-    if (EMAIL.test(part)) {
+    const address = newEmail(part);
+    if (address) {
       kind = "email";
-      value = cleanEmail(part);
+      value = address;
     } else if (/^@?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(part)) {
       value = part.replace(/^@/, "").toLowerCase();
       if (PUBLIC_DOMAINS.has(value)) {
@@ -322,8 +323,9 @@ export async function recipientFor(link: Pick<Link, "id" | "permission">, who: {
 
 /** Emails a 6-digit code to prove the address before anything (getting in, or asking to). Neutral about whether it's on the list. */
 export async function sendLinkCode(link: Pick<Link, "id">, rawEmail: string, ip: string, send: (to: string, code: string) => Promise<void>) {
-  const email = cleanEmail(rawEmail);
-  if (!EMAIL.test(email)) throw new LinkError("Enter a valid email.");
+  // Only a plain address, on the list or not, so the refusal says nothing about the list.
+  const email = newEmail(rawEmail);
+  if (!email) throw new LinkError("Enter a valid email.");
   if (!(await allow("link_code_email", email, 5, HOUR))) throw new LinkError("Too many codes for this email. Try again in an hour.");
   if (!(await allow("link_code_ip", ip, 20, HOUR))) throw new LinkError("Too many codes from this connection. Try again in an hour.");
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
@@ -337,7 +339,8 @@ export async function sendLinkCode(link: Pick<Link, "id">, rawEmail: string, ip:
 
 /** Checks a typed code (right once, then used up; five wrong tries and a new code is needed). Returns the proven email. */
 export async function checkLinkCode(link: Pick<Link, "id">, rawEmail: string, code: string) {
-  const email = cleanEmail(rawEmail);
+  const email = knownEmail(rawEmail);
+  if (!email) throw new LinkError("That code has expired. Send a new one.");
   // Counted before comparing, in one statement, so guesses sent at the same moment can't all get past the limit.
   const row = await q.get<{ code_hash: string; attempts: number }>(
     "UPDATE link_codes SET attempts = attempts + 1 WHERE link_id = ? AND email = ? AND expires_at >= ? AND attempts < ? RETURNING code_hash, attempts",
@@ -418,7 +421,9 @@ export async function linkSession(link: Pick<Link, "id" | "generation" | "permis
 export async function requestAccess(link: Link, who: { email: string; userId: number | null; name: string; note: string; ip: string }) {
   if (!link.requests_on) throw new LinkError("You don't have access to this collection.");
   if (link.requests_paused_at) throw new LinkError("This link isn't taking requests right now.");
-  const email = cleanEmail(who.email);
+  // Signed in: the account's own address, already proven, however oddly it was saved.
+  const email = who.userId ? knownEmail(who.email) : newEmail(who.email);
+  if (!email) throw new LinkError("Enter a valid email.");
   const decided = await q.get<{ status: string; decided_at: number }>(
     "SELECT status, decided_at FROM link_requests WHERE collection_id = ? AND email = ? AND status IN ('declined','blocked') ORDER BY decided_at DESC LIMIT 1",
     link.collection_id, email,
@@ -429,7 +434,7 @@ export async function requestAccess(link: Link, who: { email: string; userId: nu
   if (!(await allow("link_request_email", email, REQUESTS_PER_EMAIL_PER_DAY, DAY))) throw new LinkError("Too many requests. Try again tomorrow.");
   await q.run(
     "INSERT INTO link_requests (link_id, collection_id, email, user_id, name, note, status, created_at) VALUES (?,?,?,?,?,?, 'pending', ?)",
-    link.id, link.collection_id, email, who.userId, who.name.trim().slice(0, 80), who.note.trim().slice(0, 300), now(),
+    link.id, link.collection_id, email, who.userId, cleanText(who.name, 80), cleanLines(who.note, 300), now(),
   );
   await logLinkEvent(link.id, "requested", { email, userId: who.userId });
   // A pile of waiting requests suggests the address got out: stop taking more and let the owner decide.

@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { cleanText, oneLine } from "./clean-text";
 import "server-only";
 import { unsubToken, type UnsubKind } from "./unsubscribe";
 import crypto from "node:crypto";
@@ -14,15 +15,36 @@ export const APP_URL = env.appUrl;
 
 export type Audience = "sender" | "receiver" | "support";
 
+/** What an address in someone's own text becomes in our emails. The wording is the owner's (18 Dec). */
+export const LINK_REMOVED = "link removed";
+
 /**
- * Text a sender typed (their name, a title), made safe to put in our emails: web links and bare domains become
- * "[link removed]", so FloorTest's address can't be used to deliver someone's phishing link.
+ * A desk's, person's or callout's name in an invitation, a share email, a reply or a stems request: only a full web
+ * address (anything:// or www) becomes "link removed"; a name like "Label.co" stays as typed (owner, 19 Dec). It counts
+ * with a letter, digit or underscore stuck to its front too, since a mail app may still link the rest. "Awww..." isn't
+ * an address.
  */
-export function noLinks(s: string) {
-  return s
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "[link removed]")
-    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, "[link removed]")
-    .slice(0, 200);
+export const noFullLinks = (s: string) => s.replace(/(?:[a-z][a-z0-9+.-]{0,20}:\/\/|www\.(?!\.))\S+/gi, LINK_REMOVED);
+
+/**
+ * The name an email to someone starts with: their first name, or the first word of their name. "there" when that is
+ * empty or holds a full web address, or a bare domain too unless the email address it goes to is confirmed
+ * (`email_verified_at`). Pass null when it goes to an address nobody has confirmed yet.
+ */
+export function greetName(u: { name: string; first_name?: string | null; email_verified_at: number | null }) {
+  const who = oneLine(u.first_name?.trim() || u.name.trim().split(/\s+/)[0]);
+  const clean = u.email_verified_at ? noFullLinks(who) : noLinks(who);
+  return who && clean === who ? who : "there";
+}
+
+/**
+ * Text a sender typed (their name, a title), as it shows in our emails: web links and bare domains become
+ * "link removed".
+ */
+export function noLinks(s: string, max = 200) {
+  return noFullLinks(s)
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, LINK_REMOVED)
+    .slice(0, max);
 }
 
 /** Stands in for a sign-in code or private link in the stored copy of an email. */
@@ -33,13 +55,14 @@ export const HIDDEN = "•••••• (hidden)";
  * two-step, passkey or Google sign-in changed, new sign-in, account deleted). Only these may use the part of
  * the day's send limit kept back (MAIL_RESERVED_SHARE), so receipts and notifications can never starve them.
  * `expires`: worthless by tomorrow (a 10-minute code). Past the day's shared part it's dropped, not held for midnight.
+ * `outsideLinks`: staff wrote the whole email (an announcement), so addresses outside our own site are links in it too.
  * `details`: receipt lines ([label, value]) for the designed version only (src/lib/email-html.ts); the text is unchanged.
  */
 export type Details = [string, string][];
 /** Attach the stamped PDF of the Terms this acceptance points at (built when the email goes out, never stored). */
 type TermsPdf = { acceptanceId: number; email: string };
-type MailOpts = { userId: number | null; to: string; subject: string; body: string; audience?: Audience; unsubscribe?: UnsubKind; secrets?: (string | null | undefined)[]; reserved?: boolean; expires?: boolean; details?: Details; termsPdf?: TermsPdf };
-type Payload = { to: string; subject: string; body: string; unsub: string | null; expires?: boolean; details?: Details; termsPdf?: TermsPdf };
+type MailOpts = { userId: number | null; to: string; subject: string; body: string; audience?: Audience; unsubscribe?: UnsubKind; secrets?: (string | null | undefined)[]; reserved?: boolean; expires?: boolean; outsideLinks?: boolean; details?: Details; termsPdf?: TermsPdf };
+type Payload = { to: string; subject: string; body: string; unsub: string | null; expires?: boolean; outsideLinks?: boolean; details?: Details; termsPdf?: TermsPdf };
 
 /*
  * The outbox is also the send queue (Codex review, phase B item 4; 24 Oct). Every email is written to `outbox` before
@@ -80,14 +103,16 @@ function unseal(sealed: string) {
  * `secrets`: sign-in codes, tokens and private links in this email. The email goes out with them; the stored copy and
  * any failure incident show them as HIDDEN, so reading the Email log never hands anyone a way into an account or receipt.
  */
-export async function queueMail(opts: MailOpts, db: Queryable = q, { holdMs = 0 }: { holdMs?: number } = {}): Promise<number> {
+export async function queueMail(raw: MailOpts, db: Queryable = q, { holdMs = 0 }: { holdMs?: number } = {}): Promise<number> {
+  // A subject is one line of plain text.
+  const opts = { ...raw, subject: cleanText(raw.subject.replace(/[\r\n]+/g, " "), 300) };
   // Optional emails carry a one-click unsubscribe (header for Gmail/Yahoo, plus a link in the text). Its token is a
   // private link too: the sent email carries it (from the sealed payload), the stored copy shows it HIDDEN.
   const unsub = opts.unsubscribe && opts.userId ? unsubToken(opts.userId, opts.unsubscribe, opts.to) : null;
   const secrets = [...(opts.secrets ?? []), unsub].filter((s): s is string => !!s && s.length >= 4);
   const hide = (s: string) => secrets.reduce((out, x) => out.split(x).join(HIDDEN), s);
   const body = unsub ? `${opts.body}\n\n—\nStop these emails: ${APP_URL}/unsubscribe/${unsub}` : opts.body;
-  const payload: Payload = { to: opts.to, subject: opts.subject, body, unsub, ...(opts.expires ? { expires: true } : {}), ...(opts.details?.length ? { details: opts.details } : {}), ...(opts.termsPdf ? { termsPdf: opts.termsPdf } : {}) };
+  const payload: Payload = { to: opts.to, subject: opts.subject, body, unsub, ...(opts.expires ? { expires: true } : {}), ...(opts.outsideLinks ? { outsideLinks: true } : {}), ...(opts.details?.length ? { details: opts.details } : {}), ...(opts.termsPdf ? { termsPdf: opts.termsPdf } : {}) };
   const at = now();
   const row = await db.get<{ id: number }>(
     `INSERT INTO outbox (user_id, to_email, subject, body, status, audience, created_at, payload, idem_key, attempts, next_at, optional, reserved)
@@ -341,7 +366,7 @@ export async function deliver(id: number, { retry = true } = {}): Promise<string
           to,
           subject,
           text: p.body,
-          html: emailHtml(p.subject, p.body, { optional: !!row.optional, reserved: !!row.reserved }, p.details),
+          html: emailHtml(p.subject, p.body, { optional: !!row.optional, reserved: !!row.reserved, outsideLinks: !!p.outsideLinks }, p.details),
           ...(env.email.replyTo ? { reply_to: env.email.replyTo } : {}),
           ...(attachments.length ? { attachments } : {}),
           ...(p.unsub

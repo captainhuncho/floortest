@@ -1,6 +1,7 @@
 "use server";
 
 /** Settings: alerts, profile and public page, plans and checkout, identity, email change, theme and deleting the account. */
+import { cleanLines, cleanText } from "@/lib/clean-text";
 import { revalidatePath } from "next/cache";
 import { codeStepUp, stepUp } from "@/lib/step-up";
 import { allow } from "@/lib/ratelimit";
@@ -23,7 +24,7 @@ import { audit } from "@/lib/audit";
 import { cleanProfileLink, IDENTITY_HOSTS, newIdentityCode } from "@/lib/identity";
 import { done } from "./common";
 import { REQUEST_KINDS, VOLUMES, pendingRequest, type RequestKind } from "@/lib/plan-requests";
-import { normalEmail } from "@/lib/email-normal";
+import { newEmail } from "@/lib/email-normal";
 import { DELETE_PHRASE, deletePhraseOk } from "@/lib/delete-phrase";
 import { NOTICE_KINDS, readChoices, saveChoices } from "@/lib/notification-prefs";
 
@@ -93,9 +94,9 @@ export type SettingsState = { ok?: boolean; error?: string } | undefined;
 export async function updateSettings(_: SettingsState, form: FormData): Promise<SettingsState> {
   const u = await requireRole("owner");
   const handle = String(form.get("handle") || "").trim().toLowerCase();
-  const name = String(form.get("name") || "").trim().slice(0, 80) || handle;
-  const firstName = String(form.get("first_name") || "").trim().slice(0, 60);
-  const lastName = String(form.get("last_name") || "").trim().slice(0, 60);
+  const name = cleanText(form.get("name"), 80) || handle;
+  const firstName = cleanText(form.get("first_name"), 60);
+  const lastName = cleanText(form.get("last_name"), 60);
   if (!firstName || !lastName) return { error: "Add your first name and surname." };
   // The link name stays the app's on purpose: it checks and frees names across everyone (handle_history, protected and
   // released names), which the person's rules can't see.
@@ -103,7 +104,7 @@ export async function updateSettings(_: SettingsState, form: FormData): Promise<
   if (problem) return { error: problem };
   const picked = form.get("kind");
   const kind = isAccountType(picked) ? picked : u.kind;
-  const kindNote = String(form.get("kind_note") ?? u.kind_note ?? "").trim().slice(0, 80);
+  const kindNote = cleanText(form.get("kind_note") ?? u.kind_note ?? "", 80);
   // Tools: "on" / "off" from the form; stored only where they differ from the type's defaults.
   const chosen: Partial<Record<Tool, boolean>> = {};
   for (const t of TOOL_IDS) {
@@ -114,9 +115,11 @@ export async function updateSettings(_: SettingsState, form: FormData): Promise<
   // As the person (B8): only their own row, only these columns (src/lib/settings-save.ts).
   const unsaved = await saveProfile(u.actor_id, u.id, { name, firstName, lastName, kind, kindNote, tools });
   if (unsaved) return { error: unsaved };
+  // Against the saved name as it would be saved today, so an old name with a double space isn't a new name.
+  const renamed = name !== (cleanText(u.name, 80) || u.handle);
   // Clearing the Verified mark writes identity columns, which are never the person's to write: the app does it.
-  if (name !== u.name) await resetVerified(q, u.id);
-  if (name !== u.name || handle !== u.handle) await audit(u.id, "settings_updated", handle !== u.handle ? `link is now /${handle}` : name);
+  if (renamed) await resetVerified(q, u.id);
+  if (renamed || handle !== u.handle) await audit(u.id, "settings_updated", handle !== u.handle ? `link is now /${handle}` : name);
   done();
   return { ok: true };
 }
@@ -215,7 +218,8 @@ export async function changeMyEmail(_: SettingsState, form: FormData): Promise<S
   const u = await requireRole("owner");
   const denied = await stepUp(u.id, String(form.get("password") || ""), String(form.get("code") || ""));
   if (denied) return { error: denied };
-  const email = normalEmail(String(form.get("email") || ""));
+  const email = newEmail(form.get("email"));
+  if (!email) return { error: "Enter a valid email address." };
   // Each change emails the new address: limited, so this can't be used to flood someone's inbox.
   if (!(await allow("email_change_to", email, 3, 24 * 3_600_000))) return { error: "Too many confirmation emails to that address today. Try again tomorrow." };
   const problem = await requestEmailChange(u.id, email, "user");
@@ -250,14 +254,14 @@ export async function requestPlan(form: FormData) {
   if (!(await allow("plan_request", String(u.id), 5, 86_400_000))) redirect(`/dashboard/plans/request?plan=${next.id}&error=limit`);
   const kind = String(form.get("kind") || "") as RequestKind;
   if (!(kind in REQUEST_KINDS)) redirect(`/dashboard/plans/request?plan=${next.id}&error=kind`);
-  const org = String(form.get("org") || "").trim().slice(0, 120);
+  const org = cleanText(form.get("org"), 120);
   // Shown to ops as a link: https only, never javascript: or data:; over the limit as saved is refused, never cut
   // (a cut link can open another page, as profile links, PR 514). src/lib/socials.ts requestLink.
   const asked = requestLink(String(form.get("link") || "").slice(0, LINK_FIELD_CHARS));
   if ("error" in asked) redirect(`/dashboard/plans/request?plan=${next.id}&error=${asked.error}`);
   const link = asked.link;
   const volume = (VOLUMES as readonly string[]).includes(String(form.get("volume"))) ? String(form.get("volume")) : "";
-  const note = String(form.get("note") || "").trim().slice(0, 1000);
+  const note = cleanLines(form.get("note"), 1000);
   // As the person (B8, migration 0133): the database lets them withdraw and file only their own desk's request, and only
   // as a waiting one; deciding it stays ops'.
   // One transaction, so a double submit can't leave two waiting or fail halfway; the database stamps created_at (0137).

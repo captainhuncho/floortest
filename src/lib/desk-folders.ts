@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanText } from "./clean-text";
 import { asPerson, now, q, type User } from "./db";
 import { IntakeError } from "./intake";
 import { calloutCovers } from "./covers";
@@ -27,7 +28,7 @@ const ITEMS: Record<FolderKind, string> = { callout: "collections", project: "li
 
 const folderName = (raw: string) => {
   // Control characters become spaces (Postgres refuses \u0000 in text), as library.ts does for project names.
-  const name = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
+  const name = cleanText(String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " "), 60).replace(/\s+/g, " ");
   if (!name) throw new IntakeError("Give the folder a name.", 400);
   return name;
 };

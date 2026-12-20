@@ -102,6 +102,13 @@ test("proposals: proof required, real types, limits, four eyes, one at a time, a
   assert.match(why(await V.proposeVerification(care, artist, { reason, links: "", tickets: [fake] })), /isn't a PNG, JPG, WebP or PDF/);
   assert.equal(await store.head(keyOf(fake)), null, "the refused upload is deleted");
 
+  // The same refusal while files can't be checked: the upload keeps its reservation, so the nightly check finds it.
+  const { whileInUseCheckFails } = await import("./fail-in-use");
+  const stuck = await upload(care.id, new TextEncoder().encode("hello, I am a text file"), "shot.png");
+  assert.match(why(await whileInUseCheckFails(() => V.proposeVerification(care, artist, { reason, links: "", tickets: [stuck] }))), /isn't a PNG, JPG, WebP or PDF/);
+  assert.ok(await store.head(keyOf(stuck)), "still stored");
+  assert.ok(await q.get("SELECT 1 FROM file_reservations WHERE file_key = ?", keyOf(stuck)), "still written down");
+
   // Size: over 10 MB can't even start; a file that doesn't match its declared size is refused.
   assert.match(why(await V.startProofUpload(care.id, 10 * 1024 * 1024 + 1, "big.png")), /10 MB or less/);
   const lying = await upload(care.id, PNG, "shot.png", PNG.length + 5);

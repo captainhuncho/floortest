@@ -1,7 +1,8 @@
+import { asText } from "@/lib/clean-text";
 import { audit } from "@/lib/audit";
 import { hashPassword, verifyPassword, upgradePasswordHash } from "@/lib/auth";
 import { issueAppSession } from "@/lib/app-auth";
-import { body, fail, json } from "@/lib/api-v1";
+import { fail, json, readJsonObject, V1_MAX_BODY } from "@/lib/api-v1";
 import { q } from "@/lib/db";
 import { HUMAN_CHECK_AFTER, HUMAN_MESSAGE, humanCheck, recentFailures } from "@/lib/human-check";
 import { record, requestIp } from "@/lib/ratelimit";
@@ -24,9 +25,12 @@ const DUMMY = hashPassword("timing-equaliser");
  * `needsVerify` and an emailed code instead of tokens (send `deviceId`, the install's 32-character id).
  */
 export async function POST(req: Request) {
-  const b = await body(req);
-  const email = normalEmail(String(b.email ?? "")).slice(0, 200);
-  const password = String(b.password ?? "").slice(0, 200);
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  // Refused before anything is counted: a request that arrived broken isn't a wrong password.
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
+  const email = normalEmail(asText(b.email)).slice(0, 200);
+  const password = asText(b.password).slice(0, 200);
   const ip = await requestIp();
   const hold = await passwordHold("login", email, ip);
   if (hold) {
@@ -37,7 +41,7 @@ export async function POST(req: Request) {
   if (locked) return fail(locked === "connection" ? "Too many attempts from this connection. Wait 15 minutes, or reset your password." : "Too many attempts. Wait 15 minutes, or reset your password.", 429);
   const failures = await recentFailures("login_fail_email", "login_fail_ip", email, ip);
   const form = new FormData();
-  form.set("cf-turnstile-response", String(b.humanToken ?? ""));
+  form.set("cf-turnstile-response", asText(b.humanToken));
   if (!(await humanCheck(failures, form, ip)).ok) return fail(HUMAN_MESSAGE, 403, { needsHuman: true });
   // Counted before the password is checked, so tries at the same moment can't all get through; handed back if it's right.
   const attempt = await claimTry("login", email, ip);
@@ -64,7 +68,7 @@ export async function POST(req: Request) {
   await upgradePasswordHash(u.id, password, u.password_hash);
   let how = "password";
   if (u.totp_enabled_at) {
-    const code = String(b.code ?? "").trim().slice(0, 20);
+    const code = asText(b.code).trim().slice(0, 20);
     if (!code) return fail("Enter the code from your authenticator app.", 401, { needsCode: true });
     // Wrong codes get growing holds per account, shared with the website's two-step page and ops (lib/two-step-limits).
     const tried = await guardTwoStep(u.id, () => checkSecondFactor(u.id, code));
@@ -83,7 +87,7 @@ export async function POST(req: Request) {
     sendAppCode(u.id, b.deviceId, ip);
     return fail("Confirm your email: we've sent you a 6-digit code.", 403, { needsVerify: true });
   }
-  const tokens = await issueAppSession(u.id, String(b.device ?? "FloorTest app").slice(0, 100));
+  const tokens = await issueAppSession(u.id, asText(b.device ?? "FloorTest app").slice(0, 100));
   await audit(u.id, "signed_in", "with the app");
   await appSignInAlert(u.id, how);
   return json(tokens);

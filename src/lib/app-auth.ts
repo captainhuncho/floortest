@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanText } from "./clean-text";
 import crypto from "node:crypto";
 import { audit } from "./audit";
 import { hashToken } from "./token-hash";
@@ -32,7 +33,9 @@ function accessToken(userId: number, session: string, at = now()) {
 }
 
 /** Starts an app session after a successful sign-in (or carries one on: `signedInAt` is when that sign-in was). */
-export async function issueAppSession(userId: number, label: string, signedInAt = now()) {
+export async function issueAppSession(userId: number, rawLabel: string, signedInAt = now()) {
+  // The device name is shown on the devices list and in alerts: plain text only.
+  const label = cleanText(rawLabel, 100) || "FloorTest app";
   const t = now();
   const refresh = crypto.randomBytes(32).toString("base64url");
   const session = hashToken(refresh);

@@ -1,10 +1,11 @@
 import "server-only";
+import { asNumber, cleanLines, cleanText } from "./clean-text";
 import { LINK_FIELD_CHARS, senderProfiles } from "@/lib/socials";
 import type { User } from "@/lib/db";
 import type { SubmissionMeta } from "@/lib/intake";
 import { folderLimit } from "@/lib/plan-store";
 import { cleanGenre, MIX_STATUS, AI_USE, RELEASE_STATUS, MAX_BATCH_TRACKS, MAX_RELEASE_TRACKS } from "@/lib/plans";
-import { normalEmail } from "./email-normal";
+import { newEmail } from "./email-normal";
 import { receiverAsksPlayChoice } from "./account-types";
 
 type Problem = { error: string; status: number };
@@ -79,7 +80,8 @@ export async function readSubmission(
   account: User | null,
 ): Promise<Problem | { meta: SubmissionMeta; size: number }> {
   const bad = (error: string, status = 400): Problem => ({ error, status });
-  const str = (k: string, max: number) => String(body[k] ?? "").trim().slice(0, max);
+  // Every typed field goes through the shared cleaner (clean text fields on save); the message keeps its line breaks.
+  const str = (k: string, max: number) => cleanText(body[k], max);
   const pick = (k: string, allowed: object) => (Object.hasOwn(allowed, str(k, 20)) ? str(k, 20) : "");
   // Release: an EP or album sent as a folder. Only the first track passes the bot check; later ones can only join a
   // release that same sender already started.
@@ -87,9 +89,9 @@ export async function readSubmission(
   const release = rel && typeof rel.id === "string" && /^[A-Za-z0-9_-]{16,40}$/.test(rel.id)
     ? {
         id: rel.id,
-        title: String(rel.title ?? "").trim().slice(0, 200),
-        artist: String(rel.artist ?? "").trim().slice(0, 200),
-        kind: (String(rel.kind) === "album" ? "album" : "ep") as "ep" | "album",
+        title: cleanText(rel.title, 200),
+        artist: cleanText(rel.artist, 200),
+        kind: (rel.kind === "album" ? "album" : "ep") as "ep" | "album",
       }
     : null;
   if (body.release && !release) return bad("This release can't be found any more. Start the send again.");
@@ -102,11 +104,11 @@ export async function readSubmission(
   if (account && !account.email_verified_at) return bad("Confirm your email before sending from your account. Check your inbox for the link.", 403);
   // Bidi controls never reach the stored name: "\u202eStcejorp ruoy morF" would draw as a label it isn't.
   const name = (account ? account.name : str("name", 100)).replace(BIDI_CONTROLS, "").trim();
-  const email = account ? account.email.toLowerCase() : normalEmail(str("email", 200));
+  const email = account ? account.email.toLowerCase() : newEmail(body.email);
   const title = str("title", 200);
-  const genre = cleanGenre(String(body.genre ?? ""));
+  const genre = cleanGenre(cleanText(body.genre, 200));
   const fileName = str("fileName", 255);
-  const size = Number(body.size);
+  const size = asNumber(body.size);
 
   if (!fileName) return bad("Choose a WAV or MP3 file.");
   if (!title) return bad("Add a track title.");
@@ -120,7 +122,7 @@ export async function readSubmission(
   if ("error" in profiles) return bad(profiles.error);
   if (!str("artist", 200)) return bad("Add the artist.");
   if (!Object.hasOwn(AI_USE, str("ai_use", 20))) return bad("Say whether you used AI to make this track.");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad("Enter a valid email so we can tell you what happens next.");
+  if (!email) return bad("Enter a valid email so we can tell you what happens next.");
   const isrc = str("isrc", 12).toUpperCase().replace(/-/g, "");
 
   return {
@@ -130,7 +132,7 @@ export async function readSubmission(
       email,
       title,
       artist: str("artist", 200),
-      message: str("message", 2000),
+      message: cleanLines(body.message, 2000),
       releaseStatus: pick("release_status", RELEASE_STATUS),
       aiUse: pick("ai_use", AI_USE),
       senderLinks: JSON.stringify(profiles.links),
@@ -146,13 +148,19 @@ export async function readSubmission(
       ...((release || batch) && Number.isInteger(body.send_size) && Number(body.send_size) >= 2
         ? { sendSize: Math.min(Number(body.send_size), release ? MAX_RELEASE_TRACKS : MAX_BATCH_TRACKS) }
         : {}),
-      trackNo: Number.isInteger(Number(body.track_no)) && Number(body.track_no) >= 1 && Number(body.track_no) <= 99 ? Number(body.track_no) : null,
+      trackNo: Number.isInteger(asNumber(body.track_no)) && asNumber(body.track_no) >= 1 && asNumber(body.track_no) <= 99 ? asNumber(body.track_no) : null,
       musicalKey: str("musical_key", 12),
       isrc: /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc) ? isrc : "",
       ...(account ? { accountId: account.id, emailConfirmed: !!account.email_verified_at } : { emailConfirmed: true }),
     },
   };
 }
+
+/** A request's JSON body, or {} when it isn't a plain object. */
+export const plainBody = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+
+/** The upload id in a finish request: text only, "" for anything else. */
+export const readUploadId = (body: Record<string, unknown>) => (typeof body.uploadId === "string" ? body.uploadId : "");
 
 /** The optional in-browser analysis sent with step 2 (complete): kept only when it's sane. */
 export function readAnalysis(body: Record<string, unknown>) {

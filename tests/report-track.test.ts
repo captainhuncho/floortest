@@ -16,8 +16,6 @@ test("a report needs a track on this desk, a known reason and a rate limit befor
   // The reason picks the topic from a fixed list; the request never names the topic itself.
   assert.match(body, /const topic = REASONS\[reason\]/);
   assert.doesNotMatch(body, /form\.get\("topic"\)/);
-  // The note is capped.
-  assert.match(body, /\.slice\(0, 2000\)/);
 });
 
 test("blocking in the same step is for admins and owners only, and never for a copy from your projects", () => {

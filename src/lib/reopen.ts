@@ -8,10 +8,11 @@
 import "server-only";
 import crypto from "node:crypto";
 import { audit } from "./audit";
+import { oneLine } from "./clean-text";
 import { now, q, USER_COLUMNS, type Collection, type User } from "./db";
 import { activeCollection, capacity, isClosed, isPaused } from "./desk";
 import { emailText } from "./email-copy";
-import { APP_URL, deliverLater, noLinks, queueMail, sendMailLater } from "./mail";
+import { APP_URL, deliverLater, greetName, noLinks, queueMail, sendMailLater } from "./mail";
 import { normalEmail } from "./email-normal";
 import { allow } from "./ratelimit";
 import { hashToken } from "./token-hash";
@@ -60,7 +61,7 @@ export async function requestReopenAlert(userId: number, email: string): Promise
     body: [
       "Hi,",
       "",
-      `Someone (hopefully you) asked for one email when ${noLinks(receiver?.name ?? "a receiver")}'s FloorTest link takes music again. Confirm here:`,
+      `Someone (hopefully you) asked for one email when ${noLinks(oneLine(receiver?.name ?? "a receiver"))}'s FloorTest link takes music again. Confirm here:`,
       `${APP_URL}/sent/reopen/${token}`,
       "",
       "The link works once, for 24 hours. If it wasn't you, ignore this email and you won't hear from us.",
@@ -131,8 +132,8 @@ export async function sweepReopenAlerts() {
  * bell and is emailed, so the receiver always knows where their link goes.
  */
 export async function rerouteClosedLinks(at = now()) {
-  const stuck = await q.all<{ id: number; name: string; first_name: string | null; email: string; handle: string; closed_name: string; closes_at: number }>(
-    `SELECT u.id, u.name, u.first_name, u.email, u.handle, c.name AS closed_name, c.closes_at FROM users u JOIN collections c ON c.id = u.active_collection_id
+  const stuck = await q.all<{ id: number; name: string; first_name: string | null; email: string; email_verified_at: number | null; handle: string; closed_name: string; closes_at: number }>(
+    `SELECT u.id, u.name, u.first_name, u.email, u.email_verified_at, u.handle, c.name AS closed_name, c.closes_at FROM users u JOIN collections c ON c.id = u.active_collection_id
      WHERE u.suspended_at IS NULL AND u.reroute_closed = 1 AND c.closes_at IS NOT NULL AND c.closes_at <= ? AND c.full_at IS NULL LIMIT 500`,
     at,
   );
@@ -153,7 +154,7 @@ export async function rerouteClosedLinks(at = now()) {
       audience: "receiver",
       to: u.email,
       ...(await emailText("link_rerouted", {
-        name: u.first_name || u.name.split(/\s+/)[0],
+        name: greetName(u),
         closed: u.closed_name,
         collection: next.name,
         link: `${APP_URL}/${u.handle}`,

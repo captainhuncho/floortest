@@ -1,10 +1,11 @@
 import "server-only";
-import { discardFiles } from "@/lib/deletion";
+import { cleanText, metaJson, oneLine } from "./clean-text";
+import { discardUpload } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import crypto from "node:crypto";
 import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, scannerAnswered, type CompleteOpts } from "./intake";
 import { now, q, type Sender, type Track, type User } from "./db";
-import { APP_URL, sendMail, sendMailLater } from "./mail";
+import { APP_URL, noFullLinks, sendMail, sendMailLater } from "./mail";
 import { MAX_UPLOAD_BYTES } from "./plans";
 import { featureOn } from "./features";
 import { isProjectCopy } from "./project-track-actions";
@@ -58,14 +59,15 @@ export async function requestStems(user: User, t: Track) {
   const first = !t.stems_requested_at;
   await q.run("UPDATE tracks SET stems_requested_at = ? WHERE id = ?", now(), t.id);
   if (!first) return; // one email per track, however many times the button is pressed
+  const desk = noFullLinks(oneLine(user.name));
   await sendMail({
     userId: user.id,
     audience: "sender",
     to: s.email,
     secrets: [receiptToken(t)],
-    subject: `${user.name} asked for the stems of "${t.title}"`,
+    subject: `${desk} asked for the stems of "${t.title}"`,
     body: [
-      `${user.name} liked "${t.title}" and asked for the stems.`,
+      `${desk} liked "${oneLine(t.title)}" and asked for the stems.`,
       "",
       `Upload them here as WAV or MP3 files (one file per stem, up to ${MAX_STEMS}): ${receiptUrl(t)}`,
       "",
@@ -142,7 +144,7 @@ export async function startStemUpload(token: string, fileName: string, size: num
 
   const id = crypto.randomBytes(24).toString("base64url");
   const key = `stems/${t.user_id}/${t.id}/${crypto.randomUUID()}${ext}`;
-  const name = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").trim().slice(0, 150);
+  const name = cleanText(fileName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " "), 150);
   await q.run(
     "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)",
     id,
@@ -150,7 +152,7 @@ export async function startStemUpload(token: string, fileName: string, size: num
     key,
     ext,
     size,
-    JSON.stringify({ kind: "stem", trackId: t.id, name }),
+    metaJson({ kind: "stem", trackId: t.id, name }),
     ip,
     now(),
   );
@@ -180,8 +182,7 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
   const store = await storage();
   let fileKey = up.file_key;
   const discard = async () => {
-    await discardFiles([fileKey, up.file_key], "stem upload discarded", { linkLive: true });
-    await q.run("DELETE FROM uploads WHERE id = ?", up.id);
+    if (await discardUpload(up.id, [fileKey, up.file_key], "stem upload discarded", { linkLive: true })) opts.onEnded?.();
   };
   if (!(await store.head(up.file_key))) {
     await releaseUpload(up.id);
@@ -290,7 +291,7 @@ export async function completeStemUpload(token: string, uploadId: string, opts: 
         audience: "receiver",
         to: r.email,
         subject: `Stems are arriving for "${t.title}"`,
-        body: `${t.artist} is uploading the stems you asked for.\n\nThey'll be on the track here: ${APP_URL}/dashboard?view=queue&s=all&t=${t.id}`,
+        body: `${oneLine(t.artist)} is uploading the stems you asked for.\n\nThey'll be on the track here: ${APP_URL}/dashboard?view=queue&s=all&t=${t.id}`,
       });
   }
   return stem;

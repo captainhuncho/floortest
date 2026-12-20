@@ -1,5 +1,6 @@
 import "server-only";
 import { viewingAdminFor } from "./audit";
+import { cleanLines, cleanText } from "./clean-text";
 import { now, q, type User } from "./db";
 import { closeOutcome, FEEDBACK_ASK_AFTER, FEEDBACK_ASK_AGAIN_AFTER, shouldAskFeedback } from "./feedback-ask";
 
@@ -18,14 +19,14 @@ export const cleanViewport = (v: unknown) => {
  * screen size it came from.
  */
 export async function fileFeedback(desk: Pick<User, "id" | "actor_id">, kind: string, message: string, path: string, viewport?: unknown) {
-  const body = String(message || "").trim().slice(0, 3000);
+  const body = cleanLines(message, 3000);
   if (!body) return;
   const person = await q.get<{ name: string; email: string }>("SELECT name, email FROM users WHERE id = ?", desk.actor_id);
   if (!person) return;
   const topic = KINDS.includes(kind) ? `Feedback · ${kind}` : "Feedback";
   await q.run(
     "INSERT INTO contact_messages (user_id, actor_id, name, email, topic, message, page, viewport, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-    desk.id, (await viewingAdminFor(desk.id)) ?? desk.actor_id, person.name, person.email, topic, body, String(path || "").slice(0, 200), cleanViewport(viewport), now(),
+    desk.id, (await viewingAdminFor(desk.id)) ?? desk.actor_id, person.name, person.email, topic, body, cleanText(path, 200), cleanViewport(viewport), now(),
   );
 }
 

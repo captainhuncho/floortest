@@ -88,7 +88,8 @@ export async function drainDeletions(db: Queryable, store: Deleter, at: number, 
   for (const { file_key } of rows) {
     try {
       await store.delete(file_key);
-      await db.run("DELETE FROM storage_deletions WHERE file_key = ?", file_key);
+      // One given a new date meanwhile stays, for its second delete.
+      await db.run("DELETE FROM storage_deletions WHERE file_key = ? AND (not_before IS NULL OR not_before <= ?)", file_key, at);
       await db.run("DELETE FROM file_digests WHERE file_key = ?", file_key);
       deleted++;
     } catch (e) {

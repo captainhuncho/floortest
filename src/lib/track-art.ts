@@ -1,8 +1,10 @@
 import "server-only";
+import { asNumber, asText } from "./clean-text";
 import crypto from "node:crypto";
-import { discardFiles } from "@/lib/deletion";
+import { discardUpload } from "@/lib/deletion";
 import { queueDeletion } from "@/lib/deletion-core";
 import { now, q, type Track } from "@/lib/db";
+import { pointAtSealed, UnknownUpload } from "@/lib/intake";
 import { optimizeImage, STORED_QUALITY, STORED_SIDE } from "@/lib/image-optimize";
 import { imageKind, IMAGE_TYPES as TYPES, type ImageKind } from "@/lib/images";
 import { trackArtEnabled } from "@/lib/plan-store";
@@ -47,6 +49,14 @@ const sentTrack = (token: string) => {
  * makes a re-encoded copy of it the track's artwork: a sender can't swap the picture after it's been checked (Codex review, 19 Oct).
  */
 export async function attachTrackArt(ref: string, body: { type?: string; size?: number; done?: boolean }): Promise<Reply> {
+  return attach(ref, body).catch((e) => {
+    // The upload's record went while it was being checked (the sender was erased): its files are dealt with.
+    if (e instanceof UnknownUpload) return err("Not found", 404);
+    throw e;
+  });
+}
+
+async function attach(ref: string, body: { type?: string; size?: number; done?: boolean }): Promise<Reply> {
   const t = await sentTrack(ref);
   // A closed receipt answers as an unknown one; a read-only one (played out within the hour) takes nothing new.
   const life = t ? receiptLife(t) : "closed";
@@ -67,15 +77,13 @@ export async function attachTrackArt(ref: string, body: { type?: string; size?: 
     if (!up) return err("Not found", 404);
     if (!(await store.head(up.file_key))) return err("The image didn't finish uploading. Check your signal and try again.", 400);
     const sealed = await sealUpload(store, up.file_key);
-    await discardFiles([up.file_key], "track artwork sealed", { linkLive: true });
     // If we stop here, the abandoned-upload clean-up still finds (and deletes) the sealed copy.
-    await q.run("UPDATE uploads SET file_key = ? WHERE id = ?", sealed, up.id);
+    await pointAtSealed(up.id, up.file_key, sealed);
     const head = await store.head(sealed);
     const first = head ? new Uint8Array(await new Response((await store.stream(sealed, { start: 0, end: 15 })).body).arrayBuffer()) : null;
     let kept = sealed;
     const refuse = async (error: string, status: number) => {
-      await discardFiles([kept], "track artwork refused", { linkLive: false });
-      await q.run("DELETE FROM uploads WHERE id = ?", up.id);
+      await discardUpload(up.id, [kept], "track artwork refused");
       return err(error, status);
     };
     if (!head || !first || imageKind(first) !== up.ext || head.size !== Number(up.size) || head.size > MAX) return refuse("Use a JPG, PNG or WebP image under 25 MB.", 415);
@@ -83,8 +91,7 @@ export async function attachTrackArt(ref: string, body: { type?: string; size?: 
     if (!art) return refuse("We couldn't read that image. Try another JPG, PNG or WebP.", 415);
     // The upload record moves to the new key first, so a crash at any later point still leaves every file accounted for.
     kept = `${sealed.slice(0, sealed.lastIndexOf("/") + 1)}${crypto.randomUUID()}.webp`;
-    await q.run("UPDATE uploads SET file_key = ? WHERE id = ?", kept, up.id);
-    await discardFiles([sealed], "track artwork re-encoded", { linkLive: false });
+    await pointAtSealed(up.id, sealed, kept);
     await store.put(kept, art, TYPES.webp);
     // Only the first artwork sticks, even if two arrive at once; either way the attach is recorded. A deleted track does
     // the same database work as a live one, and its artwork is queued for removal instead of kept (the file is deleted
@@ -109,8 +116,9 @@ export async function attachTrackArt(ref: string, body: { type?: string; size?: 
 
   // Each try hands out an upload link; a handful an hour is plenty for one track's artwork.
   if (!(await allow("track_art", String(t.id), 5, 3_600_000))) return err("Too many tries. Wait a little and try again.", 429);
-  const kind = KINDS[String(body.type)];
-  const size = Number(body.size);
+  const type = asText(body.type);
+  const kind = Object.hasOwn(KINDS, type) ? KINDS[type] : undefined;
+  const size = asNumber(body.size);
   if (!kind) return err("Use a JPG, PNG or WebP image.", 415);
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX) return err("Artwork must be under 25 MB.", 413);
   const key = `track-art/${t.user_id}/${t.id}-${crypto.randomBytes(6).toString("hex")}.${kind}`;

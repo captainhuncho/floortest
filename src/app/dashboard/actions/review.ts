@@ -1,6 +1,7 @@
 "use server";
 
 /** Reviewing tracks: decisions, undo, moving, deleting, played out, notes, replies, stems, sharing, set prep and blocking. */
+import { cleanLines } from "@/lib/clean-text";
 import { isProjectCopy, NO_REPLY_FROM_PROJECTS } from "@/lib/project-track-actions";
 import { redirect } from "next/navigation";
 import { trackUse } from "@/lib/usage";
@@ -151,7 +152,7 @@ export async function getReplyTemplates(): Promise<string[]> {
 
 export async function saveReplyTemplate(text: string): Promise<string[]> {
   const u = await requireUser();
-  const t = String(text || "").trim().slice(0, 2000);
+  const t = cleanLines(text, 2000);
   const list = await templatesOf(u.id);
   if (t && !list.includes(t) && list.length < 10) list.push(t);
   await q.run("UPDATE users SET reply_templates = ? WHERE id = ?", JSON.stringify(list), u.id);
@@ -167,7 +168,7 @@ export async function deleteReplyTemplate(index: number): Promise<string[]> {
 
 export async function addNote(senderId: number, trackId: number | null, form: FormData) {
   const u = await requireUser();
-  const body = String(form.get("body") || "").trim().slice(0, 4000);
+  const body = cleanLines(form.get("body"), 4000);
   const s = await ownedSender(u, senderId);
   if (!body || !s) return;
   // The track must be this sender's, so a note can't be filed against someone else's music.

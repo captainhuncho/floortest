@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 
 import { fail, json } from "@/lib/api-v1";
 import { isDeviceId } from "@/lib/app-email-code";
+import { readLimited } from "@/lib/body-limit";
 import { allow, claim, handBack, requestIp } from "@/lib/ratelimit";
 import { httpsLink } from "@/lib/safe-links";
 import { addToWaitlist, waitlistEmail } from "@/lib/waitlist";
@@ -24,26 +25,6 @@ const CHECK_DETAILS = "Check your details and try again.";
 const HANDLE = /^[a-z0-9][a-z0-9_-]{1,29}$/;
 const NAME_MAX = 100;
 const LINK_MAX = 200;
-
-/** The body as text, or null once it passes `max` bytes, whatever Content-Length claimed. */
-async function readCapped(req: Request, max: number): Promise<string | null> {
-  if (Number(req.headers.get("content-length") || 0) > max) return null;
-  if (!req.body) return "";
-  const reader = req.body.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    parts.push(value);
-  }
-  return Buffer.concat(parts).toString("utf8");
-}
 
 /** The body when it is one JSON object; anything else (bad JSON, an array, a string) is null. */
 const parse = (text: string): Record<string, unknown> | null => {
@@ -82,7 +63,7 @@ function details(b: Record<string, unknown>): Details | null {
  * are ignored. 400 to show, 413 too big, 429 a cap.
  */
 export async function POST(req: Request) {
-  const text = await readCapped(req, WAITLIST_MAX_BODY);
+  const text = await readLimited(req, WAITLIST_MAX_BODY);
   if (text === null) return fail("That request is too big.", 413);
   const b = parse(text);
   if (!b) return fail(CHECK_DETAILS, 400);
