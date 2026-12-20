@@ -1,3 +1,4 @@
+import { COOKIE_SETTINGS_HASH } from "@/lib/consent";
 import { coverUrl } from "@/lib/cover-url";
 import { requireUser } from "@/lib/auth";
 import { ROLE_LABEL, teamOf, teamsFor, teamsOn } from "@/lib/account-members";
@@ -125,7 +126,7 @@ export default async function Settings() {
           <Row href="/terms" icon="note" title="Terms" external />
           <Row href="/privacy" icon="shield" title="Privacy Policy" external />
           {/* ConsentBanner listens for this address and asks again. */}
-          <a href="#cookie-settings" className={ROW_PRESS}>
+          <a href={COOKIE_SETTINGS_HASH} className={ROW_PRESS}>
             <RowText icon="info" title="Cookie settings" />
             <Chevron />
           </a>

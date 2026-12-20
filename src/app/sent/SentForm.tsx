@@ -9,7 +9,8 @@ import { Disc, QUIET } from "./parts";
 /**
  * The button's bar. Under the field on wider screens. On phones it is pinned to the bottom of the screen and lifted
  * by the height of the on-screen keyboard, so "Email me my link" stays in view while typing: a phone keyboard covers
- * the bottom of the page without resizing it, and the visual viewport says by how much.
+ * the bottom of the page without resizing it, and the visual viewport says by how much. On screens under 500px tall it
+ * isn't pinned, and while the cookie card shows it sits above the card (globals.css [data-sent-bar]).
  */
 function ButtonBar({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -34,6 +35,7 @@ function ButtonBar({ children }: { children: React.ReactNode }) {
   return (
     <div
       ref={ref}
+      data-sent-bar
       className="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[var(--kb,0px)] max-sm:bg-ink max-sm:pb-[calc(1.75rem+env(safe-area-inset-bottom))] max-sm:pl-[max(0.875rem,env(safe-area-inset-left))] max-sm:pr-[max(0.875rem,env(safe-area-inset-right))] max-sm:pt-3"
     >
       {children}

@@ -76,3 +76,12 @@ final class LaunchFlowTests: XCTestCase {
         XCTAssertFalse(EdgeSwipe.isBack(startX: 10, dx: -120, dy: 0), "the wrong way")
     }
 }
+
+/// Past the start screen someone is signing in or up, until they're back on it.
+final class SignedOutStepSignsInTests: XCTestCase {
+    func testEveryScreenPastTheStartCounts() {
+        XCTAssertFalse(SignedOutStep.start.signsIn)
+        for step: SignedOutStep in [.intro, .create, .choices, .password, .emailCode] { XCTAssertTrue(step.signsIn) }
+        XCTAssertFalse(SignedOutStep.choices.after(.back).signsIn)
+    }
+}

@@ -23,6 +23,8 @@ type Item = {
   file: File; tags: Tags; state: "waiting" | "sending" | "sent" | "failed"; progress: number; error?: string; genre?: string;
   /** Received and stored, waiting for the next virus-check batch: the track and its receipt email follow. */
   held?: boolean;
+  /** Its last upload, named when the file is sent again so that one gives its place back. */
+  uploadId?: string;
 };
 type Kind = "ep" | "album";
 
@@ -124,8 +126,8 @@ export function FolderSend({
     const size = files.reduce((n, f) => n + f.size, 0);
     if (size > folderBytes) return setError(`That's ${fmtBytes(size)}. ${receiverName} can receive up to ${fmtBytes(folderBytes)} in one folder.`);
     const read = await Promise.all(files.map(async (file) => ({ file, tags: await readTags(file), state: "waiting" as const, progress: 0 })));
-    // Track order from the files' own numbers, then by name.
-    read.sort((a, b) => (a.tags.trackNo ?? 99) - (b.tags.trackNo ?? 99) || a.file.name.localeCompare(b.file.name));
+    // Track order from the files' own numbers, then by name ("2 Song" before "10 Song").
+    read.sort((a, b) => (a.tags.trackNo ?? 99) - (b.tags.trackNo ?? 99) || a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
     const albums = new Set(read.map((r) => r.tags.album).filter(Boolean));
     const artists = new Set(read.map((r) => r.tags.artist).filter(Boolean));
     setRelease({
@@ -207,7 +209,7 @@ export function FolderSend({
         (p) => update(i, { progress: p }),
         abort.current.signal,
         undefined,
-        { onChecking: setScanning },
+        { onChecking: setScanning, replaces: it.uploadId, onStarted: (uploadId) => update(i, { uploadId }) },
       );
       if ("error" in r && r.error === CANCELLED) {
         update(i, { state: "waiting", progress: 0 });
@@ -237,8 +239,8 @@ export function FolderSend({
         <p className="mt-2 text-[12px] text-mute">It arrives as one folder. Each track gets its own receipt and updates.</p>
         {items.some((i) => i.held) && (
           <p className="mt-2 text-[12px] text-mute">
-            {items.every((i) => i.held) ? "They're" : "Some are"} still being checked for viruses, which can take up to 20 minutes. Each one reaches the desk as
-            soon as it passes, and its receipt follows by email.
+            {items.every((i) => i.held) ? "All" : "Some"} still Preparing… Each one reaches the desk once it&apos;s added, and its receipt
+            follows by email.
           </p>
         )}
       </div>

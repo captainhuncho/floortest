@@ -3,6 +3,7 @@ import { PRICING_DESCRIPTION } from "@/lib/seo";
 import { EditablePage, editable } from "@/components/Editable";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
+import { CookieSettings } from "@/components/CookieSettings";
 import { currentUser } from "@/lib/auth";
 import { siteCopy } from "@/lib/content";
 import { offeredPlans } from "@/lib/plan-store";
@@ -54,6 +55,9 @@ export default async function Pricing() {
         <p className="text-[12px] text-faint">
           <Link href="/" className="tap-text underline underline-offset-4 hover:text-bone"><E k="pricing_back" /></Link>
         </p>
+        <footer className="border-t border-line pt-2 text-[12px] text-faint">
+          <CookieSettings />
+        </footer>
       </main>
     </div>
     </EditablePage>

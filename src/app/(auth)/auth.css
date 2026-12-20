@@ -913,3 +913,15 @@ input.af-fld:focus, select.af-fld:focus, div.af-fld:focus-within { border-color:
   .af-page.theme-system .af-stage input.af-fld:focus,
   .af-page.theme-system .af-stage div.af-fld:focus-within { border-color: var(--color-bone); }
 }
+
+/* ── With the cookie card showing (globals.css "The cookie card"; owner, 20 Dec) ──
+ * From 980px the card sits beside the legal row, so the page doesn't need extra room and nothing moves. Sign-up's story
+ * and the link card that fills in beside its steps can reach under the card, so those pages keep the room to scroll. */
+@media (min-width: 980px) and (min-height: 500px) {
+  html:has([data-cookie-card]):has(.af-page .af-legal):not(:has(.aw, .af-lc)) body { padding-bottom: 0; }
+}
+/* 900 to 1239px: no room for log in's slide text and the card. Not displayed, so it is off the keyboard and the screen
+ * reader and the slides don't run (the bar's animation is what moves them on) until the visitor has answered. */
+@media (min-width: 900px) and (max-width: 1239.98px) and (min-height: 500px) {
+  html:has([data-cookie-card]) .st-cap { display: none; }
+}

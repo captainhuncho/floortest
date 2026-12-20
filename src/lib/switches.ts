@@ -79,12 +79,17 @@ export const SWITCHES = {
   },
   terms_reaccept: {
     label: "Ask everyone to accept changed Terms",
-    description: "Off (owner, 12 Dec): anyone who has accepted any version of the Terms keeps using FloorTest when the Terms change; only people who never accepted are asked, and they accept the current text. On: everyone who hasn't accepted the current text is asked again at their next visit, send or app open, and gets the stamped copy when they tick.",
+    description: "Off (owner, 12 Dec): anyone who has accepted any version of the Terms keeps using FloorTest when the Terms change; only people who never accepted are asked, and they accept the current text. On: everyone who hasn't accepted the current text is asked again at their next visit, send or app open, and gets the stamped copy when they tick if Email Terms copies is on.",
+    initial: false,
+  },
+  terms_copies: {
+    label: "Email Terms copies",
+    description: "Off: accepting the Terms is recorded as always, but no stamped PDF copy goes out and none is marked as sent; account holders get an email saying they accepted. On: people who accept from then on get their copy. Anyone who accepted before it was turned on isn't sent one. Keep off until the owner says.",
     initial: false,
   },
   uploads_paused: {
     label: "Pause all uploads",
-    description: "Maintenance switch: every receiver's link stops taking new tracks, with a short notice to senders. Nothing is lost.",
+    description: "Maintenance switch: every receiver's link stops taking new tracks, with a short notice to senders. Waiting uploads carry on when you turn this off. Any that started over 30 days ago are refused, and their senders are told.",
     initial: false,
   },
   site_lock: {
@@ -149,6 +154,25 @@ export async function switchOn(key: SwitchKey, a?: SwitchSubject | number | Quer
 }
 
 /**
+ * When "Email Terms copies" was last turned on, or null while it is off. Read fresh: a copy already emailed can't be
+ * taken back, so a switch just turned off counts at once.
+ */
+export async function termsCopiesSince() {
+  const r = await q.get<{ since: number }>("SELECT updated_at AS since FROM switches WHERE key = 'terms_copies' AND on_ = 1");
+  return r ? Number(r.since) : null;
+}
+
+/**
+ * Whether "Pause all uploads" is on right now: read fresh, never this request's cached copy, since a batch runs for
+ * minutes. If it can't be read, yes: the jobs that delete or refuse waiting uploads then leave them for the next run.
+ */
+export const uploadsPaused = () =>
+  switchOn("uploads_paused", q).catch((e) => {
+    console.error("[switches] couldn't read the uploads pause", e);
+    return true;
+  });
+
+/**
  * Turns a site-wide switch on or off. Writes only when it changes (two admins flipping at once, or a double click,
  * make one write, not two generations of the site lock), and runs `log` in the same transaction, so the admin log
  * always matches the switch. True when it changed.
@@ -164,6 +188,10 @@ export async function setSwitch(key: SwitchKey, on: boolean, adminId: number, lo
     );
     if (!r.changes) return false;
     if (log) await log(t);
+    // Every waiting upload's hold starts again now, since nothing could be checked during the pause: one held for a
+    // budget or a failed check gets its whole day back (HELD_TTL, src/lib/intake.ts), and none counts as stuck before
+    // the first run has tried it. The 30 days from its start stay as they are.
+    if (key === "uploads_paused" && !on) await t.run("UPDATE uploads SET held_at = ? WHERE held_at IS NOT NULL", now());
     return true;
   });
   // After the commit: this process reads the new lock on its next request; the proxy and other instances within ~5 s

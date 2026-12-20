@@ -17,6 +17,7 @@ import { scanHeldUploads, type ScanDelivery } from "@/lib/held-uploads";
 import { drainOutbox } from "@/lib/mail";
 import { sendDueReceipts } from "@/lib/send-receipts";
 import { q } from "@/lib/db";
+import { reportMissingUpdates } from "@/lib/db/missing";
 import { sealOldReceipts } from "@/lib/receipt-token";
 
 /**
@@ -152,6 +153,8 @@ const MAIL_BUDGET_MS = 240_000;
  * nothing and keeps no history row.
  */
 async function mail(started: number): Promise<JobOutcome> {
+  // Here because this job runs all day: a deploy that skipped its migrations is noticed within 15 minutes.
+  await reportMissingUpdates();
   try {
     // Sends of several tracks whose last track never came: their one receipt email is queued now, then sent below.
     const receipts = await sendDueReceipts();

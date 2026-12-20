@@ -2,12 +2,12 @@ import "server-only";
 import crypto from "node:crypto";
 import { now, q } from "./db";
 import { isProtectedHandle } from "./identity";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { RESERVED_HANDLES } from "./plans";
 import { revokeAllSessions } from "./sessions";
 import { hashToken } from "./token-hash";
 import { maskEmail } from "./mask-email";
-import { normalEmail } from "./email-normal";
+import { newEmail, normalEmail } from "./email-normal";
 import { readLinks, sameProfiles, type ProfileLink } from "./socials";
 
 const DAY = 86_400_000;
@@ -27,7 +27,6 @@ export async function nextHandleChange(userId: number) {
 }
 /** How long the confirmation link for a new email works. */
 export const EMAIL_CHANGE_HOURS = 48;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** How long a deleted account's link names stay reserved: links printed on flyers and in bios outlive a rename's. */
 export const DELETED_HANDLE_HOLD_DAYS = 365;
@@ -128,8 +127,8 @@ export async function changeHandle(userId: number, next: string, { forward = tru
  * The current address is told, so the real owner notices a change they didn't ask for.
  */
 export async function requestEmailChange(userId: number, next: string, by: "user" | "admin"): Promise<string | null> {
-  const email = normalEmail(next);
-  if (!EMAIL_RE.test(email) || email.length > 200) return "Enter a valid email address.";
+  const email = newEmail(next);
+  if (!email) return "Enter a valid email address.";
   const u = await q.get<{ email: string; name: string; email_verified_at: number | null }>("SELECT email, name, email_verified_at FROM users WHERE id = ?", userId);
   if (!u) return "Account not found.";
   // Until the current email is confirmed, whoever created the account may not own it: moving it to an address they
@@ -141,7 +140,6 @@ export async function requestEmailChange(userId: number, next: string, by: "user
   // Ops (admin) sees the real reason.
   const taken = await emailTaken(email, userId);
   if (taken && by === "admin") return "Another account already uses that email.";
-  const first = u.name.split(/\s+/)[0];
   if (!taken) {
     const token = crypto.randomBytes(24).toString("base64url");
     await q.run("UPDATE users SET pending_email = ?, pending_email_token = ?, pending_email_at = ? WHERE id = ?", email, hashToken(token), now(), userId);
@@ -152,7 +150,8 @@ export async function requestEmailChange(userId: number, next: string, by: "user
       to: email,
       secrets: [token],
       subject: "Confirm your new email for FloorTest",
-      body: `Hi ${first},\n\nConfirm this address to make it the email for your FloorTest account (sign-in, password resets and alerts):\n${APP_URL}/confirm-email/${token}\n\nThe link works for ${EMAIL_CHANGE_HOURS} hours. If you didn't ask for this, ignore it and nothing changes.\n\n— FloorTest`,
+      // Nobody has confirmed this address yet, so the name shows no web address of any kind.
+      body: `Hi ${greetName({ name: u.name, email_verified_at: null })},\n\nConfirm this address to make it the email for your FloorTest account (sign-in, password resets and alerts):\n${APP_URL}/confirm-email/${token}\n\nThe link works for ${EMAIL_CHANGE_HOURS} hours. If you didn't ask for this, ignore it and nothing changes.\n\n— FloorTest`,
     });
   }
   await sendMail({
@@ -161,7 +160,7 @@ export async function requestEmailChange(userId: number, next: string, by: "user
     audience: "support",
     to: u.email,
     subject: "Your FloorTest email is being changed",
-    body: `Hi ${first},\n\n${by === "admin" ? "At your request, our support team started" : "Someone signed in to your account started"} changing its email to ${maskEmail(email)}. It only changes once that address confirms.\n\nIf this wasn't you, reply to this email or contact us straight away: ${APP_URL}/contact\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\n${by === "admin" ? "At your request, our support team started" : "Someone signed in to your account started"} changing its email to ${maskEmail(email)}. It only changes once that address confirms.\n\nIf this wasn't you, reply to this email or contact us straight away: ${APP_URL}/contact\n\n— FloorTest`,
   });
   return null;
 }

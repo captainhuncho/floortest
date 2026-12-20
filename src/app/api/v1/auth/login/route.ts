@@ -2,7 +2,7 @@ import { asText } from "@/lib/clean-text";
 import { audit } from "@/lib/audit";
 import { hashPassword, verifyPassword, upgradePasswordHash } from "@/lib/auth";
 import { issueAppSession } from "@/lib/app-auth";
-import { body, fail, json } from "@/lib/api-v1";
+import { fail, json, readJsonObject, V1_MAX_BODY } from "@/lib/api-v1";
 import { q } from "@/lib/db";
 import { HUMAN_CHECK_AFTER, HUMAN_MESSAGE, humanCheck, recentFailures } from "@/lib/human-check";
 import { record, requestIp } from "@/lib/ratelimit";
@@ -25,7 +25,10 @@ const DUMMY = hashPassword("timing-equaliser");
  * `needsVerify` and an emailed code instead of tokens (send `deviceId`, the install's 32-character id).
  */
 export async function POST(req: Request) {
-  const b = await body(req);
+  const b = await readJsonObject(req, V1_MAX_BODY);
+  // Refused before anything is counted: a request that arrived broken isn't a wrong password.
+  if (b === "too big") return fail("That's too much to send.", 413);
+  if (!b) return fail("Bad request", 400);
   const email = normalEmail(asText(b.email)).slice(0, 200);
   const password = asText(b.password).slice(0, 200);
   const ip = await requestIp();

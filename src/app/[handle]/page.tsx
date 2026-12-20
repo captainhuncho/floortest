@@ -2,6 +2,7 @@ import { coverUrl } from "@/lib/cover-url";
 import { ProfileBar } from "./ProfileBar";
 import { briefItems } from "@/lib/brief";
 import { Logo } from "@/components/Logo";
+import { CookieSettings } from "@/components/CookieSettings";
 import { siteEditor } from "@/lib/site-editor";
 import { EditablePage, editable } from "@/components/Editable";
 import { CuePoint } from "@/components/CuePoint";
@@ -164,7 +165,10 @@ export default async function ReceiverPage({ params }: Props) {
             </a>
           </p>
         )}
-        <Logo small />
+        <div className="flex flex-col items-center gap-1 text-[12px] text-dim">
+          <Logo small />
+          <CookieSettings />
+        </div>
       </footer>
     </main>
     </EditablePage>

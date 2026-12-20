@@ -385,6 +385,8 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 @utility panel { @apply rounded-2xl border border-line bg-ink-3; }
 /* Section and card titles: small, bold, spaced capitals. Only ever a title for a block, never above a page heading. */
 @utility eyebrow { @apply text-[11px] font-bold uppercase tracking-[1px] text-mute; }
+/* The ops host (staff only) has no cookie banner, so a shared page opened there doesn't offer Cookie settings. */
+html[data-site="ops"] a[href="#cookie-settings"] { display: none; }
 /* Page titles: one size on every dashboard page (28px bold tight, its own leading). Only the Floor greeting goes
    bigger (page-title-display, 32px from sm up). Use the PageTitle component, or the class on a page's one <h1>. */
 @utility page-title { @apply text-title font-bold text-bone; text-wrap: balance; }
@@ -429,7 +431,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 }
 /* Day mode: the same names, redefined light. "System" follows the device setting. */
 .theme-root { background: var(--color-ink); color: var(--color-bone); min-height: 100dvh; }
-.theme-day {
+.theme-day, html:has(.theme-day) .cookie-card {
   --color-ink: #f9f9f9;
   --color-card: #ffffff;
   --color-well: #e3e3e3;
@@ -455,7 +457,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 .theme-day :focus-visible { outline-color: var(--color-bone); }
 .theme-day .input { background: #ffffff; }
 @media (prefers-color-scheme: light) {
-.theme-system {
+.theme-system, html:has(.theme-system) .cookie-card {
   --color-ink: #f9f9f9;
   --color-card: #ffffff;
   --color-well: #e3e3e3;
@@ -512,25 +514,6 @@ html:has(.theme-day), html:has(.theme-day) body { background: #f9f9f9; }
 /* The new website design (batch 1, 19 Dec: the frame and the Floor). The colours are the whole site's; a page or piece with
    .desk-look also wears the new text size and the new pop-up corners. */
 .desk-look { color: var(--color-bone); font-size: 16px; line-height: 1.45; }
-/* The cookie banner sits beside the desk's theme wrapper, not inside it, so the theme is read from the page. */
-body:has(#theme-root.theme-day) > .desk-look {
-  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3; --color-card: #ffffff;
-  --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #cfcfcf; --color-bone: #0d0d0d; --color-mute: #4b4b4b;
-  --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a; --color-lime: #4a6400; --color-danger: #b92e1b;
-  --color-on-danger: #ffffff;
-  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
-  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
-}
-@media (prefers-color-scheme: light) {
-body:has(#theme-root.theme-system) > .desk-look {
-  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3; --color-card: #ffffff;
-  --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #cfcfcf; --color-bone: #0d0d0d; --color-mute: #4b4b4b;
-  --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a; --color-lime: #4a6400; --color-danger: #b92e1b;
-  --color-on-danger: #ffffff;
-  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
-  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
-}
-}
 /* Pop-ups opened from a new-look piece: the drawing's corners. */
 .desk-look .ft-dialog { border-radius: 18px; }
 @media (max-width: 39.99rem) { .desk-look .ft-dialog { border-radius: 20px 20px 0 0; } }
@@ -543,6 +526,72 @@ body:has(#theme-root.theme-system) > .desk-look {
   [data-desk-menu] { translate: -102% 0; visibility: hidden; transition: translate 220ms var(--ease-out), visibility 0s linear 220ms; }
   [data-desk-menu][data-open] { translate: 0 0; visibility: visible; transition: translate 220ms var(--ease-out), visibility 0s; }
 }
+
+/* ── The cookie card (ConsentBanner.tsx; owner, 20 Dec) ──
+   Small, bottom right; almost full width on an upright phone. While it shows nothing stays under it: the page gets
+   that much extra room at its end, and whatever is pinned to the bottom sits above it. --cookie-h is the card's height,
+   measured by the component; --cookie-lift is what it stands on; --cookie-top is where its top edge is, measured from
+   the bottom of the screen. The card takes the page's light or dark colours (the .theme-day and .theme-system lists). */
+html { --cookie-gap: 12px; --cookie-lift: env(safe-area-inset-bottom); --cookie-top: calc(var(--cookie-lift) + var(--cookie-gap) + var(--cookie-h, 150px)); }
+@media (min-width: 600px) { html { --cookie-gap: 16px; } }
+@media (min-width: 64rem) { html { --cookie-gap: 20px; } }
+/* Signed in: above the phone's tabs (57px) and small player (60px, 8px over the tabs), and above the player alone from
+   600px, where the tabs give way to the slide-in menu. */
+@media (width < 37.5rem) {
+  html:has([data-bottom-pair]) { --cookie-lift: calc(env(safe-area-inset-bottom) + 57px); }
+  html:has([data-bottom-pair]):has([data-mini-player]) { --cookie-lift: calc(env(safe-area-inset-bottom) + 125px); }
+}
+@media (37.5rem <= width < 48rem) {
+  html:has([data-mini-player]) { --cookie-lift: calc(max(0.5rem, env(safe-area-inset-bottom)) + 60px); }
+}
+@media (width >= 48rem) {
+  html:has([data-player-bar]) { --cookie-lift: calc(max(1rem, env(safe-area-inset-bottom)) + 60px); }
+}
+.cookie-card {
+  position: fixed; z-index: 60; bottom: calc(var(--cookie-lift) + var(--cookie-gap));
+  left: calc(12px + env(safe-area-inset-left)); right: calc(var(--cookie-gap) + env(safe-area-inset-right));
+  padding: 14px; border: 1px solid var(--color-line); border-radius: 14px;
+  background: var(--color-card); color: var(--color-bone);
+}
+/* A soft shadow by day, none at night. */
+html:has(.theme-day) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); }
+@media (prefers-color-scheme: light) { html:has(.theme-system) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); } }
+@media (min-width: 480px) { .cookie-card { left: auto; width: 336px; } }
+/* On the desk, an open sheet or the slide-in menu comes first: the card waits behind it. */
+html:has(#theme-root [aria-modal="true"]) .cookie-card { z-index: 45; }
+.cookie-card, .cookie-card :focus-visible { outline-color: var(--color-bone); }
+html:has([data-cookie-card]) { scroll-padding-bottom: calc(var(--cookie-top) + 12px); }
+html:has([data-cookie-card]) body { padding-bottom: calc(var(--cookie-top) + 12px); }
+/* The home page's bar on phones waits for the answer. */
+html:has([data-cookie-card]) .h1e-bar { display: none; }
+/* Pinned buttons. The on-screen keyboard (--kb) still wins: the button stays above it, the card stays behind it. */
+html:has([data-cookie-card]) :is([data-batch-bar], [data-toast-region]) { bottom: calc(var(--cookie-top) + 12px); }
+html:has([data-cookie-card]):has([data-batch-bar]) [data-toast-region] { bottom: calc(var(--cookie-top) + 92px); }
+@media (width < 48rem) {
+  html:has([data-cookie-card]) [data-send-bar] { bottom: var(--cookie-top); }
+  html:has([data-cookie-card]):has([data-bottom-pair]) [data-send-bar],
+  html:has([data-cookie-card]):has([data-bottom-pair][data-typing]) [data-send-bar] { bottom: calc(var(--cookie-top) + 8px); }
+  html:has([data-cookie-card]) [data-add-menu] { --add-lift: calc(var(--cookie-top) + 12px) !important; }
+}
+@media (width < 40rem) {
+  html:has([data-cookie-card]) :is([data-sent-bar], [data-receipt-bar]) { bottom: max(var(--kb, 0px), var(--cookie-top)); padding-bottom: 8px; }
+}
+/* Screens under 500px tall: too short to pin a button and show the card, so the button sits in the page. */
+@media (width < 40rem) and (max-height: 499px) {
+  [data-sent-bar], html:has([data-cookie-card]) [data-sent-bar] { position: static; padding: 0; }
+  main:has([data-sent-bar]) { padding-bottom: max(2.5rem, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 499px) { html:has([data-cookie-card]) [data-send-bar] { position: static; } }
+/* Signed in. Phones: the page already leaves room for the menu and player, so only the card is added. From md the
+   desk's #main scrolls, not the window, so the room goes there. */
+@media (width < 48rem) {
+  html:has([data-cookie-card]):has([data-bottom-pair]) body { padding-bottom: calc(var(--cookie-h, 150px) + var(--cookie-gap)); }
+}
+@media (width >= 48rem) {
+  html:has([data-cookie-card]):has([data-bottom-pair]) body { padding-bottom: 0; }
+  html:has([data-cookie-card]):has([data-bottom-pair]) #main { padding-bottom: calc(var(--cookie-top) + 12px); scroll-padding-bottom: calc(var(--cookie-top) + 12px); }
+}
+@media print { .cookie-card { display: none; } }
 
 /* iOS Safari zooms into any field under 16px when it's focused. Zoom stays unlocked, so touch screens get 16px fields instead. */
 @media (pointer: coarse) {

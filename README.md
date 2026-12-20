@@ -42,7 +42,7 @@ No services to install: locally the app runs on embedded Postgres (PGlite) and a
 | `npm run check:perms` | Every ops action has a permission and every desk action has a role guard |
 | `npm run e2e` | Playwright end-to-end tests (`e2e/`; seeds its own throwaway data; port 3000 must be free) |
 | `npm run seed` | Local demo data (refuses to run against a real database or bucket) |
-| `npm run db:migrate` | Apply pending migrations to `DATABASE_URL` (Vercel runs this on every production build) |
+| `npm run db:migrate` | Apply pending migrations to `DATABASE_URL` (every deploy runs this; online, it checks the database's marker first: `docs/operations.md`) |
 | `npm run smoke -- <url> <handle>` | Sends a real test track through a deployment's public link |
 
 Before shipping: `typecheck`, `lint`, `test`, `check:perms`, and `e2e` when a change touches sending, review, downloads or auth. Other scripts (restore drill, bucket copy, stress test) are listed in [docs/operations.md](docs/operations.md#test-scripts).

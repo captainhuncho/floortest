@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { CookieSettings } from "@/components/CookieSettings";
 import { GateForm } from "./GateForm";
 import { WaitlistPanel } from "./WaitlistDialog";
 
@@ -36,6 +37,9 @@ export function GateSheet({ next, host, botCheckKey }: { next: string; host: str
       ) : (
         <WaitlistPanel host={host} botCheckKey={botCheckKey} onBack={back} />
       )}
+      <footer className="flex justify-center text-[12px]">
+        <CookieSettings />
+      </footer>
     </section>
   );
 }

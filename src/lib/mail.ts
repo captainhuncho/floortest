@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { cleanText } from "./clean-text";
+import { cleanText, oneLine } from "./clean-text";
 import "server-only";
 import { unsubToken, type UnsubKind } from "./unsubscribe";
 import crypto from "node:crypto";
@@ -19,12 +19,30 @@ export type Audience = "sender" | "receiver" | "support";
 export const LINK_REMOVED = "link removed";
 
 /**
+ * A desk's, person's or callout's name in an invitation, a share email, a reply or a stems request: only a full web
+ * address (anything:// or www) becomes "link removed"; a name like "Label.co" stays as typed (owner, 19 Dec). It counts
+ * with a letter, digit or underscore stuck to its front too, since a mail app may still link the rest. "Awww..." isn't
+ * an address.
+ */
+export const noFullLinks = (s: string) => s.replace(/(?:[a-z][a-z0-9+.-]{0,20}:\/\/|www\.(?!\.))\S+/gi, LINK_REMOVED);
+
+/**
+ * The name an email to someone starts with: their first name, or the first word of their name. "there" when that is
+ * empty or holds a full web address, or a bare domain too unless the email address it goes to is confirmed
+ * (`email_verified_at`). Pass null when it goes to an address nobody has confirmed yet.
+ */
+export function greetName(u: { name: string; first_name?: string | null; email_verified_at: number | null }) {
+  const who = oneLine(u.first_name?.trim() || u.name.trim().split(/\s+/)[0]);
+  const clean = u.email_verified_at ? noFullLinks(who) : noLinks(who);
+  return who && clean === who ? who : "there";
+}
+
+/**
  * Text a sender typed (their name, a title), as it shows in our emails: web links and bare domains become
  * "link removed".
  */
 export function noLinks(s: string, max = 200) {
-  return s
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, LINK_REMOVED)
+  return noFullLinks(s)
     .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, LINK_REMOVED)
     .slice(0, max);
 }
@@ -418,7 +436,8 @@ export async function drainOutbox(limit = 50, { until = Infinity } = {}) {
 
 /**
  * The stamped Terms PDF as a Resend attachment, or none: if the acceptance or its archived text is gone, if its copy has
- * already gone out, if another email holds it, or if the acceptance isn't this recipient's (Safety S5). The copy is
+ * already gone out, if another email holds it, if the acceptance isn't this recipient's (Safety S5), or while "Email
+ * Terms copies" is off (an email queued before that goes without it, and the copy stays marked as not sent). The copy is
  * claimed for this one outbox email in a single UPDATE (Safety, 15 Nov), so two emails sent at once can't both carry it;
  * this email's retries keep the claim and carry it again. The PDF is the same bytes each time, so a retry's body matches
  * the first try's for Resend's idempotency key. It is marked sent once the email is accepted (deliver) and let go if the
@@ -427,6 +446,7 @@ export async function drainOutbox(limit = 50, { until = Infinity } = {}) {
 export async function termsAttachment(t: TermsPdf, to: string, outboxId: number) {
   try {
     const { acceptedTermsPdf } = await import("./terms-pdf");
+    const { termsCopyDue } = await import("./terms-record");
     const a = await q.get<{ id: number; email: string; version: string; hash: string; name: string; accepted_at: number; pdf_sent_at: number | null }>(
       `UPDATE terms_acceptances SET pdf_outbox_id = ?
        WHERE id = ? AND pdf_sent_at IS NULL AND (pdf_outbox_id IS NULL OR pdf_outbox_id = ?) AND lower(email) = lower(?)
@@ -437,7 +457,7 @@ export async function termsAttachment(t: TermsPdf, to: string, outboxId: number)
       to,
     );
     if (!a) return [];
-    const pdf = await acceptedTermsPdf(a, a.email);
+    const pdf = (await termsCopyDue(a.accepted_at)) ? await acceptedTermsPdf(a, a.email) : null;
     if (!pdf) {
       await releaseTermsCopy(outboxId);
       return [];

@@ -6,11 +6,11 @@ import { handleHeld } from "@/lib/accounts";
 import { cleanText } from "@/lib/clean-text";
 import { now, q } from "@/lib/db";
 import { accountEmailAllowed } from "@/lib/email-budget";
-import { normalEmail } from "@/lib/email-normal";
+import { newEmail, normalEmail } from "@/lib/email-normal";
 import { isProtectedHandle } from "@/lib/identity";
 import { recordIncident } from "@/lib/incidents";
 import { claimPersonalInvite, resolveInvite } from "@/lib/invites";
-import { afterResponse, APP_URL, sendMail } from "@/lib/mail";
+import { afterResponse, APP_URL, greetName, sendMail } from "@/lib/mail";
 import { maskEmail } from "@/lib/mask-email";
 import { RESERVED_HANDLES } from "@/lib/plans";
 import { allow, claim, handBack, recentCount, record, requestIp } from "@/lib/ratelimit";
@@ -27,7 +27,6 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** The same cap addToWaitlist (src/lib/waitlist.ts) puts on a waitlist row's source. */
 const WAITLIST_SOURCE_MAX = 200;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SIGNUP_BUSY = "Sign-up is busy right now. Try again later.";
 const INVITE_TRIES_EMAIL = 5;
 const INVITE_TRIES_IP = 20;
@@ -69,6 +68,8 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
   // Cleaned here, so the website, Google and the app save the same plain names.
   const a = { ...details, firstName: cleanText(details.firstName, 60), lastName: cleanText(details.lastName, 60), name: cleanText(details.name, 80) || details.handle };
   if (form.get("agree") !== "on") return { error: "Please confirm you're 18 or over and agree to the Terms to create an account." };
+  // Before the address is looked up, counted or saved anywhere.
+  if (a.email && !newEmail(a.email)) return { error: "Enter a valid email." };
   const open = await switchOn("open_signup");
   // The invite code is what proves the email while sign-up is closed, so wrong guesses are counted (per email and per
   // connection) and stop well before a code could be found by trying.
@@ -96,7 +97,6 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
     return { error: INVITE_ONLY };
   }
   if (!a.firstName || !a.lastName || !a.email || !a.handle) return { error: "Fill in your first name, surname, username and email." };
-  if (!EMAIL.test(a.email)) return { error: "Enter a valid email." };
   if (isThrowawayEmail(a.email)) return { error: "Use a permanent email address." };
   if (!/^[a-z0-9][a-z0-9-_]{1,29}$/.test(a.handle)) return { error: "Link names use 2–30 letters, numbers, - or _." };
   if (RESERVED_HANDLES.has(a.handle)) return { error: "That link name is reserved." };
@@ -109,7 +109,7 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
   if ((await q.get("SELECT 1 FROM users WHERE handle = ?", a.handle)) || (await handleHeld(a.handle))) return { error: "That link is taken." };
   // Never say whether an email has an account: the real owner gets a quiet heads-up instead (at most once a day), sent
   // after the answer has gone back so how long it takes never shows the email has an account (sign-in audit M2).
-  const owner = await q.get<{ id: number; name: string }>("SELECT id, name FROM users WHERE email = ?", a.email);
+  const owner = await q.get<{ id: number; name: string; email_verified_at: number | null }>("SELECT id, name, email_verified_at FROM users WHERE email = ?", a.email);
   if (owner) {
     afterResponse(async () => {
       const once = await claim("signup_exists_notice", a.email, 1, 24 * HOUR);
@@ -123,7 +123,7 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
         to: a.email,
         reserved: true,
         subject: "Someone tried to sign up with your email",
-        body: `Hi ${owner.name.split(/\s+/)[0]},\n\nSomeone just tried to create a FloorTest account with this email address. You already have one, so nothing was created.\n\nIf it was you, log in here: ${APP_URL}/login (forgot your password? ${APP_URL}/forgot)\n\nIf it wasn't you, you don't need to do anything.\n\n— FloorTest`,
+        body: `Hi ${greetName({ name: owner.name, email_verified_at: owner.email_verified_at })},\n\nSomeone just tried to create a FloorTest account with this email address. You already have one, so nothing was created.\n\nIf it was you, log in here: ${APP_URL}/login (forgot your password? ${APP_URL}/forgot)\n\nIf it wasn't you, you don't need to do anything.\n\n— FloorTest`,
       });
     }, "[signup] existing-account notice failed");
     return { error: TAKEN };
@@ -207,7 +207,7 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
       return { id: u.id, teamAccount, acceptanceId: acceptance.id };
     });
     made = true;
-    // Their stamped copy of the Terms, right after sign-up.
+    // The email about the Terms they accepted (their stamped copy, or a confirmation while copies are off).
     afterResponse(() => termsPdfMail({ userId: created.id, email: a.email, name: a.name, acceptanceId: created.acceptanceId }), "[signup] terms copy failed; the queue will retry");
     return created;
   } catch (e) {

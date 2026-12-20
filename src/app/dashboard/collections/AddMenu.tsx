@@ -98,7 +98,7 @@ export function AddMenu({ tab, folder, canEdit, canCreate = canEdit }: { tab: Ad
   const lift = { "--add-lift": `calc(max(${pair}px, env(safe-area-inset-bottom)) + ${GAP}px)` } as React.CSSProperties;
 
   return (
-    <div className="md:relative" style={lift}>
+    <div data-add-menu className="md:relative" style={lift}>
       {open && <div aria-hidden className="fixed inset-0 z-[45] bg-black/45 md:hidden" />}
       <button
         ref={button}

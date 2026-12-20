@@ -1,7 +1,7 @@
 import "server-only";
 import { q } from "@/lib/db";
 import { accountEmailAllowed } from "@/lib/email-budget";
-import { afterResponse, sendMail } from "@/lib/mail";
+import { afterResponse, greetName, sendMail } from "@/lib/mail";
 import { MAIL_LIMITS, MAIL_RESERVED_SHARE } from "@/lib/mail-quota";
 import { allow } from "@/lib/ratelimit";
 import { DEVICE, liveSignInCode, spendSignInCode, storeSignInCode } from "@/lib/sign-in-code";
@@ -58,7 +58,7 @@ export function sendAppCode(userId: number, deviceId: string, ip: string) {
       to: u.email,
       secrets: [code],
       subject: `${code} is your FloorTest confirmation code`,
-      body: `Hi ${u.name.split(/\s+/)[0]},\n\nYour code to confirm this email in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, in the app you asked for it in. If you didn't sign up or sign in, ignore this email.\n\n— FloorTest`,
+      body: `Hi ${greetName({ name: u.name, email_verified_at: null })},\n\nYour code to confirm this email in the FloorTest app is:\n\n${code}\n\nIt works once, for 10 minutes, in the app you asked for it in. If you didn't sign up or sign in, ignore this email.\n\n— FloorTest`,
     });
   }, "[app] confirmation code email failed");
 }

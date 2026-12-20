@@ -27,7 +27,7 @@ import { APP_URL } from "@/lib/mail";
 import { env } from "@/lib/env";
 import { waitlistEmailHasAccount } from "@/lib/waitlist-account";
 import { waitlistInviteMail } from "@/lib/waitlist-no-thanks";
-import { HIDDEN, sendMail, sendMailHeld } from "@/lib/mail";
+import { greetName, HIDDEN, sendMail, sendMailHeld } from "@/lib/mail";
 import { readUndo, signUndo, takeBack, type UndoItem } from "@/lib/ops-undo";
 import { approvePendingIdentity, rejectPendingIdentity } from "@/lib/identity-approve";
 import { isAdminEmail, logAdmin, requireAdminAction } from "@/lib/admin";
@@ -35,7 +35,7 @@ import { annotateRefusal, opsAccessFor, staffOf, suspendRefusal } from "@/lib/op
 import { PERMS, ROLE_PERMS, ROLES, type Perm, type Role } from "@/lib/ops-perms";
 import { grantablePlan, type PlanRequest } from "@/lib/plan-requests";
 import { flash } from "@/lib/flash";
-import { isTargeted, setSwitch, setSwitchRule, switchState, SWITCHES, type SwitchKey } from "@/lib/switches";
+import { isTargeted, setSwitch, setSwitchRule, switchState, SWITCHES, uploadsPaused, type SwitchKey } from "@/lib/switches";
 import { LAUNCH_CHECKS, openBlockers, setLaunchCheck, type LaunchCheck } from "@/lib/launch-checks";
 import { describeRule, readRule, ruleFromForm, MAX_RULE_ACCOUNTS } from "@/lib/switch-rules";
 import { drainNow, retireTrackFiles } from "@/lib/deletion";
@@ -43,7 +43,7 @@ import { cancelEmailChange, changeHandle, HANDLE_FORWARD_DAYS, HANDLE_HOLD_DAYS,
 import { logEvent, now, q, type Track } from "@/lib/db";
 import { eraseSender } from "@/lib/privacy";
 import { clearLegalHold, requestDeletion, setLegalHold } from "@/lib/account-deletion";
-import { normalEmail } from "@/lib/email-normal";
+import { knownEmail, newEmail, normalEmail } from "@/lib/email-normal";
 import { addPersonalInvite, deleteRevokedInvite, inviteKeys, inviteLabel, matchInviteCode, newInviteCode, restoreRevokedInvite, swapPersonalInvite, TYPED_CODE_MIN_LENGTH } from "@/lib/invites";
 import { receiptWhere } from "@/lib/receipt-token";
 import { safeFailure } from "@/lib/safe-failure";
@@ -401,6 +401,7 @@ export async function runJobNow(job: string): Promise<OpsResult> {
   }
   const refused = await rerunRefusal(name);
   if (refused) return no(refused);
+  if (name === "scan" && (await uploadsPaused())) return no("Uploads are paused, so nothing was retried.");
   const started = Date.now();
   let out;
   try {
@@ -477,8 +478,6 @@ export async function setContactHandled(id: number, handled: boolean): Promise<O
   return ok(handled ? "Marked handled" : "Reopened");
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 async function inviteMail(code: string, email: string, inviter: string, note: string, handle = "") {
   const link = `${env.appUrl}/signup?invite=${encodeURIComponent(code)}${handle ? `&handle=${encodeURIComponent(handle)}` : ""}`;
   return {
@@ -506,13 +505,13 @@ async function mailInviteHeld(admin: { id: number; name: string }, what: string,
 export async function inviteByEmail(form: FormData): Promise<OpsResult> {
   const a = await requireAdminAction("invites");
   const note = String(form.get("note") || "").trim().slice(0, 300);
-  const emails = [...new Set(String(form.get("emails") || "").split(/[\s,;]+/).map(normalEmail).filter(Boolean))].slice(0, 50);
+  const typed = String(form.get("emails") || "").split(/[\s,;]+/).filter(Boolean).map(newEmail);
+  const emails = [...new Set(typed.filter((email) => email !== null))].slice(0, 50);
   const items: { code: string }[] = [];
   const mail: number[] = [];
-  let skipped = 0;
+  let skipped = typed.filter((email) => email === null).length;
   for (const email of emails) {
     const taken =
-      !EMAIL_RE.test(email) ||
       (await q.get("SELECT 1 FROM users WHERE email = ?", email)) ||
       // A pending invite is one still waiting: an expired one doesn't block sending a new one.
       (await q.get("SELECT 1 FROM invites WHERE email = ? AND revoked_at IS NULL AND used_at IS NULL AND (expires_at IS NULL OR expires_at > ?)", email, now()));
@@ -684,8 +683,8 @@ export async function revokeIdentity(userId: number, form: FormData): Promise<Op
       userId,
     );
     if (!before) return null;
-    const row = await db.get<{ email: string; name: string; handle: string }>(
-      "UPDATE users SET identity_status = 'rejected', identity_verified_at = NULL, identity_note = ? WHERE id = ? AND identity_status = 'verified' RETURNING email, name, handle",
+    const row = await db.get<{ email: string; name: string; handle: string; email_verified_at: number | null }>(
+      "UPDATE users SET identity_status = 'rejected', identity_verified_at = NULL, identity_note = ? WHERE id = ? AND identity_status = 'verified' RETURNING email, name, handle, email_verified_at",
       note,
       userId,
     );
@@ -697,7 +696,7 @@ export async function revokeIdentity(userId: number, form: FormData): Promise<Op
     audience: "receiver",
     to: u.email,
     subject: "Your FloorTest verification was removed",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nWe've removed the Verified mark from your FloorTest page: ${note}\n\nYou can apply again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\nIf you think this is a mistake, reply to this email.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nWe've removed the Verified mark from your FloorTest page: ${note}\n\nYou can apply again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\nIf you think this is a mistake, reply to this email.\n\n— FloorTest`,
   });
   await logAdmin(a.id, "revoked verification", `@${u.handle}`, note);
   const item = { user: userId, at: u.before.identity_verified_at, note: u.before.identity_note };
@@ -715,7 +714,7 @@ export async function rejectIdentity(userId: number, form: FormData): Promise<Op
     audience: "receiver",
     to: u.email,
     subject: "About your FloorTest verification",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nWe couldn't verify your profiles yet${note ? `: ${note}` : "."}\n\nYou can fix it and send it again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},\n\nWe couldn't verify your profiles yet${note ? `: ${note}` : "."}\n\nYou can fix it and send it again from Settings: ${env.appUrl}/dashboard/settings/profile#identity-h\n\n— FloorTest`,
   });
   await logAdmin(a.id, "rejected identity", `@${u.handle}`, note);
   const item = { user: userId, prev: u.before.identity_status, note: u.before.identity_note };
@@ -747,7 +746,8 @@ export async function removeProtectedName(handle: string) {
 
 const cleanBlock = (raw: string) => {
   const v = raw.trim().toLowerCase().replace(/^@/, "");
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { kind: "email" as const, value: v };
+  const email = knownEmail(v);
+  if (email) return { kind: "email" as const, value: email };
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v)) return { kind: "domain" as const, value: v };
   return null;
 };
@@ -797,9 +797,9 @@ export async function removePlatformBlock(id: number) {
 export async function openTakedown(form: FormData) {
   const a = await requireAdminAction("super");
   const claimant = String(form.get("claimant") || "").trim().slice(0, 120);
-  const claimantEmail = normalEmail(String(form.get("claimant_email") || "")).slice(0, 200);
+  const claimantEmail = newEmail(form.get("claimant_email"));
   const ref = String(form.get("track") || "").trim().slice(0, 100);
-  if (!claimant || !claimantEmail.includes("@") || !ref) return fail("Fill in the claimant, a valid email and the track");
+  if (!claimant || !claimantEmail || !ref) return fail("Fill in the claimant, a valid email and the track");
   const m = receiptWhere(ref, "t");
   const t = await q.get<{ id: number; title: string; artist: string; handle: string }>(
     `SELECT t.id, t.title, t.artist, u.handle FROM tracks t JOIN users u ON u.id = t.user_id WHERE ${m.sql} OR t.id::text = ?`,
@@ -875,10 +875,10 @@ export async function adminClearLegalHold(userId: number) {
 
 export async function adminEraseSender(form: FormData) {
   const a = await requireAdminAction("super");
-  const email = normalEmail(String(form.get("email") || ""));
-  if (!EMAIL_RE.test(email) || normalEmail(String(form.get("confirm") || "")) !== email) return fail("Nothing erased: the email you typed didn't match");
+  const email = knownEmail(form.get("email"));
+  if (!email || knownEmail(form.get("confirm")) !== email) return fail("Nothing erased: the email you typed didn't match");
   const r = await eraseSender(email);
-  await logAdmin(a.id, "erased sender (privacy request)", email.replace(/^(.{2}).*@/, "$1…@"), `${r.senders} sender records, ${r.files} files`);
+  await logAdmin(a.id, "erased sender (privacy request)", email.replace(/^(.{2}).*@/, "$1…@"), `${r.senders} sender records, ${r.uploads} unfinished uploads, ${r.files} files`);
   refresh();
   redirect(`/admin/privacy?done=sender`);
 }
@@ -1354,7 +1354,7 @@ function grantsAndDenials(role: Role, form: FormData) {
 
 export async function addOpsMember(form: FormData) {
   const a = await requireAdminAction("super");
-  const email = normalEmail(String(form.get("email") || "")).slice(0, 200);
+  const email = knownEmail(form.get("email")) ?? "";
   const role = roleOf(form.get("role"));
   if (!role) return fail("Pick a role.");
   const u = await q.get<{ id: number; handle: string; email_verified_at: number | null; suspended_at: number | null }>("SELECT id, handle, email_verified_at, suspended_at FROM users WHERE email = ?", email);
@@ -1402,8 +1402,8 @@ export async function setOpsMemberDisabled(userId: number, disabled: boolean) {
 /* Plan requests (beta): people ask for Pro or Team; ops gives the plan that fits who they are. */
 
 async function openRequest(id: number) {
-  return q.get<Pick<PlanRequest, "id" | "user_id" | "plan" | "status"> & { email: string; handle: string; name: string; current: string }>(
-    "SELECT r.id, r.user_id, r.plan, r.status, u.email, u.handle, u.name, u.plan AS current FROM plan_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ? AND r.status = 'pending'",
+  return q.get<Pick<PlanRequest, "id" | "user_id" | "plan" | "status"> & { email: string; handle: string; name: string; email_verified_at: number | null; current: string }>(
+    "SELECT r.id, r.user_id, r.plan, r.status, u.email, u.handle, u.name, u.email_verified_at, u.plan AS current FROM plan_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ? AND r.status = 'pending'",
     id,
   );
 }
@@ -1429,7 +1429,7 @@ export async function approvePlanRequest(id: number, form: FormData): Promise<Op
     userId: r.user_id,
     to: r.email,
     subject: `You're on ${plan.name} — FloorTest`,
-    body: `Hi ${r.name.split(/\s+/)[0] || r.name},\n\nYou're on ${plan.name} now, free for the rest of the beta: room for ${plan.limit.toLocaleString("en")} active tracks.${plan.id !== r.plan ? ` (You asked for ${r.plan}; ${plan.name} fits how you work better for now. Reply if you think otherwise.)` : ""}${note ? `\n\n${note}` : ""}\n\nSee it: ${APP_URL}/dashboard/plans\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: r.name, email_verified_at: r.email_verified_at })},\n\nYou're on ${plan.name} now, free for the rest of the beta: room for ${plan.limit.toLocaleString("en")} active tracks.${plan.id !== r.plan ? ` (You asked for ${r.plan}; ${plan.name} fits how you work better for now. Reply if you think otherwise.)` : ""}${note ? `\n\n${note}` : ""}\n\nSee it: ${APP_URL}/dashboard/plans\n\n— FloorTest`,
   });
   return okUndo(`@${r.handle} is on ${plan.name}`, signUndo({ kind: "plan_approve", items: [{ ref: id, user: r.user_id, prev: r.current }], mail: [mail], admin: a.id }));
 }
@@ -1448,7 +1448,7 @@ export async function declinePlanRequest(id: number, form: FormData): Promise<Op
     userId: r.user_id,
     to: r.email,
     subject: "About your FloorTest plan request",
-    body: `Hi ${r.name.split(/\s+/)[0] || r.name},\n\nThanks for asking for ${r.plan}. We're not moving you for now:\n\n${reason}\n\nYou keep everything on your current plan, and you can ask again any time from Account → Plans.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: r.name, email_verified_at: r.email_verified_at })},\n\nThanks for asking for ${r.plan}. We're not moving you for now:\n\n${reason}\n\nYou keep everything on your current plan, and you can ask again any time from Account → Plans.\n\n— FloorTest`,
   });
   return okUndo(`Declined @${r.handle}'s request`, signUndo({ kind: "plan_decline", items: [{ ref: id }], mail: [mail], admin: a.id }));
 }

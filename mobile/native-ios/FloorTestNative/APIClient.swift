@@ -347,6 +347,8 @@ actor APIClient {
 
     /// The server the app talks to; the Terms page must live on the same host.
     nonisolated var host: String? { baseURL.host }
+    /// The base a relative upload link resolves against (the background upload, board #493).
+    nonisolated var uploadBase: URL { baseURL }
 
     /// A track's address in the website's Queue (track menus spec v2, "Copy link"). It carries no token: it opens only
     /// for someone signed in on the desk that holds the track. Nil unless the server is https.
@@ -529,8 +531,9 @@ actor APIClient {
 
     /// Step 1 of a send (POST /api/v1/sends): the details are checked as on the website; the answer says where to put
     /// the file.
-    func startSend(_ form: SendForm, token: String) async throws -> UploadStart {
-        try await send("/api/v1/sends", method: "POST", body: form, token: token)
+    /// `desk`: the open team desk the send started on, nil for the person's own.
+    func startSend(_ form: SendForm, desk: Int?, token: String) async throws -> UploadStart {
+        try await send("/api/v1/sends", method: "POST", body: form, token: token, desk: .fixed(desk))
     }
 
     /// Step 2: the file straight to storage, with the target's own headers and never the sign-in. The target must be
@@ -552,14 +555,39 @@ actor APIClient {
 
     /// Step 3 (POST /api/v1/sends/complete): the server checks the file and puts the track on the desk. A sleeping
     /// virus scanner holds it instead (202): it arrives within about 20 minutes, nothing more to do.
-    func completeSend(to handle: String, uploadId: String, token: String) async throws -> SendOutcome {
+    /// A 409 "already being saved" (another completion of the same upload is still working) is asked again after a
+    /// short wait: once that one finishes, the server answers with the same track, so nothing is sent twice (board #468).
+    /// The asks again stop at once when `keepGoing` says no (signed out, or another desk opened), when the task is
+    /// cancelled, or when the next one would start after `deadline` seconds from the first (Safety, board #468).
+    /// Its own refusals come back as `SendRefusal`, so no other failure (a refresh, say) can pass for one.
+    func completeSend(to handle: String, uploadId: String, desk: Int?, token: String,
+                      keepGoing: @Sendable () -> Bool = { true },
+                      deadline: TimeInterval = SendEntry.beingSavedDeadline,
+                      now: @Sendable () -> Date = Date.init,
+                      sleep: @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }) async throws -> SendOutcome {
         struct Done: Encodable { let to: String; let uploadId: String }
         struct Answer: Decodable { let token: String?; let held: Bool?; let message: String? }
-        let answer: Answer = try await send("/api/v1/sends/complete", method: "POST", body: Done(to: handle, uploadId: uploadId),
-                                            token: token, timeout: 100)
-        if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
-        guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
-        return .sent(receipt: receipt)
+        var waits = SendEntry.beingSavedWaits[...]
+        let started = now()
+        while true {
+            try Task.checkCancellation()
+            guard keepGoing() else { throw CancellationError() }
+            do {
+                let answer: Answer = try await send("/api/v1/sends/complete", method: "POST",
+                                                    body: Done(to: handle, uploadId: uploadId), token: token, timeout: 100,
+                                                    sendRefusals: true, desk: .fixed(desk))
+                if answer.held == true { return .held(answer.message ?? SendEntry.heldFallback) }
+                guard let receipt = answer.token else { throw FloorTestError.unsupportedResponse }
+                return .sent(receipt: receipt)
+            } catch let refusal as SendRefusal where refusal.words == SendEntry.beingSaved && !waits.isEmpty {
+                let wait = waits.removeFirst()
+                guard now().timeIntervalSince(started) + TimeInterval(wait) <= deadline else { throw refusal }
+                try await sleep(wait * 1_000_000_000)
+            } catch let refusal as SendRefusal where waits.count < SendEntry.beingSavedWaits.count && SendEntry.leavesItOpen(refusal) {
+                // An earlier ask here found it being saved, so an answer that leaves it open stays open for the caller.
+                throw SendRefusal(status: refusal.status, words: SendEntry.beingSaved)
+            }
+        }
     }
 
     /// The getting-started card (GET /api/v1/getting-started): the web card's five steps, or nil once the card is
@@ -805,6 +833,8 @@ actor APIClient {
         timeout: TimeInterval = 30,
         percentEncodedQuery: String? = nil,
         typedRefusals: Bool = false,
+        sendRefusals: Bool = false,
+        desk: RequestDesk = .open,
         upload: (data: Data, contentType: String)? = nil
     ) async throws -> Response {
         var parts = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
@@ -814,7 +844,7 @@ actor APIClient {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if token != nil, let desk = DeskChoice.shared.header(for: path) { request.setValue(desk, forHTTPHeaderField: DeskChoice.header) }
+        if token != nil, let id = desk.header(for: path) { request.setValue(id, forHTTPHeaderField: DeskChoice.header) }
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -829,6 +859,7 @@ actor APIClient {
             let problem = try? JSONDecoder().decode(APIProblem.self, from: data)
             if http.statusCode == 403, problem?.termsNeeded == true { throw FloorTestError.termsNeeded }
             if http.statusCode == 409, problem?.deskGone == true { throw FloorTestError.deskGone }
+            if sendRefusals { throw SendRefusal(status: http.statusCode, words: problem?.error) }
             let message = problem?.error ?? FloorTestError.noWords
             if http.statusCode == 409, problem?.termsNeeded == true { throw FloorTestError.termsChanged(message) }
             if problem?.needsCode == true, let ticket = problem?.ticket { throw FloorTestError.needsTicketCode(message, ticket: ticket) }
@@ -853,15 +884,43 @@ protocol TokenStore: Sendable {
     func clear()
 }
 
+/// The saved sign-in couldn't be read just now (the Keychain is locked before the first unlock): it isn't broken, so
+/// it's kept.
+struct TokenStoreUnavailable: Error, Equatable {
+    let status: Int32
+}
+
+/// Where the sign-in on this phone stands.
+enum SignInState: Equatable, Sendable {
+    case signedIn
+    case signedOut
+    /// There may be a saved sign-in, but it can't be read right now: nothing tied to it is dropped.
+    case unreadable
+
+    /// Whether what was tied to a sign-in (the open desk, the pictures) goes now.
+    var forgets: Bool { self == .signedOut }
+
+    /// Whether a sign-in has just ended, so everything that ends with it stops.
+    func ended(wasSignedIn: Bool) -> Bool { wasSignedIn && self == .signedOut }
+
+    /// Whether coming back on screen reads the saved sign-in again.
+    /// Never while the person is signing in (a screen for it is open, or it's being sent).
+    func retries(launched: Bool, signingIn: Bool) -> Bool { launched && !signingIn && self == .unreadable }
+}
+
 /// The phone's sign-in. Only one refresh is ever in flight: the server treats a refresh token sent twice as stolen
 /// and ends the whole sign-in, so callers that hit a 401 together all wait on the same refresh.
 actor SessionCore {
     private let api: APIClient
     private let store: TokenStore
     private(set) var tokens: AppTokens?
+    /// The last read of the saved sign-in found it couldn't be read; any real read, sign-in or sign-out ends that.
+    private var unreadable = false
     private var refreshing: Task<AppTokens, Error>?
     /// Bumped on every sign-in and sign-out, so a refresh that finishes afterwards can't bring an old sign-in back.
     private var generation = 0
+    /// Bumped only when the sign-in itself changes (a new one, or none).
+    private var signIns = 0
     /// True while Sign out other devices runs. Its answer replaces this phone's tokens, so other refreshes wait for it
     /// instead of sending the old refresh token (which the server has just ended).
     private var rotations = 0
@@ -874,6 +933,11 @@ actor SessionCore {
 
     var isSignedIn: Bool { tokens != nil }
 
+    var state: SignInState {
+        if tokens != nil { return .signedIn }
+        return unreadable ? .unreadable : .signedOut
+    }
+
     /// Picks up the saved sign-in. Offline or a server error keeps it; only a refused refresh signs out.
     func restore() async {
         guard loadSaved() else { return }
@@ -882,11 +946,23 @@ actor SessionCore {
 
     /// The launch's first step, from the Keychain only (no network), so the app knows straight away whether to open
     /// the Floor or the start screen. True when a saved sign-in was picked up.
+    /// A saved sign-in that can't be read right now is kept; one that's broken is cleared, unless `clearBroken` is
+    /// false (a background wake never clears it).
     @discardableResult
-    func loadSaved() -> Bool {
+    func loadSaved(clearBroken: Bool = true) -> Bool {
         guard tokens == nil else { return true }
         let saved: AppTokens?
-        do { saved = try store.load() } catch { store.clear(); return false }
+        do {
+            saved = try store.load()
+            unreadable = false
+        } catch is TokenStoreUnavailable {
+            unreadable = true
+            return false
+        } catch {
+            unreadable = false
+            if clearBroken { store.clear() }
+            return false
+        }
         guard let saved else { return false }
         tokens = saved
         return true
@@ -899,14 +975,24 @@ actor SessionCore {
     }
 
     func signIn(email: String, password: String, code: String?, humanToken: String? = nil, deviceId: String? = nil) async throws {
-        try adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken, deviceId: deviceId))
+        try await adopt(try await api.login(email: email, password: password, code: code, humanToken: humanToken, deviceId: deviceId))
     }
 
-    /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in.
-    func adopt(_ fresh: AppTokens) throws {
+    /// Keeps a sign-in the server just issued (password or emailed code) as this phone's sign-in. It starts clean:
+    /// whatever was tied to an earlier sign-in goes before the new one is kept, and it opens on the person's own desk.
+    /// One that can't be kept signs out.
+    func adopt(_ fresh: AppTokens) async throws {
+        await MainActor.run {
+            SignInEnded.fire()
+            SignInMark.clear()
+            DeskChoice.shared.set(nil)
+        }
+        // No wait from here on: the new sign-in replaces whatever is here in one step.
         generation += 1
+        signIns += 1
         refreshing = nil
-        try store.save(fresh)
+        unreadable = false
+        do { try store.save(fresh) } catch { clearLocal(); throw error }
         tokens = fresh
     }
 
@@ -976,6 +1062,7 @@ actor SessionCore {
     /// Other calls that need a refresh meanwhile wait for it, then use the new tokens.
     func signOutOtherDevices(password: String, code: String?) async throws -> Int {
         guard let current = tokens else { throw FloorTestError.signedOut }
+        let started = signIns
         rotations += 1
         defer { endRotation() }
         let answer: SignedOutOthers
@@ -988,6 +1075,12 @@ actor SessionCore {
         // The server has already ended the old tokens, so the new ones are used at once even if the Keychain can't
         // keep them; then only the next launch asks to sign in again.
         let fresh = AppTokens(accessToken: answer.accessToken, refreshToken: answer.refreshToken, expiresIn: answer.expiresIn)
+        guard signIns == started else {
+            // This sign-in ended here meanwhile (signed out, or another one began): its new tokens aren't this phone's,
+            // so they're ended on the server, as far as it can be told. The sign-in here now is never touched.
+            Task { [api] in try? await api.logout(refreshToken: fresh.refreshToken, token: fresh.accessToken) }
+            return answer.ended
+        }
         generation += 1
         refreshing = nil
         tokens = fresh
@@ -1009,8 +1102,10 @@ actor SessionCore {
 
     private func clearLocal() {
         generation += 1
+        signIns += 1
         refreshing = nil
         tokens = nil
+        unreadable = false
         store.clear()
     }
 }
@@ -1442,6 +1537,9 @@ enum SignUpResend: Equatable {
 enum SignedOutStep: Equatable {
     case start, intro, create, choices, password, emailCode
 
+    /// Whether someone is on their way to signing in or up here.
+    var signsIn: Bool { self != .start }
+
     enum Action {
         case haveAccount, createAccount, introDone, password, emailCode, back, signInInstead
         /// Going to sign in drops any sign-up password typed earlier, so it never sits in memory while unused.
@@ -1836,6 +1934,11 @@ struct SendForm: Encodable, Equatable, Sendable {
     /// Only for a label or A&R desk: "evaluation" or "ok_to_play".
     var play: String?
     var message = ""
+
+    /// A new send to the same person: every detail of the last one goes.
+    mutating func startOver(asksPlay: Bool) {
+        self = SendForm(to: to, play: asksPlay ? "evaluation" : nil)
+    }
 }
 
 struct UploadStart: Decodable, Sendable {
@@ -1844,8 +1947,17 @@ struct UploadStart: Decodable, Sendable {
     let target: Target
 }
 
+/// The server's refusal of a send's last step: the status, and its own words if it sent any. The only error that can
+/// say what became of the track (board #581).
+struct SendRefusal: LocalizedError, Equatable, Sendable {
+    let status: Int
+    let words: String?
+    var errorDescription: String? { words ?? FloorTestError.noWords }
+}
+
 enum SendOutcome: Equatable, Sendable {
-    case sent(receipt: String)
+    /// The receipt's token; nil when the answer came on a background wake, which keeps no receipt on the phone.
+    case sent(receipt: String?)
     case held(String)
 }
 
@@ -1856,7 +1968,107 @@ enum SendEntry {
     static let tooBig = "That file is over 250 MB. Send an MP3 or a smaller WAV."
     static let wrongType = "Only WAV and MP3 files are accepted."
     static let uploadFailed = "The upload stopped, so nothing was sent. Check your connection and send it again."
+    /// The server's answer while another completion of the same upload is still working (src/lib/intake.ts BEING_SAVED).
+    static let beingSaved = "This file is already being saved."
+    /// Seconds between asks after "already being saved": about 46 s in all, then the server's words show.
+    static let beingSavedWaits: [UInt64] = [2, 4, 8, 8, 8, 8, 8]
+    /// No new ask starts later than this many seconds after the first.
+    static let beingSavedDeadline: TimeInterval = 60
     static let heldFallback = "Your track is in. It's being checked and arrives within about 20 minutes."
+
+    // The file reached storage but the last step wasn't confirmed (board #581).
+    /// Shown while the app asks again.
+    static let notConfirmedChecking = "Your track is uploaded. We couldn't confirm it arrived yet, so we're checking again."
+    /// Shown once the automatic asks are done, next to Check again.
+    static let notConfirmedIdle = "Your track is uploaded. We couldn't confirm it arrived yet. Check again in a moment."
+    static let checkAgain = "Check again"
+    /// Past the Check again window: the track may be there, so look before sending it again.
+    static let notConfirmedLate = "Your track is uploaded, but we couldn't confirm it arrived. Check your sends before sending it again."
+    static let seeSends = "See your sends"
+    static let sendAnother = "Send another"
+
+    /// Who has it, for "… have it.": no name is known after the app was closed.
+    static func whoHasIt(_ name: String?) -> String {
+        let name = (name ?? "").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "They" : name
+    }
+
+    // A proposal waiting on the owner: these five lines live here only, so the answer changes one place.
+    /// The upload's end wasn't seen, so nothing is claimed about the file: while the app asks, after it, and past the
+    /// Check again window.
+    static let unseenChecking = "We couldn't confirm your track arrived yet, so we're checking again."
+    static let unseenIdle = "We couldn't confirm your track arrived. Check again in a moment."
+    static let unseenLate = "We couldn't confirm your track arrived. Check your sends before sending it again."
+    /// An answer from before the app was last closed: the server's own words aren't kept on the phone.
+    static let refusedEarlier = "Your track wasn't sent. You can send it again."
+    static let heldEarlier = "Your track was received and sent for checking."
+
+    /// The notice's words: what's known about the file, and whether the app is asking or may ask again.
+    static func notice(uploaded: Bool, checking: Bool, canCheck: Bool) -> String {
+        if checking { return uploaded ? notConfirmedChecking : unseenChecking }
+        if canCheck { return uploaded ? notConfirmedIdle : unseenIdle }
+        return uploaded ? notConfirmedLate : unseenLate
+    }
+    /// Seconds before each automatic ask again. Asking again is safe: the server answers a repeat of the same upload with
+    /// the same track and receipt, and sends no second email.
+    static let confirmWaits: [UInt64] = [5, 15, 30]
+
+    /// A cancel: the screen went, the time ran out, or the sign-in or desk changed.
+    static func isCancel(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
+    /// After the file reached storage, whether a failed last step leaves the track's fate open (it may be on the desk
+    /// already). Only the last step's own refusal, below 500 and in the server's words, is a real answer; a server error
+    /// isn't, whatever it says, because an earlier ask may have saved the track. After the first ask, a 403 or 404 isn't
+    /// either: the server gives those before it looks for the track.
+    static func leavesItOpen(_ error: Error, firstAsk: Bool = false) -> Bool {
+        if isCancel(error) { return false }
+        guard let refusal = error as? SendRefusal, refusal.status < 500, let words = refusal.words else { return true }
+        if !firstAsk, refusal.status == 403 || refusal.status == 404 { return true }
+        return words == beingSaved
+    }
+
+    /// What a failed last step means for a send whose file is already in storage. Only `.answer` may say nothing was
+    /// sent; every other case keeps the track's fate open or drops the notice.
+    enum AfterUpload: Equatable { case stale, cancelled, open, answer }
+
+    /// `sameScope`: still the desk and sign-in the send started on. A changed scope drops the notice whatever the error.
+    static func afterUpload(_ error: Error, sameScope: Bool, firstAsk: Bool = false) -> AfterUpload {
+        guard sameScope else { return .stale }
+        if isCancel(error) { return .cancelled }
+        return leavesItOpen(error, firstAsk: firstAsk) ? .open : .answer
+    }
+
+    /// Check again is offered for this long after the upload. Past the server's 2-hour upload window a repeat answers
+    /// "expired, nothing was sent" even when the track arrived, so the app stops asking well before that.
+    static let checkAgainWindow: TimeInterval = 100 * 60
+
+    static func canCheckAgain(since: Date, now: Date = Date()) -> Bool {
+        now.timeIntervalSince(since) < checkAgainWindow
+    }
+
+    /// Asks the last step again after each wait, while the answer stays open. Answers the outcome; throws a real answer
+    /// at once, a cancel at once, or the last open error once the waits are used up.
+    @MainActor
+    static func confirm(waits: [UInt64] = confirmWaits,
+                        keepGoing: () -> Bool,
+                        sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) },
+                        ask: () async throws -> SendOutcome) async throws -> SendOutcome {
+        var last: Error = FloorTestError.message(FloorTestError.noWords)
+        for wait in waits {
+            try await sleep(wait * 1_000_000_000)
+            try Task.checkCancellation()
+            guard keepGoing() else { throw CancellationError() }
+            do {
+                return try await ask()
+            } catch {
+                guard !isCancel(error), leavesItOpen(error) else { throw error }
+                last = error
+            }
+        }
+        throw last
+    }
 
     static let mix: [(value: String, label: String)] = [("raw", "Work in progress"), ("mixed", "Mixed"), ("mastered", "Mastered")]
     static let release: [(value: String, label: String)] = [("unsigned", "Unreleased"), ("signed", "Signed"), ("released", "Released")]
@@ -2621,11 +2833,20 @@ final class DeskChoice: @unchecked Sendable {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let saved = defaults.integer(forKey: Self.key)
-        id = saved > 0 ? saved : nil
+        id = Self.saved(in: defaults)
     }
 
-    var current: Int? { lock.lock(); defer { lock.unlock() }; return id }
+    /// The open team desk. None in memory is looked up again: the app can start before the saved one can be read.
+    var current: Int? {
+        lock.lock(); defer { lock.unlock() }
+        if id == nil { id = Self.saved(in: defaults) }
+        return id
+    }
+
+    private static func saved(in defaults: UserDefaults) -> Int? {
+        let saved = defaults.integer(forKey: key)
+        return saved > 0 ? saved : nil
+    }
 
     func set(_ desk: Int?) {
         lock.lock(); defer { lock.unlock() }
@@ -2635,13 +2856,28 @@ final class DeskChoice: @unchecked Sendable {
 
     /// The header value for a request, or nil: never on the person's own desk, and never on person routes (sign-in,
     /// Terms, the desk list), which act on the person whatever desk is open.
-    func header(for path: String) -> String? {
-        guard let id = current, !Self.personOnly(path) else { return nil }
-        return String(id)
+    func header(for path: String) -> String? { Self.header(for: path, desk: current) }
+
+    static func header(for path: String, desk: Int?) -> String? {
+        guard let desk, !personOnly(path) else { return nil }
+        return String(desk)
     }
 
     static func personOnly(_ path: String) -> Bool {
         path.hasPrefix("/api/v1/auth/") || path == "/api/v1/desks" || path == "/api/v1/terms"
+    }
+}
+
+/// The desk a request is made on: the one open now, or the one its work started on.
+enum RequestDesk: Sendable {
+    case open
+    case fixed(Int?)
+
+    func header(for path: String) -> String? {
+        switch self {
+        case .open: return DeskChoice.shared.header(for: path)
+        case .fixed(let desk): return DeskChoice.header(for: path, desk: desk)
+        }
     }
 }
 

@@ -16,7 +16,7 @@ function block(open: string): Colours {
 }
 
 const night = { ...block("@theme {"), ...block("\n:root {\n  --desk-pri") };
-const day = block("\n.theme-day {");
+const day = block("\n.theme-day, html:has(.theme-day) .cookie-card {");
 
 const SURFACES = ["color-ink", "color-ink-2", "color-ink-3", "color-ink-4", "color-card", "color-well"];
 const TEXT = ["color-bone", "color-mute", "color-faint", "color-lime", "color-danger", "desk-amber"];
@@ -126,9 +126,7 @@ test("small labels: the word is readable on every surface, night and day, with n
 });
 
 test("every copy of the set has the same values", () => {
-  assert.deepEqual(block("\n.theme-system {"), day, "System by day is Day");
-  assert.deepEqual(block("body:has(#theme-root.theme-day) > .desk-look {"), day, "the cookie banner by day is Day");
-  assert.deepEqual(block("body:has(#theme-root.theme-system) > .desk-look {"), day, "the cookie banner on System is Day");
+  assert.deepEqual(block("\n.theme-system, html:has(.theme-system) .cookie-card {"), day, "System by day is Day");
   assert.deepEqual(block(".theme-root .keep-night {"), night, "a piece kept dark is Night");
 });
 

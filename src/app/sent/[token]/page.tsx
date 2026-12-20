@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
+import { CookieSettings } from "@/components/CookieSettings";
 import { Icon } from "@/components/Kit";
 import { q } from "@/lib/db";
 import { ago } from "@/lib/format";
@@ -37,6 +38,9 @@ export default async function SenderHistory({ params }: { params: Promise<{ toke
             Email me a new link
           </Link>
         </div>
+        <footer className="mt-auto flex justify-center pt-5 text-[12px] text-dim">
+          <CookieSettings />
+        </footer>
       </main>
     );
   const rows = await q.all<{
@@ -90,6 +94,9 @@ export default async function SenderHistory({ params }: { params: Promise<{ toke
         <button className={QUIET}>End this link now</button>
         <p className="text-[12px] text-dim">It stops working straight away. You can always email yourself a new one.</p>
       </form>
+      <footer className="mt-auto flex justify-center pt-5 text-[12px] text-dim">
+        <CookieSettings />
+      </footer>
     </main>
   );
 }

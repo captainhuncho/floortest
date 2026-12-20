@@ -8,7 +8,7 @@ import { audit } from "./audit";
 import { createSession } from "./auth";
 import { now, q } from "./db";
 import { env } from "./env";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, greetName, sendMail } from "./mail";
 import { requestIp } from "./ratelimit";
 import { matchRecovery, openSecret, verifyTotp } from "./totp";
 import { hashToken } from "./token-hash";
@@ -48,8 +48,8 @@ export async function appSignInAlert(userId: number, how: string) {
 }
 
 async function signInAlert(userId: number, how: string, fixedDevice?: string) {
-  const u = await q.get<{ email: string; name: string; tz: string; signin_alerts: number }>(
-    "SELECT email, name, tz, signin_alerts FROM users WHERE id = ?",
+  const u = await q.get<{ email: string; name: string; tz: string; signin_alerts: number; email_verified_at: number | null }>(
+    "SELECT email, name, tz, signin_alerts, email_verified_at FROM users WHERE id = ?",
     userId,
   );
   if (!u?.signin_alerts) return;
@@ -63,7 +63,7 @@ async function signInAlert(userId: number, how: string, fixedDevice?: string) {
     reserved: true,
     subject: "New sign-in to FloorTest",
     body: [
-      `Hi ${u.name.split(/\s+/)[0]},`,
+      `Hi ${greetName({ name: u.name, email_verified_at: u.email_verified_at })},`,
       "",
       `Your FloorTest account was just signed in to.`,
       "",
@@ -122,7 +122,7 @@ export async function sendEmailVerification(userId: number) {
     to: u.email,
     secrets: [token],
     subject: "Confirm your email for FloorTest",
-    body: `Hi ${u.name.split(/\s+/)[0]},\n\nConfirm this is your email so password resets and alerts reach you:\n${APP_URL}/verify-email/${token}\n\nThe link works for 48 hours. After that, send a fresh one from your desk.\n\n— FloorTest`,
+    body: `Hi ${greetName({ name: u.name, email_verified_at: null })},\n\nConfirm this is your email so password resets and alerts reach you:\n${APP_URL}/verify-email/${token}\n\nThe link works for 48 hours. After that, send a fresh one from your desk.\n\n— FloorTest`,
   });
   return true;
 }

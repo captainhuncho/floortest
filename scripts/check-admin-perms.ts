@@ -40,7 +40,7 @@ for (const file of walk(join(root, "src/app/admin")).filter((f) => f.endsWith(`$
 }
 
 // 3. Admin API routes: each checks a named permission. Whole-site exports (every account's people or files) are super only.
-const SUPER_ROUTES = ["users-csv", "storage-manifest"];
+const SUPER_ROUTES = ["users-csv", "storage-manifest", "data"];
 for (const file of walk(join(root, "src/app/api/admin")).filter((f) => f.endsWith("route.ts"))) {
   const src = readFileSync(file, "utf8");
   if (!/requireAdmin(Action|Quiet)?\("[\w.]+"\)/.test(src)) problems.push(`${relative(root, file)}: must call requireAdmin("…"), requireAdminAction("…") or requireAdminQuiet("…")`);

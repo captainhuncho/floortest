@@ -10,31 +10,75 @@ struct SendView: View {
     @State private var receiver: Receiver?
     @State private var form = SendForm()
     @State private var file: URL?
-    @State private var problem: String?
-    @State private var picking = false
     @State private var progress: Double?
     @State private var outcome: SendOutcome?
+    /// What's shown after the upload: a problem, or that it isn't confirmed yet and the same upload is asked again
+    /// (board #581).
+    @State private var state = SendScreenState()
+    /// The running send or ask again: it ends when the screen goes or a sign-in ends, so nothing asks with no one
+    /// watching while a fresh Send screen could start the same track again (Safety, board #581).
+    @StateObject private var work = SendWork()
+    /// The pending send kept on this iPhone: its upload goes on in the background (board #493 step B).
+    @ObservedObject private var uploads = SendUploads.shared
     @State private var messageOpen = false
     /// Your own sends for "Sent to before" and "Your latest sends" (nil while loading).
     @State private var sends: [SentTrack]?
     @State private var sendsFailed = false
+    /// Whether a result here can be seen, and has been told.
+    @State private var telling = SendTelling()
+    /// The wait before a result on screen counts as told.
+    @State private var dwelling: Task<Void, Never>?
+    @State private var seeingSends = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.playerOpen) private var playerOpen
+    @ObservedObject private var appLock = AppLockController.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ready: Receiver? { receiver.flatMap { $0.found && $0.accepting ? $0 : nil } }
     private var canSend: Bool {
         guard let ready else { return false }
-        return progress == nil && SendEntry.isComplete(form, asksPlay: ready.asksPlay)
+        return sending == nil && !state.notice && uploads.pending == nil
+            && SendEntry.isComplete(form, asksPlay: ready.asksPlay)
     }
 
+    /// The progress shown: the start of a send here, then the background upload's own.
+    private var sending: Double? {
+        if let progress { return progress }
+        switch uploads.pending?.phase {
+        case .uploading: return uploads.progress ?? 0
+        case .uploaded: return 1
+        default: return nil
+        }
+    }
+
+    private var unconfirmed: SendScreenState.Unconfirmed? { state.unconfirmed }
+
+    /// A send carried on from before the app was closed: there's no form to show it in.
+    private var carriedOn: Bool { ready == nil && (sending != nil || state.notice) }
+
+    /// Read live, never from the environment: a change handler still sees the scene phase from before the change.
+    private var covered: Bool { appLock.lock.covering }
+
     var body: some View {
+        ScrollViewReader { page($0) }
+            .toolbar { AppLogoItem(); TopRightButtons(searchOpen: $telling.searchOpen) }
+    }
+
+    private func page(_ scroller: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let outcome {
                     finished(outcome)
                 } else {
-                    to
-                    if let ready { details(ready) }
-                    if progress == nil { history }
+                    if !carriedOn { to }
+                    if let ready {
+                        details(ready)
+                    } else {
+                        if let sending { sendingLine(sending) }
+                        if let problem = state.problem { problemLine(problem) }
+                    }
+                    if state.notice { confirmNotice.id(Self.noticeID) }
+                    if sending == nil, !state.notice { history }
                 }
             }
             .padding(.horizontal, 16)
@@ -50,9 +94,47 @@ struct SendView: View {
         .toolbarBackground(Color.boothBlack, for: .navigationBar)
         .task(id: handle) { await lookUp() }
         .task { if sends == nil { await loadSends() } }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
-        .onChange(of: problem) { p in if let p { UIAccessibility.post(notification: .announcement, argument: p) } }
-        .onDisappear { forgetFile() }
+        .fileImporter(isPresented: $telling.picking, allowedContentTypes: [.wav, .mp3]) { pick($0) }
+        .onChange(of: state.problem) { p in
+            // A send's own result is spoken by `tell`, once it can be seen.
+            if let p, state.result == nil, telling.canBeSeen(covered: covered) {
+                UIAccessibility.post(notification: .announcement, argument: p)
+            }
+        }
+        .onChange(of: state.result) { _ in tell(scroller) }
+        .onChange(of: state.checking) { _ in
+            // Until the notice itself has been spoken, `tell` says the words as they are by then.
+            if unconfirmed != nil, telling.canBeSeen(covered: covered), telling.hasSpoken(state.result) { announceNotice() }
+        }
+        .onAppear {
+            telling.onScreen = true
+            telling.active = scenePhase == .active
+            telling.playerOpen = playerOpen
+            uploads.sweep()
+            uploads.endOrphan()
+            follow(state.dropIfStale())
+            follow(state.adopt(uploads.pending, words: uploads.words), for: uploads.pending)
+            tell(scroller)
+        }
+        .onChange(of: uploads.pending) {
+            follow(state.adopt($0, words: uploads.words), for: $0)
+            tell(scroller)
+        }
+        .onChange(of: scenePhase) {
+            telling.active = $0 == .active
+            tell(scroller)
+        }
+        .onChange(of: playerOpen) { telling.playerOpen = $0 }
+        .onChange(of: telling.somethingOver) { _ in tell(scroller) }
+        .onChange(of: appLock.lock.covering) { _ in tell(scroller) }
+        .navigationDestination(isPresented: $seeingSends) { SentView() }
+        .onDisappear {
+            telling.onScreen = false
+            tell(scroller)
+            state.left(told: telling.hasTold(state.result))
+            work.stop()
+            forgetFile()
+        }
     }
 
     // MARK: Whose link
@@ -68,7 +150,7 @@ struct SendView: View {
                         .font(.system(.body, design: .monospaced))
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .submitLabel(.done)
-                        .disabled(progress != nil)
+                        .disabled(sending != nil || state.notice)
                         .accessibilityLabel("Their FloorTest link")
                 }
             }
@@ -162,16 +244,12 @@ struct SendView: View {
                     .font(.subheadline).foregroundStyle(Color.cueLimeText)
                     .frame(minHeight: 44)
             }
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.circle")
-                    .font(.footnote).foregroundStyle(Color.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button { Task { await sendIt(to: r) } } label: {
+            if let problem = state.problem { problemLine(problem) }
+            Button { begin(r) } label: {
                 HStack(spacing: 8) {
-                    if let progress {
-                        ProgressView(value: progress).tint(Color.boothBlack).frame(width: 48)
-                        Text("Sending… \(Int(progress * 100))%")
+                    if let sending {
+                        ProgressView(value: sending).tint(Color.boothBlack).frame(width: 48)
+                        Text("Sending… \(Int(sending * 100))%")
                     } else {
                         Text("Send to \(r.name)")
                     }
@@ -179,15 +257,73 @@ struct SendView: View {
             }
             .buttonStyle(FloorButtonStyle(prominent: true))
             .disabled(!canSend)
-            .accessibilityValue(progress.map { "\(Int($0 * 100)) percent" } ?? "")
+            .accessibilityValue(sending.map { "\(Int($0 * 100)) percent" } ?? "")
         }
-        .disabled(progress != nil)
+        .disabled(sending != nil || state.notice)
+    }
+
+    private func problemLine(_ words: String) -> some View {
+        Label(words, systemImage: "exclamationmark.circle")
+            .font(.footnote).foregroundStyle(Color.danger)
+            .fixedSize(horizontal: false, vertical: true)
+            .id(Self.problemID)
+    }
+
+    private func sendingLine(_ value: Double) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Sending… \(Int(value * 100))%").foregroundStyle(Color.bone)
+            ProgressView(value: value).tint(Color.bone).accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Uploaded, not confirmed yet: not an error, so not in red. Check again asks the same upload once more, until the
+    /// window closes; then the person is pointed at their sends instead.
+    private var confirmNotice: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let _ = context.date
+            let open = unconfirmed?.canCheckAgain ?? false
+            VStack(alignment: .leading, spacing: 12) {
+                Label(noticeWords(canCheck: open), systemImage: "clock")
+                    .font(.footnote).foregroundStyle(Color.bone)
+                    .fixedSize(horizontal: false, vertical: true)
+                if open {
+                    Button { work.start(Task { await checkAgain() }) } label: {
+                        HStack(spacing: 8) {
+                            if state.checking { ProgressView().tint(Color.bone) }
+                            Text(SendEntry.checkAgain)
+                        }
+                    }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
+                    .disabled(state.checking)
+                } else {
+                    // Opened by the page, not a link in here: the notice can go while that page is open.
+                    Button(SendEntry.seeSends) {
+                        acted()
+                        seeingSends = true
+                    }
+                    .buttonStyle(FloorButtonStyle(prominent: false))
+                    Button(SendEntry.sendAnother) { sendAnother() }
+                        .buttonStyle(FloorButtonStyle(prominent: false))
+                }
+            }
+        }
+    }
+
+    private func noticeWords(canCheck: Bool) -> String {
+        SendEntry.notice(uploaded: unconfirmed?.uploaded ?? state.earlier?.uploaded ?? false, checking: state.checking, canCheck: canCheck)
+    }
+
+    /// VoiceOver hears the words that are on screen now, again each time checking starts or stops.
+    private func announceNotice() {
+        let open = unconfirmed?.canCheckAgain ?? false
+        UIAccessibility.post(notification: .announcement, argument: noticeWords(canCheck: open))
     }
 
     private var trackBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             Eyebrow("Track")
-            Button { picking = true } label: {
+            Button { telling.picking = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
                     VStack(alignment: .leading, spacing: 2) {
@@ -211,18 +347,20 @@ struct SendView: View {
 
     /// The chosen file is copied into the app's own temporary folder, so the upload can read it after Files lets go.
     private func pick(_ result: Result<URL, Error>) {
+        telling.picking = false
         guard case .success(let picked) = result else { return }
+        acted()
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
         let name = picked.lastPathComponent
         let size = (try? picked.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        if let p = SendEntry.fileProblem(name: name, size: size) { problem = p; return }
+        if let p = SendEntry.fileProblem(name: name, size: size) { state.problem = p; return }
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             .appendingPathExtension((name as NSString).pathExtension.lowercased())
         do {
             try FileManager.default.copyItem(at: picked, to: copy)
         } catch {
-            problem = "That file couldn't be opened. Try another."
+            state.problem = "That file couldn't be opened. Try another."
             return
         }
         forgetFile()
@@ -230,34 +368,164 @@ struct SendView: View {
         form.fileName = name
         form.size = size
         if form.title.isEmpty { form.title = SendEntry.title(fromFileName: name) }
-        problem = nil
+        state.problem = nil
     }
 
+    /// The copy and the choice go together, so Send never lights up for a file that's gone.
     private func forgetFile() {
         if let file { try? FileManager.default.removeItem(at: file) }
+        file = nil
+        form.fileName = ""
+        form.size = 0
     }
 
-    private func sendIt(to r: Receiver) async {
-        guard canSend, let file else { return }
-        problem = nil
+    /// Send runs inside an ask for time, so it keeps going for a while if the app leaves the screen (board #493 step A).
+    /// Progress is set here, before the work starts, so a second tap can't start a second send.
+    private func begin(_ r: Receiver) {
+        guard canSend, file != nil else { return }
+        acted()
+        state.problem = nil
         progress = 0
-        defer { progress = nil }
-        do {
-            let start = try await session.access { try await APIClient.shared.startSend(form, token: $0) }
-            try await APIClient.shared.upload(file, to: start.target) { p in
-                Task { @MainActor in if progress != nil { progress = p } }
-            }
-            let done = try await session.access {
-                try await APIClient.shared.completeSend(to: r.handle, uploadId: start.uploadId, token: $0)
-            }
-            forgetFile()
-            self.file = nil
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { outcome = done }
-        } catch let FloorTestError.message(words) {
-            problem = words
-        } catch {
-            problem = "Nothing was sent. Check your connection and try again: your details are still here."
+        guard let task = BackgroundWork.run("Send", { await sendIt(to: r) }) else {
+            progress = nil
+            state.problem = SendEntry.uploadFailed
+            return
         }
+        work.start(task)
+    }
+
+    /// The first step here, then the file goes on the background upload, which carries on if the app leaves the screen
+    /// or closes. Its end, and the one ask of the last step, come back through `uploads.pending` (`adopt`).
+    private func sendIt(to r: Receiver) async {
+        defer { progress = nil }
+        guard let file else { return }
+        // The desk and sign-in this send started on (Safety, board #468).
+        let scope = SendScope.current
+        do {
+            let start = try await session.access { try await APIClient.shared.startSend(form, desk: scope.desk, token: $0) }
+            try Task.checkCancellation()
+            guard SendScope.current == scope else { return }
+            try uploads.start(file: file, handle: r.handle, uploadId: start.uploadId, target: start.target,
+                              baseURL: APIClient.shared.uploadBase)
+        } catch {
+            failedBeforeUpload(error, scope: scope)
+        }
+    }
+
+    /// Does what the state decided.
+    private func follow(_ next: SendScreenState.Next, for record: PendingSend? = nil) {
+        switch next {
+        case .nothing: return
+        case .clear: uploads.clear()
+        case .refused: if let record { uploads.refused(record) }
+        case .finished(let done): finish(done)
+        case .ask(let pending): work.start(Task { await confirmOpen(pending) })
+        }
+    }
+
+    /// Runs on every change that can matter: the screen, the app, the player, the lock, the pending send or the result.
+    /// While it can be seen, it shows the note an earlier send left, brings a new result into view and speaks it, and
+    /// after a moment on screen remembers that it has been told.
+    private func tell(_ scroller: ScrollViewProxy) {
+        dwelling?.cancel()
+        dwelling = nil
+        if telling.canBeSeen(covered: covered), state.result == nil, outcome == nil, uploads.pending == nil, let note = uploads.note() {
+            state.show(note)
+        }
+        guard let result = telling.look(at: state.result, covered: covered) else { return }
+        dwelling = Task {
+            try? await Task.sleep(for: .seconds(SendTelling.settle))
+            guard !Task.isCancelled, let step = telling.settled(on: result, result: state.result, covered: covered) else { return }
+            if step.speaks { announceResult() }
+            if step.scrolls { reveal(scroller) }
+            try? await Task.sleep(for: .seconds(SendTelling.dwell - SendTelling.settle))
+            guard !Task.isCancelled, telling.stayed(on: step, result: state.result, covered: covered) else { return }
+            uploads.told()
+        }
+    }
+
+    /// Moving on from a result counts as having read it, however soon: its note never comes back over the next step.
+    private func acted() {
+        guard let result = state.result else { return }
+        telling.acted(on: result)
+        uploads.told()
+    }
+
+    private func announceResult() {
+        if state.notice { return announceNotice() }
+        if let problem = state.problem { UIAccessibility.post(notification: .announcement, argument: problem) }
+    }
+
+    private static let noticeID = "notice"
+    private static let problemID = "problem"
+
+    /// The words go as high as they can, so the first ones show at any text size. Other problems don't move the page.
+    private func reveal(_ scroller: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            scroller.scrollTo(state.notice ? Self.noticeID : Self.problemID, anchor: .top)
+        }
+    }
+
+    /// The last step: the server checks the file and puts the track on the desk. Asking it again for the same upload
+    /// answers with the same track and receipt.
+    private func askComplete(_ pending: SendScreenState.Unconfirmed) async throws -> SendOutcome {
+        try await session.access {
+            try await APIClient.shared.completeSend(to: pending.record.handle, uploadId: pending.record.uploadId,
+                                                    desk: pending.record.desk, token: $0,
+                                                    keepGoing: { pending.keepGoing })
+        }
+    }
+
+    private func finish(_ done: SendOutcome) {
+        forgetFile()
+        uploads.clear()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { outcome = done }
+    }
+
+    /// A clean form for the same person: the last track and its details are never sent again by a next tap.
+    private func sendAnother() {
+        acted()
+        forgetFile()
+        form.startOver(asksPlay: ready?.asksPlay == true)
+        outcome = nil
+        state.problem = nil
+        follow(state.drop())
+    }
+
+    /// The file never reached storage, so no track was made.
+    private func failedBeforeUpload(_ error: Error, scope: SendScope) {
+        if case FloorTestError.message(let words) = error {
+            state.problem = words
+        } else if SendEntry.isCancel(error) {
+            // Said only while still on the same desk and sign-in; otherwise this screen is gone.
+            if SendScope.current == scope { state.problem = SendEntry.uploadFailed }
+        } else {
+            state.problem = "Nothing was sent. Check your connection and try again: your details are still here."
+        }
+    }
+
+    /// The one ask when the upload ended got no answer: asked again here a few times, only while this screen is open and
+    /// the server still knows the upload. Nothing says it's checking unless it is.
+    private func confirmOpen(_ pending: SendScreenState.Unconfirmed) async {
+        guard pending.keepGoing else { return follow(state.dropIfStale()) }
+        await asking(pending) {
+            try await SendEntry.confirm(keepGoing: { pending.keepGoing }) { try await askComplete(pending) }
+        }
+    }
+
+    private func checkAgain() async {
+        guard let pending = unconfirmed, !state.checking else { return }
+        guard pending.keepGoing else { return follow(state.dropIfStale()) }
+        await asking(pending) { try await askComplete(pending) }
+    }
+
+    private func asking(_ pending: SendScreenState.Unconfirmed, _ ask: () async throws -> SendOutcome) async {
+        state.checking = true
+        defer { state.checking = false }
+        let result: Result<SendOutcome, Error>
+        do { result = .success(try await ask()) } catch { result = .failure(error) }
+        if case .success = result { uploads.arrived(pending.record) }
+        follow(state.answered(result, for: pending), for: pending.record)
     }
 
     // MARK: Sent to before, Your latest sends
@@ -345,12 +613,7 @@ struct SendView: View {
             Text(doneLine(outcome)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true)
             NavigationLink { SentView() } label: { Text("See Sent receipts") }
                 .buttonStyle(FloorButtonStyle(prominent: true))
-            Button("Send another") {
-                let keep = form.to
-                form = SendForm()
-                form.to = keep
-                self.outcome = nil
-            }
+            Button(SendEntry.sendAnother) { sendAnother() }
             .buttonStyle(FloorButtonStyle(prominent: false))
         }
     }
@@ -359,7 +622,7 @@ struct SendView: View {
 
     private func doneLine(_ o: SendOutcome) -> String {
         switch o {
-        case .sent: return "\(receiver?.name ?? "They") have it. Your receipt shows when it's played, downloaded or replied to."
+        case .sent: return "\(SendEntry.whoHasIt(receiver?.name)) have it. Your receipt shows when it's played, downloaded or replied to."
         case .held(let words): return words
         }
     }
@@ -479,5 +742,25 @@ private struct HistorySkeleton: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 60)
         .accessibilityHidden(true)
+    }
+}
+
+/// Holds the Send screen's running work, so leaving the screen or a sign-in ending cancels it (Safety, board #581).
+@MainActor
+final class SendWork: ObservableObject {
+    private var task: Task<Void, Never>?
+
+    init() {
+        SignInEnded.register(self) { [weak self] in self?.stop() }
+    }
+
+    func start(_ next: Task<Void, Never>) {
+        task?.cancel()
+        task = next
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
     }
 }
