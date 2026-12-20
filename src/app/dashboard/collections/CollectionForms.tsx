@@ -204,7 +204,7 @@ function CollectionCard({ c, receiving, closed, startEditing = false, onDone }: 
 }
 
 /**
- * "New collection". As a tile it's the lime button at the top on phones and a dashed tile at the end of the grid from
+ * "New collection". As a tile it's the main button at the top on phones and a dashed tile at the end of the grid from
  * md up (the mock); elsewhere a ghost button. The form opens in its place.
  */
 export function NewCollection({ tile = false }: { tile?: boolean }) {
@@ -538,7 +538,7 @@ export function DeleteCollection({ c, canDelete }: { c: { id: number; name: stri
             <input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} className="input font-mono" aria-invalid={typed !== "" && !match} />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button disabled={!match || pending} className="inline-flex min-h-11 items-center justify-center rounded-[13px] bg-danger px-4 text-[13px] font-semibold text-ink transition disabled:cursor-not-allowed disabled:opacity-40">
+            <button disabled={!match || pending} className="inline-flex min-h-11 items-center justify-center rounded-[13px] bg-danger px-4 text-[13px] font-semibold text-on-danger transition disabled:cursor-not-allowed disabled:opacity-40">
               {pending ? "Deleting…" : "Delete collection"}
             </button>
             <button type="button" onClick={() => { setOpen(false); setTyped(""); }} className={GHOST_TALL}>

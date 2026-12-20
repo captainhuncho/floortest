@@ -11,7 +11,7 @@ export function DetailPlayer({ track }: { track: PlayerTrack }) {
   const time = usePlayerTime(isCurrent);
   const d = (isCurrent && duration) || track.duration || 0;
   return (
-    // Redesign (30 Oct): the waveform gets the full width; under it the time, a round lime play button and the length.
+    // Redesign (30 Oct): the waveform gets the full width; under it the time, a round play button and the length.
     <div className="flex flex-col gap-2">
       {/* A tap anywhere on the waveform plays from there, playing or not (phones used to have this on their own transport). */}
       <Waveform
@@ -26,7 +26,7 @@ export function DetailPlayer({ track }: { track: PlayerTrack }) {
         <span className="text-[11.5px] text-mute tnum">{isCurrent ? fmtTime(time) : "0:00"}</span>
         <button
           onClick={() => play(track)}
-          className="grid size-12 shrink-0 place-items-center rounded-full bg-lime text-ink transition-transform duration-100 hover:bg-[#e2ff7a] active:scale-95 motion-reduce:active:scale-100"
+          className="grid size-12 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri) transition-transform duration-100 hover:opacity-90 active:scale-95 motion-reduce:active:scale-100"
           aria-label={isCurrent && playing ? "Pause" : "Play"}
         >
           <PlayIcon playing={isCurrent && playing} className="size-4" />

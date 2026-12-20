@@ -11,7 +11,7 @@ export function SettingsShell({ nav, children }: { nav: React.ReactNode; childre
   const index = usePathname() === "/dashboard/settings";
   if (index)
     return (
-      <div data-desk-page className={`desk-look ${DESK_COLUMN} pb-10`}>
+      <div className={`desk-look ${DESK_COLUMN} pb-10`}>
         {children}
       </div>
     );

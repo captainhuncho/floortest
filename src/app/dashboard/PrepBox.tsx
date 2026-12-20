@@ -48,7 +48,7 @@ export function PrepBox({ track, energy: initialEnergy, cues: initialCues }: { t
                 toast.show({ message: "Prep saved. It goes into your crate export." });
               })
             }
-            className="rounded-md bg-lime px-3 py-1 text-[11px] font-bold text-ink"
+            className="rounded-md bg-(--desk-pri) px-3 py-1 text-[11px] font-bold text-(--desk-on-pri)"
           >
             {pending ? "Saving…" : "Save"}
           </button>

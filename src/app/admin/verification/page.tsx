@@ -67,7 +67,7 @@ export default async function Verification({ searchParams }: { searchParams: Pro
                 {powers.approve && p.proposer_id !== me.id && (
                   <>
                     <OpsForm action={approveProposal.bind(null, p.id)}>
-                      <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">Approve</button>
+                      <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">Approve</button>
                     </OpsForm>
                     <details className="min-w-0 flex-1 basis-56">
                       <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-full px-5 text-[13.5px] font-semibold text-danger ring-1 ring-danger/40 hover:bg-danger/10 [&::-webkit-details-marker]:hidden">
@@ -137,10 +137,10 @@ export default async function Verification({ searchParams }: { searchParams: Pro
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 {powers.direct || powers.approve ? (
                   <OpsForm action={approveIdentity.bind(null, u.id)}>
-                    <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">Approve</button>
+                    <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">Approve</button>
                   </OpsForm>
                 ) : (
-                  <Link href={`/admin/accounts/${u.id}#mark-h`} className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">
+                  <Link href={`/admin/accounts/${u.id}#mark-h`} className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">
                     Forward for approval
                   </Link>
                 )}
@@ -210,7 +210,7 @@ export default async function Verification({ searchParams }: { searchParams: Pro
             <span className="label">Note</span>
             <input name="note" className="input" placeholder="e.g. headliners, labels" />
           </label>
-          <button className="admin-press inline-flex min-h-11 items-center justify-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">Protect</button>
+          <button className="admin-press inline-flex min-h-11 items-center justify-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">Protect</button>
         </form>
         <ul className="mt-4 flex flex-wrap gap-2">
           {names.map((n) => (

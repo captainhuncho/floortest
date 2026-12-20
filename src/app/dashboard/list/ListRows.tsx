@@ -707,7 +707,7 @@ function DecisionButton({ kind, title, pressed, onClick }: { kind: "kept" | "pas
         pressed
           ? keep
             ? "border-transparent bg-[color-mix(in_oklab,#9be15d_14%,transparent)] text-[#6aa636]"
-            : "border-line-2 bg-ink-4 text-bone"
+            : "border-field bg-card text-bone"
           : `border-line bg-well hover:border-line-2 ${keep ? "text-bone" : "text-mute hover:text-bone"}`
       }`}
     >

@@ -69,8 +69,8 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
           ["Accounts", String(total)],
         ].map(([k, v], i) =>
           i === 0 ? (
-            // The headline figure on a solid lime card (pins 119, 151); the rest as plain panels.
-            <div key={k} className="admin-rise rounded-[22px] bg-lime p-5 text-ink">
+            // The headline figure on a solid card in the count colours (pins 119, 151); the rest as plain panels.
+            <div key={k} className="admin-rise rounded-[22px] bg-(--desk-fill) p-5 text-(--desk-on-fill)">
               <p className="text-[12.5px] font-semibold opacity-75">{k}</p>
               <p className="mt-2 text-[34px] font-semibold leading-none tracking-[-0.03em] tnum">{v}</p>
             </div>

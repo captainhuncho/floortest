@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { placesFor } from "../src/app/dashboard/places";
 import { deskInitials } from "../src/app/dashboard/DeskLook";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "../src/app/dashboard/deskMenuStore";
@@ -46,11 +45,4 @@ test("the tablet menu tells its listeners once per change", () => {
   setDeskMenu(null);
   stop();
   assert.equal(calls, 2);
-});
-
-test("the new colours stay inside .desk-look, in Night, Day and System", () => {
-  const css = fs.readFileSync("src/app/globals.css", "utf8");
-  assert.match(css, /\n\.desk-look \{/);
-  assert.match(css, /\.theme-day \.desk-look, [^{]+\{/);
-  assert.match(css, /\.theme-system \.desk-look, [^{]+\{/);
 });

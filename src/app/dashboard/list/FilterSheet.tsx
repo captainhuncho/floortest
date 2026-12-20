@@ -39,7 +39,7 @@ export function FilterSheet({
         <Icon name="filter" className="size-4" />
         Filter
         {active > 0 && (
-          <span className="grid min-w-5 place-items-center rounded-md bg-lime px-1 text-[11px] text-ink tnum">
+          <span className="grid min-w-5 place-items-center rounded-md bg-(--desk-fill) px-1 text-[11px] text-(--desk-on-fill) tnum">
             {active}
             <span className="sr-only"> on</span>
           </span>

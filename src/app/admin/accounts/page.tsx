@@ -79,7 +79,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<Re
         <details>
           <summary className="btn-ghost btn-sm flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
             Filters
-            {chips.length > 0 && <span className="rounded bg-lime px-1.5 text-[11px] font-bold text-ink tnum">{chips.length}</span>}
+            {chips.length > 0 && <span className="rounded bg-(--desk-fill) px-1.5 text-[11px] font-bold text-(--desk-on-fill) tnum">{chips.length}</span>}
           </summary>
           <form method="get" className="fixed inset-x-4 top-28 z-40 max-h-[70dvh] space-y-3 overflow-y-auto rounded-[14px] border border-line-2 bg-ink-3 p-4 shadow-2xl sm:absolute sm:inset-x-0 sm:top-full sm:mt-2">
             {search && <input type="hidden" name="q" value={search} />}

@@ -252,7 +252,7 @@ export default async function AdminOverview({ searchParams }: { searchParams: Pr
   const kept = product.find((m) => m.label === "Kept");
   const listen = product.find((m) => m.label === "Time to listen");
   // Solid cards per kind of urgent item (pin 151): the colour says what sort of thing it is.
-  const cardTone: Record<string, string> = { trust: "bg-[#f7b6a8] text-[#2a1410]", monitor: "bg-[#ffd98a] text-[#2a2008]", support: "bg-lime text-ink", growth: "bg-[#c9c1ff] text-[#16123a]" };
+  const cardTone: Record<string, string> = { trust: "bg-[#f7b6a8] text-[#2a1410]", monitor: "bg-[#ffd98a] text-[#2a2008]", support: "bg-(--desk-fill) text-(--desk-on-fill)", growth: "bg-[#c9c1ff] text-[#16123a]" };
   const activityRow = (a: (typeof feed)[number], i: number) => (
     <li key={`${a.kind}-${a.created_at}-${i}`} className="border-t border-line first:border-t-0">
     <Link href={activityHref(a)} className="flex min-h-11 items-center gap-3 py-2 hover:text-bone">
@@ -500,8 +500,8 @@ export default async function AdminOverview({ searchParams }: { searchParams: Pr
                     <Link
                       href={`/admin/accounts/${u.id}`}
                       title={`${u.name} @${u.handle}`}
-                      className="admin-press grid size-11 place-items-center rounded-full border-2 border-ink-2 text-[12px] font-bold text-ink"
-                      style={{ background: ["#d5ff48", "#c9c1ff", "#f7b6a8", "#ffd98a", "#a8e6cf", "#f1f1eb"][i % 6] }}
+                      className="admin-press grid size-11 place-items-center rounded-full border-2 border-ink-2 text-[12px] font-bold text-[#0d0d0d]"
+                      style={{ background: ["#d5ff48", "#c9c1ff", "#f7b6a8", "#ffd98a", "#a8e6cf", "#efefef"][i % 6] }}
                     >
                       {u.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}
                       <span className="sr-only">
@@ -628,7 +628,7 @@ function Gauge({ value, tone }: { value: number; tone: Tone }) {
   );
 }
 
-/** Two shares side by side as solid blocks whose height is the share (pin 119): lime first, violet second. */
+/** Two shares side by side as solid blocks whose height is the share (pin 119): the count colours first, violet second. */
 function ShareBlocks({ items }: { items: { label: string; value: string; note: string }[] }) {
   if (!items.length) return null;
   return (
@@ -638,7 +638,7 @@ function ShareBlocks({ items }: { items: { label: string; value: string; note: s
         return (
           <div key={m.label} className="flex h-full flex-1 flex-col justify-end">
             <div
-              className={`admin-grow-y flex flex-col justify-end rounded-[18px] p-3 ${i ? "bg-[var(--admin-violet)] text-[#120d33]" : "bg-lime text-ink"}`}
+              className={`admin-grow-y flex flex-col justify-end rounded-[18px] p-3 ${i ? "bg-[var(--admin-violet)] text-(--admin-on-violet)" : "bg-(--desk-fill) text-(--desk-on-fill)"}`}
               style={{ height: `${Math.max(38, pct)}%`, "--i": i } as React.CSSProperties}
             >
               <p className="text-[24px] font-semibold leading-none tracking-[-0.02em] tnum">{m.value}</p>

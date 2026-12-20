@@ -38,7 +38,7 @@ function SizePicker({ value, onPick, className = "" }: { value: SizeStep | ""; o
           // Keeps the caret in the text when picking with a mouse or finger.
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(c.step)}
-          className={`min-h-11 rounded-md border px-3 text-xs font-bold ${value === c.step ? "border-lime bg-lime text-ink" : "border-line text-bone hover:border-mute"}`}
+          className={`min-h-11 rounded-md border px-3 text-xs font-bold ${value === c.step ? "border-transparent bg-(--desk-fill) text-(--desk-on-fill)" : "border-line text-bone hover:border-mute"}`}
         >
           {c.label}
         </button>

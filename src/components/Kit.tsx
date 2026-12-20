@@ -62,7 +62,7 @@ export const CARD = "rounded-[18px] border border-line bg-card shadow-[0_10px_28
 /** A small rounded label: amber needs attention, green is good news, lime is ours, red is a problem, flat is context. */
 export function Chip({ tone = "flat", children }: { tone?: "warn" | "up" | "flat" | "acc" | "down"; children: React.ReactNode }) {
   const tones = {
-    warn: "bg-[color-mix(in_oklab,#ffb35a_14%,transparent)] text-[#d98a2b]",
+    warn: "bg-[color-mix(in_oklab,#ffb35a_14%,transparent)] text-(--desk-amber)",
     up: "bg-[color-mix(in_oklab,#9be15d_14%,transparent)] text-[#6aa636]",
     acc: "bg-lime/12 text-lime",
     down: "bg-danger/12 text-danger",

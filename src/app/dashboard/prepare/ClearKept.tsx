@@ -8,7 +8,7 @@ import { clearKept } from "../actions/review";
 /**
  * "Start a new batch": empties Prepare so the next keeps start fresh, after a confirm. Nothing is deleted or un-kept
  * (the tracks stay Kept, in their callouts, and still count toward the desk), so it's a quiet link and neither button
- * in its sheet is lime (owner, 17 Nov: option 44).
+ * in its sheet is the main button (owner, 17 Nov: option 44).
  */
 export function ClearKept({ count, className = "" }: { count: number; className?: string }) {
   const [open, setOpen] = useState(false);

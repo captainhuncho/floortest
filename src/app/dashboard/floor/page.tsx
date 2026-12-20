@@ -103,7 +103,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
   );
 
   return (
-    <div data-desk-page className={`desk-look ${DESK_COLUMN} pb-10`}>
+    <div className={`desk-look ${DESK_COLUMN} pb-10`}>
       {sp.desk === "ended" && (
         <div role="alert" className="mb-4">
           <DeskNote icon="info" tone="text-danger">

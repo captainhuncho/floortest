@@ -30,8 +30,8 @@ type Props = { params: Promise<{ handle: string }>; };
 // The browser bar matches the page in either mode.
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafaf6" },
-    { media: "(prefers-color-scheme: dark)", color: "#10110f" },
+    { media: "(prefers-color-scheme: light)", color: "#f9f9f9" },
+    { media: "(prefers-color-scheme: dark)", color: "#101010" },
   ],
 };
 

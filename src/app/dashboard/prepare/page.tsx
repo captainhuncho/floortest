@@ -37,7 +37,7 @@ function CrateCover({ arts }: { arts: string[] }) {
 
 /**
  * Your kept tracks as one crate, laid out like a folder's page in Collections (owner, 17 Nov: option 44). Downloading
- * is the main job, so Download crate is the one lime button; the counts are two lines under the name. Phones: cover,
+ * is the main job, so Download crate is the one main button; the counts are two lines under the name. Phones: cover,
  * name, Download crate, Save on this phone (the phone apps), the tracks, then Start a new batch as a quiet link. From
  * lg the cover sits on the left and the three actions share one row.
  */

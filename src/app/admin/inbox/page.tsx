@@ -83,7 +83,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               {g.items.map((m, i) => (
                 <li key={m.id} className="admin-panel admin-rise p-5" style={{ "--i": gi + i + 1 } as React.CSSProperties}>
                   <div className="flex items-start gap-3">
-                    <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full text-[13px] font-bold text-ink" style={{ background: tone(m.topic) }}>
+                    <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full text-[13px] font-bold text-[#0d0d0d]" style={{ background: tone(m.topic) }}>
                       {m.name
                         .split(/\s+/)
                         .slice(0, 2)
@@ -125,7 +125,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
                     <a
                       href={`mailto:${m.email}?subject=${encodeURIComponent("Re: your FloorTest message")}`}
-                      className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink hover:brightness-95"
+                      className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri) hover:opacity-90"
                     >
                       Reply by email
                     </a>

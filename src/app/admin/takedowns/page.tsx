@@ -55,7 +55,7 @@ export default async function Takedowns() {
       <details className="admin-panel admin-rise group" style={{ "--i": 1 } as React.CSSProperties} open={!open.length && !closed.length}>
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 [&::-webkit-details-marker]:hidden">
           <span className="flex items-center gap-2 text-[15px] font-semibold">
-            <span aria-hidden className="grid size-7 place-items-center rounded-full bg-lime text-[16px] leading-none text-ink">
+            <span aria-hidden className="grid size-7 place-items-center rounded-full bg-(--desk-fill) text-[16px] leading-none text-(--desk-on-fill)">
               +
             </span>
             Log a claim
@@ -81,7 +81,7 @@ export default async function Takedowns() {
             <span className="label">What they claim</span>
             <textarea name="basis" rows={3} className="input resize-y" placeholder="The work they own, and how this track infringes it" />
           </label>
-          <button className="admin-press inline-flex min-h-11 w-fit items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">Open case</button>
+          <button className="admin-press inline-flex min-h-11 w-fit items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">Open case</button>
         </form>
       </details>
 

@@ -2,29 +2,28 @@
 
 @theme {
   /* One grey scale for the whole product. Surfaces, darkest first. */
-  --color-ink: #10110f;
-  --color-ink-2: #171815;
-  --color-ink-3: #1e1f1b;
-  --color-ink-4: #2a2e24; /* raised / active */
+  --color-ink: #101010;
+  --color-ink-2: #171717;
+  --color-ink-3: #1d1d1d;
+  --color-ink-4: #292929; /* raised / active */
   /* The elevated pages (owner, 30 Oct redesign): a card sits one step above the page, a well (rows, icon boxes) one
      step above the card. Day mode turns both light so cards still lift off the page. */
-  --color-card: #171815;
-  --color-well: #1e1f1b;
+  --color-card: #1d1d1d;
+  --color-well: #292929;
   /* Lines */
-  --color-line: #2c2e29;
-  --color-line-2: #3a3d37;
+  --color-line: #2c2c2c;
+  --color-line-2: #3a3a3a;
   /* Text, brightest first */
-  --color-bone: #f1f1eb;
-  --color-mute: #a3a69b; /* ≈7:1 on ink, ≈6.5:1 on panels */
-  --color-faint: #94978e; /* meta, help text and labels; ≥4.5:1 on every surface, raised ink-4 included */
+  --color-bone: #efefef;
+  --color-mute: #a1a1a1; /* ≥5.6:1 on every surface */
+  --color-faint: #939393; /* meta, help text and labels; ≥4.5:1 on every surface, raised ink-4 included */
   --color-dim: var(--color-faint); /* old name, kept so existing text-dim classes work: same colour as faint. Use faint. */
-  --color-field: #6b6e64; /* field edges (inputs): ≥3:1 against every surface (WCAG 1.4.11) */
-  --color-wave: rgb(163 166 155 / 0.7); /* unplayed waveform bars: ≥3:1 against the played (lime) bars */
+  --color-field: #737373; /* field edges (inputs): ≥3:1 against every surface (WCAG 1.4.11) */
+  --color-wave: #6a6a6a; /* unplayed waveform bars: ≥3:1 against the played (lime) bars */
   --color-lime: #d5ff48;
-  --color-olive: #536400;
   --color-danger: #ff6b5a;
   /* Text on a solid danger fill (a confirm dialog's final yes): dark at night, white by day. */
-  --color-on-danger: #10110f;
+  --color-on-danger: #0d0d0d;
   /* Words in the system sans (nothing to download, owner 28 Oct); JetBrains Mono (app/fonts.ts) for code, keys and
      readouts that ask for font-mono. Instrument Serif italic is a home-page accent only. */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
@@ -70,7 +69,7 @@
   --color-card-foreground: var(--color-bone);
   --color-popover: var(--color-card);
   --color-popover-foreground: var(--color-bone);
-  /* Lime fill with ink text at night; Day mode turns both (olive fill, near-white text), still readable. */
+  /* Lime fill with ink text at night; Day mode turns both (dark accent, near-white text), still readable. */
   --color-primary: var(--color-lime);
   --color-primary-foreground: var(--color-ink);
   --color-secondary: var(--color-well);
@@ -195,13 +194,13 @@ dialog.ft-player[data-player-expanded] [data-toast-region] { bottom: auto; top: 
   --glass-shadow: rgb(0 0 0 / 0.5);
 }
 .theme-root.theme-day {
-  --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 14 11 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
-  --glass-on: rgb(13 14 11 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
+  --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 13 13 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
+  --glass-on: rgb(13 13 13 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
 }
 @media (prefers-color-scheme: light) {
   .theme-root.theme-system {
-    --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 14 11 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
-    --glass-on: rgb(13 14 11 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
+    --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 13 13 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
+    --glass-on: rgb(13 13 13 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
   }
 }
 .glass { background: var(--glass-solid); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-hi); }
@@ -369,7 +368,8 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   line-height: var(--tw-leading, calc(1.25 / 0.875));
   font-weight: var(--site-btn-weight, 700);
 }
-@utility btn-lime { @apply btn border border-transparent bg-lime text-ink hover:bg-[#e2ff7a]; }
+/* The main button (named for the colour it had before 20 Dec). */
+@utility btn-lime { @apply btn border border-transparent bg-(--desk-pri) text-(--desk-on-pri) hover:opacity-90; }
 @utility btn-ghost { @apply btn border border-line text-bone hover:border-mute hover:bg-ink-3; }
 @utility btn-danger { @apply btn border border-danger/50 text-danger hover:bg-danger/10; }
 @utility btn-sm { @apply min-h-9 px-3! py-1.5! text-xs!; }
@@ -419,150 +419,125 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   color: var(--color-faint);
 }
 
-/* Day mode for the signed-in app (dashboard and admin). The same tokens, redefined light.
-   Lime stays bright as a fill but turns olive as text and lines, so it's readable on white.
-   "System" follows the device setting. */
+/* One colour set for the whole website (owner, 20 Dec; docs/04-design.md). The --color-* names are in @theme above; these
+   are the ones with a job. pri = the main button; fill = a count, or anything with words or an icon on an accent fill;
+   sec = the grey button; amber = waiting too long. Lime itself (--color-lime) is for text, icons, thin edges and marks
+   with nothing on them: dots, bars, a switch that is on. Always change a fill and its text together. */
+:root {
+  --desk-pri: #efefef; --desk-on-pri: #0d0d0d; --desk-fill: #d5ff48; --desk-on-fill: #0d0d0d; --desk-sec: #292929; --desk-amber: #d98a2b;
+  --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-knob: #101010; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
+}
+/* Day mode: the same names, redefined light. "System" follows the device setting. */
 .theme-root { background: var(--color-ink); color: var(--color-bone); min-height: 100dvh; }
 .theme-day {
-  --color-ink: #fafaf6;
+  --color-ink: #f9f9f9;
   --color-card: #ffffff;
-  --color-well: #f4f5ee;
-  --color-ink-2: #f1f3e8;
+  --color-well: #e3e3e3;
+  --color-ink-2: #efefef;
   --color-ink-3: #ffffff;
-  --color-ink-4: #e6e9da;
-  --color-line: #e3e6d8;
-  --color-line-2: #cfd3c0;
-  --color-bone: #0d0e0b;
-  --color-mute: #4c4f45;
-  --color-faint: #66695e;
+  --color-ink-4: #e3e3e3;
+  --color-line: #e0e0e0;
+  --color-line-2: #cfcfcf;
+  --color-bone: #0d0d0d;
+  --color-mute: #4b4b4b;
+  --color-faint: #646464;
   --color-dim: var(--color-faint);
-  --color-field: #8d9184;
-  --color-wave: #b9bdaa;
+  --color-field: #6a6a6a;
+  --color-wave: #6a6a6a;
   --color-lime: #4a6400;
-  --color-olive: #3d5200;
-  --color-danger: #c4321f;
+  --color-danger: #b92e1b;
   --color-on-danger: #ffffff;
+  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
   color-scheme: light;
 }
-.theme-day .bg-lime, .theme-day .btn-lime { background-color: #d5ff48; }
-.theme-day .btn-lime { color: #10110f; }
-.theme-day .btn-lime:hover { background-color: #e2ff7a; }
-.theme-day .text-ink { color: #10110f; }
-.theme-day .bg-bone { background-color: #10110f; }
-.theme-day .bg-bone.text-ink, .theme-day .bg-bone .text-ink { color: #f1f1eb; }
-.theme-day ::selection { background: #d5ff48; color: #10110f; }
-.theme-day :focus-visible { outline-color: #0a0a0a; }
+.theme-day ::selection { background: #d5ff48; color: #0d0d0d; }
+.theme-day :focus-visible { outline-color: var(--color-bone); }
 .theme-day .input { background: #ffffff; }
 @media (prefers-color-scheme: light) {
 .theme-system {
-  --color-ink: #fafaf6;
+  --color-ink: #f9f9f9;
   --color-card: #ffffff;
-  --color-well: #f4f5ee;
-  --color-ink-2: #f1f3e8;
+  --color-well: #e3e3e3;
+  --color-ink-2: #efefef;
   --color-ink-3: #ffffff;
-  --color-ink-4: #e6e9da;
-  --color-line: #e3e6d8;
-  --color-line-2: #cfd3c0;
-  --color-bone: #0d0e0b;
-  --color-mute: #4c4f45;
-  --color-faint: #66695e;
+  --color-ink-4: #e3e3e3;
+  --color-line: #e0e0e0;
+  --color-line-2: #cfcfcf;
+  --color-bone: #0d0d0d;
+  --color-mute: #4b4b4b;
+  --color-faint: #646464;
   --color-dim: var(--color-faint);
-  --color-field: #8d9184;
-  --color-wave: #b9bdaa;
+  --color-field: #6a6a6a;
+  --color-wave: #6a6a6a;
   --color-lime: #4a6400;
-  --color-olive: #3d5200;
-  --color-danger: #c4321f;
+  --color-danger: #b92e1b;
   --color-on-danger: #ffffff;
+  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
   color-scheme: light;
 }
-.theme-system .bg-lime, .theme-system .btn-lime { background-color: #d5ff48; }
-.theme-system .btn-lime { color: #10110f; }
-.theme-system .btn-lime:hover { background-color: #e2ff7a; }
-.theme-system .text-ink { color: #10110f; }
-.theme-system .bg-bone { background-color: #10110f; }
-.theme-system .bg-bone.text-ink, .theme-system .bg-bone .text-ink { color: #f1f1eb; }
-.theme-system ::selection { background: #d5ff48; color: #10110f; }
-.theme-system :focus-visible { outline-color: #0a0a0a; }
+.theme-system ::selection { background: #d5ff48; color: #0d0d0d; }
+.theme-system :focus-visible { outline-color: var(--color-bone); }
 .theme-system .input { background: #ffffff; }
 }
-/* Day mode: chart marks and the live-status dot use the readable olive. */
+/* Day mode: chart marks and the live-status dot use the accent. */
 .theme-root { --chart-mark: var(--color-bone); }
-.theme-root.theme-day { --chart-mark: #5f8000; }
+.theme-root.theme-day { --chart-mark: var(--color-lime); }
 
-@media (prefers-color-scheme: light) { .theme-root.theme-system { --chart-mark: #5f8000; } }
-.play-dot { background: #ffffff; color: #10110f; }
-/* Day mode: neutral, not lime (lime is for Keep and the one main action). A dark ink dot with a light icon; the
-   play icons are dark-stroked SVG files, so they're inverted to read light on it. */
-.theme-day .play-dot { background: #10110f; color: #f1f1eb; }
+@media (prefers-color-scheme: light) { .theme-root.theme-system { --chart-mark: var(--color-lime); } }
+/* The play button in a row: the main button's colours, so dark with a light icon by day. */
+.play-dot { background: var(--desk-pri); color: var(--desk-on-pri); }
 .theme-day .play-dot img { filter: invert(1); }
-@media (prefers-color-scheme: light) {
-  .theme-system .play-dot { background: #10110f; color: #f1f1eb; }
-  .theme-system .play-dot img { filter: invert(1); }
-}
+@media (prefers-color-scheme: light) { .theme-system .play-dot img { filter: invert(1); } }
 
 /* Pieces designed as dark objects (the desktop sidebar, the floating phone tab bar) stay dark in Day mode. */
 .theme-root .keep-night {
-  --color-ink: #10110f; --color-ink-2: #171815; --color-ink-3: #1e1f1b; --color-ink-4: #2a2e24;
-  --color-line: #2c2e29; --color-line-2: #3a3d37;
-  --color-bone: #f1f1eb; --color-mute: #a3a69b; --color-faint: #94978e; --color-dim: var(--color-faint); --color-field: #6b6e64; --color-wave: rgb(163 166 155 / 0.7);
-  --color-lime: #d5ff48; --color-olive: #536400; --color-danger: #ff6b5a;
-  --color-card: #171815; --color-well: #1e1f1b;
+  --color-ink: #101010; --color-ink-2: #171717; --color-ink-3: #1d1d1d; --color-ink-4: #292929;
+  --color-line: #2c2c2c; --color-line-2: #3a3a3a; --color-field: #737373; --color-wave: #6a6a6a;
+  --color-bone: #efefef; --color-mute: #a1a1a1; --color-faint: #939393; --color-dim: var(--color-faint);
+  --color-lime: #d5ff48; --color-danger: #ff6b5a; --color-on-danger: #0d0d0d; --color-card: #1d1d1d; --color-well: #292929;
+  --desk-pri: #efefef; --desk-on-pri: #0d0d0d; --desk-fill: #d5ff48; --desk-on-fill: #0d0d0d; --desk-sec: #292929; --desk-amber: #d98a2b;
+  --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-knob: #101010; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
   color-scheme: dark;
 }
 /* Day mode darkens focus rings for light pages; on a kept-dark piece the ring must stay lime to be seen. */
 .theme-root .keep-night :focus-visible { outline-color: var(--color-lime); }
 /* The page behind the app (overscroll, short pages) matches the chosen mode. */
-html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
+html:has(.theme-day), html:has(.theme-day) body { background: #f9f9f9; }
 @media (prefers-color-scheme: light) {
-  html:has(.theme-system), html:has(.theme-system) body { background: #fafaf6; }
+  html:has(.theme-system), html:has(.theme-system) body { background: #f9f9f9; }
 }
 
-/* The new website design (batch 1, 19 Dec: the frame and the Floor). The same colour names as above with the new values,
-   only inside .desk-look, so a page wears the new look by carrying the class and every other page keeps today's. The
-   --desk-* names are the new look's own: fill (counts), pri and sec (buttons), banner, knob. The variables on
-   .theme-root are the page's own background, for pages marked data-desk-page. */
-.desk-look {
-  --color-ink: #101010; --color-ink-2: #171717; --color-ink-3: #1d1d1d; --color-ink-4: #292929;
-  --color-card: #1d1d1d; --color-well: #292929; --color-line: #2c2c2c; --color-line-2: #6a6a6a;
-  --color-bone: #efefef; --color-mute: #a1a1a1; --color-faint: #939393; --color-field: #6a6a6a; --color-wave: #6a6a6a;
-  --color-lime: #d5ff48; --color-danger: #ff6b5a;
-  --desk-fill: #d5ff48; --desk-on-fill: #0d0d0d; --desk-amber: #d98a2b; --desk-pri: #efefef; --desk-on-pri: #0d0d0d;
-  --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-sec: #292929; --desk-knob: #101010;
-  --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
-  color: var(--color-bone); font-size: 16px; line-height: 1.45;
-}
-.theme-root { --desk-page: #101010; }
-.theme-day { --desk-page: #f9f9f9; }
+/* The new website design (batch 1, 19 Dec: the frame and the Floor). The colours are the whole site's; a page or piece with
+   .desk-look also wears the new text size and the new pop-up corners. */
+.desk-look { color: var(--color-bone); font-size: 16px; line-height: 1.45; }
 /* The cookie banner sits beside the desk's theme wrapper, not inside it, so the theme is read from the page. */
-.theme-day .desk-look, body:has(#theme-root.theme-day) > .desk-look {
-  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3;
-  --color-card: #ffffff; --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #6a6a6a;
-  --color-bone: #0d0d0d; --color-mute: #4b4b4b; --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a;
-  --color-lime: #4a6400; --color-danger: #c2331f;
-  --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-amber: #9a5a0c; --desk-pri: #0d0d0d; --desk-on-pri: #ffffff;
-  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-sec: #e6e6e1; --desk-knob: #ffffff;
-  --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
+body:has(#theme-root.theme-day) > .desk-look {
+  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3; --color-card: #ffffff;
+  --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #cfcfcf; --color-bone: #0d0d0d; --color-mute: #4b4b4b;
+  --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a; --color-lime: #4a6400; --color-danger: #b92e1b;
+  --color-on-danger: #ffffff;
+  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
 }
 @media (prefers-color-scheme: light) {
-.theme-system { --desk-page: #f9f9f9; }
-.theme-system .desk-look, body:has(#theme-root.theme-system) > .desk-look {
-  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3;
-  --color-card: #ffffff; --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #6a6a6a;
-  --color-bone: #0d0d0d; --color-mute: #4b4b4b; --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a;
-  --color-lime: #4a6400; --color-danger: #c2331f;
-  --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-amber: #9a5a0c; --desk-pri: #0d0d0d; --desk-on-pri: #ffffff;
-  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-sec: #e6e6e1; --desk-knob: #ffffff;
-  --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
+body:has(#theme-root.theme-system) > .desk-look {
+  --color-ink: #f9f9f9; --color-ink-2: #efefef; --color-ink-3: #ffffff; --color-ink-4: #e3e3e3; --color-card: #ffffff;
+  --color-well: #e3e3e3; --color-line: #e0e0e0; --color-line-2: #cfcfcf; --color-bone: #0d0d0d; --color-mute: #4b4b4b;
+  --color-faint: #646464; --color-field: #6a6a6a; --color-wave: #6a6a6a; --color-lime: #4a6400; --color-danger: #b92e1b;
+  --color-on-danger: #ffffff;
+  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
 }
 }
-.theme-root:has([data-desk-page]) { background: var(--desk-page); }
-/* Pop-ups opened from a new-look piece: the panel colour and the drawing's corners. */
+/* Pop-ups opened from a new-look piece: the drawing's corners. */
 .desk-look .ft-dialog { border-radius: 18px; }
 @media (max-width: 39.99rem) { .desk-look .ft-dialog { border-radius: 20px 20px 0 0; } }
-/* A shared form or pop-up inside the new look keeps its own markup; its lime button becomes the new main button. */
-.desk-look.desk-look :is(.btn-lime, .bg-lime):not([role="switch"]) { background-color: var(--desk-pri); color: var(--desk-on-pri); }
-.desk-look.desk-look :is(.btn-lime, .bg-lime):not([role="switch"]):hover { background-color: var(--desk-pri); opacity: 0.9; }
 .desk-look input[type="range"] { accent-color: var(--color-bone); }
+/* The inset box and the raised grey are one colour, so a raised piece inside an inset box takes the card's. */
+.bg-well .bg-ink-4 { background-color: var(--color-card); }
+@media (hover: hover) { :is(.bg-well, .bg-well *).hover\:bg-ink-4:hover { background-color: var(--color-card); } }
 /* The tablet's menu slides in from the left; from 1024px it is always open and this does not apply. */
 @media (max-width: 63.99rem) {
   [data-desk-menu] { translate: -102% 0; visibility: hidden; transition: translate 220ms var(--ease-out), visibility 0s linear 220ms; }
@@ -648,13 +623,13 @@ nav[data-pending] ~ .review-list, :has(> nav[data-pending]) ~ .review-list { opa
 .stage-platter {
   background:
     radial-gradient(circle at 50% 50%, transparent 0 62%, rgb(255 255 255 / 0.05) 62.5% 63%, transparent 63.5%),
-    repeating-radial-gradient(circle at 50% 50%, #151613 0 1px, #10110f 1px 3px);
+    repeating-radial-gradient(circle at 50% 50%, #151515 0 1px, #101010 1px 3px);
   box-shadow: 0 0 0 1px var(--color-line-2), 0 0 0 7px #0b0c0a, 0 0 0 8px var(--color-line);
 }
 /* Home loops come to rest (WCAG 2.2.2): one slow turn of the platter, then it holds where it started. */
 .stage-spin { animation: stage-turn 9s linear 1; }
 .stage-ticks {
-  background: repeating-conic-gradient(from 0deg, rgb(241 241 235 / 0.16) 0 0.6deg, transparent 0.6deg 7.5deg);
+  background: repeating-conic-gradient(from 0deg, rgb(239 239 239 / 0.16) 0 0.6deg, transparent 0.6deg 7.5deg);
   mask: radial-gradient(circle, transparent 0 62%, #000 62.5% 69%, transparent 69.5%);
 }
 .stage-marker { position: absolute; left: 50%; top: 1.5%; width: 3px; height: 9%; translate: -50% 0; border-radius: 2px; background: var(--color-bone); }
@@ -697,7 +672,7 @@ img[src^="/brand/"] { -webkit-touch-callout: none; -webkit-user-select: none; us
    colours wherever the page is in day mode. */
 html { overscroll-behavior-y: contain; }
 .ptr-ring {
-  --ptr-track: #3a3d37; --ptr-fill: #d5ff48; --ptr-arrow: #a3a69b;
+  --ptr-track: #3a3a3a; --ptr-fill: #d5ff48; --ptr-arrow: #a1a1a1;
   position: fixed; left: 50%; z-index: 70; width: 30px; height: 30px; margin-left: -15px; pointer-events: none;
   opacity: 0; transition: opacity 0.2s var(--ease-out);
 }
@@ -712,14 +687,16 @@ html { overscroll-behavior-y: contain; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
 .ptr-pill {
   position: fixed; top: 0; left: 50%; z-index: 70; min-height: 44px; padding: 0 18px; border-radius: 9999px;
-  background: #d5ff48; color: #10110f; font: 600 14px var(--font-sans); box-shadow: var(--shadow-pop); cursor: pointer;
+  background: #efefef; color: #0d0d0d; font: 600 14px var(--font-sans); box-shadow: var(--shadow-pop); cursor: pointer;
   transform: translate(-50%, -128px); visibility: hidden; transition: transform 0.25s var(--ease-out), visibility 0s 0.25s;
 }
 .ptr-pill[data-shown] { transform: translate(-50%, calc(env(safe-area-inset-top) + 16px)); visibility: visible; transition: transform 0.25s var(--ease-out); }
-.ptr-pill:focus-visible { outline: 2px solid #10110f; outline-offset: 2px; }
-html:has(.theme-day) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --ptr-arrow: #4c4f45; }
+.ptr-pill:focus-visible { outline: 2px solid #efefef; outline-offset: 2px; }
+html:has(.theme-day) .ptr-pill { background: #0d0d0d; color: #ffffff; outline-color: #0d0d0d; }
+html:has(.theme-day) .ptr-ring { --ptr-track: #cfcfcf; --ptr-fill: #4a6400; --ptr-arrow: #4b4b4b; }
 @media (prefers-color-scheme: light) {
-  html:has(.theme-system) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --ptr-arrow: #4c4f45; }
+  html:has(.theme-system) .ptr-pill { background: #0d0d0d; color: #ffffff; outline-color: #0d0d0d; }
+  html:has(.theme-system) .ptr-ring { --ptr-track: #cfcfcf; --ptr-fill: #4a6400; --ptr-arrow: #4b4b4b; }
 }
 /* Reduced motion: no stretch (the component skips it), no spin, no slide: the ring and button only fade. */
 @media (prefers-reduced-motion: reduce) {
@@ -732,13 +709,12 @@ html:has(.theme-day) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --pt
 
 /* Home 1E (src/app/page.tsx, HomeWeek.tsx, HomeLive.tsx; owner, 20 Nov). One track's week. No lime on this page: the
    accent is the text colour (bone) with the page colour on top, in both themes, for the kept sections and forms too. */
-.home-1e.home-1e { --color-lime: var(--color-bone); }
+.home-1e.home-1e { --color-lime: var(--color-bone); --desk-fill: var(--color-bone); --desk-on-fill: var(--color-ink); }
 .home-1e.home-1e :is(.bg-lime, .btn-lime) { background-color: var(--color-bone); color: var(--color-ink); }
 .home-1e.home-1e .btn-lime:hover { background-color: var(--color-bone); }
 .home-1e.home-1e ::selection { background: var(--color-bone); color: var(--color-ink); }
 .home-1e.home-1e :focus-visible { outline-color: var(--color-bone); }
-/* An ink-filled control (Claim your link, Keep, Download). Its own class: the day theme's .bg-bone rules are fixed
-   colours, which would be wrong inside the booth band (always dark). */
+/* An ink-filled control (Claim your link, Keep, Download). Follows the booth band's own night colours. */
 .h1e-fill { background: var(--color-bone); color: var(--color-ink); border: 0; }
 /* The column: phone width with safe-area gutters, then the wide page from 900px. */
 .h1e-col {
@@ -801,11 +777,12 @@ html:has(.theme-day) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --pt
 .h1e-route[aria-pressed="true"] > span:last-child { font-weight: 650; }
 /* The booth band: Saturday night stays dark in day mode. The night tokens, set here for everything inside. */
 .home-1e.home-1e .h1e-booth {
-  --color-ink: #10110f; --color-ink-2: #171815; --color-ink-3: #1e1f1b; --color-line: #2c2e29; --color-line-2: #3a3d37;
-  --color-bone: #f1f1eb; --color-mute: #a3a69b; --color-faint: #94978e; --color-lime: #f1f1eb;
+  --color-ink: #101010; --color-ink-2: #171717; --color-ink-3: #1d1d1d; --color-line: #2c2c2c; --color-line-2: #3a3a3a;
+  --color-bone: #efefef; --color-mute: #a1a1a1; --color-faint: #939393; --color-lime: #efefef;
+  --desk-pri: #efefef; --desk-on-pri: #0d0d0d; --desk-fill: #efefef; --desk-on-fill: #0d0d0d;
   background: #0b0c0a; color: var(--color-bone); color-scheme: dark;
 }
-.home-1e.home-1e .h1e-booth :focus-visible { outline-color: #f1f1eb; }
+.home-1e.home-1e .h1e-booth :focus-visible { outline-color: #efefef; }
 .h1e-tick { border-color: var(--color-line-2); color: transparent; transition: background-color 0.2s, border-color 0.2s, color 0.2s; }
 .h1e-tickrow[aria-pressed="true"] .h1e-tick { background: var(--color-bone); border-color: var(--color-bone); color: var(--color-ink); }
 /* The receipt: Played out fills in, and its time appears, when the receipt comes into view. */

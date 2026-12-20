@@ -53,7 +53,7 @@ export function PhoneNav({ areas, total, path, me }: { areas: ShellArea[]; total
                   {t.badge > 0 && (
                     <>
                       {" "}
-                      <span className="absolute left-1/2 top-1 ml-1.5 min-w-[18px] rounded-[9px] bg-lime px-1 text-center text-[10.5px] font-bold leading-[18px] text-[#10110f] tnum">
+                      <span className="absolute left-1/2 top-1 ml-1.5 min-w-[18px] rounded-[9px] bg-(--desk-fill) px-1 text-center text-[10.5px] font-bold leading-[18px] text-(--desk-on-fill) tnum">
                         {t.badge}
                       </span>
                     </>
@@ -102,7 +102,7 @@ export function PhoneNav({ areas, total, path, me }: { areas: ShellArea[]; total
                       <Link href={p.href} aria-current={on ? "page" : undefined} className={`flex min-h-11 items-center justify-between gap-3 rounded-[11px] px-2.5 text-[16px] ${on ? "bg-ink-4 font-semibold text-bone" : "text-bone"}`}>
                         {p.label}
                         {p.count > 0 && (
-                          <span className={p.hot ? "rounded-[7px] bg-lime px-1.5 text-[12px] font-bold text-[#10110f] tnum" : "text-[13px] text-faint tnum"}>
+                          <span className={p.hot ? "rounded-[7px] bg-(--desk-fill) px-1.5 text-[12px] font-bold text-(--desk-on-fill) tnum" : "text-[13px] text-faint tnum"}>
                             {p.count}
                             {p.hot && <span className="sr-only"> waiting</span>}
                           </span>

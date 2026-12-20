@@ -278,7 +278,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
                 <div className={`grid gap-3 ${counts.kept > 0 ? "grid-cols-2" : ""}`}>
                   <UndoLast />
                   {counts.kept > 0 && (
-                    <Link href="/dashboard/prepare" className="inline-flex min-h-12 items-center justify-center rounded-lg bg-lime px-3 text-[15px] font-semibold text-ink hover:bg-[#e2ff7a]">
+                    <Link href="/dashboard/prepare" className="inline-flex min-h-12 items-center justify-center rounded-lg bg-(--desk-pri) px-3 text-[15px] font-semibold text-(--desk-on-pri) hover:opacity-90">
                       Go to Prepare
                     </Link>
                   )}

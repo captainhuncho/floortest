@@ -65,7 +65,7 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
 
       {welcomed && (
         <div role="status" className={`${CARD} mx-auto flex w-full max-w-3xl items-start gap-3 border-lime/40 p-3 sm:p-4`}>
-          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-lime text-ink">
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-(--desk-fill) text-(--desk-on-fill)">
             <Icon name="check" className="size-[18px]" />
           </span>
           <div>

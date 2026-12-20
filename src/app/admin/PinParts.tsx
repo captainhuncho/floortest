@@ -71,7 +71,7 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
     .join("");
   const hue = AVATAR[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR.length];
   return (
-    <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-bold text-ink" style={{ width: size, height: size, background: hue, fontSize: size * 0.38 }}>
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-bold text-[#0d0d0d]" style={{ width: size, height: size, background: hue, fontSize: size * 0.38 }}>
       {initials || "?"}
     </span>
   );
@@ -110,7 +110,7 @@ export function Stepper({ steps, done, status, failed }: { steps: string[]; done
                   />
                 </span>
               )}
-              <span title={s} className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${isDone ? (bad ? "bg-danger text-ink" : "bg-lime text-ink") : "ring-2 ring-line-2"}`}>
+              <span title={s} className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${isDone ? (bad ? "bg-danger text-on-danger" : "bg-(--desk-fill) text-(--desk-on-fill)") : "ring-2 ring-line-2"}`}>
                 <span aria-hidden>{isDone ? (bad ? "✕" : "✓") : ""}</span>
                 <span className="sr-only">{`${s}${isDone ? " done" : ""}`}</span>
               </span>

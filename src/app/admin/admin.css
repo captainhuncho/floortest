@@ -5,15 +5,18 @@
  */
 #theme-root {
   --admin-violet: #9b8cff;
+  --admin-on-violet: #120d33;
   --admin-amber: #f2c14e;
 }
 #theme-root.theme-day {
   --admin-violet: #5b45d6;
+  --admin-on-violet: #ffffff;
   --admin-amber: #7d5600;
 }
 @media (prefers-color-scheme: light) {
   #theme-root.theme-system {
     --admin-violet: #5b45d6;
+    --admin-on-violet: #ffffff;
     --admin-amber: #7d5600;
   }
 }

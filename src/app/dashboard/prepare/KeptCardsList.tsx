@@ -192,7 +192,7 @@ function TrackMenu({
   const markable = canMark && !!status && !playedOut;
   return (
     <div className="-mx-2 flex flex-col">
-      {markable && !status.setsOk && <p className="px-3 pb-2 text-[13px] text-[#d98a2b]">Evaluation only: ask {r.sender} before playing it out.</p>}
+      {markable && !status.setsOk && <p className="px-3 pb-2 text-[13px] text-(--desk-amber)">Evaluation only: ask {r.sender} before playing it out.</p>}
       {markable && status.setsOk && (
         <button type="button" className={ITEM} disabled={pending} onClick={onMark}>
           Played it out

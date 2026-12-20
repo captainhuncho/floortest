@@ -81,7 +81,7 @@ export function Callout({
             aria-pressed={passed}
             aria-keyshortcuts="X"
             title="Not for me (X)"
-            className={`inline-flex min-h-11 items-center rounded-full border px-5 text-[14px] font-semibold transition ${passed ? "border-line-2 bg-ink-4 text-bone" : "border-line bg-well text-bone hover:border-line-2"}`}
+            className={`inline-flex min-h-11 items-center rounded-full border px-5 text-[14px] font-semibold transition ${passed ? "border-field bg-card text-bone" : "border-line bg-well text-bone hover:border-line-2"}`}
           >
             Not for me
           </button>

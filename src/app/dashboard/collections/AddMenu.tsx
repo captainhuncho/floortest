@@ -11,7 +11,7 @@ import { addItems, type AddKind as Kind, type CollectionsTab as AddTab } from ".
 
 /**
  * "+ Add" on Collections (owner, 20 Nov: option 66). One button per tab, the word visible next to the plus. Phones: a
- * lime pill floating bottom-right above the mini player, the menu and the safe area; its menu opens just above it with a
+ * pill floating bottom-right above the mini player, the menu and the safe area; its menu opens just above it with a
  * scrim behind, and the button reads "Close". From 768px: the same button in the tab header, aligned right; the menu
  * opens under it, with no scrim. Callouts offers Callout and Folder; Projects offers Import, Project and Folder. Each
  * item opens the name sheet it needs (a new project opens its page); Import opens the file picker (OwnerUpload). Inside a

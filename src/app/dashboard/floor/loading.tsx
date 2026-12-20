@@ -4,7 +4,7 @@ import { DESK_CARD, DESK_COLUMN } from "../DeskLook";
 /** The Floor while its data loads: the greeting, then two cards of four rows (one under the other below 1024px). */
 export default function FloorLoading() {
   return (
-    <div data-desk-page className="desk-look">
+    <div className="desk-look">
       <SkeletonFrame outer={DESK_COLUMN}>
         <SkBlock className="mb-[26px] mt-3 h-8 w-[220px] rounded-lg" />
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-5">

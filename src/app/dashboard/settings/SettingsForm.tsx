@@ -46,7 +46,7 @@ export function SettingsForm({ name, firstName, lastName, handle, base, nextChan
         <legend className={`${FIELD} mb-2`}>What best describes you?</legend>
         <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-3">
           {(Object.entries(ACCOUNT_TYPES) as [AccountType, string][]).map(([v, l]) => (
-            <label key={v} className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[12px] border border-line bg-well px-3 py-2.5 text-[13px] text-bone transition-colors hover:border-line-2 has-[:checked]:border-lime/60 has-[:checked]:font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-lime motion-reduce:transition-none">
+            <label key={v} className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[12px] border border-line bg-well px-3 py-2.5 text-[13px] text-bone transition-colors hover:border-field has-[:checked]:border-lime/60 has-[:checked]:font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-lime motion-reduce:transition-none">
               <input type="radio" name="kind" value={v} checked={type === v} onChange={() => setType(v)} className="size-4 accent-lime" />
               {l}
             </label>
@@ -61,7 +61,7 @@ export function SettingsForm({ name, firstName, lastName, handle, base, nextChan
         <legend className={`${FIELD} mb-1`}>Tools</legend>
         <p className={`${HELP} -mt-1`}>Your type switches these on.</p>
         {TOOL_IDS.map((t) => (
-          <label key={t} className="flex min-h-11 max-w-lg cursor-pointer items-start gap-3 rounded-[12px] border border-line bg-well px-3 py-2.5 text-[13px] hover:border-line-2">
+          <label key={t} className="flex min-h-11 max-w-lg cursor-pointer items-start gap-3 rounded-[12px] border border-line bg-well px-3 py-2.5 text-[13px] hover:border-field">
             <input type="checkbox" checked={isOn(t)} onChange={(e) => setPicked((p) => ({ ...p, [t]: e.target.checked }))} className="mt-0.5 size-4 accent-lime" />
             <span>
               <span className="block font-semibold text-bone">{TOOLS[t].label}</span>

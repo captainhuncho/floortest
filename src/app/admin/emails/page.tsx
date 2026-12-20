@@ -105,7 +105,7 @@ export default async function Emails({ searchParams }: { searchParams: Promise<{
           const failed = m.status.startsWith("failed");
           return (
             <li key={m.id} className="admin-rise relative flex gap-4" style={{ "--i": Math.min(i, 12) } as React.CSSProperties}>
-              <span className={`relative z-[1] grid h-14 w-14 shrink-0 place-items-center rounded-[16px] text-center leading-none ${failed ? "bg-danger/15 text-danger" : i === 0 ? "bg-lime text-ink" : "bg-ink-3 text-bone ring-1 ring-line"}`}>
+              <span className={`relative z-[1] grid h-14 w-14 shrink-0 place-items-center rounded-[16px] text-center leading-none ${failed ? "bg-danger/15 text-danger" : i === 0 ? "bg-(--desk-fill) text-(--desk-on-fill)" : "bg-ink-3 text-bone ring-1 ring-line"}`}>
                 <span>
                   <span className="block text-[20px] font-semibold tnum">{d.getUTCDate()}</span>
                   <span className="mt-0.5 block text-[10.5px] font-semibold uppercase tracking-[1px] opacity-75">{d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</span>

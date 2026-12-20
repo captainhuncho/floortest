@@ -57,7 +57,7 @@ export function Switch({ on, label, onClick, disabled }: { on: boolean; label: s
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition before:absolute before:-inset-2 before:content-[''] disabled:opacity-50 motion-reduce:transition-none ${on ? "bg-lime" : "bg-line-2"}`}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition before:absolute before:-inset-2 before:content-[''] disabled:opacity-50 motion-reduce:transition-none ${on ? "bg-lime" : "bg-field"}`}
     >
       <span className={`switch-thumb absolute left-1 top-1 h-5 w-5 rounded-full ${on ? "translate-x-5 bg-ink" : "bg-bone"}`} />
     </button>

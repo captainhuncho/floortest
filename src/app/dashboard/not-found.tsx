@@ -7,7 +7,7 @@ import { MessageInFrame, PRIMARY } from "../_ui/MessagePage";
  */
 export default function DeskNotFound() {
   return (
-    <div data-desk-page className="desk-look">
+    <div className="desk-look">
       <MessageInFrame
         icon="search"
         tone="off"

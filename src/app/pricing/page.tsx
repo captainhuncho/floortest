@@ -30,7 +30,7 @@ export default async function Pricing() {
   const save = bestSaving(plans);
   return (
     <EditablePage editing={!!editor} page="pricing" label="Pricing" values={c}>
-    {/* Day or night with the device, in the desk's card language. One lime button: the featured plan's (or the first). */}
+    {/* Day or night with the device, in the desk's card language. One main button: the featured plan's (or the first). */}
     <div id="plans-root" data-period="month" className="theme-system flex min-h-dvh flex-col bg-ink text-bone">
       <RememberSource />
       <header className="mx-auto flex w-full max-w-[1040px] items-center justify-between gap-3 px-4 pb-2 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-6">
