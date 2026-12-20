@@ -177,16 +177,16 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   expect(keep.y + keep.height).toBeLessThanOrEqual((await page.locator("[data-tabbar]").boundingBox())!.y);
 
   // On a phone More is a sheet, every row 44px or more. It steps between tracks; closing it puts focus back on More.
-  const sheet = page.getByRole("dialog", { name: "More" });
+  const sheet = page.getByRole("menu", { name: "More" });
   const first = await heading.innerText();
   await more.click();
-  await expect(sheet.getByRole("button", { name: "Copy link" })).toBeVisible();
-  for (const b of await sheet.getByRole("button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await sheet.getByRole("button", { name: "Next track" }).click();
+  await expect(sheet.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+  for (const b of await sheet.getByRole("menuitem").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await sheet.getByRole("menuitem", { name: "Next track" }).click();
   await expect(heading).not.toHaveText(first);
   await expect(card.getByText(/^2 of \d+$/).locator("visible=true")).toBeVisible();
   await more.click();
-  await sheet.getByRole("button", { name: "Previous track" }).click();
+  await sheet.getByRole("menuitem", { name: "Previous track" }).click();
   await expect(heading).toHaveText(first);
   await more.click();
   await page.keyboard.press("Escape");
@@ -194,11 +194,11 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   await expect(more).toBeFocused();
   // An item picked from the sheet keeps focus where it sent it: the sheet closing doesn't pull it back to More.
   await more.click();
-  await sheet.getByRole("button", { name: "Add a note" }).click();
+  await sheet.getByRole("menuitem", { name: "Add a note" }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByLabel("Private note, never sent to the sender")).toBeFocused();
   await more.click();
-  await sheet.getByRole("button", { name: "Reply" }).click();
+  await sheet.getByRole("menuitem", { name: "Reply" }).click();
   const reply = page.getByRole("dialog", { name: /^Reply to / });
   await expect(reply.getByRole("textbox", { name: /^Your reply to / })).toBeFocused();
   await expect(reply.getByRole("button", { name: "Send reply" })).toBeVisible();

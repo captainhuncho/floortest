@@ -17,7 +17,7 @@ import { FolderArea, FolderCrumb, FolderTile } from "./Folders";
 import { FolderList } from "./FolderList";
 import { ProjectsTab } from "../projects/ProjectsTab";
 import { AddMenu } from "./AddMenu";
-import { addItems, tabFrom } from "./add-items";
+import { addItems, folderChoice, tabFrom } from "./add-items";
 import { shareCardTarget } from "./callout-card";
 import { sharedLinksFor } from "@/lib/share-links";
 import { CARD, SectionHead } from "@/components/Kit";
@@ -50,7 +50,7 @@ export default async function Collections({ searchParams }: { searchParams: Prom
     ? shareCardTarget({ isOwner: user.role === "owner", viewingAs: !!(await viewingAs()), active: receiving, blocked: !!calloutBlock(user, receiving, (await capacity(user)).full) })
     : undefined;
   const host = APP_URL.replace(/^https?:\/\//, "");
-  const calloutFolders = folders.map((f) => ({ id: f.id, name: f.name }));
+  const calloutFolders = folders.map(folderChoice);
   // The receiving callout first, then open callouts (newest first), then closed callouts (newest first).
   const entries = [
     ...collections

@@ -1,14 +1,17 @@
 "use client";
 
 import { useCoverChoice } from "./CoverChoice";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Kit";
 import { FormError } from "@/components/Feedback";
-import { useFocusTrap } from "@/components/useFocusTrap";
+import { Dialog, DIALOG_DANGER, DIALOG_MAIN, DIALOG_QUIET } from "@/components/Dialog";
+import { ActionMenu } from "../ActionMenu";
+import { PlaceList, type Place } from "../PlaceList";
 import { deleteFolder, fileCallout, fileProject, renameFolder } from "../actions/folders";
-import { GHOST, GHOST_TALL, LIME } from "../kitButtons";
+import { GHOST } from "../kitButtons";
+import type { FolderChoice } from "./add-items";
 import { FolderRow, MoreDots, ROUND } from "./FolderRow";
 
 /**
@@ -19,67 +22,37 @@ import { FolderRow, MoreDots, ROUND } from "./FolderRow";
 export type FolderKind = "callout" | "project";
 /** preview: up to four of what's inside, newest first; their art makes the folder's cover (option 57 I). */
 export type FolderView = { id: number; name: string; count: number; preview: { art: string | null }[]; /** Its own cover, when the owner chose one; else the covers of what's inside. */ art?: string | null };
-type Item = { label: string; icon: "folder" | "tag" | "x" | "up"; run: () => void };
 
 /** Each tab of Collections (option 66): the list, and one folder in it. */
 const BASE: Record<FolderKind, string> = { callout: "/dashboard/collections?tab=callouts", project: "/dashboard/collections?tab=projects" };
 export const folderHref = (kind: FolderKind, id: number) => `${BASE[kind]}&folder=${id}`;
 const NOUN: Record<FolderKind, string> = { callout: "callout", project: "project" };
 
-/** Options over the whole screen (as the card ··· menus): a sheet on phones, centred from sm. Escape or a tap outside closes it. */
-function Sheet({ title, onClose, children, role = "menu" }: { title: string; onClose: () => void; children: React.ReactNode; role?: "menu" | "dialog" }) {
-  const box = useRef<HTMLDivElement>(null);
-  useFocusTrap(box);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div data-over-page className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[max(2rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:items-center" onClick={onClose}>
-      <div ref={box} tabIndex={-1} role={role} aria-label={title} aria-modal={role === "dialog" || undefined} onClick={(e) => e.stopPropagation()} className="w-full max-w-sm overflow-hidden rounded-[18px] border border-line bg-card text-[13px] text-bone shadow-pop">
-        <p className="truncate border-b border-line px-4 py-3 text-[11.5px] font-semibold text-mute">{title}</p>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-const ROWS = "flex flex-col divide-y divide-line [&>*]:flex [&>*]:min-h-11 [&>*]:w-full [&>*]:items-center [&>*]:gap-2.5 [&>*]:px-4 [&>*]:py-3 [&>*]:text-left [&>*]:hover:bg-well";
-
-/** Arrow keys, Home and End move between a menu's items (as + Add's menu does). */
-function onMenuKey(e: React.KeyboardEvent<HTMLElement>) {
-  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-  const at = all.indexOf(document.activeElement as HTMLButtonElement);
-  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
-  if (to === undefined) return;
-  e.preventDefault();
-  all[(to + all.length) % all.length]?.focus();
-}
-
-function MenuSheet({ title, items, onClose }: { title: string; items: Item[]; onClose: () => void }) {
-  return (
-    <Sheet title={title} onClose={onClose}>
-      <div className={ROWS} onKeyDown={onMenuKey}>
-        {items.map((it) => (
-          <button key={it.label} role="menuitem" onClick={() => (onClose(), it.run())}>
-            <Icon name={it.icon} className="size-4 text-mute" />
-            {it.label}
-          </button>
-        ))}
-      </div>
-    </Sheet>
-  );
-}
-
 /** A name in a small form (new folder, new callout or project, rename). `extra` adds a field, e.g. "Send new tracks here now". */
 export function NameSheet({ title, label, initial = "", extra, onSave, onClose }: { title: string; label: string; initial?: string; extra?: React.ReactNode; onSave: (name: string, form: FormData) => Promise<string | null>; onClose: () => void }) {
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  const form = useId();
   return (
-    <Sheet title={title} onClose={onClose} role="dialog">
+    <Dialog
+      open
+      onClose={onClose}
+      busy={pending}
+      title={title}
+      actions={
+        <>
+          <button type="button" className={DIALOG_QUIET} onClick={onClose} disabled={pending}>
+            Cancel
+          </button>
+          <button form={form} className={DIALOG_MAIN} disabled={pending}>
+            {pending ? "Saving…" : label}
+          </button>
+        </>
+      }
+    >
       <form method="post"
-        className="flex flex-col gap-3 p-4"
+        id={form}
+        className="flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
@@ -91,21 +64,13 @@ export function NameSheet({ title, label, initial = "", extra, onSave, onClose }
         }}
       >
         <label className="flex flex-col gap-1.5">
-          <span className="text-[11.5px] text-mute">Name</span>
-          <input name="name" defaultValue={initial} className="input max-sm:text-base" autoFocus required maxLength={60} />
+          <span className="text-[13px] text-mute">Name</span>
+          <input name="name" defaultValue={initial} className="input min-h-12 text-[16px]!" data-autofocus required maxLength={60} />
         </label>
         {extra}
         <FormError>{error}</FormError>
-        <div className="flex gap-2">
-          <button className={LIME} disabled={pending}>
-            {pending ? "Saving…" : label}
-          </button>
-          <button type="button" className={GHOST_TALL} onClick={onClose} disabled={pending}>
-            Cancel
-          </button>
-        </div>
       </form>
-    </Sheet>
+    </Dialog>
   );
 }
 
@@ -118,6 +83,8 @@ export function FolderArea({ canAdd, label, children }: { /** Someone here may a
   const addMenu = () => window.dispatchEvent(new Event("ft:add-menu"));
   const onContextMenu = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
+    // A menu or pop-up open over the page belongs to neither the page nor the folder under it.
+    if (t.closest("dialog, [data-over-page]")) return;
     const card = t.closest<HTMLElement>("[data-card]");
     if (card) {
       const more = card.querySelector<HTMLButtonElement>("[aria-haspopup=menu]");
@@ -132,6 +99,7 @@ export function FolderArea({ canAdd, label, children }: { /** Someone here may a
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+    if ((e.target as HTMLElement).closest("dialog, [data-over-page]")) return;
     const card = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
     const more = card?.querySelector<HTMLButtonElement>("[aria-haspopup=menu]");
     if (more) {
@@ -157,7 +125,7 @@ export function FolderArea({ canAdd, label, children }: { /** Someone here may a
 /** One of your own folders in the list: the covers of what's inside (newest first), its name and how much is in it. The whole row opens it; ··· renames or deletes. */
 export function FolderTile({ kind, f, canEdit, tile = false }: { kind: FolderKind; f: FolderView; canEdit: boolean; /** A tile on phones too (Projects, option 63 A). */ tile?: boolean }) {
   const router = useRouter();
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [rename, setRename] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -191,7 +159,7 @@ export function FolderTile({ kind, f, canEdit, tile = false }: { kind: FolderKin
       tile={tile}
       menu={
         canEdit && (
-          <button onClick={() => setMenu(true)} aria-haspopup="menu" aria-label={`More for ${f.name}`} className={ROUND}>
+          <button onClick={(e) => setMenu(e.currentTarget)} aria-haspopup="menu" aria-expanded={!!menu} aria-label={`More for ${f.name}`} className={ROUND}>
             <MoreDots />
           </button>
         )
@@ -199,16 +167,20 @@ export function FolderTile({ kind, f, canEdit, tile = false }: { kind: FolderKin
     >
       {cover.picker}
       {menu && (
-        <MenuSheet
-          title={f.name}
-          onClose={() => setMenu(false)}
-          items={[
+        <ActionMenu
+          label={f.name}
+          head={{ title: f.name, line: `Folder · ${holds}`, cover: f.art ?? f.preview.find((p) => p.art)?.art ?? null }}
+          entries={[
             { label: "Open", icon: "folder", run: () => router.push(folderHref(kind, f.id)) },
-            { label: "Rename", icon: "tag", run: () => setRename(true) },
-            { label: "Change cover", icon: "up", run: cover.choose },
+            "-",
+            { label: "Rename", icon: "rename", run: () => setRename(true) },
+            { label: "Change cover", icon: "image", run: cover.choose },
             ...(f.art ? [{ label: "Remove cover", icon: "x" as const, run: cover.remove }] : []),
-            { label: "Delete folder", icon: "x", run: () => setConfirm(true) },
+            "-",
+            { label: "Delete folder", icon: "trash", danger: true, run: () => setConfirm(true) },
           ]}
+          anchor={menu}
+          onClose={() => setMenu(null)}
         />
       )}
       {rename && (
@@ -224,27 +196,32 @@ export function FolderTile({ kind, f, canEdit, tile = false }: { kind: FolderKin
         />
       )}
       {confirm && (
-        <Sheet title={`Delete ${f.name}?`} onClose={closeConfirm} role="dialog">
-          <div className="flex flex-col gap-3 p-4">
-            <p className="text-[12px] text-mute">The folder goes. The {NOUN[kind]}s in it stay, in no folder.</p>
-            <FormError>{deleteError}</FormError>
-            <div className="flex gap-2">
-              <button className={`${GHOST_TALL} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`} aria-disabled={pending || undefined} onClick={remove}>
-                {pending ? "Deleting…" : "Delete folder"}
-              </button>
-              <button data-autofocus className={`${GHOST} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`} aria-disabled={pending || undefined} onClick={() => !pending && closeConfirm()}>
+        <Dialog
+          open
+          onClose={closeConfirm}
+          busy={pending}
+          title={`Delete ${f.name}?`}
+          description={`The folder goes. The ${NOUN[kind]}s in it stay, in no folder.`}
+          actions={
+            <>
+              <button data-autofocus className={`${DIALOG_QUIET} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`} aria-disabled={pending || undefined} onClick={() => !pending && closeConfirm()}>
                 Cancel
               </button>
-            </div>
-          </div>
-        </Sheet>
+              <button className={`${DIALOG_DANGER} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`} aria-disabled={pending || undefined} onClick={remove}>
+                {pending ? "Deleting…" : "Delete folder"}
+              </button>
+            </>
+          }
+        >
+          {deleteError && <FormError>{deleteError}</FormError>}
+        </Dialog>
       )}
     </FolderRow>
   );
 }
 
-/** "Move to folder" for one callout or project: the desk's folders of that kind, and "No folder". */
-export function MoveToFolder({ kind, itemId, itemName, current, folders, onClose }: { kind: FolderKind; itemId: number; itemName: string; current: number | null; folders: { id: number; name: string }[]; onClose: () => void }) {
+/** "Move to folder" for one callout or project: the desk's other folders of that kind, and "No folder" when it's in one. */
+export function MoveToFolder({ kind, itemId, itemName, current, folders, onClose }: { kind: FolderKind; itemId: number; itemName: string; current: number | null; folders: FolderChoice[]; onClose: () => void }) {
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const move = (to: number | null) =>
@@ -253,23 +230,15 @@ export function MoveToFolder({ kind, itemId, itemName, current, folders, onClose
       if (r.ok) onClose();
       else setError(r.error);
     });
+  const places: Place[] = [
+    ...folders.filter((f) => f.id !== current).map((f) => ({ id: f.id, name: f.name, cover: f.cover, line: `Folder · ${f.count} ${f.count === 1 ? NOUN[kind] : `${NOUN[kind]}s`}` })),
+    ...(current === null ? [] : [{ id: null, name: "No folder" }]),
+  ];
   return (
-    <Sheet title={`Move ${itemName} to`} onClose={onClose}>
-      <div className={ROWS}>
-        {folders.map((f) => (
-          <button key={f.id} role="menuitemradio" aria-checked={current === f.id} disabled={pending || current === f.id} onClick={() => move(f.id)}>
-            <Icon name="folder" className="size-4 text-mute" />
-            <span className="min-w-0 flex-1 truncate">{f.name}</span>
-            {current === f.id && <Icon name="tick" className="size-4 text-lime" />}
-          </button>
-        ))}
-        <button role="menuitemradio" aria-checked={current === null} disabled={pending || current === null} onClick={() => move(null)}>
-          <span className="min-w-0 flex-1">No folder</span>
-          {current === null && <Icon name="tick" className="size-4 text-lime" />}
-        </button>
-      </div>
-      <FormError className="px-4 pb-3">{error}</FormError>
-    </Sheet>
+    <Dialog open onClose={onClose} busy={pending} title="Move to folder" description={itemName}>
+      <PlaceList places={places} busy={pending} onPick={(p) => move(p.id)} />
+      <FormError className="mt-3">{error}</FormError>
+    </Dialog>
   );
 }
 

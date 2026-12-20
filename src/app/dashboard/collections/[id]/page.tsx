@@ -200,7 +200,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
         </h2>
         {/* One list for every screen size, so keyboard shortcuts and the player are registered once. */}
         {cards.length ? (
-          <ListRows rows={cards} statusTag numbered collections={all.map((x) => ({ id: x.id, name: x.name }))} />
+          <ListRows rows={cards} collections={all.map((x) => ({ id: x.id, name: x.name }))} />
         ) : (
           <p className="text-[12.5px] text-mute">No tracks yet. Tracks sent while it&apos;s receiving land here.</p>
         )}

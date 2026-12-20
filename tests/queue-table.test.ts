@@ -12,7 +12,7 @@ const row = (id: number, over: Partial<QueueRow> = {}): QueueRow => ({
 });
 const ids = (rows: QueueRow[]) => rows.map((r) => r.id);
 const all: QueueCan = { manage: true, playOut: true, team: true, stems: true };
-const labels = (r: QueueRow, can = all, callouts = 2) => trackItems(r, can, callouts).map((i) => (typeof i === "string" ? i : i.label));
+const labels = (r: QueueRow, can = all, callouts = 2) => trackItems(r, can, callouts).filter((i) => i !== "-").map((i) => (typeof i === "string" ? i : i.label));
 
 test("a column sorts up, then down, then back to the list's own order", () => {
   const up = nextSort(null, "bpm");

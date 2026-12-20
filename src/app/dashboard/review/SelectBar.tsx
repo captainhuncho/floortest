@@ -6,7 +6,8 @@ import { useToast } from "@/components/Toast";
 import { batchTracks, type BatchAction } from "../actions/batch";
 import { DESK_PRIMARY, DESK_SECONDARY } from "../DeskLook";
 import { downloadedCount } from "./queueRow";
-import { CalloutList, type CalloutChoice } from "./TrackSheets";
+import { PlaceList } from "../PlaceList";
+import type { CalloutChoice } from "./TrackSheets";
 
 const tracks = (n: number) => `${n} track${n === 1 ? "" : "s"}`;
 const WORD = "inline-flex min-h-11 items-center px-1 text-[15px] font-semibold text-bone underline-offset-4 hover:underline disabled:opacity-45";
@@ -93,7 +94,7 @@ export function SelectBar({ ids, callouts, canDelete, onAll, onDone, onDecide, o
         </button>
       </span>
       <Dialog open={open === "move"} onClose={() => setOpen(null)} busy={busy} title="Move to">
-        <CalloutList callouts={callouts} busy={busy} onPick={(c) => go({ type: "move", collection: c.id }, (k) => `Moved ${tracks(k)} to ${c.name}`)} />
+        <PlaceList places={callouts} busy={busy} onPick={(c) => go({ type: "move", collection: c.id }, (k) => `Moved ${tracks(k)} to ${c.name}`)} />
       </Dialog>
       <ConfirmDialog
         open={open === "delete"}

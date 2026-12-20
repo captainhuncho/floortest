@@ -9,7 +9,8 @@ import { toPlayer } from "@/lib/player-track";
 import { addNote, moveTrack, playedOut, replyToSender } from "../actions/review";
 import { batchTracks } from "../actions/batch";
 import { reportTrack } from "../actions/report";
-import { DESK_CARD, DESK_LINK, DESK_ROW, DESK_ROW_HOVER, DeskCover, DeskIcon } from "../DeskLook";
+import { DESK_LINK, DeskIcon } from "../DeskLook";
+import { PlaceList } from "../PlaceList";
 import { PrepDialog } from "../PrepBox";
 import { ReportForm } from "../ReportTrack";
 import { ReplyPanel } from "./ReplyCard";
@@ -17,7 +18,7 @@ import { keepsWords, type QueueCan, type QueueRow } from "./queueRow";
 import { fullReview, type TrackAction } from "./trackItems";
 
 export type SheetKind = Extract<TrackAction, "note" | "reply" | "playedOut" | "prep" | "move" | "details" | "report" | "delete">;
-export type CalloutChoice = { id: number; name: string; cover: string | null };
+export type CalloutChoice = { id: number; name: string; cover: string | null; line: string };
 
 type Props = {
   row: QueueRow;
@@ -127,23 +128,9 @@ function MoveSheet({ row: r, open, onClose, callouts }: { row: QueueRow; open: b
       }
     });
   return (
-    <Dialog open={open} onClose={onClose} busy={busy} title="Move to callout">
-      <CalloutList callouts={callouts.filter((c) => c.id !== r.callout?.id)} busy={busy} onPick={move} />
+    <Dialog open={open} onClose={onClose} busy={busy} title="Move to callout" description={r.title}>
+      <PlaceList places={callouts.filter((c) => c.id !== r.callout?.id)} busy={busy} onPick={move} />
     </Dialog>
-  );
-}
-
-/** The callouts a track, or several, can move to. */
-export function CalloutList({ callouts, busy, onPick }: { callouts: CalloutChoice[]; busy: boolean; onPick: (c: CalloutChoice) => void }) {
-  return (
-    <div className={DESK_CARD}>
-      {callouts.map((c) => (
-        <button key={c.id} type="button" disabled={busy} onClick={() => onPick(c)} className={`${DESK_ROW} ${DESK_ROW_HOVER} disabled:opacity-45`}>
-          <DeskCover src={c.cover} name={c.name} className="size-[34px] rounded-lg text-[11px]" />
-          <span className="min-w-0 flex-1 break-words">{c.name}</span>
-        </button>
-      ))}
-    </div>
   );
 }
 

@@ -12,6 +12,7 @@ import { APP_URL } from "@/lib/mail";
 import { readLinks } from "@/lib/socials";
 import { TRACK_STATUSES } from "@/lib/statuses";
 import { teamMarks, teamSize } from "@/lib/team";
+import { trackCount } from "../collections/FolderRow";
 import { DESK_COLUMN, DESK_PRIMARY } from "../DeskLook";
 import { QueueFilters, type FilterField } from "../review/QueueFilters";
 import { narrowedBy, queueHref, queueParams } from "../review/queueAddress";
@@ -226,7 +227,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
         status={status[0] as "review" | "kept" | "passed" | "all"}
         tabs={STATUS.map(([key, label]) => ({ key, label, count: Number(counts[key]), href: queueHref(params, { s: key === "review" ? "" : key, old: "" }) }))}
         can={{ manage: user.role !== "member", playOut: canMarkPlayedOut(user), team: team > 0, stems }}
-        callouts={collections.map((c) => ({ id: c.id, name: c.name, cover: playerCover({ id: 0, art_key: null, collection_id: c.id, callout_art_key: c.art_key }) ?? null }))}
+        callouts={collections.map((c) => ({ id: c.id, name: c.name, cover: playerCover({ id: 0, art_key: null, collection_id: c.id, callout_art_key: c.art_key }) ?? null, line: `Callout · ${trackCount(c.count)}` }))}
         linked={openId}
         showAll={stale ? queueHref(params, { old: "" }) : null}
         selectable={hasTracks}

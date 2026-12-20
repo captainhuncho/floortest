@@ -118,6 +118,15 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; paddi
   transform-origin: top; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
   @starting-style { opacity: 0; transform: scale(0.97) translateY(-4px); }
 }
+/* The desk's one menu (dashboard/ActionMenu.tsx): a box beside its button; on phones a sheet that rises from the bottom. */
+.desk-menu {
+  transform-origin: top right; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+  @starting-style { opacity: 0; transform: scale(0.97) translateY(-4px); }
+}
+@media (max-width: 47.99rem) {
+  .desk-menu { transition: transform 300ms var(--ease-drawer), opacity 150ms var(--ease-out); @starting-style { opacity: 1; transform: translateY(100%); } }
+}
+.desk-menu [role="menu"] { transition: none; }
 [role="dialog"] {
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
   @starting-style { opacity: 0; transform: scale(0.97); }
@@ -150,12 +159,14 @@ dialog[open]::backdrop {
 .ft-dialog-panel { max-height: inherit; overflow-y: auto; overscroll-behavior: contain; padding: 0.5rem 1.25rem 1.25rem; }
 @media (max-width: 39.99rem) {
   .ft-dialog {
-    margin: auto 0 0; width: 100%; max-height: calc(100dvh - max(1rem, env(safe-area-inset-top)));
+    margin: auto 0 0; width: 100%; max-height: calc(100dvh - max(20px, env(safe-area-inset-top)));
     border-width: 1px 0 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     transform: translateY(100%);
     transition-timing-function: var(--ease-drawer); transition-duration: 200ms;
   }
   .ft-dialog[open] { transform: none; transition-duration: 300ms; @starting-style { transform: translateY(100%); opacity: 1; } }
+  /* The short handle only says it's a sheet; Close, Escape and the dimmed page close it. */
+  .ft-dialog-panel::before { content: ""; display: block; width: 36px; height: 4px; margin: 0 auto 2px; border-radius: 2px; background: color-mix(in oklab, var(--color-bone) 30%, transparent); }
   /* Full width on phones, so the sides keep clear of the notch when the phone is held sideways. */
   .ft-dialog-panel { padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
 }
@@ -314,6 +325,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   [role="menu"], [role="listbox"], [role="dialog"], [data-toast], [data-sheet] { transition: opacity 150ms linear !important; }
   dialog, dialog::backdrop, .ft-dialog[open] { transform: none !important; transition: opacity 150ms linear, overlay 150ms allow-discrete, display 150ms allow-discrete !important; }
   [data-instant], [data-instant] :is([role="menu"], [role="listbox"], [role="dialog"]) { transition: none !important; }
+  .desk-menu { transform: none !important; transition: opacity 150ms linear !important; @starting-style { opacity: 0; } }
   [data-toast][data-leaving] { transform: none; }
   [data-feedback-panel] { transform: none; transition: opacity 150ms linear !important; }
   /* The floating player and menu appear at rest: no rise, no slide. */
@@ -516,7 +528,7 @@ html:has(.theme-day), html:has(.theme-day) body { background: #f9f9f9; }
 .desk-look { color: var(--color-bone); font-size: 16px; line-height: 1.45; }
 /* Pop-ups opened from a new-look piece: the drawing's corners. */
 .desk-look .ft-dialog { border-radius: 18px; }
-@media (max-width: 39.99rem) { .desk-look .ft-dialog { border-radius: 20px 20px 0 0; } }
+@media (max-width: 39.99rem) { .desk-look .ft-dialog { border-radius: 22px 22px 0 0; } }
 .desk-look input[type="range"] { accent-color: var(--color-bone); }
 /* The inset box and the raised grey are one colour, so a raised piece inside an inset box takes the card's. */
 .bg-well .bg-ink-4 { background-color: var(--color-card); }

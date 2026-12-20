@@ -143,9 +143,9 @@ test("signed in on a phone, the card waits behind a ··· menu and the notifica
   await more.click();
   const menu = page.getByRole("menu", { name: "Villagers callout" });
   const lastRow = menu.getByRole("menuitem").last();
-  await expect(lastRow).toHaveText("Cancel");
+  await expect(lastRow).toHaveText("Files only");
   await expect.poll(() => uncovered(lastRow)).toBe(true);
-  await lastRow.click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(menu).toHaveCount(0);
   await stillAsking();
 

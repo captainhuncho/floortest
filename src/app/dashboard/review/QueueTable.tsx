@@ -20,7 +20,7 @@ import { downloadedWords, laterLast, nextSort, sortRows, SORTS, type QueueCan, t
 import { SelectBar } from "./SelectBar";
 import { StatusTabs } from "./StatusTabs";
 import { trackItems, type TrackAction } from "./trackItems";
-import { TrackMenu } from "./TrackMenu";
+import { ActionMenu } from "../ActionMenu";
 import { TrackSheets, type CalloutChoice, type SheetKind } from "./TrackSheets";
 import { useQueueKeys } from "./useQueueKeys";
 
@@ -438,7 +438,20 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
         )}
       </div>
       </div>
-      {menu && menuRow && <TrackMenu title={menuRow.title} items={trackItems(menuRow, can, callouts.length)} anchor={menu.anchor} onAct={(a) => act(menuRow, a)} onDownload={() => downloaded(menuRow)} onClose={() => setMenu(null)} />}
+      {menu && menuRow && (
+        <ActionMenu
+          label={`More for ${menuRow.title}`}
+          head={{ title: menuRow.title, line: [menuRow.artist, menuRow.duration ? fmtTime(menuRow.duration) : null].filter(Boolean).join(" · "), cover: menuRow.cover ?? null }}
+          entries={trackItems(menuRow, can, callouts.length).map((i) => {
+            if (i === "-") return i;
+            if (typeof i === "string") return { words: i };
+            if ("act" in i) return { ...i, run: () => act(menuRow, i.act) };
+            return i.download ? { ...i, run: () => downloaded(menuRow) } : i;
+          })}
+          anchor={menu.anchor}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {sheetRow && <TrackSheets key={sheetRow.id} row={sheetRow} open={sheet.kind} onClose={() => setSheet((s) => s && { ...s, kind: null })} can={can} callouts={callouts} />}
     </div>
   );
