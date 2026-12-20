@@ -76,6 +76,8 @@ test("an Accept answered after Cookie settings and Not now: this tab stays rejec
   await late();
   await fresh.goto("/privacy");
   const seen = await fresh.evaluate(() => document.cookie);
+  // The new tab really holds the late Accept: with that rule broken it would count, no banner would show, and this fails.
+  expect(seen).toContain(`ft_consent=accepted.${acceptSeq}`);
   await expect(fresh.getByRole("button", { name: "Accept" }), `older than Not now: no choice, the banner asks again (${seen})`).toBeVisible();
   await fresh.close();
 });
