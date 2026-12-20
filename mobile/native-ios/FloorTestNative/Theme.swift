@@ -99,6 +99,8 @@ struct FloorButtonStyle: ButtonStyle {
     /// card), so it doesn't vanish into the card's own fill. By day it is the same grey as anywhere else.
     var onCard = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.multilineTextAlignment) private var inheritedAlignment
     @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
@@ -106,7 +108,8 @@ struct FloorButtonStyle: ButtonStyle {
         let dayGrey = !prominent && scheme == .light
         return configuration.label
             .font(.body.weight(.semibold))
-            .multilineTextAlignment(.center)
+            // Labels that wrap are centred. Only at the accessibility sizes: elsewhere it shifts one-line labels a hair.
+            .multilineTextAlignment(typeSize.isAccessibilitySize ? .center : inheritedAlignment)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
             .foregroundStyle(prominent ? Color.onPrimary : Color.bone)
