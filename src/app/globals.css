@@ -551,8 +551,11 @@ html { --cookie-gap: 12px; --cookie-lift: env(safe-area-inset-bottom); --cookie-
   position: fixed; z-index: 60; bottom: calc(var(--cookie-lift) + var(--cookie-gap));
   left: calc(12px + env(safe-area-inset-left)); right: calc(var(--cookie-gap) + env(safe-area-inset-right));
   padding: 14px; border: 1px solid var(--color-line); border-radius: 14px;
-  background: var(--color-card); color: var(--color-bone); box-shadow: var(--shadow-pop);
+  background: var(--color-card); color: var(--color-bone);
 }
+/* A soft shadow by day, none at night. */
+html:has(.theme-day) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); }
+@media (prefers-color-scheme: light) { html:has(.theme-system) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); } }
 @media (min-width: 480px) { .cookie-card { left: auto; width: 336px; } }
 .cookie-card, .cookie-card :focus-visible { outline-color: var(--color-bone); }
 html:has([data-cookie-card]) { scroll-padding-bottom: calc(var(--cookie-top) + 12px); }
