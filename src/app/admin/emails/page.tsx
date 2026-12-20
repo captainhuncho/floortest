@@ -8,8 +8,8 @@ import { APP_URL } from "@/lib/mail";
 
 const DELIVERY: Record<string, [string, string]> = {
   delivered: ["Delivered", "border-lime/50 text-lime"],
-  delayed: ["Delayed", "border-[#ffb648]/50 text-[#ffb648]"],
-  soft_bounce: ["Soft bounce", "border-[#ffb648]/50 text-[#ffb648]"],
+  delayed: ["Delayed", "border-[var(--admin-amber)]/50 text-[var(--admin-amber)]"],
+  soft_bounce: ["Soft bounce", "border-[var(--admin-amber)]/50 text-[var(--admin-amber)]"],
   bounced: ["Bounced", "border-danger/50 text-danger"],
   complained: ["Marked as spam", "border-danger/50 text-danger"],
 };
@@ -128,7 +128,7 @@ export default async function Emails({ searchParams }: { searchParams: Promise<{
                       </span>
                     </span>
                     {/* Why it bounced, from Resend; kept even when the email was delivered first (a forwarded copy failing). */}
-                    {m.delivery_detail && <span className="block truncate text-[12.5px] text-[#ffb648]">{m.delivery_detail}</span>}
+                    {m.delivery_detail && <span className="block truncate text-[12.5px] text-[var(--admin-amber)]">{m.delivery_detail}</span>}
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     {DELIVERY[m.delivery] && <span className={`chip ${DELIVERY[m.delivery][1]}`}>{DELIVERY[m.delivery][0]}</span>}

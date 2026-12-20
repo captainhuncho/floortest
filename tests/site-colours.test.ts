@@ -125,6 +125,10 @@ test("small labels: the word is readable on every surface, night and day, with n
   assert.deepEqual(tinted.filter((s) => !s.includes("min-h-9")), []);
 });
 
+test("Admin's pages take their amber from the set, not the old fixed orange, which can't be read by day", () => {
+  assert.deepEqual(walk("src/app/admin", /\.tsx?$/).filter((f) => /#ffb648/i.test(fs.readFileSync(f, "utf8"))), []);
+});
+
 test("every copy of the set has the same values", () => {
   assert.deepEqual(block("\n.theme-system, html:has(.theme-system) .cookie-card {"), day, "System by day is Day");
   assert.deepEqual(block(".theme-root .keep-night {"), night, "a piece kept dark is Night");
