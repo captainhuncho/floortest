@@ -692,40 +692,65 @@ private struct SendChoice: View {
 /// A person in "Sent to before": initials, name, /handle and the latest step of your last send to them.
 private struct BeforeRow: View {
     let send: SentTrack
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let step = Receipt.latest(send)
-        HStack(spacing: 12) {
+        let lines = typeSize.isAccessibilitySize ? nil : 1
+        StepRow(step: StepLabel(label: step.label, lit: step.lit, when: nil)) {
             Text(SendLists.initials(send.receiver))
                 .font(.caption.weight(.bold)).foregroundStyle(Color.mute)
+                // The circle keeps its size, so the initials stop growing where they still fit it.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 36, height: 36)
                 .background(Color.boothRaised, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(send.receiver).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
-                Text("/\(send.handle)").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.mute).lineLimit(1)
+                Text(send.receiver).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
+                Text("/\(send.handle)").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.mute).lineLimit(lines)
             }
-            Spacer(minLength: 8)
-            StepLabel(label: step.label, lit: step.lit, when: nil)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 60)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }
 
 /// One of your latest sends: title, to whom, and the latest step with how long ago.
 private struct LatestRow: View {
     let send: SentTrack
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let step = Receipt.latest(send)
-        HStack(spacing: 12) {
+        let lines = typeSize.isAccessibilitySize ? nil : 1
+        StepRow(step: StepLabel(label: step.label, lit: step.lit, when: step.lit ? SendLists.ago(step.at) : nil)) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(send.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
-                Text("to \(send.receiver)").font(.caption).foregroundStyle(Color.mute).lineLimit(1)
+                Text(send.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
+                Text("to \(send.receiver)").font(.caption).foregroundStyle(Color.mute).lineLimit(lines)
             }
-            Spacer(minLength: 8)
-            StepLabel(label: step.label, lit: step.lit, when: step.lit ? SendLists.ago(step.at) : nil)
+        }
+    }
+}
+
+/// A row that ends on a step: the step on the right, or under the words at the accessibility text sizes, where the two
+/// side by side are wider than the phone.
+private struct StepRow<Words: View>: View {
+    let step: StepLabel
+    @ViewBuilder let words: Words
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) { words }
+                    step
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    words
+                    Spacer(minLength: 8)
+                    step
+                }
+            }
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 60)
@@ -739,14 +764,29 @@ private struct StepLabel: View {
     let label: String
     let lit: Bool
     let when: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        HStack(spacing: 6) {
-            StepDot(lit: lit)
-            Text(label).font(.caption.weight(lit ? .semibold : .regular)).foregroundStyle(lit ? Color.bone : Color.faint)
-            if let when { Text("· \(when)").font(.caption).foregroundStyle(Color.mute) }
+        // foregroundColor, not foregroundStyle: on iOS 16 only that keeps a Text a Text, which the joined line needs.
+        let name = Text(label).font(.caption.weight(lit ? .semibold : .regular)).foregroundColor(lit ? .bone : .faint)
+        if typeSize.isAccessibilitySize {
+            // One text, so the time wraps under the step instead of widening the page.
+            HStack(spacing: 6) {
+                StepDot(lit: lit)
+                if let when {
+                    Text("\(name) \(Text("· \(when)").font(.caption).foregroundColor(.mute))")
+                } else {
+                    name
+                }
+            }
+        } else {
+            HStack(spacing: 6) {
+                StepDot(lit: lit)
+                name
+                if let when { Text("· \(when)").font(.caption).foregroundStyle(Color.mute) }
+            }
+            .lineLimit(1)
+            .fixedSize()
         }
-        .lineLimit(1)
-        .fixedSize()
     }
 }
 
