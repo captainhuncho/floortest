@@ -69,6 +69,10 @@ function putFile(target: { url: string; headers: Record<string, string> }, file:
 export type UploadOptions = {
   /** True once the file has landed and the server is checking it (virus check included, usually a few seconds). */
   onChecking?: (checking: boolean) => void;
+  /** This file's last upload, which ended without a track: named to the server so it gives its place back. */
+  replaces?: string;
+  /** The upload's id as soon as it has one, to pass as `replaces` if the file has to be sent again. */
+  onStarted?: (uploadId: string) => void;
 };
 
 /**
@@ -138,13 +142,14 @@ export async function uploadTrack(
     const start = await fetch(`/api/submit/${handle}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...fields, fileName: file.name, size: file.size }),
+      body: JSON.stringify({ ...fields, fileName: file.name, size: file.size, replaces: opts.replaces }),
     });
     const started = await json(start);
     if (!start.ok || !started.uploadId || !started.target)
       return {
         error: started.error || "Couldn't start the upload. Nothing was sent. Try again in a minute: your details are still here.",
       };
+    opts.onStarted?.(started.uploadId);
     // A dropped or stalled connection is tried again by itself (from the start of the file, with the same
     // upload link, which stays valid for 15 minutes), once the phone is back online.
     let put = await putFile(started.target, file, onProgress, signal);
@@ -201,6 +206,8 @@ export type Item = {
   held?: boolean;
   token?: string;
   error?: string;
+  /** The last upload started for this file, named when it's sent again. */
+  uploadId?: string;
 };
 
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[b % 64]).join("");
@@ -312,7 +319,7 @@ export function useTrackUpload(handle: string, opts: { asAccount?: boolean } = {
         (p) => patch(it.id, { progress: p }),
         abort.current.signal,
         (attempt, of) => patch(it.id, { retry: attempt ? { attempt, of } : undefined }),
-        { onChecking: (checking) => patch(it.id, { checking }) },
+        { onChecking: (checking) => patch(it.id, { checking }), replaces: it.uploadId, onStarted: (uploadId) => patch(it.id, { uploadId }) },
       );
       if ("error" in r && r.error === CANCELLED) {
         patch(it.id, { status: "ready", progress: 0 });
