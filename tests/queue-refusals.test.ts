@@ -112,11 +112,13 @@ test("a folder's undecided tracks are answered and counted; a second press chang
   const desk = await person();
   const sender = await senderOf(desk, "folder@example.test");
   const [a, b] = [await track(desk, sender, "EP 1"), await track(desk, sender, "EP 2")];
-  await q.run("UPDATE tracks SET release_id = 'rel-count' WHERE id IN (?, ?)", a, b);
+  const release = "rel-count".padEnd(20, "x");
+  await q.run("INSERT INTO releases (id, user_id, sender_id, title, artist, kind, created_at) VALUES (?, ?, ?, 'EP', 'Artist', 'ep', 0)", release, desk, sender);
+  await q.run("UPDATE tracks SET release_id = ? WHERE id IN (?, ?)", release, a, b);
   const jar = await signIn(desk);
-  assert.equal(await run(jar, () => decideFolder("rel-count", "kept")), 2);
-  assert.equal(await run(jar, () => decideFolder("rel-count", "passed")), 0, "nothing is left undecided");
-  assert.equal(await run(await signIn(await person()), () => decideFolder("rel-count", "passed")), 0, "another desk's folder");
+  assert.equal(await run(jar, () => decideFolder(release, "kept")), 2);
+  assert.equal(await run(jar, () => decideFolder(release, "passed")), 0, "nothing is left undecided");
+  assert.equal(await run(await signIn(await person()), () => decideFolder(release, "passed")), 0, "another desk's folder");
   assert.deepEqual([await decisionOf(a), await decisionOf(b)], ["kept", "kept"]);
 });
 
