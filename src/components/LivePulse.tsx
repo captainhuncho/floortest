@@ -38,7 +38,11 @@ export function LivePulse({ url, every = 10_000 }: { url: string; every?: number
       if (stopped || document.visibilityState !== "visible") return false;
       try {
         const r = await fetch(url, { cache: "no-store" });
-        if (!r.ok) return false;
+        if (!r.ok) {
+          // Read to the end even when refused (429), or the browser keeps the request open.
+          await r.text();
+          return false;
+        }
         const { v } = (await r.json()) as { v: string };
         const changed = last.current !== null && v !== last.current;
         if (changed) refresh();

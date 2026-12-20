@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CookieSettings } from "./CookieSettings";
 import { Logo } from "./Logo";
 import { CARD, Icon } from "./Kit";
 import { RememberSource } from "./SourceField";
@@ -31,11 +32,12 @@ export function PublicShell({ children, wide = false }: { children: React.ReactN
       <footer className={`mx-auto w-full px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 ${wide ? "max-w-[1040px]" : "max-w-[760px]"}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line pt-4 text-[11.5px] text-faint">
           <p>© {new Date().getFullYear()} FloorTest Labs</p>
-          <nav aria-label="More" className="flex flex-wrap gap-x-4">
+          <nav aria-label="More" className="flex flex-wrap items-center gap-x-4">
             <Link href="/" className="tap-text hover:text-bone">Home</Link>
             <Link href="/terms" className="tap-text hover:text-bone">Terms</Link>
             <Link href="/privacy" className="tap-text hover:text-bone">Privacy</Link>
             <Link href="/trust" className="tap-text hover:text-bone">Trust</Link>
+            <CookieSettings />
           </nav>
         </div>
       </footer>

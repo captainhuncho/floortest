@@ -8,7 +8,7 @@ import { folderArtUrl } from "./folder-art";
 import { capacity, reopenCallouts } from "./desk";
 import { quarantined } from "./file-digests";
 import { alertIfFull } from "./notify";
-import { claimUpload, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, SaveUnknown, scannerAnswered, UploadHeld, UPLOAD_ID, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
+import { claimUpload, clearReplaced, endReplaced, HELD_MAX_TRIES, holdUnscanned, IntakeError, pointAtSealed, releaseUpload, SaveUnknown, scannerAnswered, UploadHeld, UPLOAD_ID, UPLOAD_TTL, type Analysis, type CompleteOpts } from "./intake";
 import { recordIncident } from "./incidents";
 import { FREE_PLAN } from "./plan-store";
 import { MAX_UPLOAD_BYTES } from "./plans";
@@ -175,8 +175,8 @@ export async function moveLibraryTrack(desk: Pick<User, "id" | "actor_id">, id: 
 
 type LibraryMeta = { kind: typeof LIBRARY_KIND; title: string; artist: string; genre: string; originalName: string; email: string; folderId: number | null };
 
-/** Step 1: where to upload the file; the bytes go straight to storage. */
-export async function startLibraryUpload(desk: Desk, d: { fileName: string; size: number; title: string; artist: string; genre: string; folderId?: number | null }) {
+/** Step 1: where to upload the file; the bytes go straight to storage. `replaces`: the cut-off upload this one starts again. */
+export async function startLibraryUpload(desk: Desk, d: { fileName: string; size: number; title: string; artist: string; genre: string; folderId?: number | null; replaces?: unknown }) {
   const ext = d.fileName.toLowerCase().match(/\.(wav|mp3)$/)?.[0];
   if (!ext) throw new IntakeError("Only WAV and MP3 files are accepted.", 400);
   if (!Number.isSafeInteger(d.size) || d.size <= 0) throw new IntakeError("Choose a WAV or MP3 file.", 400);
@@ -205,12 +205,15 @@ export async function startLibraryUpload(desk: Desk, d: { fileName: string; size
   let saved = false;
   try {
     // Counted and reserved in one step, with the account's row locked, so starts sent at once can't pass the allowance together.
-    await q.tx(async (db) => {
+    const old = await q.tx(async (db) => {
       await db.get("SELECT id FROM users WHERE id = ? FOR UPDATE", desk.id);
+      const old = await endReplaced(db, desk.id, d.replaces, "library");
       if ((await usedOn(db, desk.id)) >= limit) throw new IntakeError(`Projects are full (${limit} tracks on your plan). Delete some or upgrade to add more.`, 409);
       await db.run("INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)", id, desk.id, key, ext, d.size, metaJson(meta), "owner", now());
+      return old;
     });
     saved = true;
+    await clearReplaced(old);
     const target = await (await storage()).uploadTarget(key, ext === ".wav" ? "audio/wav" : "audio/mpeg", d.size);
     return { uploadId: id, target };
   } catch (e) {

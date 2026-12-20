@@ -54,7 +54,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/submit/[handle]
   }
 
   try {
-    return NextResponse.json(await startUpload(receiver, read.meta, read.size, ipFrom(req.headers)));
+    return NextResponse.json(await startUpload(receiver, read.meta, read.size, ipFrom(req.headers), body.replaces));
   } catch (e) {
     if (e instanceof IntakeError) return bad(e.message, e.status);
     console.error("[submit:start]", e);

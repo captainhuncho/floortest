@@ -2,7 +2,7 @@
 import { cleanText, metaJson } from "./clean-text";
 import { pendingTermsPdf } from "./terms-record";
 import { SHARING_TERMS_VERSION } from "./legal";
-import { discardFiles, discardUpload } from "@/lib/deletion";
+import { clearEndedUpload, discardFiles, discardUpload, ENDED_META } from "@/lib/deletion";
 import { queueDeletion } from "./deletion-core";
 import "server-only";
 import { emailTemplate, fillEmail } from "./email-copy";
@@ -17,7 +17,7 @@ import { alertIfFull, notifyNewSubmission } from "./notify";
 import { holdForSend, receiptDetails, receiptTemplates, type SendGroup } from "./send-receipts";
 import { ACCEPTED_EXT, MAX_BATCH_TRACKS, MAX_RELEASE_TRACKS, MAX_UPLOAD_BYTES, RATE_PER_EMAIL_PER_DAY, RATE_PER_IP_PER_HOUR } from "./plans";
 import { folderLimit } from "./plan-store";
-import { allow } from "./ratelimit";
+import { allow, recentCount, record } from "./ratelimit";
 import { sealUpload, storage } from "./storage";
 import { validateAudio } from "./validate";
 import { scannerAwake, scanStored, SCAN_FAILED, SCAN_REFUSED, type ScanResult } from "./scan";
@@ -230,7 +230,7 @@ export const OWNER_UPLOADS_PER_HOUR = 60;
  * USB stick…). Only the owner, only their own collection, checked here and again at step 2. The link rules (paused,
  * closed, callout cap) don't apply; the desk's capacity does. Everyone else sends through the owner's link.
  */
-export async function startOwnerUpload(owner: User, collectionId: number, d: { fileName: string; size: number; title: string; artist: string; genre: string; rights: boolean }) {
+export async function startOwnerUpload(owner: User, collectionId: number, d: { fileName: string; size: number; title: string; artist: string; genre: string; rights: boolean; replaces?: unknown }) {
   const c = await q.get<Collection>("SELECT * FROM collections WHERE id = ? AND user_id = ?", collectionId, owner.id);
   if (!c) throw new IntakeError("Not found", 404);
   const ext = d.fileName.toLowerCase().match(/\.(wav|mp3)$/)?.[0];
@@ -239,6 +239,9 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
   if (d.size > MAX_UPLOAD_BYTES) throw new IntakeError("That file is over 250 MB. Send an MP3 or a smaller WAV.", 413);
   if (!d.rights) throw new IntakeError("Confirm you're allowed to keep this file on FloorTest.", 400);
   if (!cleanText(d.title, 200)) throw new IntakeError("Add a track title.", 400);
+  // Ended before the two checks below, so a refusal there leaves the old upload ended and its file gone. The owner still
+  // has the file and no track is lost.
+  await clearReplaced(await endReplaced(q, owner.id, d.replaces, "collection"));
   if (await slotsTaken(owner)) throw new IntakeError("Your desk is full. Clear some tracks or upgrade to add more.", 409);
   if (!(await allow("owner_upload", String(owner.id), OWNER_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
   const meta: SubmissionMeta = {
@@ -282,11 +285,30 @@ async function slotsTaken(receiver: User, except = "") {
 /** The stored id of a release: the browser's id under this desk, so no other desk can reach the same row. */
 const deskReleaseId = (receiverId: number, id: string) => `${receiverId}-${id}`;
 
+/** Starts again a send may make without counting as another send, for each track it can hold (Safety, 20 Dec). */
+export const FREE_RESTARTS_PER_TRACK = 3;
+
+/**
+ * Whether a start that ended an earlier upload counts as a new send. Not while that upload had passed the send limits in
+ * this same batch or release, up to a fixed number; every one after that counts.
+ * Call with the group's lock held, so starts sent at once can't share a free one.
+ */
+async function restartCounts(db: Queryable, receiverId: number, group: string | null, old: Replaced, tracks: number) {
+  if (!group || !old.checked_at || groupOf(JSON.parse(old.meta) as SubmissionMeta) !== group) return true;
+  const key = `${receiverId}:${group}`;
+  if (Number(await recentCount("upload_restart", key, DAY, db)) >= tracks * FREE_RESTARTS_PER_TRACK) return true;
+  await record("upload_restart", key, db);
+  return false;
+}
+
+/** Tracks sent together: one release (a folder) or one batch; null for a track on its own. */
+const groupOf = (meta: SubmissionMeta) => (meta.release ? `release:${meta.release.id}` : meta.batch ? `batch:${meta.batch}` : null);
+
 /**
  * Step 1 of a submission: check the rules, then authorise a direct upload to storage.
- * The file never passes through the app server.
+ * The file never passes through the app server. `replaces`: the cut-off upload this one starts again (endReplaced).
  */
-export async function startUpload(receiver: User, input: SubmissionMeta, size: number, ip: string) {
+export async function startUpload(receiver: User, input: SubmissionMeta, size: number, ip: string, replaces?: unknown) {
   // A release id comes from the sender's browser. It is scoped to this desk, so two desks never share a release row.
   const meta = input.release ? { ...input, release: { ...input.release, id: deskReleaseId(receiver.id, input.release.id) } } : input;
   const ext = meta.originalName.toLowerCase().match(/\.(wav|mp3)$/)?.[0];
@@ -297,11 +319,15 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
   const key = `audio/${receiver.id}/${crypto.randomUUID()}${ext}`;
   // Tracks of one release or batch start one at a time (a lock on that group), so each sees the true count and size:
   // starts sent at the same moment can't all get past the caps or all skip the send limits as "not the first".
-  const group = meta.release ? `release:${meta.release.id}` : meta.batch ? `batch:${meta.batch}` : null;
+  const group = groupOf(meta);
   // Only this group's counts and the reservation happen under the lock; the rules that use other queries run after it,
   // and a reservation refused by them is removed.
-  const firstOfRelease = await q.tx(async (db) => {
+  const { firstOfRelease, old } = await q.tx(async (db) => {
     if (group) await db.get("SELECT pg_advisory_xact_lock(hashtext(?))", `${receiver.id}:${group}`);
+    // Ended before the counts, so the same track doesn't count twice. A refusal in this transaction undoes it. One after
+    // it (checkIntake, slotsTaken) doesn't: the old upload stays ended and its file goes. The sender still has the file
+    // and no track is lost.
+    const old = await endReplaced(db, receiver.id, replaces, "send", meta.email);
     // A release counts as one send: only its first track takes a rate-limit slot, and it holds at most MAX_RELEASE_TRACKS.
     let firstOfRelease = true;
     if (meta.release) {
@@ -337,6 +363,9 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
       const passed = await sum("SELECT COUNT(*)::int AS n, 0::bigint AS b FROM uploads WHERE receiver_id = ? AND meta::jsonb->>'batch' = ? AND checked_at IS NOT NULL");
       firstOfRelease = Number(done.n) + Number(passed.n) === 0;
     }
+    // Every restart goes through here, also one that wouldn't have counted by the rules above: each takes a free one or
+    // counts. Don't add "&& firstOfRelease".
+    if (old) firstOfRelease = await restartCounts(db, receiver.id, group, old, meta.release ? MAX_RELEASE_TRACKS : MAX_BATCH_TRACKS);
     await db.run(
       "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)",
       id,
@@ -348,8 +377,9 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
       ip,
       now(),
     );
-    return firstOfRelease;
+    return { firstOfRelease, old };
   });
+  await clearReplaced(old);
   try {
     await checkIntake(receiver, meta.email, ip, firstOfRelease);
     if (await slotsTaken(receiver, id)) throw new IntakeError(`${receiver.name} isn't accepting new tracks right now.`);
@@ -390,6 +420,39 @@ export async function claimUpload<T>(uploadId: string, receiverId: number, cols 
   if (row?.live) throw new IntakeError(BEING_SAVED, 409);
   throw row ? new IntakeError(UPLOAD_EXPIRED, 410) : new UnknownUpload();
 }
+
+/** An upload id exactly as a start makes it: 24 random bytes. */
+const FULL_UPLOAD_ID = /^[\w-]{32}$/;
+/** Which start an upload came from. */
+const STARTED_AS = {
+  library: "meta::jsonb->>'kind' = 'library'",
+  collection: "meta::jsonb->>'kind' IS NULL AND meta::jsonb->>'ownerCollectionId' IS NOT NULL",
+  send: "meta::jsonb->>'kind' IS NULL AND meta::jsonb->>'ownerCollectionId' IS NULL",
+} as const;
+type Replaced = { id: string; file_key: string; checked_at: number | null; meta: string };
+
+/**
+ * Ends the cut-off upload a new start names in `replaces`, so it stops holding a place (it did for up to UPLOAD_TTL). One
+ * statement holds every condition and gives back the file it ended: same desk, same kind of start, same sender for a
+ * send, and not held, over, or being saved right now. Null when it ended nothing: no file may be touched then, and the
+ * start goes on exactly as without it. Call clearReplaced with the result once its transaction is saved.
+ */
+export async function endReplaced(db: Queryable, deskId: number, replaces: unknown, kind: keyof typeof STARTED_AS, email?: string) {
+  if (typeof replaces !== "string" || !FULL_UPLOAD_ID.test(replaces)) return null;
+  const t = now();
+  const row = await db.get<Replaced>(
+    `WITH old AS (SELECT id, file_key, checked_at, meta FROM uploads WHERE id = ? AND receiver_id = ? AND ${STARTED_AS[kind]}${kind === "send" ? " AND meta::jsonb->>'email' = ?" : ""}
+       AND created_at > ? AND held_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?) FOR UPDATE)
+     UPDATE uploads u SET created_at = 0, ip = '', meta = ? FROM old WHERE u.id = old.id RETURNING old.id, old.file_key, old.checked_at, old.meta`,
+    ...[replaces, deskId, ...(kind === "send" ? [email ?? ""] : []), t - UPLOAD_TTL, t - CLAIM_MS, ENDED_META],
+  );
+  return row ?? null;
+}
+
+/** Clears what endReplaced ended: its file now, and again once its upload link has run out, then its record. */
+export const clearReplaced = async (old: Replaced | null) => {
+  if (old) await clearEndedUpload(old.id, [old.file_key], "upload started again", { linkLive: true });
+};
 
 const UPLOAD_EXPIRED = "This upload took too long and expired, so nothing was sent. Send the track again.";
 

@@ -38,7 +38,7 @@ Cron endpoints authenticate the configured bearer secret. Webhooks verify the pr
 
 Submission is a two-step direct-to-storage flow:
 
-1. `POST /api/submit/{handle}` validates the receiver, collection, sender proof, metadata, format, size, plan/capacity and rate limits. It creates a short-lived upload authorization.
+1. `POST /api/submit/{handle}` validates the receiver, collection, sender proof, metadata, format, size, plan/capacity and rate limits. It creates a short-lived upload authorization. The optional `replaces` field names the sender's own earlier upload that was cut off: it ends, gives its place back and its file is deleted. Any other value changes nothing and gets the same answer. Adding to Projects and to a collection take it too.
 2. The browser uploads the bytes directly to private object storage using the returned bounded URL.
 3. `POST /api/submit/{handle}/complete` consumes the upload identifier, confirms the stored object, validates the actual audio structure, seals it and creates the track.
 

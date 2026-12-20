@@ -17,7 +17,7 @@ export default async function Contact({ searchParams }: { searchParams: Promise<
   // reply to the email given here. Nothing about the account rides in the address.
   const locked = !!sp.locked;
   const takedown = !!sp.takedown;
-  // "Ask for a copy of your data" (Settings, and the Terms screen). Only this one word counts, never a topic from the address.
+  // "Ask for a copy of your data" (the Terms screen). Only this one word counts, never a topic from the address.
   const data = sp.topic === "data";
   const report = ((sp).report || "").toLowerCase().replace(/[^a-z0-9-_]/g, "").slice(0, 30);
   return (

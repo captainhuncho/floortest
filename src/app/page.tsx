@@ -354,11 +354,11 @@ export default async function Home({
                   {(g.title === "Legal" ? g.links.slice(0, LEGAL_MAIN) : g.links).map((l) => (
                     <li key={l.label}>
                       {l.external ? (
-                        <a href={l.href} target="_blank" rel="noreferrer" className="inline-block py-1.5 hover:text-bone">
+                        <a href={l.href} target="_blank" rel="noreferrer" className="tap-text inline-block py-1.5 hover:text-bone">
                           {l.label}
                         </a>
                       ) : (
-                        <Link href={l.href} className="inline-block py-1.5 hover:text-bone">
+                        <Link href={l.href} className="tap-text inline-block py-1.5 hover:text-bone">
                           {l.label}
                         </Link>
                       )}
@@ -374,7 +374,7 @@ export default async function Home({
           <ul className="flex flex-wrap gap-x-4">
             {(footerGroups().find((g) => g.title === "Legal")?.links.slice(LEGAL_MAIN) ?? []).map((l) => (
               <li key={l.label}>
-                <Link href={l.href} className="inline-block py-1.5 hover:text-bone">
+                <Link href={l.href} className="tap-text inline-block py-1.5 hover:text-bone">
                   {l.label}
                 </Link>
               </li>
@@ -402,11 +402,11 @@ export default async function Home({
                 {g.links.map((l) => (
                   <li key={l.label}>
                     {l.external ? (
-                      <a href={l.href} target="_blank" rel="noreferrer" className="inline-block py-1.5 hover:text-bone">
+                      <a href={l.href} target="_blank" rel="noreferrer" className="tap-text inline-block py-1.5 hover:text-bone">
                         {l.label}
                       </a>
                     ) : (
-                      <Link href={l.href} className="inline-block py-1.5 hover:text-bone">
+                      <Link href={l.href} className="tap-text inline-block py-1.5 hover:text-bone">
                         {l.label}
                       </Link>
                     )}

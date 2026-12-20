@@ -1,4 +1,5 @@
 import { Logo } from "@/components/Logo";
+import { CookieSettings } from "@/components/CookieSettings";
 import { Icon, type IconName } from "@/components/Kit";
 
 /**
@@ -69,7 +70,7 @@ export function MessageInFrame(block: Parameters<typeof MessageBlock>[0] & { rol
 }
 
 /**
- * The whole page: logo, the centred group, and an optional quiet footer line. `system` follows the visitor's device for
+ * The whole page: logo, the centred group, an optional quiet footer line and, on public pages, Cookie settings. `system` follows the visitor's device for
  * light or dark (public pages); turn it off where the surrounding page sets the theme (ops).
  */
 export function MessagePage({
@@ -91,7 +92,12 @@ export function MessagePage({
         <MessageBlock {...block} />
       </section>
       <div aria-hidden className="min-h-8 flex-[4_1_0] [@media(max-height:499px)]:flex-none" />
-      {foot && <footer className="mx-auto max-w-[440px] text-center text-[11.5px] leading-[1.5] text-dim">{foot}</footer>}
+      {(foot || system) && (
+        <footer className="mx-auto flex max-w-[440px] flex-col items-center text-center text-[11.5px] leading-[1.5] text-dim">
+          {foot && <p>{foot}</p>}
+          {system && <CookieSettings />}
+        </footer>
+      )}
     </main>
   );
 }
