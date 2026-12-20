@@ -127,6 +127,39 @@ test("signed in on a phone, the card is above the menu; on a laptop the end of t
   expect(room).toBeGreaterThan(LAPTOP.height - (await box(cardOf(page))).y);
 });
 
+test("signed in on a phone, the card waits behind a ··· menu and the notifications, then comes back unanswered", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/collections");
+  const stillAsking = async () => {
+    await expect.poll(() => uncovered(cardOf(page)), "the card is back in front").toBe(true);
+    await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+    expect((await page.context().cookies()).filter((c) => c.name === "ft_consent"), "nothing was answered").toEqual([]);
+  };
+  await stillAsking();
+
+  const more = page.getByRole("button", { name: "More for Villagers callout" });
+  await hydrated(more);
+  await more.click();
+  const menu = page.getByRole("menu", { name: "Villagers callout" });
+  const lastRow = menu.getByRole("menuitem").last();
+  await expect(lastRow).toHaveText("Cancel");
+  await expect.poll(() => uncovered(lastRow)).toBe(true);
+  await lastRow.click();
+  await expect(menu).toHaveCount(0);
+  await stillAsking();
+
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Notifications" });
+  const settings = sheet.getByRole("link", { name: "Notification settings" });
+  await settings.scrollIntoViewIfNeeded();
+  await expect.poll(() => uncovered(settings)).toBe(true);
+  await settings.click({ trial: true });
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toHaveCount(0);
+  await stillAsking();
+});
+
 for (const [width, height, cardWidth, right] of [[320, 568, 296, 12], [390, 844, 366, 12], [568, 320, 336, 12], [768, 1024, 336, 16], [1440, 900, 336, 20]])
   test(`at ${width}x${height} the card is ${cardWidth}px wide, ${right}px in, with two equal buttons`, async ({ page }) => {
     await page.setViewportSize({ width, height });

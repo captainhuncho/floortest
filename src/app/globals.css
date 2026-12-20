@@ -557,8 +557,9 @@ html { --cookie-gap: 12px; --cookie-lift: env(safe-area-inset-bottom); --cookie-
 html:has(.theme-day) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); }
 @media (prefers-color-scheme: light) { html:has(.theme-system) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); } }
 @media (min-width: 480px) { .cookie-card { left: auto; width: 336px; } }
-/* On the desk, an open sheet or the slide-in menu comes first: the card waits behind it. */
-html:has(#theme-root [aria-modal="true"]) .cookie-card { z-index: 45; }
+/* On the desk, an open sheet or the slide-in menu comes first: the card waits behind it. data-over-page marks the ···
+   menus, which cover the page but are not modal dialogs. */
+html:has(#theme-root :is([aria-modal="true"], [data-over-page])) .cookie-card { z-index: 45; }
 .cookie-card, .cookie-card :focus-visible { outline-color: var(--color-bone); }
 html:has([data-cookie-card]) { scroll-padding-bottom: calc(var(--cookie-top) + 12px); }
 html:has([data-cookie-card]) body { padding-bottom: calc(var(--cookie-top) + 12px); }
