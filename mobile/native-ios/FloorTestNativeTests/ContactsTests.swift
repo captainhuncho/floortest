@@ -257,7 +257,7 @@ final class ContactsTests: XCTestCase {
         XCTAssertEqual(values.isExcludedFromBackup, true)
     }
 
-    /// Saving and switching desks at the same time never lock each other out (Safety H1).
+    /// Saving and switching desks at the same time never lock each other out.
     func testSavingWhileSwitchingDesksNeverDeadlocks() {
         let defaults = UserDefaults(suiteName: "ContactsTests-\(UUID().uuidString)")!
         let cache = DeskCache(root: root)
