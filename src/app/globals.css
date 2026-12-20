@@ -397,6 +397,8 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 @utility panel { @apply rounded-2xl border border-line bg-ink-3; }
 /* Section and card titles: small, bold, spaced capitals. Only ever a title for a block, never above a page heading. */
 @utility eyebrow { @apply text-[11px] font-bold uppercase tracking-[1px] text-mute; }
+/* The ops host (staff only) has no cookie banner, so a shared page opened there doesn't offer Cookie settings. */
+html[data-site="ops"] a[href="#cookie-settings"] { display: none; }
 /* Page titles: one size on every dashboard page (28px bold tight, its own leading). Only the Floor greeting goes
    bigger (page-title-display, 32px from sm up). Use the PageTitle component, or the class on a page's one <h1>. */
 @utility page-title { @apply text-title font-bold text-bone; text-wrap: balance; }

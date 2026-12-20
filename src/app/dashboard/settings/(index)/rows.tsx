@@ -23,6 +23,7 @@ const GLYPHS = {
   gift: <path d="M12 8v13M4 12h16v9H4zM3 8h18v4H3zM12 8c-2-4-6-3-5 0M12 8c2-4 6-3 5 0" />,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></>,
+  cookie: <><path d="M12 3a9 9 0 109 9 4.5 4.5 0 01-4.5-4.5A4.5 4.5 0 0112 3z" /><path d="M8.5 10.5h.01M9.5 15.5h.01M14.5 15h.01" /></>,
   out: <path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11" />,
 } as const;
 export type GlyphName = keyof typeof GLYPHS;

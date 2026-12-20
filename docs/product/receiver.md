@@ -141,7 +141,7 @@ Where: `/dashboard/send`
 - **Settings:** Receiving, Team (seats used), Notifications, Sign-in and security, and Switch desk (only with more than one desk; opens a sheet of your desks).
 - **Team in the phone app (board #534, Phase A, server side):** the app's Team screen reads and changes the same team as the website through `/api/v1/team` (people, seats, invites, roles, who runs callouts, remove, leave), under the website's rules. In the app, raising someone to A&R / Admin and removing someone ask for the password and two-step code first. An owner without a password (Google or passkey only) promotes and removes on the website. The screens are Build's, after these routes.
 - **Plan:** "Free in the beta" with the storage meter; opens the **Your plan** sheet (current plan, Compare plans, Receipts, and Restore purchases in the phone apps only; until in-app purchase is built it answers "Nothing to restore. Plans are free in the beta.").
-- **Help:** How FloorTest works (phones; laptops have it in the sidebar), Invite a DJ (when referrals are on), Contact us, Trust & security, Terms, Privacy.
+- **Help:** How FloorTest works (phones; laptops have it in the sidebar), Invite a DJ (when referrals are on), Contact us, Trust & security, Terms, Privacy, Cookie settings (reopens the cookie banner; every role).
 
 Phones show one column in that order; laptops from 1180px show two (Your desk and Plan on the left). While it loads the page shows a skeleton in the same layout.
 
