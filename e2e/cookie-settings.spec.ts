@@ -70,19 +70,29 @@ test("signed in, Cookie settings is in Settings", async ({ page }) => {
   await reopensTheBanner(page);
 });
 
-test("from a legal page, nothing from another site loads between reopening the banner and Accept", async ({ page, baseURL }) => {
-  await page.goto("/privacy");
-  const own = new URL(baseURL ?? page.url()).host;
-  const elsewhere: string[] = [];
-  page.on("request", (r) => {
-    const url = new URL(r.url());
-    if (/^(https?|wss?):$/.test(url.protocol) && url.host !== own) elsewhere.push(url.host);
+for (const [name, path] of [["a legal page", "/privacy"], ["a private link page", `/receipt/${LINKS.receiptToken}`]])
+  test(`on ${name}, Cookie settings loads nothing from another site, before a choice or after Not now`, async ({ page, baseURL }) => {
+    const own = new URL(baseURL ?? "http://localhost:3000").host;
+    const elsewhere: string[] = [];
+    page.on("request", (r) => {
+      const url = new URL(r.url());
+      if (/^(https?|wss?):$/.test(url.protocol) && url.host !== own) elsewhere.push(url.host);
+    });
+    await page.goto(path);
+    await reopensTheBanner(page);
+    await page.waitForLoadState("networkidle");
+    // The next page, still with no choice made: the banner is there and nothing else has loaded.
+    await page.goto("/cookies");
+    await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(elsewhere).toEqual([]);
+
+    await page.goto(path);
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/consent") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Not now", exact: true }).click();
+    await saved;
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("button", { name: "Accept", exact: true })).toHaveCount(0);
+    expect(elsewhere).toEqual([]);
   });
-  await reopensTheBanner(page);
-  await page.waitForLoadState("networkidle");
-  // The next page is the same until they choose: the banner is there and nothing else has loaded.
-  await page.goto("/cookies");
-  await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  expect(elsewhere).toEqual([]);
-});
