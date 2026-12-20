@@ -19,6 +19,8 @@ struct FloorView: View {
     @State var collections: [CollectionSummary]?
     @State var error: String?
     @State var offline = false
+    /// What can be opened from the page a Floor without a connection shows.
+    @State private var saved = SavedScreens()
     @State var loading = true
     @State var refreshing = false
     /// Set only when loading takes longer than `skeletonDelay`, so a fast load never flashes the skeleton.
@@ -115,7 +117,7 @@ struct FloorView: View {
             if stats.fresh {
                 linkCard
                 StartHere(link: link, onShare: { sharing = true })
-                FloorMoreRows(howItWorks: false) // Start here has it
+                FloorMoreRows(rows: [.contacts, .activity]) // Start here has How it works
             } else {
                 if let banner = topBanner { NewTracksBanner(banner: banner, open: openBanner) }
                 FloorBriefList(rows: rows(stats), calloutArt: calloutArt, open: open)
@@ -127,8 +129,9 @@ struct FloorView: View {
             failed
             // Offline with a link already read: the card still works (sharing needs no connection to FloorTest).
             linkCard
-            // Their last loaded lists are on the phone.
-            FloorMoreRows(howItWorks: false)
+            if saved != SavedScreens() {
+                FloorMoreRows(rows: [FloorMoreRows.Row.contacts, .activity].filter { $0 == .contacts ? saved.contacts : saved.activity })
+            }
         }
     }
 
@@ -293,7 +296,7 @@ struct FloorView: View {
         refreshing = true
         if showLoading { loading = true }
         defer { refreshing = false; loading = false }
-        let desk = DeskChoice.shared.current
+        let ticket = DeskCache.shared.ticket()
         async let floorRead = read { try await APIClient.shared.floor(token: $0) }
         async let meRead = read { try await APIClient.shared.me(token: $0) }
         async let crateRead = read { try await APIClient.shared.prepare(token: $0) }
@@ -311,7 +314,7 @@ struct FloorView: View {
             if case .success(let value) = waiting { queue = value }
             if case .success(let value) = callouts { collections = value }
         }
-        if case .success(let value) = person, desk == DeskChoice.shared.current { meLoaded(value) }
+        if case .success(let value) = person, ticket.desk == DeskChoice.shared.current { meLoaded(value) }
         switch floor {
         case .success(let value):
             withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) { stats = value }
@@ -319,6 +322,7 @@ struct FloorView: View {
             offline = false
         case .failure(let failure):
             offline = Self.isOffline(failure)
+            saved = .available(offline: offline, signedIn: session.isSignedIn, ticket: ticket)
             // Numbers already on screen stay; only the line under them changes.
             error = stats == nil ? Self.words(failure) : (offline ? FloorHome.offline : FloorHome.partial)
         }
@@ -748,11 +752,11 @@ private struct BriefRowStyle: ButtonStyle {
 /// Contacts, Activity and How it works, below the Your link card (owner, 9 Dec: moved here from Settings). Same card
 /// and row look as the brief list above. Contacts and Activity open their own screens (board #506).
 struct FloorMoreRows: View {
-    var howItWorks = true
+    var rows = Row.allCases
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 28
 
-    private enum Row: CaseIterable, Identifiable {
+    enum Row: CaseIterable, Identifiable {
         case contacts, activity, howItWorks
         var id: Self { self }
         var title: String {
@@ -773,7 +777,7 @@ struct FloorMoreRows: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(Row.allCases.filter { howItWorks || $0 != .howItWorks }.enumerated()), id: \.element) { index, row in
+            ForEach(Array(rows.enumerated()), id: \.element) { index, row in
                 if index > 0 {
                     Rectangle().fill(line).frame(height: 1).padding(.leading, 16 + iconSize + 14)
                         .accessibilityHidden(true)
