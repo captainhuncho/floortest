@@ -2,19 +2,14 @@ import "server-only";
 
 import { cleanLines, cleanText } from "./clean-text";
 import { q } from "@/lib/db";
-import { normalEmail } from "@/lib/email-normal";
+import { newEmail } from "@/lib/email-normal";
 import { waitlistDeclined } from "@/lib/waitlist-no-thanks";
 
 // The waitlist's one set of rules, shared by the website's "request an invite" (src/app/waitlist/actions.ts) and the
 // app's POST /api/v1/waitlist. Each caller keeps its own guards (bot check, caps) in front of these.
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /** The email as the waitlist stores it, or null when it isn't one. */
-export function waitlistEmail(raw: unknown): string | null {
-  const email = normalEmail(String(raw ?? "")).slice(0, 200);
-  return EMAIL.test(email) ? email : null;
-}
+export const waitlistEmail = newEmail;
 
 export type WaitlistEntry = { email: string; name?: string; role?: string; link?: string; note?: string; handle?: string; source?: string };
 

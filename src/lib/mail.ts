@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { cleanText } from "./clean-text";
+import { cleanText, oneLine } from "./clean-text";
 import "server-only";
 import { unsubToken, type UnsubKind } from "./unsubscribe";
 import crypto from "node:crypto";
@@ -19,12 +19,30 @@ export type Audience = "sender" | "receiver" | "support";
 export const LINK_REMOVED = "link removed";
 
 /**
+ * A desk's, person's or callout's name in an invitation, a share email, a reply or a stems request: only a full web
+ * address (anything:// or www) becomes "link removed"; a name like "Label.co" stays as typed (owner, 19 Dec). It counts
+ * with a letter, digit or underscore stuck to its front too, since a mail app may still link the rest. "Awww..." isn't
+ * an address.
+ */
+export const noFullLinks = (s: string) => s.replace(/(?:[a-z][a-z0-9+.-]{0,20}:\/\/|www\.(?!\.))\S+/gi, LINK_REMOVED);
+
+/**
+ * The name an email to someone starts with: their first name, or the first word of their name. "there" when that is
+ * empty or holds a full web address, or a bare domain too unless the email address it goes to is confirmed
+ * (`email_verified_at`). Pass null when it goes to an address nobody has confirmed yet.
+ */
+export function greetName(u: { name: string; first_name?: string | null; email_verified_at: number | null }) {
+  const who = oneLine(u.first_name?.trim() || u.name.trim().split(/\s+/)[0]);
+  const clean = u.email_verified_at ? noFullLinks(who) : noLinks(who);
+  return who && clean === who ? who : "there";
+}
+
+/**
  * Text a sender typed (their name, a title), as it shows in our emails: web links and bare domains become
  * "link removed".
  */
 export function noLinks(s: string, max = 200) {
-  return s
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, LINK_REMOVED)
+  return noFullLinks(s)
     .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|ly|me|xyz|info|biz|link|click|top|site|online|ru|cn|tk|gq|ml|ga|cf)\b\S*/gi, LINK_REMOVED)
     .slice(0, max);
 }

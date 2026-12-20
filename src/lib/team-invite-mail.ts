@@ -1,7 +1,7 @@
 import "server-only";
 import { oneLine } from "./clean-text";
 import type { User } from "./db";
-import { APP_URL, sendMail } from "./mail";
+import { APP_URL, noFullLinks, sendMail } from "./mail";
 
 /**
  * The team invite email, one copy for the website and the app (board #534), so both send the same words. The secret
@@ -14,8 +14,8 @@ export async function mailTeamInvite(
   role: "admin" | "member",
 ) {
   const own = u.actor_id === u.id;
-  const team = oneLine(u.name);
-  const person = oneLine(u.actor_name);
+  const team = noFullLinks(oneLine(u.name));
+  const person = noFullLinks(oneLine(u.actor_name));
   await sendMail({
     userId: u.id,
     audience: "receiver",

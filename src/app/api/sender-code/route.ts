@@ -4,10 +4,9 @@ import { readJsonObject } from "@/lib/api-v1";
 import { PUBLIC_JSON_MAX } from "@/lib/body-limit";
 import { ipFrom } from "@/lib/ratelimit";
 import { BOT_MESSAGE, passedTurnstile } from "@/lib/turnstile";
-import { normalEmail } from "@/lib/email-normal";
+import { knownEmail, newEmail, normalEmail } from "@/lib/email-normal";
 import { senderTermsState } from "@/lib/terms-record";
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const bad = (error: string, status = 400) => Response.json({ error }, { status });
 
 /** Is this email already confirmed in this browser? Answers only for the email asked about. */
@@ -26,8 +25,9 @@ export async function POST(req: Request) {
   const read = await readJsonObject(req, PUBLIC_JSON_MAX);
   if (read === "too big") return Response.json({ error: "That request is too big." }, { status: 413 });
   const body = read ?? {};
-  const email = normalEmail(asText(body.email)).slice(0, 200);
-  if (!EMAIL.test(email)) return bad("Enter a valid email.");
+  // A first code is written to a new address; a resend or a check finds the code already sent.
+  const email = body.action === "send" ? newEmail(body.email) : knownEmail(body.email);
+  if (!email) return bad("Enter a valid email.");
   const ip = ipFrom(req.headers);
   try {
     if (body.action === "send") {

@@ -1,4 +1,5 @@
 import { isAccountType } from "./account-types";
+import { newEmail } from "./email-normal";
 
 /**
  * The guided sign-up (/signup, owner 31 Oct): one question per screen, then one submission of the same `signup`
@@ -27,7 +28,6 @@ export const EMPTY_ANSWERS: SignupAnswers = { first_name: "", last_name: "", han
 /** Same rule as the server's link-name check (createAccount) and checkHandle. */
 export const HANDLE = /^[a-z0-9][a-z0-9-_]{1,29}$/;
 export const cleanHandle = (raw: string) => raw.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-_]/g, "").slice(0, 30);
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const MIN_PASSWORD = 8;
 
 export type StepIssue = { field: string; text: string } | null;
@@ -45,7 +45,7 @@ export function stepIssue(step: number, a: SignupAnswers, secret: { password?: s
   if (step === 4 && !isAccountType(a.kind)) return { field: "kind", text: "Pick one." };
   if (step === 5) {
     if (!a.email.trim()) return { field: "email", text: "Enter your email." };
-    if (!EMAIL.test(a.email.trim())) return { field: "email", text: "That doesn't look like an email address." };
+    if (!newEmail(a.email)) return { field: "email", text: "That doesn't look like an email address." };
     const p = secret.password ?? "";
     if (!p) return { field: "password", text: "Choose a password of 8 characters or more." };
     if (p.length < MIN_PASSWORD) return { field: "password", text: `At least ${MIN_PASSWORD} characters.` };

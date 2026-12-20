@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { now, q, type Queryable } from "./db";
-import { APP_URL, deliverLater, noLinks, queueMail, sendMail } from "./mail";
+import { APP_URL, deliverLater, greetName, noLinks, queueMail, sendMail } from "./mail";
 import { oneLine } from "./clean-text";
 import { quoted } from "./email-html";
 import { recordIncident } from "./incidents";
@@ -13,6 +13,7 @@ export type NotifyPrefs = {
   id: number;
   email: string;
   name: string;
+  email_verified_at: number | null;
   notify_submissions: "instant" | "digest" | "off";
   digest_hour: number;
   quiet_start: number | null;
@@ -29,7 +30,7 @@ export const prefsForView = cache((userId: number) => prefsFor(userId));
 
 export async function prefsFor(userId: number, db: Queryable = q) {
   return (await db.get<NotifyPrefs>(
-    `SELECT id, email, name, notify_submissions, digest_hour, quiet_start, quiet_end, notify_alerts, notify_product, notify_marketing, tz, last_digest_at, alert_full_sent_at
+    `SELECT id, email, name, email_verified_at, notify_submissions, digest_hour, quiet_start, quiet_end, notify_alerts, notify_product, notify_marketing, tz, last_digest_at, alert_full_sent_at
      FROM users WHERE id = ?`,
     userId,
   ))!;
@@ -294,7 +295,7 @@ export async function sendDigest(userId: number) {
         audience: "receiver",
         to: p.email,
         subject: items.length ? `${plural(items.length, "new track")} waiting on FloorTest` : "New activity on your FloorTest links",
-        body: [`Hi ${p.name.split(/\s+/)[0]},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
+        body: [`Hi ${greetName({ name: p.name, email_verified_at: p.email_verified_at })},`, "", ...lines, "", `Start listening: ${APP_URL}/dashboard`, "", `Digest settings: ${APP_URL}/dashboard/settings/notifications`, "", "— FloorTest"].join("\n"),
       },
       db,
     );
