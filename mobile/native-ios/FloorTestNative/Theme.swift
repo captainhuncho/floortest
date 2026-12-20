@@ -142,6 +142,15 @@ struct FieldBox<Field: View>: View {
     }
 }
 
+/// The digits in a code field: 16 pt mono, and at the accessibility sizes as large as the text around them, so the
+/// person can read the code they type.
+struct CodeFieldFont: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    func body(content: Content) -> some View {
+        content.font(typeSize.isAccessibilitySize ? .system(.body, design: .monospaced) : .system(size: 16, design: .monospaced))
+    }
+}
+
 /// The crest and the name, as on the website's log-in page (Logo.tsx): 28 pt crest from public/brand/crest.svg and
 /// the bold name. No Beta tag since 5 Dec (owner).
 struct Logo: View {

@@ -30,7 +30,9 @@ struct AuthenticatorCodeView: View {
                         .textContentType(recovery ? nil : .oneTimeCode)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(.system(size: 16, design: .monospaced))
+                        .modifier(CodeFieldFont())
+                        // A recovery code is 11 characters: one size down, all of it fits a 375 pt phone.
+                        .dynamicTypeSize(...(recovery ? DynamicTypeSize.accessibility4 : .accessibility5))
                         .focused($fieldFocused)
                         .onChange(of: code) { new in
                             let cleaned = AuthenticatorCode.clean(new, recovery: recovery)

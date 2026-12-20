@@ -27,6 +27,7 @@ struct CreateAccountPage: View {
     let onSignIn: (String) -> Void
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AccessibilityFocusState private var titleFocused: Bool
     @State private var step = CreateAccountStep.choices
     /// The start screen's answer, read once when the page opens, so the buttons never move while it shows.
@@ -81,26 +82,31 @@ struct CreateAccountPage: View {
                         .foregroundStyle(Color.mute)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
+                    // At the accessibility sizes pinned buttons would cover the line above, so they scroll with the page.
+                    if typeSize.isAccessibilitySize { waysIn.padding(.bottom, 24) }
                 }
                 .padding(.top, 24)
             }
-            VStack(spacing: 12) {
-                if signupOpen {
-                    choice("Create your account", icon: "person.crop.circle.badge.plus", prominent: true) { step = .signUp }
-                    choice("I have an invite", icon: "envelope.open", prominent: false) { step = .invite }
-                } else {
-                    choice("I have an invite", icon: "envelope.open", prominent: true) { step = .invite }
-                    choice("Join the waitlist", icon: "list.bullet", prominent: false) { step = .waitlist }
-                }
-            }
-            .padding(.top, 12)
+            if !typeSize.isAccessibilitySize { waysIn.padding(.top, 12) }
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 24)
+        .padding(.bottom, typeSize.isAccessibilitySize ? 0 : 24)
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity)
         .background(Color.boothBlack.ignoresSafeArea())
         .onAppear { titleFocused = true }
+    }
+
+    private var waysIn: some View {
+        VStack(spacing: 12) {
+            if signupOpen {
+                choice("Create your account", icon: "person.crop.circle.badge.plus", prominent: true) { step = .signUp }
+                choice("I have an invite", icon: "envelope.open", prominent: false) { step = .invite }
+            } else {
+                choice("I have an invite", icon: "envelope.open", prominent: true) { step = .invite }
+                choice("Join the waitlist", icon: "list.bullet", prominent: false) { step = .waitlist }
+            }
+        }
     }
 
     private func choice(_ title: String, icon: String, prominent: Bool, action: @escaping () -> Void) -> some View {

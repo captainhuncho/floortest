@@ -2051,10 +2051,10 @@ enum SendEntry {
     static let seeSends = "See your sends"
     static let sendAnother = "Send another"
 
-    /// Who has it, for "… have it.": no name is known after the app was closed.
-    static func whoHasIt(_ name: String?) -> String {
+    /// The line under "Sent". A name takes "has" (owner, 19 Dec); no name is known after the app was closed.
+    static func sentLine(to name: String?) -> String {
         let name = (name ?? "").trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? "They" : name
+        return "\(name.isEmpty ? "They have" : "\(name) has") it. Your receipt shows when it's played, downloaded or replied to."
     }
 
     // A proposal waiting on the owner: these five lines live here only, so the answer changes one place.

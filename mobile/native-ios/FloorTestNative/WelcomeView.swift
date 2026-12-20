@@ -112,7 +112,8 @@ struct WelcomeView: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             }
             if large {
-                // Past xxLarge the words grow in full and the chapter scrolls; the buttons stay pinned below.
+                // Past xxLarge the words grow in full and the chapter scrolls; the buttons stay pinned below. At the
+                // accessibility sizes the buttons would cover most of the page, so they scroll with it too.
                 // A plain tap moves on (a press-and-hold gesture would stop the scroll), and the pause button holds.
                 // Words first, so the chapter reads without scrolling; the example follows below them.
                 ScrollView {
@@ -123,15 +124,19 @@ struct WelcomeView: View {
                             .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
                             .onTapGesture { if !end, at != 3 { next() } }
-                        // At large text the sentence scrolls with the chapter so it is never cut; only the two
-                        // buttons stay pinned.
+                        if buttonsScroll { buttons.padding(.top, 24) }
+                        // At large text the sentence scrolls with the chapter so it is never cut.
                         if end { LegalLineText().padding(.top, 16) }
                     }
                     .padding(.bottom, 24)
                 }
-                buttons
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 12)
+                // Next is at the end of the page here, so each chapter starts again from its top.
+                .id(buttonsScroll ? at : 0)
+                if !buttonsScroll {
+                    buttons
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                }
             } else {
                 FitToHeight(minHeight: 220) { scene }
                     .frame(maxWidth: .infinity)
@@ -147,7 +152,7 @@ struct WelcomeView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
-        .padding(.bottom, 24)
+        .padding(.bottom, buttonsScroll ? 0 : 24)
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity)
         .background(Color.boothBlack.ignoresSafeArea())
@@ -159,6 +164,8 @@ struct WelcomeView: View {
 
     /// Text sizes above xxLarge: the story's words grow in full and the chapter scrolls (owner, 27 Nov).
     private var large: Bool { typeSize > .xxLarge }
+    /// The five accessibility sizes: the buttons are part of the page, not pinned under it.
+    private var buttonsScroll: Bool { typeSize.isAccessibilitySize }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 8) {
