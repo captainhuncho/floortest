@@ -15,14 +15,14 @@ test("while a track plays, components that don't show time don't re-render", asy
   });
   await logIn(page, "demo@floortest.test");
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review");
-  // A row of the Queue's playlist plays its track.
-  await page.getByRole("table", { name: "Up next" }).getByRole("link", { name: /^Play / }).first().click();
+  await page.goto("/dashboard/review?view=list");
+  // A row of the Queue's list plays its track.
+  await page.getByRole("table", { name: "Review Queue" }).getByRole("button", { name: /^Play / }).first().click();
   const bar = page.locator("[data-player-bar]");
   await expect(bar.getByRole("button", { name: /^Pause / })).toBeVisible();
   await expect(bar.getByRole("button", { name: /^Pause / })).not.toHaveAttribute("aria-busy", "true");
-  // Sound has started: the time under the bar has moved off 0:00.
-  await expect(bar.locator("span.tnum").first()).not.toHaveText("0:00", { timeout: 15_000 });
+  // Sound has started: the line along the bar has moved off its left end.
+  await expect(bar.locator("[data-player-progress]")).not.toHaveAttribute("style", /scaleX\(0\)/, { timeout: 15_000 });
 
   const counts = await page.evaluate(async (ms) => {
     const before = { ...window.__ftRenders };
@@ -33,9 +33,9 @@ test("while a track plays, components that don't show time don't re-render", asy
 
   // Still playing at the end (a stop would also stop the re-renders and make this pass for the wrong reason).
   await expect(bar.getByRole("button", { name: /^Pause / })).toBeVisible();
-  expect(counts.PlayerClock ?? 0, "the bar's clock shows the time, so it does follow it").toBeGreaterThanOrEqual(2);
-  for (const name of ["PlayerBar", "DecisionRail", "TrackList", "UpNext", "ListRows"]) {
+  expect(counts.PlayerProgress ?? 0, "the bar's line shows the time, so it does follow it").toBeGreaterThanOrEqual(2);
+  for (const name of ["PlayerBar", "DecisionRail", "TrackList", "UpNext", "ListRows", "QueueTable"]) {
     if (name in counts) expect(counts[name], `${name} re-renders`).toBeLessThanOrEqual(1);
   }
-  expect(["DecisionRail", "TrackList", "UpNext", "ListRows"].some((k) => k in counts), "a non-time consumer is on the page").toBe(true);
+  expect(["DecisionRail", "TrackList", "UpNext", "ListRows", "QueueTable"].some((k) => k in counts), "a non-time consumer is on the page").toBe(true);
 });

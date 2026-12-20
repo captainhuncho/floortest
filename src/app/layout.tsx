@@ -16,7 +16,7 @@ import { PUBLIC_DESCRIPTION } from "@/lib/seo";
 
 /** Zoom is never locked (WCAG 1.4.4). iOS Safari's zoom-on-focus is avoided by 16px fields on touch screens instead (globals.css).
  *  viewportFit cover: without it iOS reports every env(safe-area-inset-*) as 0 and the notch and home-bar paddings do nothing. */
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#10110f" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#101010" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(env.appUrl),
@@ -38,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="site min-h-dvh">
         <NativeApp />
         {isPreview && (
-          <p className="bg-lime px-4 py-1 text-center text-xs font-medium text-ink">Preview · test data only, separate from the live site</p>
+          <p className="bg-(--desk-banner) px-4 py-1 text-center text-xs font-medium text-(--desk-on-banner)">Preview · test data only, separate from the live site</p>
         )}
         {children}
         {/* A tapped menu link shows at once; a thin line if the next page takes over 150ms (useNavPath.ts). */}

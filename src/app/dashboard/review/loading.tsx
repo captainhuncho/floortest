@@ -1,55 +1,53 @@
-import { CARD } from "@/components/Kit";
 import { SkBlock, SkeletonFrame, SkLine } from "@/components/Skeleton";
+import { DESK_CARD, DESK_COLUMN } from "../DeskLook";
 
 /**
- * The Review Queue while it loads, in page.tsx's shape: the head with Queue/List, the status tabs and search, then the
- * open track's card and the list. From 1280px the list takes the narrow left column and the track the room on the right;
- * below that the track comes first, as on the page.
+ * The Review Queue while it loads, in its own shape: the tabs and the table on a laptop, the card and Up next below
+ * 1024px. data-queue-list keeps the top bar's search and Filters where they will be.
  */
 export default function Loading() {
   return (
-    <SkeletonFrame outer="page-gutter py-4 sm:py-6" className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3.5 xl:max-w-[1360px]">
-      <div className="flex flex-col gap-3">
-        <div className="flex items-end justify-between gap-3">
-          <div className="flex flex-col gap-1.5">
-            <SkLine className="w-28" />
-            <SkBlock className="h-[22px] w-40 rounded-[8px]" />
-          </div>
-          <SkBlock className="h-11 w-[118px] rounded-[14px]" />
+    <SkeletonFrame outer={`desk-look ${DESK_COLUMN} pb-10`} className="w-full">
+      <div data-queue-list className="max-lg:hidden">
+        <div className="mb-3 flex min-h-11 items-center gap-5 border-b border-line">
+          {["w-28", "w-14", "w-24", "w-10"].map((w) => (
+            <SkLine key={w} className={w} />
+          ))}
         </div>
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-          <SkBlock className="h-[52px] rounded-[16px] lg:w-[560px]" />
-          <SkBlock className="h-11 rounded-xl lg:max-w-[520px] lg:flex-1" />
-        </div>
-      </div>
-      <div className="grid min-w-0 gap-4 xl:grid-cols-[380px_minmax(0,1fr)] xl:items-start">
-        <div className={`${CARD} flex flex-col gap-3 p-4 xl:col-start-2 xl:row-start-1`}>
-          <div className="flex items-center gap-3">
-            <SkBlock className="size-11 shrink-0 rounded-[12px]" />
-            <div className="flex flex-1 flex-col gap-1.5">
-              <SkBlock className="h-4 w-40 rounded-full" />
-              <SkLine className="h-2.5 w-56 max-w-full" />
-            </div>
-          </div>
-          <SkLine className="w-48" />
-          <SkBlock className="h-[88px] rounded-[12px]" />
-          <div className="grid grid-cols-2 gap-2">
-            <SkBlock className="h-[52px] rounded-[14px]" />
-            <SkBlock className="h-[52px] rounded-[14px]" />
-          </div>
-        </div>
-        <div className={`${CARD} flex flex-col p-3 xl:col-start-1 xl:row-start-1`}>
-          <SkLine className="mb-1 w-28" />
-          {["w-1/3", "w-2/5", "w-1/4"].map((w) => (
-            <div key={w} className="flex min-h-[61px] items-center gap-3 border-t border-line first:border-t-0">
-              <SkBlock className="size-11 shrink-0 rounded-[12px]" />
+        <div className={DESK_CARD}>
+          {["w-1/3", "w-2/5", "w-1/4", "w-1/3", "w-1/5", "w-2/5"].map((w, i) => (
+            <div key={i} className="flex min-h-14 items-center gap-3 px-3.5">
+              <SkBlock className="size-[38px] shrink-0 rounded-md" />
               <div className="flex flex-1 flex-col gap-1.5">
                 <SkLine className={w} />
-                <SkLine className="h-2.5 w-3/4" />
+                <SkLine className="h-2.5 w-1/5" />
               </div>
             </div>
           ))}
         </div>
+      </div>
+      <div className="mx-auto flex max-w-[520px] flex-col lg:hidden">
+        <div className="flex min-h-11 items-center justify-between">
+          <SkLine className="w-32" />
+          <SkLine className="w-12" />
+        </div>
+        <div className={DESK_CARD}>
+          <SkBlock className="aspect-[1.4] w-full rounded-none" />
+          <div className="flex flex-col gap-2.5 px-4 py-4">
+            <SkLine className="w-24" />
+            <SkBlock className="h-7 w-3/5 rounded-lg" />
+            <SkLine className="w-2/5" />
+          </div>
+        </div>
+        {["w-1/3", "w-2/5", "w-1/4"].map((w) => (
+          <div key={w} className="mt-3 flex min-h-11 items-center gap-3">
+            <SkBlock className="size-[42px] shrink-0 rounded-md" />
+            <div className="flex flex-1 flex-col gap-1.5">
+              <SkLine className={w} />
+              <SkLine className="h-2.5 w-1/2" />
+            </div>
+          </div>
+        ))}
       </div>
     </SkeletonFrame>
   );

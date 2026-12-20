@@ -192,7 +192,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
 
       <QueueToasts>{!decided ? <QueueHint /> : !next ? <p>Last track in this view.</p> : null}</QueueToasts>
 
-      {/* Not for me on the left, Keep (the page's one lime button) on the right, as the card swipes. */}
+      {/* Not for me on the left, Keep (the page's one main button) on the right, as the card swipes. */}
       <div className="grid grid-cols-2 gap-3" role="group" aria-label="Decision">
         <button
           type="button"
@@ -210,7 +210,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
           disabled={busy}
           aria-pressed={track.decision === "kept"}
           aria-keyshortcuts="K"
-          className={`${btn} border border-transparent bg-lime text-ink hover:bg-[#e2ff7a]`}
+          className={`${btn} border border-transparent bg-(--desk-pri) text-(--desk-on-pri) hover:opacity-90`}
         >
           {track.decision === "kept" ? "Kept ✓" : "Keep"} <kbd className={key}>K</kbd>
         </button>

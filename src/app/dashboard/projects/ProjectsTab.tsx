@@ -12,7 +12,7 @@ import { FolderArea, FolderCrumb, FolderTile } from "../collections/Folders";
 import { FolderList } from "../collections/FolderList";
 import { CollectionsBar } from "../collections/CollectionsTabs";
 import { AddMenu } from "../collections/AddMenu";
-import { addItems } from "../collections/add-items";
+import { addItems, folderChoice } from "../collections/add-items";
 
 /**
  * The Projects tab of Collections (option 43, 17 Nov; a tab since option 66, 20 Nov; /dashboard/projects redirects here): the desk's own tracks, kept until someone
@@ -37,7 +37,7 @@ export async function ProjectsTab({ folderParam }: { /** `?folder=`, as typed in
   // Inside a folder (?folder=), only its projects; at the top, the folders, the projects in none, then loose tracks.
   const folderId = recordId(folderParam);
   const folder = folderId === null ? null : (deskFolders.find((f) => f.id === folderId) ?? null);
-  const folderList = deskFolders.map((f) => ({ id: f.id, name: f.name }));
+  const folderList = deskFolders.map(folderChoice);
   const items = [
     ...(folder ? [] : deskFolders.map((f) => ({ key: `pf${f.id}`, name: f.name, node: <FolderTile kind="project" f={f} canEdit={canEdit} tile /> }))),
     ...projects
@@ -78,7 +78,7 @@ export async function ProjectsTab({ folderParam }: { /** `?folder=`, as typed in
                   </h2>
                   <MusicList
                     canEdit={canEdit}
-                    folders={projects.map((f) => ({ id: f.id, name: f.name }))}
+                    folders={projects.map((f) => ({ id: f.id, name: f.name, count: f.count, cover: f.art }))}
                     here={null}
                     empty={projects.length ? "Every track is in a project." : canEdit ? "No tracks yet. Use + Add, then Import, to add some." : "No tracks yet."}
                     tracks={loose.map((t) => ({ id: t.id, title: t.title, artist: t.artist, duration: t.duration, peaks: t.peaks, added: fmtDay(t.created_at, user.tz) }))}

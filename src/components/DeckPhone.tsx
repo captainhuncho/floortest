@@ -72,7 +72,7 @@ function PhoneQueue() {
         </div>
         <div className="grid grid-cols-[1.25fr_1fr_1fr] gap-1 whitespace-nowrap">
           <span className="grid h-6 place-items-center rounded-md border border-line text-[8px] font-bold text-bone">Not for me</span>
-          <span className="grid h-6 place-items-center rounded-md bg-lime text-[8px] font-bold text-ink">Keep</span>
+          <span className="grid h-6 place-items-center rounded-md bg-(--desk-pri) text-[8px] font-bold text-(--desk-on-pri)">Keep</span>
           <span className="grid h-6 place-items-center rounded-md border border-line text-[8px] font-bold text-bone">Reply</span>
         </div>
         <p className="text-center text-[7.5px] text-faint">Swipe for the next track</p>

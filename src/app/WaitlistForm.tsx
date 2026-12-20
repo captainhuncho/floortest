@@ -51,7 +51,7 @@ export function WaitlistForm({ host, botCheckKey }: { host: string; botCheckKey:
       <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
         <SourceField />
         <div className="basis-full empty:hidden has-[>div:empty]:hidden"><Turnstile action="waitlist" siteKey={botCheckKey} /></div>
-        <button className="inline-flex min-h-11 items-center rounded-[13px] bg-lime px-5 text-[13.5px] font-semibold text-ink hover:brightness-95" disabled={pending}>
+        <button className="inline-flex min-h-11 items-center rounded-[13px] bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri) hover:opacity-90" disabled={pending}>
           {pending ? "Sending…" : "Request an invite →"}
         </button>
         {state?.error && (

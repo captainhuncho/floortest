@@ -15,7 +15,7 @@ export type MessageTone = "ok" | "wait" | "off";
 
 const MARK: Record<MessageTone, string> = { ok: "text-lime", wait: "text-bone", off: "text-mute" };
 
-/** The main action: lime, full width on phones, its own width from 640px. Works on <a>, <Link> and <button>. */
+/** The main action: full width on phones, its own width from 640px. Works on <a>, <Link> and <button>. */
 export const PRIMARY = "btn-lime min-h-12 w-full whitespace-normal rounded-[13px] px-5 py-3 text-center text-[14px] sm:w-auto sm:min-w-[11rem]";
 /** A second, quieter action beside the main one. */
 export const SECONDARY =

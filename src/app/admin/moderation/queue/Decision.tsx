@@ -62,7 +62,7 @@ export function Decision({
           <OpsButton ref={removeRef} action={() => onAct("remove", row)} done="Removed" disabled={!ready} className={`${BTN} kit-btn--danger border`}>
             Remove <Kbd k="x" />
           </OpsButton>
-          <OpsButton ref={keepRef} action={() => onAct("keep", row)} done="Kept" className={`${BTN} bg-lime text-[#10110f]`}>
+          <OpsButton ref={keepRef} action={() => onAct("keep", row)} done="Kept" className={`${BTN} bg-(--desk-pri) text-(--desk-on-pri)`}>
             <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <path d="M5 12.5l4.5 4.5L19 7.5" />
             </svg>

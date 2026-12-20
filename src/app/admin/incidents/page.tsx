@@ -69,7 +69,7 @@ export default async function Incidents({ searchParams }: { searchParams: Promis
                 className={`admin-press inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-[13px] font-semibold ${on ? "bg-bone text-ink" : "text-mute ring-1 ring-line hover:text-bone"}`}
               >
                 {label}
-                <span className={`rounded-full px-1.5 text-[11px] tnum ${on ? "bg-ink/10" : hot ? "bg-danger/20 text-danger" : "bg-ink-4"}`}>{count}</span>
+                <span className={`rounded-full px-1.5 text-[11px] tnum ${on ? "bg-ink/10" : hot ? "ring-1 ring-inset ring-current text-danger" : "bg-ink-4"}`}>{count}</span>
               </Link>
             );
           })}

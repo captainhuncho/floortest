@@ -1,20 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
-import { Dialog, DIALOG_QUIET } from "@/components/Dialog";
+import { Dialog, DIALOG_MAIN, DIALOG_QUIET } from "@/components/Dialog";
 import { Icon } from "@/components/Kit";
 import { PlayerWaveform, PlayIcon, usePlayer } from "@/components/Player";
 import { useToast } from "@/components/Toast";
 import { fmtTime } from "@/lib/format";
 import { toPlayer } from "@/lib/player-track";
 import type { PlayedOutStatus } from "@/lib/played-out-prompt";
+import { downloadedWords } from "../review/queueRow";
 import { playedOutBatch, replyToSender } from "../actions/review";
 import { MoreDots, ROUND } from "../collections/FolderRow";
 import type { Row } from "../TrackList";
-
-/** One line in a track's ••• sheet: 48px, the whole width. */
-const ITEM = "flex min-h-12 w-full items-center gap-3 rounded-[12px] px-3 text-left text-[14px] font-medium text-bone transition-colors hover:bg-well disabled:opacity-50";
+import { ActionMenu, type MenuEntry } from "../ActionMenu";
 
 /**
  * Prepare's tracks (owner, 17 Nov: option 44): numbered rows, as on a folder's page. The row plays the track, with the
@@ -29,7 +27,7 @@ export function KeptCardsList({ rows, status, senders, canMark }: { rows: Row[];
   const [pending, start] = useTransition();
   // Marked here a moment ago shows straight away; a failed save takes it back.
   const [marks, setMarks] = useState<Record<number, boolean>>({});
-  const [menu, setMenu] = useState<{ id: number; view: "menu" | "details" | "reply" } | null>(null);
+  const [menu, setMenu] = useState<{ id: number; view: "menu" | "details" | "reply"; anchor: HTMLElement } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const queue = rows.map(toPlayer);
   const playedOut = (id: number) => (id in marks ? marks[id] : !!status[id]?.at);
@@ -102,7 +100,7 @@ export function KeptCardsList({ rows, status, senders, canMark }: { rows: Row[];
               </span>
               <span className="hidden w-12 shrink-0 text-right font-mono text-[12px] text-mute tnum min-[1180px]:block">{r.duration ? fmtTime(r.duration) : ""}</span>
               <span className="hidden w-28 shrink-0 lg:block">{tag}</span>
-              <button type="button" onClick={() => setMenu({ id: r.id, view: "menu" })} aria-label={`More for ${r.title}`} aria-haspopup="dialog" className={ROUND}>
+              <button type="button" onClick={(e) => setMenu({ id: r.id, view: "menu", anchor: e.currentTarget })} aria-label={`More for ${r.title}`} aria-haspopup="menu" className={ROUND}>
                 <MoreDots />
               </button>
             </li>
@@ -111,28 +109,23 @@ export function KeptCardsList({ rows, status, senders, canMark }: { rows: Row[];
       </ol>
 
       <Dialog
-        open={!!open}
+        open={!!open && menu?.view !== "menu"}
         onClose={close}
         busy={pending && menu?.view === "reply"}
         title={open ? (menu?.view === "reply" ? `Reply to ${open.sender}` : `${open.title} · ${open.artist}`) : ""}
         actions={
           open && menu?.view === "reply" ? (
             <>
-              <button type="button" className={DIALOG_QUIET} disabled={pending} onClick={() => setMenu({ id: open.id, view: "menu" })}>
-                Back
+              <button type="button" className={DIALOG_QUIET} disabled={pending} onClick={close}>
+                Cancel
               </button>
-              <button type="button" className={DIALOG_QUIET} disabled={pending} onClick={() => form.current?.requestSubmit()}>
+              <button type="button" className={DIALOG_MAIN} disabled={pending} onClick={() => form.current?.requestSubmit()}>
                 {pending ? "Sending…" : "Send reply"}
               </button>
             </>
-          ) : open && menu?.view === "details" ? (
-            <button type="button" className={DIALOG_QUIET} onClick={() => setMenu({ id: open.id, view: "menu" })}>
-              Back
-            </button>
           ) : undefined
         }
       >
-        {open && menu?.view === "menu" && <TrackMenu row={open} status={status[open.id]} playedOut={playedOut(open.id)} canMark={canMark} canReply={open.id in senders} pending={pending} onMark={() => mark(open)} onView={(view) => setMenu({ id: open.id, view })} onClose={close} />}
         {open && menu?.view === "details" && <Details row={open} status={status[open.id]} playedOut={playedOut(open.id)} />}
         {open && menu?.view === "reply" && (
           <form method="post"
@@ -150,6 +143,15 @@ export function KeptCardsList({ rows, status, senders, canMark }: { rows: Row[];
           </form>
         )}
       </Dialog>
+      {open && menu?.view === "menu" && (
+        <ActionMenu
+          label={`More for ${open.title}`}
+          head={{ title: open.title, line: [open.artist, open.duration ? fmtTime(open.duration) : null].filter(Boolean).join(" · ") }}
+          entries={menuFor(open, { status: status[open.id], playedOut: playedOut(open.id), canMark, canReply: open.id in senders, pending, onMark: () => mark(open), onDownload: () => toast.show({ message: downloadedWords({ title: open.title, canReply: open.id in senders }) }), onView: (view) => setMenu({ ...menu, view }) })}
+          anchor={menu.anchor}
+          onClose={close}
+        />
+      )}
     </>
   );
 }
@@ -167,53 +169,17 @@ function StatusTag({ playedOut, downloaded }: { playedOut: boolean; downloaded: 
   return <span className="text-[12px] text-mute">Kept</span>;
 }
 
-function TrackMenu({
-  row: r,
-  status,
-  playedOut,
-  canMark,
-  canReply,
-  pending,
-  onMark,
-  onView,
-  onClose,
-}: {
-  row: Row;
-  status: PlayedOutStatus | undefined;
-  playedOut: boolean;
-  canMark: boolean;
-  canReply: boolean;
-  pending: boolean;
-  onMark: () => void;
-  onView: (view: "details" | "reply") => void;
-  onClose: () => void;
-}) {
-  // Played it out is for DJ desks, on tracks the sender cleared for sets; evaluation-only tracks say to ask first.
-  const markable = canMark && !!status && !playedOut;
-  return (
-    <div className="-mx-2 flex flex-col">
-      {markable && !status.setsOk && <p className="px-3 pb-2 text-[13px] text-[#d98a2b]">Evaluation only: ask {r.sender} before playing it out.</p>}
-      {markable && status.setsOk && (
-        <button type="button" className={ITEM} disabled={pending} onClick={onMark}>
-          Played it out
-        </button>
-      )}
-      <a href={`/api/tracks/${r.id}/download`} className={ITEM} onClick={onClose}>
-        Download this track
-      </a>
-      <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className={ITEM}>
-        Open in the Queue
-      </Link>
-      {canReply && (
-        <button type="button" className={ITEM} onClick={() => onView("reply")}>
-          Reply to {r.sender}
-        </button>
-      )}
-      <button type="button" className={ITEM} onClick={() => onView("details")}>
-        Details
-      </button>
-    </div>
-  );
+/** Played it out is for DJ desks, on tracks the sender cleared for sets; evaluation-only tracks say to ask first. */
+function menuFor(r: Row, { status, playedOut, canMark, canReply, pending, onMark, onDownload, onView }: { status: PlayedOutStatus | undefined; playedOut: boolean; canMark: boolean; canReply: boolean; pending: boolean; onMark: () => void; onDownload: () => void; onView: (view: "details" | "reply") => void }): MenuEntry[] {
+  const entries: (MenuEntry | false)[] = [
+    canMark && !!status && !playedOut && (status.setsOk ? { label: "Played it out", icon: "check", disabled: pending, run: onMark } : { words: `Evaluation only: ask ${r.sender} before playing it out.`, tone: "amber" }),
+    { label: "Download this track", icon: "dl", href: `/api/tracks/${r.id}/download`, download: true, run: onDownload },
+    "-",
+    { label: "Open in the Queue", icon: "queue", href: `/dashboard/review?view=queue&s=all&t=${r.id}` },
+    canReply && { label: `Reply to ${r.sender}`, icon: "reply", run: () => onView("reply") },
+    { label: "Details", icon: "info", run: () => onView("details") },
+  ];
+  return entries.filter((e) => e !== false);
 }
 
 /** A track's facts, as rows: what the list has no room for, with energy and cues when they're set. */

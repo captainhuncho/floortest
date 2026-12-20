@@ -3,8 +3,11 @@
 import { useState, useTransition } from "react";
 import { useToast } from "@/components/Toast";
 import { useBrowserValue } from "@/components/useBrowserValue";
-import { pauseLink, resumeLink } from "../../actions/desk";
-import { FIELD_LABEL, GHOST } from "../../kitButtons";
+import { pauseLink } from "../../actions/desk";
+import { DESK_SECONDARY } from "../../DeskLook";
+import { DeskSwitch } from "../../DeskSwitch";
+import { FIELD_LABEL } from "../../kitButtons";
+import { useLinkPause } from "../../useLinkPause";
 import { ROW, RowText } from "./rows";
 
 export type PauseFacts = { on: boolean; until: string | null; untilTs: number | null; message: string };
@@ -21,62 +24,25 @@ function localDate(ts: number | null) {
  * if the server says no). While paused, the note senders see and the return date open under the row.
  */
 export function PauseRow({ pause }: { pause: PauseFacts }) {
-  const [paused, setPaused] = useState(pause.on);
-  const [busy, start] = useTransition();
+  const { paused, busy, flip } = useLinkPause(pause.on, pause.message);
+  const [, start] = useTransition();
   const toast = useToast();
-  // Follow the server once it confirms (or if it changes elsewhere).
-  const [serverOn, setServerOn] = useState(pause.on);
-  if (serverOn !== pause.on) {
-    setServerOn(pause.on);
-    setPaused(pause.on);
-  }
   // The return date in the browser's own calendar; a date the person picks stays until the server's changes.
   const saved = useBrowserValue(() => localDate(pause.untilTs), "");
   const [picked, setPicked] = useState<{ for: number | null; value: string } | null>(null);
   const until = picked && picked.for === pause.untilTs ? picked.value : saved;
 
-  const flip = () => {
-    const next = !paused;
-    setPaused(next);
-    start(async () => {
-      try {
-        if (next) {
-          const fd = new FormData();
-          fd.set("message", pause.message);
-          await pauseLink(fd);
-          toast.show({ message: "Link paused" });
-        } else {
-          await resumeLink();
-          toast.show({ message: "Link open again" });
-        }
-      } catch {
-        setPaused(!next);
-        toast.show({ message: "Your link didn't change. Check your connection and try again.", tone: "error" });
-      }
-    });
-  };
-
   const sub = !paused ? "Senders see you're on a break" : pause.on && pause.until ? `Back on ${pause.until} · senders see you're away` : "Senders see you're away";
 
   return (
-    <div className="border-b border-line">
-      <div className={`${ROW} border-b-0`}>
-        <RowText icon="pause" title="Pause your link" sub={sub} />
-        <button
-          type="button"
-          role="switch"
-          aria-checked={paused}
-          aria-label="Pause your link"
-          aria-busy={busy}
-          onClick={flip}
-          className={`relative h-8 w-[52px] shrink-0 rounded-full before:absolute before:-inset-1.5 before:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${paused ? "bg-lime" : "bg-line-2"}`}
-        >
-          <span aria-hidden className={`switch-thumb absolute left-[3px] top-[3px] size-[26px] rounded-full ${paused ? "translate-x-5 bg-[#0b0b0b]" : "bg-bone"}`} />
-        </button>
+    <div className="border-t border-line first:border-t-0">
+      <div className={`${ROW} border-t-0`}>
+        <RowText icon="pauseRing" title="Pause your link" sub={sub} />
+        <DeskSwitch on={paused} label="Pause your link" busy={busy} onClick={flip} />
       </div>
       {paused && (
-        <details className="pb-3">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center text-[13px] text-mute underline underline-offset-[3px] [&::-webkit-details-marker]:hidden">
+        <details className="px-4 pb-3">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center text-[15px] text-mute underline underline-offset-[3px] [&::-webkit-details-marker]:hidden">
             Message and return date
           </summary>
           <form
@@ -91,13 +57,13 @@ export function PauseRow({ pause }: { pause: PauseFacts }) {
           >
             <label className="block space-y-1.5">
               <span className={FIELD_LABEL}>Message on your link</span>
-              <textarea name="message" defaultValue={pause.message} key={pause.message} maxLength={280} className="input min-h-16 resize-y" placeholder="On tour until mid-October. Send the new stuff then." />
+              <textarea name="message" defaultValue={pause.message} key={pause.message} maxLength={280} className="input min-h-16 resize-y text-[16px]!" placeholder="On tour until mid-October. Send the new stuff then." />
             </label>
             <label className="block space-y-1.5">
               <span className={FIELD_LABEL}>Back on (optional)</span>
-              <input name="until" type="date" value={until} onChange={(e) => setPicked({ for: pause.untilTs, value: e.target.value })} className="input" />
+              <input name="until" type="date" value={until} onChange={(e) => setPicked({ for: pause.untilTs, value: e.target.value })} className="input text-[16px]!" />
             </label>
-            <button className={GHOST} disabled={busy}>
+            <button className={DESK_SECONDARY} disabled={busy}>
               {busy ? "Saving…" : "Save"}
             </button>
           </form>

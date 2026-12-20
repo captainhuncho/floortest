@@ -361,7 +361,7 @@ export function SubmitForm({
         data-picked
         className={`flex scroll-mt-16 flex-col items-center gap-3 text-center ${account ? "mt-2 border-t border-dashed border-line-2 px-2 pb-4 pt-6" : "my-auto py-6"} ${ENTER}`}
       >
-        <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-full bg-lime text-ink">
+        <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)">
           <svg viewBox="0 0 16 16" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             {/* The tick draws itself once (300ms ease-out, after 100ms). Reduced motion: it's simply there. */}
             <path d="M3 8.5l3.2 3L13 4.5" pathLength={1} strokeDasharray={1} className="[stroke-dashoffset:0] transition-[stroke-dashoffset] delay-100 duration-300 ease-[var(--ease-out)] starting:[stroke-dashoffset:1] motion-reduce:transition-none" />

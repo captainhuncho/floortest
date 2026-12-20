@@ -106,6 +106,20 @@ test("the bell leaves out a kind the person turned off, and brings it back when 
   assert.ok((await titles()).includes("Hello"));
 });
 
+test("the paused notice points to the Floor, or gives the day the link reopens", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { notificationsFor } = await import("../src/lib/notifications");
+  const a = await person();
+  const row = await q.get<Record<string, unknown>>("SELECT * FROM users WHERE id = ?", a);
+  const paused = async (until: number | null) => {
+    const user = { ...row, id: a, actor_id: a, role: "owner", paused_at: now(), pause_until: until } as never as import("../src/lib/db").User;
+    return (await notificationsFor(user)).items.find((i) => i.id === "paused");
+  };
+  assert.equal((await paused(null))?.detail, "Turn it back on from the Floor.");
+  assert.equal((await paused(null))?.href, "/dashboard/floor");
+  assert.match((await paused(now() + 3 * 86_400_000))?.detail ?? "", /^Reopens /);
+});
+
 test("settings API: kinds come back with the alerts, save partially, and bad choices change nothing", async () => {
   const a = await person();
   const token = await signedIn(a);

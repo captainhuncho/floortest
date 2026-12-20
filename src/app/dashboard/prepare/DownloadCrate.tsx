@@ -9,7 +9,7 @@ import { KEY } from "../ExportButton";
 import { FIELD_LABEL } from "../kitButtons";
 
 /**
- * Prepare's one lime button (owner, 17 Nov: option 44). It opens a sheet (a centred panel on wider screens): the
+ * Prepare's one main button (owner, 17 Nov: option 44). It opens a sheet (a centred panel on wider screens): the
  * folder's name, one of three downloads (files with an M3U8 playlist, the same with a Rekordbox XML, or the files
  * alone), then "Download N tracks". It replaces Download kept and Files only; the export behind it is the same.
  */

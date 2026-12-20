@@ -42,7 +42,7 @@ export function PickForm({ tracks, promptOpen }: { tracks: PromptTrack[]; prompt
           return (
             <li key={t.id}>
               <label className={`flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2.5 ${on ? "bg-well" : "hover:bg-well/60"}`}>
-                <input type="checkbox" checked={on} onChange={() => toggle(t.id)} className="size-5 shrink-0 accent-[var(--color-lime)]" />
+                <input type="checkbox" checked={on} onChange={() => toggle(t.id)} className="size-5 shrink-0 accent-(--desk-pri)" />
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-semibold text-bone">{t.title}</span>
                   <span className="block truncate text-[11.5px] text-mute">

@@ -1,19 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useTransition } from "react";
-import { BufferRing, PlayIcon, PlayerClock, PlayerWaveform, usePlayer, type PlayerTrack } from "@/components/Player";
+import { BufferRing, PlayerClock, PlayerWaveform, usePlayer, usePlayerTime, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
+import { useNavPath } from "@/components/useNavPath";
 import { VolumeNote } from "@/components/VolumeNote";
 import { fmtTime } from "@/lib/format";
 import { useRenderProbe } from "@/lib/render-probe";
 import { clearDecision, decideTrack, undoDecision } from "./actions/review";
-import { setPlayerExpanded } from "./playerExpandedStore";
+import { DeskIcon } from "./DeskLook";
+import { playerExpanded, setPlayerExpanded } from "./playerExpandedStore";
 
 const PLACEHOLDER = "/icons/mini-art.svg";
 
 /**
  * A track's cover in the players: the link the server picked for it (lib/covers.ts playerCover), or the placeholder,
- * which also comes back when the picture won't load (artwork removed since the list was read).
+ * which also comes back when the picture won't load (artwork removed since the list was read). The placeholder is square: the corners are the caller's.
  */
 export function Cover({ src, className, lazy = false, ...rest }: { src?: string | null; className: string; lazy?: boolean; "data-player-cover"?: boolean }) {
   const shown = src ?? PLACEHOLDER;
@@ -37,20 +39,8 @@ export function Cover({ src, className, lazy = false, ...rest }: { src?: string 
 /** Where the title leads: the track in the Queue, or Projects for the desk's own music. */
 export const trackHref = (t: PlayerTrack) => (t.src ? "/dashboard/projects" : `/dashboard/review?view=queue&s=all&t=${t.id}`);
 
-/** A control in a floating bar: a 44px target, quiet until pressed. */
-const CONTROL_BASE = "grid size-11 shrink-0 place-items-center rounded-full transition-colors duration-100 disabled:opacity-35";
-export const CONTROL = `${CONTROL_BASE} text-mute hover:text-bone disabled:hover:text-mute`;
-/** Previous, Next, Back 15 and Forward 15: in the main text colour while they work, so "off" (35%) reads as off and not as a bit dimmer. */
-export const TRANSPORT = `${CONTROL_BASE} text-bone`;
-
-export function SkipIcon({ back = false }: { back?: boolean }) {
-  return (
-    <svg viewBox="0 0 16 16" className={`size-4 ${back ? "-scale-x-100" : ""}`} fill="currentColor" aria-hidden>
-      <path d="M2.5 3.2v9.6a.7.7 0 0 0 1.1.6l6.6-4.8a.7.7 0 0 0 0-1.2L3.6 2.6a.7.7 0 0 0-1.1.6Z" />
-      <rect x="11.5" y="2.5" width="2" height="11" rx="1" />
-    </svg>
-  );
-}
+/** A round 44px control in a player; off at 35%. */
+export const CONTROL = "grid size-11 shrink-0 place-items-center rounded-full text-bone transition-colors duration-100 hover:bg-ink-4 disabled:opacity-35 disabled:hover:bg-transparent";
 
 /**
  * Keep, as a heart, for the loaded track. The same server actions as the Queue's Keep (actions/review.ts): the screen
@@ -75,7 +65,7 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
     start(async () => {
       try {
         if (kept) {
-          await clearDecision(track.id);
+          if (!(await clearDecision(track.id))) return failed();
           toast.show({
             message: `“${track.title}” is back in Needs review`,
             action: {
@@ -109,7 +99,7 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
     });
   };
   return (
-    <button type="button" data-heart onClick={press} aria-pressed={kept} aria-label={kept ? `Take ${track.title} out of Kept` : `Keep ${track.title}`} className={`${CONTROL} ${kept ? "text-lime hover:text-lime" : ""}`}>
+    <button type="button" data-heart onClick={press} aria-pressed={kept} aria-label={kept ? `Take ${track.title} out of Kept` : `Keep ${track.title}`} className={`${CONTROL} ${kept ? "text-lime" : ""}`}>
       <svg viewBox="0 0 24 24" className="size-5" fill={kept ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
         <path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1Z" />
       </svg>
@@ -117,181 +107,167 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
   );
 }
 
-/** The slider's width, and its thumb's, so the level bubble can sit over the thumb. */
-const SLIDER_PX = 84;
-const THUMB_PX = 16;
-
 /**
- * Laptops: a speaker button (mute). Pointing at it, or reaching it with the keyboard, slides out the slider with the
- * level over its thumb (owner, 16 Nov: no level on show by default). Screens with no hover always show the slider.
- * The same volume the keys change (Shift+↑ / Shift+↓, M), remembered on this device. Phones have none: they use their
- * own buttons, and iOS ignores a page's volume.
+ * The speaker (mute) and the volume beside it, always in view, so nothing depends on hovering. The same volume the keys
+ * change (Shift+↑ / Shift+↓, M), remembered on this device. Laptops only: phones and tablets use their own buttons, and
+ * iOS ignores a page's volume.
  */
-function VolumeControl() {
+export function VolumeControl() {
   const { volume, muted, setVolume } = usePlayer();
   const level = muted ? 0 : volume;
-  const percent = `${Math.round(level * 100)}%`;
-  const shown = "group-hover/vol:opacity-100 group-focus-within/vol:opacity-100";
   return (
-    <span className="group/vol relative flex shrink-0 items-center">
+    <span className="flex shrink-0 items-center">
       <button type="button" onClick={() => setVolume(volume, !muted)} aria-pressed={muted} aria-label={muted ? "Unmute" : "Mute"} className={CONTROL}>
-        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M4 9.5h3l4.5-3.7v12.4L7 14.5H4z" fill="currentColor" />
-          {level === 0 ? <path d="m16 9.5 5 5M21 9.5l-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11" />}
-        </svg>
+        <DeskIcon name={level === 0 ? "muted" : "vol"} className="size-[22px]" />
       </button>
-      <span
-        className={`flex w-0 overflow-hidden opacity-0 transition-[width,opacity] duration-150 ease-out group-hover/vol:w-[84px] group-focus-within/vol:w-[84px] motion-reduce:transition-none [@media(hover:none)]:w-[84px] [@media(hover:none)]:opacity-100 ${shown}`}
-      >
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={level}
-          onChange={(e) => setVolume(Number(e.target.value), false)}
-          aria-label="Volume"
-          aria-valuetext={percent}
-          className="h-11 w-[84px] shrink-0 cursor-pointer accent-bone"
-        />
-      </span>
-      <span
-        aria-hidden
-        style={{ left: `calc(2.75rem + ${THUMB_PX / 2}px + ${level * (SLIDER_PX - THUMB_PX)}px)` }}
-        className={`pointer-events-none absolute bottom-full -translate-x-1/2 rounded-md bg-card px-1.5 py-0.5 text-[11px] font-semibold text-bone opacity-0 shadow-md tnum transition-opacity duration-150 motion-reduce:transition-none ${shown}`}
-      >
-        {percent}
-      </span>
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.05}
+        value={level}
+        onChange={(e) => setVolume(Number(e.target.value), false)}
+        aria-label="Volume"
+        aria-valuetext={`${Math.round(level * 100)}%`}
+        className="h-11 w-24 cursor-pointer"
+      />
     </span>
   );
 }
 
-/** The cover is the play button: the art with a play or pause mark on it, and the buffering ring while audio loads. */
-export function CoverPlay() {
+/** Play or pause, with the ring around it while audio loads. */
+export function PlayPause({ className, icon, autoFocus = false }: { className: string; icon: string; autoFocus?: boolean }) {
   const { current, playing, buffering, toggle } = usePlayer();
   if (!current) return null;
   return (
     <button
       type="button"
+      data-autofocus={autoFocus ? "" : undefined}
       onClick={toggle}
-      className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[10px]"
       aria-label={playing ? `Pause ${current.title}` : `Play ${current.title}`}
       aria-busy={buffering || undefined}
       data-buffering={buffering ? "" : undefined}
+      className={`relative ${className}`}
     >
-      <Cover src={current.cover} className="absolute inset-0 size-full" />
-      {/* A 32px disc with a thin light edge, so the mark reads on a dark cover too. */}
-      <span className="relative grid size-8 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/30">
-        <PlayIcon playing={playing} className="size-4" />
-        <BufferRing className="-inset-[3px] text-white" />
+      <DeskIcon name={playing ? "pause" : "play"} className={icon} />
+      <BufferRing className="-inset-[3px] text-bone" />
+    </button>
+  );
+}
+
+/** The cover and the title: one button that opens the full player. */
+function OpenPlayer({ track, className = "" }: { track: PlayerTrack; className?: string }) {
+  return (
+    <button
+      type="button"
+      data-open-player
+      onClick={() => setPlayerExpanded(true)}
+      aria-haspopup="dialog"
+      aria-label={`Open the player: ${track.title}${track.artist ? `, ${track.artist}` : ""}`}
+      className={`flex min-h-11 min-w-0 items-center gap-3 rounded-lg text-left ${className}`}
+    >
+      <Cover src={track.cover} data-player-cover className="size-11 shrink-0 rounded-lg" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-semibold leading-5">{track.title}</span>
+        {track.artist && <span className="block truncate text-[13px] leading-[18px] text-mute">{track.artist}</span>}
       </span>
     </button>
   );
 }
 
-/**
- * Phones: the top half of the bottom pair (BottomPair.tsx), over the menu. Cover plays and pauses; the title opens the
- * expanded player (PlayerExpanded.tsx) and the wave under it only seeks, so one tap never does both; then Keep and Next.
- */
-export function MiniPlayer() {
-  const { current, duration, seek, skip, hasNext, volume, muted, volumeTouched } = usePlayer();
-  if (!current) return null;
-  const d = duration || current.duration || 0;
+/** How far the track has played: a 2px line along the bottom of the small bar. Its own piece, so only it follows the time. */
+function ProgressLine({ length }: { length: number }) {
+  const time = usePlayerTime();
+  useRenderProbe("PlayerProgress");
   return (
-    <section data-mini-player aria-label="Now playing" className="glass flex h-16 items-center gap-2.5 rounded-[18px] py-2.5 pl-2.5 pr-1">
-      <CoverPlay />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span className="relative flex">
-          {/* A 44px target with the wave left where it is: the link's own box reaches the player's top edge, and its
-              ::before carries the target 14px above the player. */}
-          <button
-            type="button"
-            data-open-player
-            onClick={() => setPlayerExpanded(true)}
-            aria-haspopup="dialog"
-            aria-label={`Open the player: ${current.title}${current.artist ? `, ${current.artist}` : ""}`}
-            className="relative -mt-2.5 block min-w-0 flex-1 pt-2.5 text-left text-[13px] leading-5 text-mute before:absolute before:inset-x-0 before:-top-3.5 before:h-3.5"
-          >
-            <span className="block truncate">
-              <span className="font-semibold tracking-[-0.2px] text-bone">{current.title}</span>
-              {current.artist && <> · {current.artist}</>}
-            </span>
-          </button>
-          {/* Over the end of the title for the moment it shows, so the title keeps the whole line the rest of the time.
-              It never takes a tap: the title under it stays tappable. */}
-          <VolumeNote volume={volume} muted={muted} touched={volumeTouched} className="pointer-events-none absolute right-0 top-0.5 rounded bg-card px-1" />
-        </span>
-        <PlayerWaveform on length={d} peaks={current.peaks} onSeek={seek} height={18} label={`Seek ${current.title}`} />
-      </div>
-      <span className="flex shrink-0 items-center">
-        {current.decision !== undefined && <KeepHeart track={current} />}
-        <button type="button" onClick={() => skip(1)} disabled={!hasNext} aria-label="Next track" className={TRANSPORT}>
-          <SkipIcon />
-        </button>
-      </span>
-    </section>
+    <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[13px]">
+      <span data-player-progress className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-(--color-lime)" style={{ transform: `scaleX(${length ? Math.min(1, time / length) : 0})` }} />
+    </span>
   );
 }
 
-/**
- * Laptops: one compact bar floating over the page, centred in the main column (never across the menu rail) and as wide
- * as what it holds, with the page fading under it. Under 1024px the wave and times step out.
- */
+const SHELL = "pointer-events-auto relative rounded-[14px] border border-line bg-ink-2 px-2 py-[7px] text-bone shadow-(--desk-shadow)";
+
+/** The small bar: cover and title (they open the full player), play or pause, and the line. */
+function SmallBar({ track }: { track: PlayerTrack }) {
+  const { duration } = usePlayer();
+  return (
+    <div className="flex items-center gap-3">
+      <OpenPlayer track={track} className="flex-1" />
+      <PlayPause className={CONTROL} icon="size-6" />
+      <ProgressLine length={duration || track.duration || 0} />
+    </div>
+  );
+}
+
+/** Under 768px: the small bar at the bottom, over the phone tabs (BottomPair.tsx). */
+export function MiniPlayer() {
+  const { current, volume, muted, volumeTouched } = usePlayer();
+  if (!current) return null;
+  return (
+    <div className="relative px-2.5 pb-2 tab:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <section data-mini-player aria-label="Now playing" className={SHELL}>
+        <VolumeNote volume={volume} muted={muted} touched={volumeTouched} className="pointer-events-none absolute -top-7 right-2 rounded-md bg-card px-1.5 py-0.5" />
+        <SmallBar track={current} />
+      </section>
+    </div>
+  );
+}
+
+/** The Queue on a laptop has the full bar: every control, the wave and the times. */
+function FullBar({ track }: { track: PlayerTrack }) {
+  const { duration, seek, skip, hasNext, hasPrev } = usePlayer();
+  const d = duration || track.duration || 0;
+  return (
+    <div className="flex items-center gap-3">
+      <OpenPlayer track={track} className="w-[200px] shrink-0" />
+      <span className="flex shrink-0 items-center">
+        <button type="button" onClick={() => skip(-1)} disabled={!hasPrev} aria-label="Previous track" className={CONTROL}>
+          <DeskIcon name="prev" className="size-[22px]" />
+        </button>
+        <PlayPause className={CONTROL} icon="size-[26px]" />
+        <button type="button" onClick={() => skip(1)} disabled={!hasNext} aria-label="Next track" className={CONTROL}>
+          <DeskIcon name="next" className="size-[22px]" />
+        </button>
+      </span>
+      <PlayerClock className="w-10 shrink-0 text-right font-mono text-[13px] text-mute tnum" />
+      <div className="min-w-0 flex-1">
+        <PlayerWaveform on length={d} peaks={track.peaks} onSeek={seek} height={30} label={`Seek ${track.title}`} />
+      </div>
+      <span className="w-10 shrink-0 font-mono text-[13px] text-mute tnum">{fmtTime(d)}</span>
+      {track.decision !== undefined && <KeepHeart track={track} />}
+      <VolumeControl />
+    </div>
+  );
+}
+
+/** From 768px: the bar sits inside the page column, never across the menu. The small one, and the full one on a laptop's Queue. */
 export function PlayerBar() {
-  const { current, duration, seek, skip, hasNext, hasPrev, failures, volume, muted, volumeTouched } = usePlayer();
+  const { current, failures, volume, muted, volumeTouched } = usePlayer();
+  const onQueue = useNavPath() === "/dashboard/review";
   useRenderProbe("PlayerBar");
   const toast = useToast();
   useEffect(() => {
-    if (failures) toast.show({ message: "This track won't play right now. Check your connection, then press play again.", tone: "error" });
+    // The full player says it itself, beside Try again.
+    if (failures && !playerExpanded()) toast.show({ message: "This track won't play right now. Check your connection, then press play again.", tone: "error" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per failure, not when the toast API changes
   }, [failures]);
   if (!current) return null;
-  const d = duration || current.duration || 0;
   return (
-    <>
-      <div aria-hidden className="bottom-fade absolute inset-x-0 bottom-0 z-20 hidden h-32 md:block" />
-      <section
-        data-player-bar
-        aria-label="Now playing"
-        className="glass glass-float absolute inset-x-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-30 mx-auto hidden w-fit items-center gap-2 rounded-[18px] py-[7px] pl-[7px] pr-2 md:flex"
-      >
-        <CoverPlay />
-        <button
-          type="button"
-          data-open-player
-          onClick={() => setPlayerExpanded(true)}
-          aria-haspopup="dialog"
-          aria-label={`Open the player: ${current.title}${current.artist ? `, ${current.artist}` : ""}`}
-          className="group/open ml-1 flex h-11 w-[150px] min-w-0 shrink-0 flex-col justify-center text-left"
-        >
-          {/* The title is a button: it underlines under the pointer and for the keyboard, so it reads as one. */}
-          <span className="w-full truncate text-sm font-medium underline-offset-[3px] group-hover/open:underline group-focus-visible/open:underline">{current.title}</span>
-          <span className="w-full truncate text-[13px] text-mute">{current.artist}</span>
-        </button>
-        <div className="hidden w-[220px] shrink-0 min-[1024px]:block">
-          <PlayerWaveform on length={d} peaks={current.peaks} onSeek={seek} height={28} label={`Seek ${current.title}`} />
-        </div>
-        <span className="hidden shrink-0 whitespace-nowrap px-1 text-[13px] text-mute min-[1024px]:block">
-          <PlayerClock className="tnum" /> / <span className="tnum">{fmtTime(d)}</span>
-        </span>
-        <span className="flex shrink-0 items-center">
-          <button type="button" onClick={() => skip(-1)} disabled={!hasPrev} aria-label="Previous track" className={TRANSPORT}>
-            <SkipIcon back />
-          </button>
-          <button type="button" onClick={() => skip(1)} disabled={!hasNext} aria-label="Next track" className={TRANSPORT}>
-            <SkipIcon />
-          </button>
-        </span>
-        {current.decision !== undefined && <KeepHeart track={current} />}
-        {/* The words say the level for a moment after a volume key, over the speaker so the bar keeps its width. */}
-        <VolumeNote volume={volume} muted={muted} touched={volumeTouched} className="pointer-events-none absolute -top-7 right-2 rounded-md bg-card px-1.5 py-0.5" />
-        <VolumeControl />
-        <button type="button" onClick={() => setPlayerExpanded(true)} aria-haspopup="dialog" aria-label="Open the player" className={CONTROL}>
-          <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6" />
-          </svg>
-        </button>
-      </section>
-    </>
+    <div className="desk-look pointer-events-none absolute inset-x-0 bottom-0 z-30 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] max-md:hidden">
+      <div className={`relative mx-auto max-w-[720px] ${onQueue ? "lg:max-w-[1200px]" : ""}`}>
+        <section data-player-bar aria-label="Now playing" className={SHELL}>
+          <VolumeNote volume={volume} muted={muted} touched={volumeTouched} className="pointer-events-none absolute -top-7 right-2 rounded-md bg-card px-1.5 py-0.5" />
+          <div className={onQueue ? "lg:hidden" : ""}>
+            <SmallBar track={current} />
+          </div>
+          {onQueue && (
+            <div className="max-lg:hidden">
+              <FullBar track={current} />
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }

@@ -4,15 +4,15 @@ import { setPlan } from "../actions/settings";
 import { CARD, Chip, Icon } from "@/components/Kit";
 import { addsOver, extrasOf, liftedId, saving, SHARED } from "./plan-lines";
 
-/** The quiet button every card but the lifted one gets; the lifted card's action is the page's one lime button. */
+/** The quiet button every card but the lifted one gets; the lifted card's action is the page's one main button. */
 const QUIET = "border-line bg-well text-bone hover:border-line-2";
-const LIME = "border-lime bg-lime text-ink hover:brightness-95";
+const MAIN = "border-transparent bg-(--desk-pri) text-(--desk-on-pri) hover:opacity-90";
 const SLOT = "grid min-h-11 place-items-center rounded-[13px] border px-3 text-center text-[13px] font-semibold";
 const NOTE = "grid min-h-11 place-items-center rounded-[13px] border border-dashed border-line-2 px-3 text-center text-[12px] text-mute";
 
 /**
  * The plan cards, shared by the plans page, the public pricing page and the ops preview. Equal-height cards side by
- * side (stacked on phones); the featured plan (or the first) is lifted and carries the one lime button. Each card:
+ * side (stacked on phones); the featured plan (or the first) is lifted and carries the one main button. Each card:
  * name, who it's for, the price, the room it gives, one action, then what it adds over the plan before it.
  *
  * In `preview` the buttons look real but do nothing and nobody is "on" a plan. With `publicCta` (the pricing page)
@@ -160,11 +160,11 @@ export function PlanCards({
 
               <div>
                 {publicCta ? (
-                  <Link href={publicCta.href} className={`${SLOT} ${lifted ? LIME : QUIET}`}>
+                  <Link href={publicCta.href} className={`${SLOT} ${lifted ? MAIN : QUIET}`}>
                     {publicCta.label}
                   </Link>
                 ) : preview ? (
-                  <span aria-hidden className={`${SLOT} ${lifted ? LIME : QUIET}`}>
+                  <span aria-hidden className={`${SLOT} ${lifted ? MAIN : QUIET}`}>
                     {p.price ? action : "Start free"}
                   </span>
                 ) : isCurrent ? (
@@ -185,7 +185,7 @@ export function PlanCards({
                 ) : upgrade && billing && inApp ? (
                   <p className={NOTE}>Upgrades aren&apos;t in the app yet</p>
                 ) : upgrade ? (
-                  <Link href={billing ? `/dashboard/checkout?plan=${id}` : `/dashboard/plans/request?plan=${id}`} className={`${SLOT} ${lifted ? LIME : QUIET}`}>
+                  <Link href={billing ? `/dashboard/checkout?plan=${id}` : `/dashboard/plans/request?plan=${id}`} className={`${SLOT} ${lifted ? MAIN : QUIET}`}>
                     {action}
                   </Link>
                 ) : (

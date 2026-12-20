@@ -45,7 +45,7 @@ function Choice({ type, name, value, checked, onChange, title, sub }: { type: "r
       <input type={type} name={name} value={value} checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
       <span
         aria-hidden
-        className={`mt-0.5 grid size-5 shrink-0 place-items-center border transition-colors motion-reduce:transition-none ${type === "radio" ? "rounded-full" : "rounded-[6px]"} ${checked ? "border-lime bg-lime text-ink" : "border-line-2 bg-card"}`}
+        className={`mt-0.5 grid size-5 shrink-0 place-items-center border transition-colors motion-reduce:transition-none ${type === "radio" ? "rounded-full" : "rounded-[6px]"} ${checked ? "border-transparent bg-(--desk-fill) text-(--desk-on-fill)" : "border-field bg-card"}`}
       >
         {checked && <Icon name="check" className="size-4 [&_circle]:hidden" />}
       </span>
@@ -137,7 +137,7 @@ export function NotificationsForm({ prefs, pending }: { prefs: Prefs; pending: n
           >
             {sending ? "Sending…" : `Send digest now${pending ? ` (${pending})` : ""}`}
           </button>
-          <p role="status" className={state?.ok ? "text-[12.5px] font-semibold text-[#6aa636]" : "sr-only"}>
+          <p role="status" className={state?.ok ? "text-[12.5px] font-semibold text-lime" : "sr-only"}>
             {state?.ok ? "✓ Saved. Your next emails follow these choices." : ""}
           </p>
         </div>

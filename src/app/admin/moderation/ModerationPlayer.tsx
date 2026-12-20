@@ -73,7 +73,7 @@ export function ModerationPlayer({
           type="button"
           onClick={toggle}
           aria-label={playing ? "Pause" : "Play"}
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-lime text-ink hover:brightness-95"
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri) hover:opacity-90"
         >
           {playing ? (
             <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>

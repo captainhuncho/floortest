@@ -1,8 +1,8 @@
 import { expect, logIn, test } from "./fixtures";
 
 /**
- * Feedback reaches the team from a phone (1 Nov: the top-bar button was desktop-only). Settings (option 47) has no
- * Send feedback row; the top-bar button is the way in. SHOT_DIR=/some/folder saves a screenshot of each step.
+ * Feedback reaches the team from a phone (1 Nov: the top-bar button was desktop-only). Since
+ * 19 Dec it is a row on Settings, under Help. SHOT_DIR=/some/folder saves a screenshot of each step.
  */
 const shot = async (page: import("@playwright/test").Page, name: string) => {
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png`, fullPage: false });
@@ -10,11 +10,11 @@ const shot = async (page: import("@playwright/test").Page, name: string) => {
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-test("on a phone, the top-bar Feedback button opens the form and sends it", async ({ page }) => {
+test("on a phone, the Feedback row in Settings opens the form and sends it", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
-  await page.goto("/dashboard/floor");
+  await page.goto("/dashboard/settings");
 
-  const button = page.getByRole("button", { name: "Feedback", exact: true });
+  const button = page.getByRole("button", { name: /^Feedback/ });
   await expect(button).toBeVisible();
   const box = await button.boundingBox();
   expect(box!.width).toBeGreaterThanOrEqual(44);

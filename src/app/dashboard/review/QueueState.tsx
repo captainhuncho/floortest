@@ -131,7 +131,7 @@ export function ShownPanel({ servedId, children }: { servedId: number; children:
         <QueueToasts />
         <div className="grid grid-cols-2 gap-3" aria-hidden="true">
           <span className={`${btn} border-line-2 text-bone`}>Not for me</span>
-          <span className={`${btn} border-transparent bg-lime text-ink`}>Keep</span>
+          <span className={`${btn} border-transparent bg-(--desk-pri) text-(--desk-on-pri)`}>Keep</span>
         </div>
       </section>
     </div>

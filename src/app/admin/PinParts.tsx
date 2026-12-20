@@ -9,10 +9,10 @@ import type { ReactNode } from "react";
 export type Tone = "lime" | "violet" | "danger" | "amber" | "mute";
 
 const RING: Record<Tone, string> = {
-  lime: "bg-lime/12 text-lime ring-lime/35",
-  violet: "bg-[var(--admin-violet)]/14 text-[var(--admin-violet)] ring-[var(--admin-violet)]/40",
-  danger: "bg-danger/12 text-danger ring-danger/40",
-  amber: "bg-[var(--admin-amber)]/12 text-[var(--admin-amber)] ring-[var(--admin-amber)]/40",
+  lime: "text-lime ring-current",
+  violet: "text-[var(--admin-violet)] ring-current",
+  danger: "text-danger ring-current",
+  amber: "text-[var(--admin-amber)] ring-current",
   mute: "bg-ink-4 text-mute ring-line-2",
 };
 const DOT: Record<Tone, string> = {
@@ -38,7 +38,7 @@ export function PageHead({ eyebrow, title, children, aside }: { eyebrow: string;
   );
 }
 
-/** Pin 96's INFO / DEBUG / ERROR label: a mono word in a tinted, outlined box with a small mark in front. */
+/** Pin 96's INFO / DEBUG / ERROR label: a mono word in an outlined box with a small mark in front. */
 export function LevelPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-[3px] font-mono text-[11px] font-semibold uppercase tracking-[0.06em] ring-1 ${RING[tone]}`}>
@@ -48,19 +48,17 @@ export function LevelPill({ tone, children }: { tone: Tone; children: ReactNode 
   );
 }
 
-/** Pin 107's status pill: a soft fill, a dot and one word. */
+/** Pin 107's status pill: a thin edge, a dot and one word. */
 export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${RING[tone]} ring-0`}>
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${RING[tone]} ${tone === "mute" ? "" : "ring-1 ring-inset"}`}>
       <span aria-hidden className={`size-1.5 rounded-full ${DOT[tone]}`} />
       {children}
     </span>
   );
 }
 
-const AVATAR = ["#d5ff48", "#c9c1ff", "#f7b6a8", "#ffd98a", "#a8e6cf"];
-
-/** Initials in a coloured circle, the same colour for the same name every time (pin 107's avatars). */
+/** Initials in a raised grey circle (pin 107's avatars). */
 export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
   const initials = name
     .replace(/^@/, "")
@@ -69,9 +67,8 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join("");
-  const hue = AVATAR[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR.length];
   return (
-    <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-bold text-ink" style={{ width: size, height: size, background: hue, fontSize: size * 0.38 }}>
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-full bg-ink-4 font-bold text-bone" style={{ width: size, height: size, fontSize: size * 0.38 }}>
       {initials || "?"}
     </span>
   );
@@ -110,7 +107,7 @@ export function Stepper({ steps, done, status, failed }: { steps: string[]; done
                   />
                 </span>
               )}
-              <span title={s} className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${isDone ? (bad ? "bg-danger text-ink" : "bg-lime text-ink") : "ring-2 ring-line-2"}`}>
+              <span title={s} className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${isDone ? (bad ? "bg-danger text-on-danger" : "bg-(--desk-fill) text-(--desk-on-fill)") : "ring-2 ring-line-2"}`}>
                 <span aria-hidden>{isDone ? (bad ? "✕" : "✓") : ""}</span>
                 <span className="sr-only">{`${s}${isDone ? " done" : ""}`}</span>
               </span>

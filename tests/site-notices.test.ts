@@ -27,7 +27,8 @@ test("a <script> payload stays plain text and the strip prints it as text", asyn
   assert.doesNotMatch(strip, /dangerouslySetInnerHTML|innerHTML/);
   assert.match(strip, /\{title\}/, "React prints the title as a text node");
   assert.match(strip, /role="status"/, "a status, not an alert");
-  assert.match(strip, /size-11/, "the close button is 44px");
+  assert.match(strip, /aria-label="Close this notice"\s+className=\{DESK_ICON_BUTTON\}/);
+  assert.match(fs.readFileSync("src/app/dashboard/DeskLook.tsx", "utf8"), /DESK_ICON_BUTTON =[^;]*\bsize-11\b/, "the close button is 44px");
   assert.doesNotMatch(strip, /localStorage/, "closing is saved on the server, not in the browser");
 });
 

@@ -3,8 +3,11 @@
 import { useRef, useState, useTransition } from "react";
 import { ConfirmDialog, splitQuestion } from "@/components/Dialog";
 import { SEG, segTab } from "@/components/Kit";
+import { useToast } from "@/components/Toast";
 import { QuickReplies } from "./QuickReplies";
 import type { ReplyResult } from "./actions/review";
+
+const NOT_SAVED = "Couldn't save that. Nothing changed. Try again.";
 
 /**
  * A button that asks first, in the app's own dialog (never the browser's grey box). `message` is the question and what
@@ -51,7 +54,8 @@ export function ConfirmButton({
 }
 
 /** Private note about a sender. Never sent anywhere. */
-export function NoteForm({ onNote }: { onNote: (fd: FormData) => Promise<void> }) {
+export function NoteForm({ onNote }: { /** False when nothing was saved. */ onNote: (fd: FormData) => Promise<boolean> }) {
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const ref = useRef<HTMLFormElement>(null);
@@ -65,13 +69,17 @@ export function NoteForm({ onNote }: { onNote: (fd: FormData) => Promise<void> }
     <form
       ref={ref}
       className="mt-4"
-      action={(fd) =>
+      method="post"
+      // A plain submit, not a form action: React clears a form after its action, and a refused note must keep its text.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
         start(async () => {
-          await onNote(fd);
+          if (!(await onNote(fd).catch(() => false))) return void toast.show({ message: NOT_SAVED, tone: "error" });
           ref.current?.reset();
           setOpen(false);
-        })
-      }
+        });
+      }}
     >
       <label className="label mb-1.5 block" htmlFor="note-body">
         Private note, never sent to the sender
@@ -96,9 +104,10 @@ export function Composer({
   onReply,
 }: {
   senderName: string;
-  onNote: (fd: FormData) => Promise<void>;
+  /** False when nothing was saved. */ onNote: (fd: FormData) => Promise<boolean>;
   onReply: (fd: FormData) => Promise<ReplyResult>;
 }) {
+  const toast = useToast();
   const [mode, setMode] = useState<"reply" | "note">("reply");
   // What happened to the last reply (sent, waiting for approval, already sent, or not sent and why).
   const [notice, setNotice] = useState("");
@@ -115,8 +124,9 @@ export function Composer({
         const fd = new FormData(e.currentTarget);
         start(async () => {
           setNotice("");
-          if (mode === "note") await onNote(fd);
-          else {
+          if (mode === "note") {
+            if (!(await onNote(fd).catch(() => false))) return void toast.show({ message: NOT_SAVED, tone: "error" });
+          } else {
             const r = await onReply(fd);
             setNotice(r.message);
             if (r.status === "refused") return; // keep the text to try again

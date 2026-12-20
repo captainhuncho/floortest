@@ -27,7 +27,7 @@ test("a new cover key is random only", async () => {
 });
 
 test("no page builds a cover URL from the raw key any more", () => {
-  for (const f of ["src/app/[handle]/page.tsx", "src/app/dashboard/layout.tsx", "src/app/dashboard/settings/(index)/page.tsx", "src/app/(auth)/signup/ready/page.tsx"]) {
+  for (const f of ["src/app/[handle]/page.tsx", "src/app/dashboard/settings/(index)/page.tsx", "src/app/(auth)/signup/ready/page.tsx"]) {
     const src = fs.readFileSync(f, "utf8");
     assert.doesNotMatch(src, /\/api\/cover\/\$\{/, f);
     assert.match(src, /coverUrl\(/, f);

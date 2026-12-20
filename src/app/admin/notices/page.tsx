@@ -54,7 +54,7 @@ export default async function Notices({ searchParams }: { searchParams: Promise<
           <NoticeTimes key={edit?.id ?? "new"} values={edit ?? undefined} />
           <p className="text-[12.5px] text-mute">Plain text only, no exclamation marks. Times show to each person in their own time zone.</p>
           <div className="flex flex-wrap items-center gap-3">
-            <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">{edit ? "Save notice" : "Add notice"}</button>
+            <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">{edit ? "Save notice" : "Add notice"}</button>
             {edit && (
               <Link href="/admin/notices" className="inline-flex min-h-11 items-center rounded-full px-5 text-[13.5px] font-semibold ring-1 ring-line-2 hover:bg-ink-3">
                 Cancel

@@ -35,14 +35,15 @@ export async function decideTrack(trackId: number, decision: Decision): Promise<
   return { trackId, ...r };
 }
 
-/** Back to Needs review. Used when a receiver toggles off Keep or Not for me. */
-export async function clearDecision(trackId: number) {
+/** Back to Needs review. Used when a receiver toggles off Keep or Not for me. False when nothing changed: the track is gone, or an owner's or admin's call stands against a member. */
+export async function clearDecision(trackId: number): Promise<boolean> {
   const u = await requireUser();
   const t = await ownedTrack(u, trackId);
-  if (!t || decisionLocked(u, t)) return done();
-  if (!(await asPerson(u.actor_id, () => clearTrackDecision(u, t)))) return done();
+  if (!t || decisionLocked(u, t)) return done(), false;
+  if (!(await asPerson(u.actor_id, () => clearTrackDecision(u, t)))) return done(), false;
   await audit(u.id, "decision_cleared", trackLabel(t), t.id);
   done();
+  return true;
 }
 
 export async function undoDecision(token: UndoToken) {
@@ -54,11 +55,13 @@ export async function undoDecision(token: UndoToken) {
   done();
 }
 
-export async function moveTrack(trackId: number, form: FormData) {
+/** Moves a track to another callout. False when the track or the callout is gone. */
+export async function moveTrack(trackId: number, form: FormData): Promise<boolean> {
   const u = await requireUser();
   const t = await ownedTrack(u, trackId);
   const target = await asPerson(u.actor_id, () => ownCollection(u.id, Number(form.get("collection"))));
-  if (!t || !target || t.collection_id === target.id) return;
+  if (!t || !target) return false;
+  if (t.collection_id === target.id) return true;
   // The move and its activity line, together or not at all, as the person (B8), as the batch move does.
   await asPerson(u.actor_id, () =>
     q.tx(async (db) => {
@@ -68,6 +71,7 @@ export async function moveTrack(trackId: number, form: FormData) {
   );
   await audit(u.id, "moved", `${trackLabel(t)} to ${target.name}`, t.id);
   done();
+  return true;
 }
 
 export async function deleteTrack(trackId: number, back: string) {
@@ -166,19 +170,21 @@ export async function deleteReplyTemplate(index: number): Promise<string[]> {
   return list;
 }
 
-export async function addNote(senderId: number, trackId: number | null, form: FormData) {
+/** A private note on a sender, or on one of their tracks. False when nothing was saved: it was empty, or the track or sender is gone. */
+export async function addNote(senderId: number, trackId: number | null, form: FormData): Promise<boolean> {
   const u = await requireUser();
   const body = cleanLines(form.get("body"), 4000);
   const s = await ownedSender(u, senderId);
-  if (!body || !s) return;
+  if (!body || !s) return false;
   // The track must be this sender's, so a note can't be filed against someone else's music.
-  if (trackId && (await ownedTrack(u, trackId))?.sender_id !== s.id) return;
+  if (trackId && (await ownedTrack(u, trackId))?.sender_id !== s.id) return false;
   // A copy added from Projects has no note box (ReviewPanel), so a note can't be filed against one here either.
-  if (await asPerson(u.actor_id, () => isProjectCopy(u.id, trackId))) return;
+  if (await asPerson(u.actor_id, () => isProjectCopy(u.id, trackId))) return false;
   // Written as the person (B8): the database also checks the note lands on a desk they may work.
   await asPerson(u.actor_id, () => logEvent({ user_id: u.id, actor_id: u.actor_id, sender_id: senderId, track_id: trackId, type: "note", detail: body }));
   await audit(u.id, "noted", s.name, trackId);
   done();
+  return true;
 }
 
 export type { ReplyResult } from "@/lib/prepare-actions";
@@ -203,15 +209,16 @@ export async function askForStems(trackId: number) {
   done();
 }
 
-/** Set prep on a kept track: energy (1–5, or null) and labelled cue points. */
-export async function savePrep(trackId: number, energy: number | null, cues: { at: number; label: string }[]) {
+/** Set prep on a kept track: energy (1–5, or null) and labelled cue points. False when the track is no longer on this desk. */
+export async function savePrep(trackId: number, energy: number | null, cues: { at: number; label: string }[]): Promise<boolean> {
   const u = await requireUser();
   const t = await ownedTrack(u, trackId);
-  if (!t) return;
+  if (!t) return false;
   const e = energy && Number.isInteger(energy) && energy >= 1 && energy <= 5 ? energy : null;
   const clean = parseCues(JSON.stringify(cues), t.duration);
   await q.run("UPDATE tracks SET energy = ?, cues = ? WHERE id = ?", e, JSON.stringify(clean), t.id);
   done();
+  return true;
 }
 
 export async function blockSender(senderId: number, blocked: boolean) {

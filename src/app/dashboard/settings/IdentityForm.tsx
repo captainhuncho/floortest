@@ -53,7 +53,7 @@ export function IdentityForm({ status, links, note }: { status: Status; links: s
           Add this code to the bio of one of your profiles for a day:{" "}
           <button
             type="button"
-            className="tap ml-1 inline-flex items-center gap-1.5 rounded-[9px] border border-line bg-well px-2.5 font-mono text-bone hover:border-line-2"
+            className="tap ml-1 inline-flex items-center gap-1.5 rounded-[9px] border border-line bg-well px-2.5 font-mono text-bone hover:border-field"
             onClick={() => {
               if (code) navigator.clipboard?.writeText(code);
               toast.show({ message: "Code copied" });

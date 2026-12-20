@@ -16,7 +16,7 @@ import { APP_URL } from "@/lib/mail";
 import Link from "next/link";
 import { Icon, InfoRow } from "@/components/Kit";
 import { ListRows, type ListRow } from "../../list/ListRows";
-import { LIST_COLUMNS, type ListTrack } from "../../rows";
+import { LIST_COLUMNS, senderShown, type ListTrack } from "../../rows";
 import { CalloutTools, DeleteCollection, EditCollectionInfo } from "../CollectionForms";
 import { fmtLength, FolderPage, WIDE } from "../FolderPage";
 import { CalloutState, trackCount } from "../FolderRow";
@@ -71,11 +71,8 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     id: t.id,
     title: t.title,
     artist: t.artist,
-    sender: t.sender_name,
+    ...senderShown(t),
     senderId: t.sender_id,
-    senderEmail: t.sender_email,
-    senderVerified: !!t.sender_verified,
-    canReply: t.project_track_id == null,
     meta: [t.genre || null, t.bpm ? `${Math.round(t.bpm)} BPM` : null].filter(Boolean) as string[],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,
@@ -200,7 +197,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
         </h2>
         {/* One list for every screen size, so keyboard shortcuts and the player are registered once. */}
         {cards.length ? (
-          <ListRows rows={cards} statusTag numbered collections={all.map((x) => ({ id: x.id, name: x.name }))} />
+          <ListRows rows={cards} collections={all.map((x) => ({ id: x.id, name: x.name }))} />
         ) : (
           <p className="text-[12.5px] text-mute">No tracks yet. Tracks sent while it&apos;s receiving land here.</p>
         )}

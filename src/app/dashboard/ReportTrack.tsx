@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
+import { DIALOG_MAIN, DIALOG_QUIET } from "@/components/Dialog";
 import type { ReportState } from "./actions/report";
+import { DESK_CARD, DESK_ROW } from "./DeskLook";
 
 const REASONS = [
   { value: "abuse", label: "Abusive, hateful or harmful" },
@@ -10,71 +12,79 @@ const REASONS = [
   { value: "other", label: "Something else" },
 ] as const;
 
-/**
- * Report a track to the FloorTest team (App Store Review 1.2). Opens in place under the track's buttons; admins and
- * owners can block the sender in the same step.
- */
-export function ReportTrack({
-  action,
-  senderName,
-  canBlock,
-}: {
+type Props = {
   action: (state: ReportState, form: FormData) => Promise<ReportState>;
   senderName: string;
   canBlock: boolean;
-}) {
+};
+
+/**
+ * Report a track to the FloorTest team (App Store Review 1.2). On the full review it opens in place under the track's
+ * buttons; the Queue shows the form alone in a small window (TrackSheets.tsx).
+ */
+export function ReportTrack(props: Props) {
   const [open, setOpen] = useState(false);
-  const noteId = useId();
-  const [state, submit, pending] = useActionState(action, undefined);
-
-  if (state?.ok)
-    return (
-      <p role="status" className="mt-2 text-[12px] text-mute">
-        Reported. The FloorTest team will look at it{state.blocked ? `, and ${senderName} is blocked from sending to you` : ""}.
-      </p>
-    );
-
   if (!open)
     return (
       <button type="button" data-more="report" className="btn btn-sm text-mute hover:text-bone" onClick={() => setOpen(true)}>
         Report
       </button>
     );
+  return (
+    <div className="mt-2 w-full rounded-xl border border-line bg-well p-3 text-left">
+      <h3 className="mb-2 text-[15px] font-semibold text-bone">Report this track</h3>
+      <ReportForm {...props} onCancel={() => setOpen(false)} />
+    </div>
+  );
+}
+
+/** The report itself: the reasons, a note, and for admins and owners, blocking the sender in the same step. */
+export function ReportForm({ action, senderName, canBlock, onCancel }: Props & { onCancel?: () => void }) {
+  const noteId = useId();
+  const [state, submit, pending] = useActionState(action, undefined);
+
+  if (state?.ok)
+    return (
+      <p role="status" className="text-[15px] text-bone">
+        Reported. The FloorTest team will look at it{state.blocked ? `, and ${senderName} is blocked from sending to you` : ""}.
+      </p>
+    );
 
   return (
-    <form action={submit} className="mt-2 w-full rounded-xl border border-line bg-well p-3 text-left">
-      <fieldset>
-        <legend className="text-[13px] font-semibold text-bone">Report this track</legend>
-        <div className="mt-2 flex flex-col">
-          {REASONS.map((r, i) => (
-            <label key={r.value} className="flex min-h-11 items-center gap-2.5 text-[13px] text-bone">
-              <input type="radio" name="reason" value={r.value} required defaultChecked={i === 0} className="size-[18px] shrink-0 accent-lime" />
-              {r.label}
-            </label>
-          ))}
-        </div>
+    <form action={submit} className="flex flex-col gap-4 text-left">
+      <fieldset aria-label="Report this track" className={DESK_CARD}>
+        {REASONS.map((r, i) => (
+          <label key={r.value} className={DESK_ROW}>
+            <input type="radio" name="reason" value={r.value} required defaultChecked={i === 0} className="size-5 shrink-0 accent-bone" />
+            {r.label}
+          </label>
+        ))}
       </fieldset>
-      <label className="label mt-2 mb-1.5 block" htmlFor={noteId}>
-        Anything we should know (optional)
-      </label>
-      <textarea id={noteId} name="note" maxLength={2000} className="input min-h-16 resize-y max-sm:text-base" />
+      <div>
+        <label className="mb-1.5 block text-[14px] font-semibold text-mute" htmlFor={noteId}>
+          Anything we should know (optional)
+        </label>
+        <textarea id={noteId} name="note" maxLength={2000} className="min-h-20 w-full resize-y rounded-[10px] border border-field bg-card px-3 py-2.5 text-[16px] text-bone" />
+      </div>
       {canBlock && (
-        <label className="mt-2 flex min-h-11 items-center gap-2.5 text-[13px] text-bone">
-          <input type="checkbox" name="block" className="size-[18px] shrink-0 accent-lime" />
-          Also block {senderName}
+        <label className="flex min-h-11 items-center gap-3.5 px-4 text-[16px] text-bone">
+          <input type="checkbox" name="block" className="size-5 shrink-0 accent-bone" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">Also block {senderName}</span>
         </label>
       )}
       {state?.error && (
-        <p role="alert" className="mt-2 text-[12px] text-danger">
+        <p role="alert" className="text-[14px] text-danger">
           {state.error}
         </p>
       )}
-      <div className="mt-2 flex gap-2">
-        <button className="btn-ghost btn-sm" disabled={pending}>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        {onCancel && (
+          <button type="button" className={DIALOG_QUIET} onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+        <button className={DIALOG_MAIN} disabled={pending}>
           {pending ? "Sending…" : "Send report"}
-        </button>
-        <button type="button" className="btn btn-sm text-mute" onClick={() => setOpen(false)}>
-          Cancel
         </button>
       </div>
     </form>

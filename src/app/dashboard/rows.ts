@@ -2,6 +2,7 @@ import "server-only";
 import { asPerson, q, type Track } from "@/lib/db";
 import type { Row } from "./TrackList";
 import { parseCues } from "@/lib/cues";
+import { readLinks } from "@/lib/socials";
 import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
 
 /**
@@ -13,6 +14,25 @@ const LIST_FIELDS = [
   "played_at", "downloaded_at", "replied_at", "created_at", "release_status", "mix_status", "duplicate_of", "release_id", "track_no",
 ] as const;
 export type ListTrack = Pick<Track, (typeof LIST_FIELDS)[number]>;
+/** The Queue's Sender filter. A copy added from Projects never shows who is behind it, so it isn't under anyone's name. */
+export const QUEUE_SENDER = "(t.sender_id = ? AND t.project_track_id IS NULL)";
+export const QUEUE_SENDERS = `SELECT s.id, s.name FROM senders s JOIN tracks t ON t.sender_id = s.id AND t.deleted_at IS NULL AND t.project_track_id IS NULL
+       WHERE s.user_id = ? GROUP BY s.id ORDER BY lower(s.name)`;
+/** "Verified only" is about who sent it, so a copy added from Projects isn't in it. */
+export const QUEUE_VERIFIED = "(s.verified_at IS NOT NULL AND t.project_track_id IS NULL)";
+/** What the Review Queue's search looks in (five values). A copy added from Projects never matches on the name or address behind it. */
+export const QUEUE_SEARCH = "(t.title ILIKE ? OR t.artist ILIKE ? OR ((s.name ILIKE ? OR s.email ILIKE ?) AND t.project_track_id IS NULL) OR t.genre ILIKE ?)";
+
+/**
+ * What a list row says about who sent the track. A copy added from Projects (board #406) has no sender: no name, address,
+ * links or verified state, and no Reply.
+ */
+export const senderShown = (t: { project_track_id: number | null; sender_name: string; sender_email: string; sender_verified: number | null }) =>
+  t.project_track_id == null
+    ? { sender: t.sender_name, senderEmail: t.sender_email, senderVerified: !!t.sender_verified, canReply: true }
+    : { sender: "From your projects", senderEmail: "", senderVerified: false, canReply: false };
+export const senderLinksShown = (t: { project_track_id: number | null; sender_links: string | null }) => (t.project_track_id == null ? readLinks(t.sender_links) : []);
+
 export const LIST_COLUMNS = LIST_FIELDS.map((f) => `t.${f}`).join(", ");
 
 /**

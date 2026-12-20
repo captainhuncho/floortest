@@ -47,7 +47,11 @@ export function ReviewTogether({
           data-more="shortlist"
           disabled={busy}
           aria-pressed={!!shortlistedBy}
-          onClick={() => start(() => shortlistTrack(trackId))}
+          onClick={() =>
+            start(async () => {
+              await shortlistTrack(trackId);
+            })
+          }
           className={shortlistedBy ? "btn-lime btn-sm" : "btn-ghost btn-sm"}
         >
           {shortlistedBy ? `★ Shortlisted by ${shortlistedBy}` : "☆ Shortlist"}

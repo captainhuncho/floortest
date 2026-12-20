@@ -68,7 +68,7 @@ export function OfflineSave({ count }: { count: number }) {
         {/* 44px to tap; the track inside is the 32px switch. No slide with reduced motion. */}
         <button type="button" role="switch" aria-checked={active} aria-labelledby="offline-h" disabled={!count && !active} onClick={active ? turnOff : turnOn} className="grid h-11 w-[52px] shrink-0 place-items-center rounded-full disabled:opacity-40">
           <span className={`relative block h-8 w-[52px] rounded-full border transition-colors motion-reduce:transition-none ${active ? "border-transparent bg-lime" : "border-line-2 bg-well"}`}>
-            <span className={`absolute left-[3px] top-1/2 size-6 -translate-y-1/2 rounded-full transition-transform motion-reduce:transition-none ${active ? "translate-x-5 bg-[#10110f]" : "bg-mute"}`} />
+            <span className={`absolute left-[3px] top-1/2 size-6 -translate-y-1/2 rounded-full transition-transform motion-reduce:transition-none ${active ? "translate-x-5 bg-ink" : "bg-mute"}`} />
           </span>
         </button>
       </div>

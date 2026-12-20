@@ -114,7 +114,7 @@ export function LegalPage({
             {intro && <p className="text-[13.5px] leading-6 text-mute">{intro}</p>}
             {note !== null && (
               <p role="note" className="mt-1 flex items-start gap-2 rounded-[11px] border border-line bg-well px-3 py-2.5 text-[12.5px] leading-5 text-mute">
-                <span aria-hidden className="mt-[7px] size-1.5 shrink-0 rounded-full bg-[#d98a2b]" />
+                <span aria-hidden className="mt-[7px] size-1.5 shrink-0 rounded-full bg-(--desk-amber)" />
                 {note ?? "Draft for the private beta. It describes how FloorTest works today."}
               </p>
             )}

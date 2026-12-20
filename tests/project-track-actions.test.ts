@@ -237,12 +237,13 @@ test("a Projects copy offers no Reply: Prepare, the app, the List and the review
 
   const fs = await import("node:fs");
   const read = (f: string) => fs.readFileSync(f, "utf8");
-  assert.match(read("src/app/dashboard/list/SubmissionsList.tsx"), /canReply: t\.project_track_id == null/);
+  for (const page of ["list/SubmissionsList.tsx", "collections/[id]/page.tsx"]) assert.match(read(`src/app/dashboard/${page}`), /\.\.\.senderShown\(t\)/, `${page}: what a row says about a sender comes from one place (its own test: queue-refusals)`);
   const list = read("src/app/dashboard/list/ListRows.tsx");
   assert.match(list, /if \(k === "r" && r\.canReply === false\) return;/, "R does nothing");
-  assert.match(list, /r\.canReply === false \? \(\s*\/\/ Keeps the row's buttons/, "the row's Reply button is left out");
+  assert.match(list, /r\.canReply === false \? \[\] : \[\{ label: `Reply to/, "the row's menu leaves Reply out");
   assert.match(list, /r\.canReply === false \? \(\s*\/\/ A copy added from Projects \(board #406\): nothing to reply to, so only Close\./, "no reply form");
-  assert.match(read("src/app/dashboard/list/Callout.tsx"), /\{r\.canReply !== false && \(\s*<button type="button" onClick=\{onReply\}/, "the big Reply button is left out");
+  assert.match(read("src/app/dashboard/review/PlayingPanel.tsx"), /\{r\.canReply !== false && \(\s*<button type="button" onClick=\{\(\) => onSheet\("reply"\)\}/, "the Queue's panel leaves Reply out");
+  assert.match(read("src/app/dashboard/review/QueueTable.tsx"), /reply: \(\) => onOpen\(\(r\) => r\.canReply !== false &&/, "and R does nothing in the Queue");
   assert.match(read("src/app/dashboard/ReviewPanel.tsx"), /onReply=\{fromProjects \? undefined : replyToSender/, "the panel's More menu has no Reply");
   assert.match(read("src/app/dashboard/review/NowReviewing.tsx"), /if \(!onReply\) return;/, "and R does nothing there");
 });
