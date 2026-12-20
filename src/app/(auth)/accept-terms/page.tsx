@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { currentPerson, viewingAs } from "@/lib/auth";
 import { switchOn } from "@/lib/switches";
 import { currentTermsOrNull, latestAcceptance, needsTermsTick } from "@/lib/terms-record";
+import { TERMS_EMAIL_WORDS } from "@/lib/terms-mail";
 import { AuthFrame } from "../AuthFrame";
 import { logout } from "../actions";
 import { AcceptForm } from "./AcceptForm";
@@ -42,7 +43,7 @@ export default async function AcceptTerms() {
             <a href="/terms" target="_blank" rel="noopener" className="underline underline-offset-4">
               Read the whole Terms
             </a>
-            , then tick to keep using your desk.{copies && " We email you a stamped copy."}
+            , then tick to keep using your desk. {(copies ? TERMS_EMAIL_WORDS.copy : TERMS_EMAIL_WORDS.noCopy).note}
           </p>
         </div>
         <AcceptForm hash={terms.hash} />

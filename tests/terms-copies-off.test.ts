@@ -4,8 +4,8 @@ import { inRequest, type Jar } from "./request-scope";
 import { termsCopies } from "./terms-copies";
 import { testDataDir } from "./test-db";
 
-// "Email Terms copies" off (board #635): accepting is recorded as always, no stamped PDF goes out from any path, and no
-// copy is marked as sent. The real sign-up, accept screen, app route and Delivered email, with the provider stubbed.
+// "Email Terms copies" off (board #635): accepting is recorded as always and account holders are told so by email, but no
+// stamped PDF goes out from any path, and no copy is marked as sent. The real sign-up, accept screen, app route and Delivered email, with the provider stubbed.
 process.env.DATA_DIR = testDataDir("ft-terms-copies-off-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 process.env.RESEND_API_KEY = "re_test_only";
@@ -14,7 +14,7 @@ delete process.env.S3_BUCKET;
 delete process.env.SCAN_URL;
 delete process.env.VERCEL_ENV;
 
-type Sent = { to: string; subject: string; attachments?: unknown[] };
+type Sent = { to: string; subject: string; text: string; attachments?: unknown[] };
 const sent: Sent[] = [];
 let answer = 200;
 globalThis.fetch = (async (_url: string, init?: RequestInit) => {
@@ -39,11 +39,10 @@ const acceptance = async (email: string) => {
   return q.all<{ id: number; kind: string; hash: string; pdf_sent_at: number | null; pdf_outbox_id: number | null }>(
     "SELECT id, kind, hash, pdf_sent_at, pdf_outbox_id FROM terms_acceptances WHERE email = ? ORDER BY id", email);
 };
-const queued = async (email: string) => {
-  const { q } = await import("../src/lib/db");
-  return (await q.all<{ subject: string }>("SELECT subject FROM outbox WHERE to_email = ? ORDER BY id", email)).map((r) => r.subject);
-};
 const COPY = "Your copy of the FloorTest Terms";
+const CONFIRMED = "You accepted the FloorTest Terms";
+/** The emails about the Terms that really went to this address. */
+const termsMails = (email: string) => sent.filter((m) => m.to === email && (m.subject === COPY || m.subject === CONFIRMED));
 
 async function signUp(email: string) {
   const { createAccount } = await import("../src/lib/create-account");
@@ -145,15 +144,23 @@ test("off on a fresh database, with no row and no migration", async () => {
 });
 
 for (const [name, accept] of ACCOUNT_PATHS)
-  test(`off, ${name}: accepted and recorded, no copy emailed, not marked as sent`, async () => {
+  test(`off, ${name}: accepted and recorded, one confirmation emailed with no PDF, no copy marked as sent`, async () => {
     const { currentTerms } = await import("../src/lib/terms-record");
+    const { APP_URL } = await import("../src/lib/mail");
     const email = `off-${name.replace(/\W/g, "")}@example.test`.toLowerCase();
     await accept(email);
     await settle();
     const rows = await acceptance(email);
     assert.deepEqual(rows.map((r) => [r.kind, r.hash, r.pdf_sent_at, r.pdf_outbox_id]), [["account", (await currentTerms()).hash, null, null]]);
-    assert.ok(!(await queued(email)).includes(COPY), "nothing queued");
-    assert.ok(!sent.some((m) => m.to === email && (m.attachments || m.subject === COPY)), "nothing sent");
+    const mails = termsMails(email);
+    assert.deepEqual(mails.map((m) => [m.subject, m.attachments]), [[CONFIRMED, undefined]]);
+    const [greeting, line, end] = mails[0].text.split("\n\n");
+    assert.match(greeting, /^Hi .+,$/);
+    const { version } = await currentTerms();
+    assert.match(line, /\) on \d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2} UTC\. /);
+    assert.equal(line.replace(/ on \d.* UTC\./, " on WHEN."), `You accepted the FloorTest Terms (version ${version}) on WHEN. You can read them any time at ${APP_URL}/terms.`);
+    assert.equal(end, "— FloorTest");
+    assert.ok(!sent.some((m) => m.to === email && m.attachments), "no PDF on any email");
   });
 
 for (const tracks of [1, 3])
@@ -170,10 +177,10 @@ for (const tracks of [1, 3])
 
 test("the accept screen promises a copy only while copies are on", async () => {
   const off = await acceptPage("page-off@example.test");
-  assert.match(off, /then tick to keep using your desk\./);
+  assert.match(off, /We email you to confirm\./);
   assert.doesNotMatch(off, /stamped copy/);
   await termsCopies(true);
-  assert.match(await acceptPage("page-on@example.test"), / We email you a stamped copy\./);
+  assert.match(await acceptPage("page-on@example.test"), /We email you a stamped copy\./);
   await termsCopies(false);
 });
 
@@ -221,7 +228,7 @@ test("turned on again: only people who accept from then on get a copy; nothing g
     const email = `on-${name.replace(/\W/g, "")}@example.test`.toLowerCase();
     await accept(email);
     await settle();
-    assert.equal(sent.filter((m) => m.to === email && m.subject === COPY && m.attachments?.length === 1).length, 1, `${name}: one copy`);
+    assert.deepEqual(termsMails(email).map((m) => [m.subject, m.attachments?.length]), [[COPY, 1]], `${name}: one copy`);
     assert.ok((await acceptance(email))[0].pdf_sent_at, `${name}: marked as sent`);
   }
   const { recordAcceptance } = await import("../src/lib/terms-record");
@@ -238,7 +245,7 @@ test("turned off after being on: the next people to accept get none", async () =
   const { recordAcceptance } = await import("../src/lib/terms-record");
   await acceptInApp("off-again@example.test");
   await settle();
-  assert.ok(!(await queued("off-again@example.test")).includes(COPY));
+  assert.deepEqual(termsMails("off-again@example.test").map((m) => [m.subject, m.attachments]), [[CONFIRMED, undefined]]);
   await recordAcceptance({ email: "off-again-sender@example.test" }, "Ade");
   assert.equal((await deliverSend("off-again-sender@example.test"))[0].attachments, undefined);
   for (const email of ["off-again@example.test", "off-again-sender@example.test"])

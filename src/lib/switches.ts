@@ -84,7 +84,7 @@ export const SWITCHES = {
   },
   terms_copies: {
     label: "Email Terms copies",
-    description: "Off: accepting the Terms is recorded as always, but nobody is emailed the stamped PDF copy, and no copy is marked as sent. On: people who accept from then on get theirs. Anyone who accepted before it was turned on isn't sent one. Keep off until the owner says.",
+    description: "Off: accepting the Terms is recorded as always, but no stamped PDF copy goes out and none is marked as sent; account holders get an email saying they accepted. On: people who accept from then on get their copy. Anyone who accepted before it was turned on isn't sent one. Keep off until the owner says.",
     initial: false,
   },
   uploads_paused: {
