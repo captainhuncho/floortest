@@ -28,10 +28,12 @@ export async function deleteComment(commentId: number) {
   done();
 }
 
-export async function shortlistTrack(trackId: number) {
+/** True when it changed; false when the track is no longer on this desk. */
+export async function shortlistTrack(trackId: number): Promise<boolean> {
   const u = await requireUser();
   const t = await asPerson(u.actor_id, () => reviewTrack(u, trackId));
-  if (!t) return;
+  if (!t) return false;
   await asPerson(u.actor_id, () => toggleShortlist(u.actor_id, t));
   done();
+  return true;
 }

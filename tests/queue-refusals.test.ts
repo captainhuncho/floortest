@@ -5,7 +5,7 @@ import { form, inRequest, type Jar } from "./request-scope";
 import { agreeTerms } from "./agree-terms";
 
 // The Review Queue says what really happened: a change the server refuses answers false, a single track keeps its name
-// in the activity log, and search never finds a Projects copy by the address behind it. Real actions, real sessions.
+// in the activity log, and search never finds a Projects copy by the name or address behind it. Real actions, real sessions.
 process.env.DATA_DIR = testDataDir("ft-queue-refusals-");
 process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
@@ -27,9 +27,9 @@ async function person(plan = "free") {
   return id;
 }
 
-async function senderOf(desk: number, email: string) {
+async function senderOf(desk: number, email: string, name = "S") {
   const { q, now } = await import("../src/lib/db");
-  return Number((await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, 'S', ?) RETURNING id", desk, email, now()))!.id);
+  return Number((await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, ?, ?) RETURNING id", desk, email, name, now()))!.id);
 }
 
 async function track(desk: number, sender: number, title: string) {
@@ -125,11 +125,11 @@ test("deleting one track from the menu keeps its name in the activity log; sever
   assert.deepEqual(await logOf(desk, "deleted_track"), ["Ama – Solo", "batch · 2 tracks"]);
 });
 
-test("search finds a sent track by its sender's email, never a copy from Projects", async () => {
+test("search finds a sent track by its sender's name or email, never a copy from Projects", async () => {
   const { QUEUE_SEARCH } = await import("../src/app/dashboard/rows");
   const { likeContains, q, now } = await import("../src/lib/db");
   const desk = await person();
-  const sender = await senderOf(desk, "hidden-address@example.test");
+  const sender = await senderOf(desk, "hidden-address@example.test", "Hidden Name");
   const sent = await track(desk, sender, "Sent");
   const copy = await track(desk, sender, "Copy");
   const source = Number((await q.get<{ id: number }>(
@@ -140,5 +140,20 @@ test("search finds a sent track by its sender's email, never a copy from Project
   const find = async (text: string) =>
     (await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${QUEUE_SEARCH} ORDER BY t.id`, desk, ...Array(5).fill(likeContains(text)))).map((r) => Number(r.id));
   assert.deepEqual(await find("hidden-address"), [sent]);
+  assert.deepEqual(await find("hidden name"), [sent]);
   assert.deepEqual(await find("copy"), [copy], "its title still finds it");
+});
+
+test("shortlisting answers true when it changed, false for a track that isn't on this desk", async () => {
+  const { shortlistTrack } = await import("../src/app/dashboard/actions/team");
+  const { q } = await import("../src/lib/db");
+  const { owner, member } = await team();
+  const id = await track(owner, await senderOf(owner, "five@example.test"), "Short");
+  const elsewhere = await person();
+  const theirs = await track(elsewhere, await senderOf(elsewhere, "six@example.test"), "Theirs");
+  const jar = await signIn(member, owner);
+  assert.equal(await run(jar, () => shortlistTrack(id)), true);
+  assert.equal(await run(jar, () => shortlistTrack(theirs)), false);
+  const marked = await q.all<{ track_id: number }>("SELECT track_id FROM track_shortlist WHERE track_id IN (?, ?)", id, theirs);
+  assert.deepEqual(marked.map((r) => Number(r.track_id)), [id]);
 });
