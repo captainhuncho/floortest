@@ -310,7 +310,7 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, fol
     canManage && canMoveFolder(folders, folderId) && { label: "Move to folder", icon: "folder", run: () => setWindow("move") },
     "-",
     { label: "Download collection", icon: "dl", disabled: !c.count, run: () => setWindow("download") },
-    { label: "Files only", icon: "wave", disabled: !c.count, href: filesOnly(c.id), download: true },
+    { label: "Files only", icon: "wave", disabled: !c.count, href: filesOnly(c.id), plain: true },
   ];
   return (
     <>

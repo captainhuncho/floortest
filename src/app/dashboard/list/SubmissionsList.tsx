@@ -9,7 +9,6 @@ import { STALE_DAYS } from "@/lib/floor-week";
 import { fmtBytes, fmtDay, fmtTime } from "@/lib/format";
 import { AI_USE, deletesAt, MIX_STATUS, RELEASE_STATUS } from "@/lib/plans";
 import { APP_URL } from "@/lib/mail";
-import { readLinks } from "@/lib/socials";
 import { TRACK_STATUSES } from "@/lib/statuses";
 import { teamMarks, teamSize } from "@/lib/team";
 import { trackCount } from "../collections/FolderRow";
@@ -20,7 +19,7 @@ import type { QueueRow } from "../review/queueRow";
 import { DecidedLinks, ShareLink } from "../review/QueueCard";
 import { QueueTable } from "../review/QueueTable";
 import { QueueTools } from "../review/QueueTools";
-import { LIST_COLUMNS, QUEUE_SEARCH, QUEUE_SENDER, QUEUE_SENDERS, type ListTrack } from "../rows";
+import { LIST_COLUMNS, QUEUE_SEARCH, QUEUE_SENDER, QUEUE_SENDERS, QUEUE_VERIFIED, senderLinksShown, senderShown, type ListTrack } from "../rows";
 import { ViewToggle } from "../ViewToggle";
 
 type Search = { c?: string; s?: string; t?: string; q?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string; old?: string };
@@ -95,7 +94,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     where.push("t.created_at < ?");
     args.push(now() - STALE_DAYS * DAY_MS);
   }
-  if (verifiedOnly) where.push("s.verified_at IS NOT NULL");
+  if (verifiedOnly) where.push(QUEUE_VERIFIED);
   if (search) {
     where.push(QUEUE_SEARCH);
     args.push(...Array(5).fill(likeContains(search)));
@@ -137,10 +136,8 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     id: t.id,
     title: t.title,
     artist: t.artist,
-    sender: t.sender_name,
+    ...senderShown(t),
     senderId: t.sender_id,
-    senderEmail: t.sender_email,
-    senderVerified: t.project_track_id == null && !!t.sender_verified,
     meta: [],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,
@@ -151,8 +148,6 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     played: !!t.played_at,
     downloaded: !!t.downloaded_at,
     replied: !!t.replied_at,
-    // A copy added from Projects (board #406) has no sender, so no Reply.
-    canReply: t.project_track_id == null,
     cover: playerCover(t),
     createdAt: t.created_at,
     genre: t.genre || null,
@@ -187,7 +182,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
         ["Downloaded", t.downloaded_at ? fmtDay(t.downloaded_at) : "Not yet"],
       ] as [string, string | null | undefined][]
     ).filter((f): f is [string, string] => !!f[1]),
-    senderLinks: t.project_track_id == null ? readLinks(t.sender_links) : [],
+    senderLinks: senderLinksShown(t),
     // What happened to a sent track, oldest first. A copy added from Projects was never sent.
     history: t.project_track_id != null ? [] : (
       [

@@ -163,6 +163,19 @@ test("the Sender filter never names or finds a copy from Projects", async () => 
   assert.deepEqual(await names(), [], "only the copy is left, so the name goes");
 });
 
+test("Verified only leaves a copy from Projects out, and a list row says nothing about who is behind one", async () => {
+  const { QUEUE_VERIFIED, senderLinksShown, senderShown } = await import("../src/app/dashboard/rows");
+  const { q, now } = await import("../src/lib/db");
+  const { desk, sender, sent } = await withCopy("verified@example.test", "Verified Name");
+  await q.run("UPDATE senders SET verified_at = ? WHERE id = ?", now(), sender);
+  const found = await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${QUEUE_VERIFIED}`, desk);
+  assert.deepEqual(found.map((r) => Number(r.id)), [sent]);
+  const row = { sender_name: "Verified Name", sender_email: "verified@example.test", sender_verified: 1, sender_links: JSON.stringify([{ kind: "website", url: "https://example.test/" }]) };
+  assert.deepEqual(senderShown({ ...row, project_track_id: 7 }), { sender: "From your projects", senderEmail: "", senderVerified: false, canReply: false });
+  assert.deepEqual(senderLinksShown({ ...row, project_track_id: 7 }), []);
+  assert.deepEqual(senderShown({ ...row, project_track_id: null }), { sender: "Verified Name", senderEmail: "verified@example.test", senderVerified: true, canReply: true });
+});
+
 test("a note answers true once saved, and false when nothing was: empty, another desk's, gone, or a copy", async () => {
   const { addNote } = await import("../src/app/dashboard/actions/review");
   const { q } = await import("../src/lib/db");

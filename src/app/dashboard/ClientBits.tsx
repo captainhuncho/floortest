@@ -75,7 +75,7 @@ export function NoteForm({ onNote }: { /** False when nothing was saved. */ onNo
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
         start(async () => {
-          if (!(await onNote(fd))) return void toast.show({ message: NOT_SAVED, tone: "error" });
+          if (!(await onNote(fd).catch(() => false))) return void toast.show({ message: NOT_SAVED, tone: "error" });
           ref.current?.reset();
           setOpen(false);
         });
@@ -125,7 +125,7 @@ export function Composer({
         start(async () => {
           setNotice("");
           if (mode === "note") {
-            if (!(await onNote(fd))) return void toast.show({ message: NOT_SAVED, tone: "error" });
+            if (!(await onNote(fd).catch(() => false))) return void toast.show({ message: NOT_SAVED, tone: "error" });
           } else {
             const r = await onReply(fd);
             setNotice(r.message);

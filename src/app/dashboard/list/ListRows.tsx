@@ -17,6 +17,7 @@ import { BATCH_MAX } from "@/lib/batch";
 import { isCharacterKey, overlayOpen, shortcutsOn } from "@/components/useShortcuts";
 import { ActionMenu, type MenuEntry } from "../ActionMenu";
 import { MoreDots, ROUND } from "../collections/FolderRow";
+import { downloadedWords } from "../review/queueRow";
 import { LIST_ROW } from "../collections/folder-look";
 import { DeskBars } from "../DeskLook";
 import type { ProfileLink } from "@/lib/socials";
@@ -78,8 +79,8 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
   const toast = useToast();
   const [selected, setSelected] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
-  // Details opens a row without the cursor in its reply box; Reply, R and Enter put it there.
-  const [toReply, setToReply] = useState(true);
+  // Goes up each time Reply, R or Enter asks for the open row's reply box, which puts the cursor there; Details sets it to 0.
+  const [toReply, setToReply] = useState(0);
   const [menu, setMenu] = useState<{ id: number; anchor: HTMLElement } | null>(null);
   const [decisions, setDecisions] = useState<Record<number, Decision | null>>({});
   const [, start] = useTransition();
@@ -121,30 +122,31 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
       setDecisions((m) => ({ ...m, [r.id]: next }));
       // The player's own heart shows the same answer.
       player.markDecision(r.id, next);
+      // Refused, or it never arrived: the row and the player go back.
+      const notSaved = () => {
+        setDecisions((m) => ({ ...m, [r.id]: current }));
+        player.markDecision(r.id, current);
+        toast.show({ message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
+      };
       start(async () => {
         if (next === null) {
-          if (!(await clearDecision(r.id))) {
-            setDecisions((m) => ({ ...m, [r.id]: current }));
-            player.markDecision(r.id, current);
-            toast.show({ message: `Couldn't save that for “${r.title}”. Nothing changed. Try again.`, tone: "error" });
-            return;
-          }
+          if (!(await clearDecision(r.id).catch(() => false))) return notSaved();
           toast.show({ message: `“${r.title}” is back in Needs review` });
           return;
         }
-        const token = await decideTrack(r.id, next);
-        if (token)
-          toast.show({
-            message: `${next === "kept" ? `“${r.title}” added to Prepare for set` : `Not for me: “${r.title}”`}`,
-            action: {
-              label: "Undo",
-              run: async () => {
-                setDecisions((m) => ({ ...m, [r.id]: token.prev.decision }));
-                player.markDecision(r.id, token.prev.decision);
-                await undoDecision(token);
-              },
+        const token = await decideTrack(r.id, next).catch(() => null);
+        if (!token) return notSaved();
+        toast.show({
+          message: `${next === "kept" ? `“${r.title}” added to Prepare for set` : `Not for me: “${r.title}”`}`,
+          action: {
+            label: "Undo",
+            run: async () => {
+              setDecisions((m) => ({ ...m, [r.id]: token.prev.decision }));
+              player.markDecision(r.id, token.prev.decision);
+              await undoDecision(token);
             },
-          });
+          },
+        });
       });
       if (advance) {
         const i = rows.findIndex((x) => x.id === r.id);
@@ -189,7 +191,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
         if (e.key === "Enter" && e.target instanceof HTMLElement && e.target.closest("button, a, [role=slider]")) return;
         // R is Reply: a copy added from Projects has no one to reply to (board #406). Enter still opens its details.
         if (k === "r" && r.canReply === false) return;
-        setToReply(true);
+        setToReply((n) => n + 1);
         setExpanded((x) => (x === r.id && e.key === "Enter" ? null : r.id));
       }
       else if (k in JUMPS) {
@@ -212,7 +214,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
   const queueHref = (id: number) => `/dashboard/review?view=queue&s=all&t=${id}`;
   const openRow = (id: number, reply: boolean) => {
     setSelected(id);
-    setToReply(reply);
+    setToReply((n) => (reply ? n + 1 : 0));
     setExpanded(id);
   };
   const menuRow = menu && rows.find((r) => r.id === menu.id);
@@ -226,7 +228,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
       ...(decision ? [{ label: "Back to Needs review", icon: "queue" as const, run: () => decide(r, decision, false) }] : []),
       "-",
       ...(r.canReply === false ? [] : [{ label: `Reply to ${r.sender}`, icon: "reply" as const, run: () => openRow(r.id, true) }]),
-      { label: "Download", icon: "dl", href: `/api/tracks/${r.id}/download`, download: true },
+      { label: "Download", icon: "dl", href: `/api/tracks/${r.id}/download`, download: true, run: () => toast.show({ message: downloadedWords(r) }) },
       "-",
       { label: "Details", icon: "info", run: () => openRow(r.id, false) },
     ];
@@ -305,7 +307,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
                   <MoreDots />
                 </button>
               </div>
-              {open && !picking && <Expanded key={String(toReply)} row={r} decision={decision} focus={toReply} onClose={() => setExpanded(null)} />}
+              {open && !picking && <Expanded row={r} decision={decision} focus={toReply} onClose={() => setExpanded(null)} />}
             </li>
           );
         })}
@@ -350,7 +352,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
 
 const fmtCount = (n: number) => `${n} track${n === 1 ? "" : "s"}`;
 
-function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision: Decision | null; focus: boolean; onClose: () => void }) {
+function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision: Decision | null; focus: number; onClose: () => void }) {
   const toast = useToast();
   const [pending, start] = useTransition();
   const form = useRef<HTMLFormElement>(null);

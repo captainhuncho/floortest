@@ -8,6 +8,7 @@ import { useToast } from "@/components/Toast";
 import { fmtTime } from "@/lib/format";
 import { toPlayer } from "@/lib/player-track";
 import type { PlayedOutStatus } from "@/lib/played-out-prompt";
+import { downloadedWords } from "../review/queueRow";
 import { playedOutBatch, replyToSender } from "../actions/review";
 import { MoreDots, ROUND } from "../collections/FolderRow";
 import type { Row } from "../TrackList";
@@ -146,7 +147,7 @@ export function KeptCardsList({ rows, status, senders, canMark }: { rows: Row[];
         <ActionMenu
           label={`More for ${open.title}`}
           head={{ title: open.title, line: [open.artist, open.duration ? fmtTime(open.duration) : null].filter(Boolean).join(" · ") }}
-          entries={menuFor(open, { status: status[open.id], playedOut: playedOut(open.id), canMark, canReply: open.id in senders, pending, onMark: () => mark(open), onView: (view) => setMenu({ ...menu, view }) })}
+          entries={menuFor(open, { status: status[open.id], playedOut: playedOut(open.id), canMark, canReply: open.id in senders, pending, onMark: () => mark(open), onDownload: () => toast.show({ message: downloadedWords({ title: open.title, canReply: open.id in senders }) }), onView: (view) => setMenu({ ...menu, view }) })}
           anchor={menu.anchor}
           onClose={close}
         />
@@ -169,10 +170,10 @@ function StatusTag({ playedOut, downloaded }: { playedOut: boolean; downloaded: 
 }
 
 /** Played it out is for DJ desks, on tracks the sender cleared for sets; evaluation-only tracks say to ask first. */
-function menuFor(r: Row, { status, playedOut, canMark, canReply, pending, onMark, onView }: { status: PlayedOutStatus | undefined; playedOut: boolean; canMark: boolean; canReply: boolean; pending: boolean; onMark: () => void; onView: (view: "details" | "reply") => void }): MenuEntry[] {
+function menuFor(r: Row, { status, playedOut, canMark, canReply, pending, onMark, onDownload, onView }: { status: PlayedOutStatus | undefined; playedOut: boolean; canMark: boolean; canReply: boolean; pending: boolean; onMark: () => void; onDownload: () => void; onView: (view: "details" | "reply") => void }): MenuEntry[] {
   const entries: (MenuEntry | false)[] = [
     canMark && !!status && !playedOut && (status.setsOk ? { label: "Played it out", icon: "check", disabled: pending, run: onMark } : { words: `Evaluation only: ask ${r.sender} before playing it out.`, tone: "amber" }),
-    { label: "Download this track", icon: "dl", href: `/api/tracks/${r.id}/download`, download: true },
+    { label: "Download this track", icon: "dl", href: `/api/tracks/${r.id}/download`, download: true, run: onDownload },
     "-",
     { label: "Open in the Queue", icon: "queue", href: `/dashboard/review?view=queue&s=all&t=${r.id}` },
     canReply && { label: `Reply to ${r.sender}`, icon: "reply", run: () => onView("reply") },

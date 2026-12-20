@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { DeskCover, DeskIcon, type DeskIconName } from "./DeskLook";
 
-export type MenuItem = { label: string; icon: DeskIconName; /** A short second line. */ detail?: string; danger?: boolean; disabled?: boolean } & ({ run: () => void } | { href: string; /** A file, not a page. */ download?: boolean; run?: () => void });
+export type MenuItem = { label: string; icon: DeskIconName; /** A short second line. */ detail?: string; danger?: boolean; disabled?: boolean } & ({ run: () => void } | { href: string; /** A file, not a page. */ download?: boolean; /** A plain link: a file too, but the server may answer with words that say why not, and those must show as a page. */ plain?: boolean; run?: () => void });
 /** An item, "-" for a thin line between groups, or a few words that aren't an item. */
 export type MenuEntry = MenuItem | "-" | { words: string; tone?: "amber" };
 /** The top of the sheet on phones. */
@@ -84,8 +84,10 @@ export function ActionMenu({ label, head, entries, anchor, onClose }: { /** What
       <div aria-hidden onClick={close} className="absolute inset-0 max-md:bg-black/55" />
       <div
         ref={box}
+        // A click on the head, a heading or a line keeps focus in here, so Escape and the arrows still work.
+        tabIndex={-1}
         onKeyDown={onKey}
-        className="desk-menu absolute inset-x-0 bottom-0 max-h-[calc(100dvh-max(20px,env(safe-area-inset-top)))] overflow-y-auto overscroll-contain rounded-t-[22px] border-t border-line bg-ink-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] text-bone shadow-[0_14px_40px_rgb(0_0_0/0.35)] md:inset-x-auto md:bottom-auto md:max-h-[calc(100dvh-16px)] md:w-[248px] md:rounded-[14px] md:border md:p-1.5"
+        className="desk-menu absolute inset-x-0 bottom-0 max-h-[calc(100dvh-max(20px,env(safe-area-inset-top)))] overflow-y-auto overscroll-contain rounded-t-[22px] border-t border-line bg-ink-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] text-bone shadow-[0_14px_40px_rgb(0_0_0/0.35)] outline-none md:inset-x-auto md:bottom-auto md:max-h-[calc(100dvh-16px)] md:w-[248px] md:rounded-[14px] md:border md:p-1.5"
       >
         <div className="border-b border-line pb-2 md:hidden">
           <span aria-hidden className="mx-auto mb-1 mt-2 block h-1 w-9 rounded-full bg-bone/30" />
@@ -131,7 +133,7 @@ function Item({ item, close }: { item: MenuItem; close: () => void }) {
       </button>
     );
   // A page of the desk opens in place, so the music plays on; a file or an email address is a plain link.
-  return item.download || item.href.startsWith("mailto:") ? (
+  return item.download || item.plain || item.href.startsWith("mailto:") ? (
     <a role="menuitem" tabIndex={-1} href={item.href} download={item.download || undefined} onClick={pick} className={look}>
       {body}
     </a>

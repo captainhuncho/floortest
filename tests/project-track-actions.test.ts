@@ -237,7 +237,7 @@ test("a Projects copy offers no Reply: Prepare, the app, the List and the review
 
   const fs = await import("node:fs");
   const read = (f: string) => fs.readFileSync(f, "utf8");
-  assert.match(read("src/app/dashboard/list/SubmissionsList.tsx"), /canReply: t\.project_track_id == null/);
+  for (const page of ["list/SubmissionsList.tsx", "collections/[id]/page.tsx"]) assert.match(read(`src/app/dashboard/${page}`), /\.\.\.senderShown\(t\)/, `${page}: what a row says about a sender comes from one place (its own test: queue-refusals)`);
   const list = read("src/app/dashboard/list/ListRows.tsx");
   assert.match(list, /if \(k === "r" && r\.canReply === false\) return;/, "R does nothing");
   assert.match(list, /r\.canReply === false \? \[\] : \[\{ label: `Reply to/, "the row's menu leaves Reply out");
