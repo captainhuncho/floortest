@@ -1,3 +1,4 @@
+import { COOKIE_SETTINGS_HASH } from "@/lib/consent";
 import { coverUrl } from "@/lib/cover-url";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -182,6 +183,8 @@ export default async function Settings() {
             <Row href="/trust" icon="shield" title="Trust & security" external />
             <Row href="/terms" icon="card" title="Terms" external />
             <Row href="/privacy" icon="lock" title="Privacy" external />
+            {/* Reopens the cookie banner on this page (ConsentBanner listens for the link). */}
+            <Row href={COOKIE_SETTINGS_HASH} icon="cookie" title="Cookie settings" />
           </Group>
         </div>
       </div>

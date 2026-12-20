@@ -29,6 +29,7 @@ export async function POST(req: Request) {
       genre: asText(body.genre),
       // The project to add it to (checked as theirs in startLibraryUpload); none means in no project.
       folderId: body.folderId == null || body.folderId === "" ? null : asNumber(body.folderId),
+      replaces: body.replaces,
     });
     return NextResponse.json(r);
   } catch (e) {

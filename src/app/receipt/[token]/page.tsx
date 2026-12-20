@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { gateLock } from "@/lib/site-gate";
 import { Logo } from "@/components/Logo";
+import { CookieSettings } from "@/components/CookieSettings";
 import { siteEditor } from "@/lib/site-editor";
 import { EditablePage, editable } from "@/components/Editable";
 import { notFound } from "next/navigation";
@@ -274,8 +275,9 @@ export default async function Receipt({ params }: { params: Promise<{ token: str
     </>
   );
   const foot = (
-    <footer className="mt-auto flex justify-center pt-5 sm:pt-8">
+    <footer className="mt-auto flex flex-col items-center gap-1 pt-5 text-[12px] text-dim sm:pt-8">
       <Logo small />
+      <CookieSettings />
     </footer>
   );
 

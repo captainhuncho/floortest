@@ -89,6 +89,25 @@ test("the connection drops as an upload starts: it says so, and trying again add
   await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
 });
 
+test("the connection drops while a file is on its way: trying again names the cut-off upload, and adds one track", async ({ page }) => {
+  await choose(page, "Cut Off Partway");
+  const starts: { replaces?: string }[] = [];
+  const ids: string[] = [];
+  page.on("request", (r) => void (r.method() === "POST" && r.url().endsWith("/api/music/upload") && starts.push(r.postDataJSON() as { replaces?: string })));
+  page.on("response", async (r) => {
+    if (r.request().method() === "POST" && r.url().endsWith("/api/music/upload")) ids.push(((await r.json()) as { uploadId: string }).uploadId);
+  });
+  await firstTime(page, "**/api/storage/upload**", (route) => route.abort("connectionreset"));
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByText("The upload didn't go through. Check your connection and try again.")).toBeVisible();
+  await page.getByRole("button", { name: "Add 1 track" }).click();
+  await expect(page.getByRole("button", { name: "All added" })).toBeVisible();
+  expect(starts).toHaveLength(2);
+  expect(starts[0].replaces, "nothing to replace the first time").toBeUndefined();
+  expect(starts[1].replaces).toBe(ids[0]);
+  await expect(await tracksCalled(page, "Cut Off Partway")).toHaveCount(1);
+});
+
 test("an upload that has expired by the second try starts again by itself", async ({ page }) => {
   await choose(page, "Expired Retry");
   const seen = watch(page);

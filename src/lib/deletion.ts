@@ -87,10 +87,18 @@ export async function discardFiles(keys: (string | null | undefined)[], reason: 
  * erased, another completion finished), so no one should be told anything about it here.
  */
 export async function discardUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
-  const ended = (await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, ip = '', meta = ? WHERE id = ?", JSON.stringify({ kind: "refused" }), uploadId)).changes > 0;
+  const ended = (await q.run("UPDATE uploads SET created_at = 0, held_at = NULL, ip = '', meta = ? WHERE id = ?", ENDED_META, uploadId)).changes > 0;
+  await clearEndedUpload(uploadId, keys, reason, opts);
+  return ended;
+}
+
+/** What an ended upload's record keeps of its details: nothing, and a kind no completion or count matches. */
+export const ENDED_META = JSON.stringify({ kind: "refused" });
+
+/** The rest of ending an upload whose record is already marked: its files, then the record. Never throws. */
+export async function clearEndedUpload(uploadId: string, keys: string[], reason: string, opts: { linkLive?: boolean } = {}) {
   if (await discardFiles(keys, reason, opts))
     await q.run("DELETE FROM uploads WHERE id = ?", uploadId).catch((e) => console.error(`[deletion] an upload's record is left for the nightly sweep (${reason})`, e));
-  return ended;
 }
 
 /**

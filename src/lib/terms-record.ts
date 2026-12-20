@@ -1,7 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { now, q, type Queryable } from "./db";
-import { switchOn } from "./switches";
+import { switchOn, termsCopiesSince } from "./switches";
 
 /**
  * Terms acceptance records (Research brief, owner 15 Nov). The Terms people accept is the exact text the Terms page
@@ -205,9 +205,19 @@ export async function agreesToCurrentTerms(who: { userId: number } | { email: st
 export const archivedTerms = (hash: string) => q.get<{ version: string; body: string }>("SELECT version, body FROM terms_versions WHERE hash = ?", hash);
 
 /**
+ * Whether the stamped copy of an acceptance made at this time may be emailed: "Email Terms copies" is on, and they
+ * accepted after it was turned on. Turning it on sends nothing for earlier ticks by itself; those stay marked as not
+ * sent, so who gets one can be decided later.
+ */
+export async function termsCopyDue(acceptedAt: number) {
+  const since = await termsCopiesSince();
+  return since !== null && Number(acceptedAt) >= since;
+}
+
+/**
  * The stamped PDF to attach to a sender's "Delivered" email: their latest acceptance, if its copy hasn't gone out yet
  * (so once per Terms version). The email that sends it claims it first (lib/mail.ts termsAttachment), so two emails at
- * once attach it once.
+ * once attach it once, and leaves it off while copies are off or weren't on yet when they accepted.
  */
 export async function pendingTermsPdf(email: string, db: Queryable = q) {
   const last = await latestAcceptance({ email }, db);

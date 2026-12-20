@@ -16,7 +16,9 @@ struct KeychainStore: TokenStore {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = item as? Data else { throw FloorTestError.message("The secure session could not be read.") }
+        // Not readable right now (before the first unlock, say): the saved sign-in stays.
+        guard status == errSecSuccess else { throw TokenStoreUnavailable(status: status) }
+        guard let data = item as? Data else { throw FloorTestError.message("The secure session could not be read.") }
         return try JSONDecoder().decode(AppTokens.self, from: data)
     }
     func clear() {
