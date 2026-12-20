@@ -408,6 +408,35 @@ test("Activity says You for the viewer's own entries, names teammates, and names
   assert.deepEqual(mine.who, { kind: "you", name: "You" });
 });
 
+test("Activity names who a reply went to, only on the desk that replied, never by address", async () => {
+  await teamsOn();
+  const { q, logEvent } = await import("../src/lib/db");
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  const outsider = await account("team");
+  const reply = (desk: number, sender: number, text: string) => logEvent({ user_id: desk, actor_id: desk, sender_id: sender, track_id: null, type: "reply", detail: text });
+  await reply(team, await contact(team, "Esi Quaye"), "private words");
+  for (const name of ["", "esi@quaye.test"]) {
+    const s = await contact(team, "x");
+    await q.run("UPDATE senders SET name = ? WHERE id = ?", name, s);
+    await reply(team, s, "private words");
+  }
+  await reply(outsider, await contact(outsider, "Someone Else"), "private words");
+
+  const replies = async (token: string, desk?: number) => {
+    const body = await (await routes.activity(token, "?view=all", desk)).json();
+    assert.ok(!JSON.stringify(body).includes("@"), "no address");
+    assert.ok(!JSON.stringify(body).includes("private words"), "never the reply's text");
+    return (body.entries as { what: string; title: string | null }[]).filter((e) => e.what === "Replied").map((e) => e.title);
+  };
+  const { EVENT_LABELS } = await import("../src/lib/activity-log");
+  assert.equal(EVENT_LABELS.reply, "Replied");
+  assert.deepEqual(await replies(await signedIn(team)), [null, null, "Esi Quaye"], "newest first");
+  assert.deepEqual(await replies(await signedIn(member), team), [null, null, "Esi Quaye"], "a teammate on that desk");
+  assert.deepEqual(await replies(await signedIn(outsider)), ["Someone Else"], "another desk sees only its own");
+});
+
 test("a teammate's Activity shows team and settings entries without their detail: no address ever reaches them", async () => {
   await teamsOn();
   const team = await account("team");
