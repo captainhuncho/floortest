@@ -481,6 +481,11 @@ final class DeskCache: @unchecked Sendable {
         return Saved(value: box.value, at: box.at)
     }
 
+    /// Whether `load` would give a copy.
+    func has<Value: Codable>(_ type: Value.Type, key: String, ticket: Ticket, now: Date = Date()) -> Bool {
+        load(type, key: key, ticket: ticket, now: now) != nil
+    }
+
     /// One copy goes (the server refused it: gone, or no longer this person's to see).
     func remove(key: String, desk: Int?) {
         lock.lock(); defer { lock.unlock() }
@@ -532,6 +537,19 @@ enum LoadFailure: Equatable, Sendable {
 }
 
 /// The keys the lists are kept under: only first pages with no search.
+/// Which of Contacts and Activity can be opened from a Floor that couldn't load: only without a connection, signed in,
+/// and with a copy of what that screen opens on. The copy is the proof that the server let this person see it here.
+struct SavedScreens: Equatable, Sendable {
+    var contacts = false
+    var activity = false
+
+    static func available(offline: Bool, signedIn: Bool, ticket: DeskCache.Ticket, cache: DeskCache = .shared, now: Date = Date()) -> SavedScreens {
+        guard offline, signedIn else { return SavedScreens() }
+        return SavedScreens(contacts: cache.has(ContactsList.self, key: DeskCacheKey.people(.everyone), ticket: ticket, now: now),
+                            activity: cache.has(ActivityLog.self, key: DeskCacheKey.activity(.mine), ticket: ticket, now: now))
+    }
+}
+
 enum DeskCacheKey {
     static func people(_ filter: ContactsFilter) -> String { "people-\(filter.rawValue)" }
     static func messages(_ filter: MessagesFilter) -> String { "messages-\(filter.rawValue)" }
