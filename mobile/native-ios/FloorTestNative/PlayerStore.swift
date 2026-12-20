@@ -70,6 +70,8 @@ final class PlayerStore: ObservableObject {
         configureRemoteCommands()
         configureAudioInterruptions()
         configureRouteChanges()
+        // A sign-in that ends stops the music and clears the lock screen at once, even in the background (board #146).
+        SignInEnded.register(self) { [weak self] in self?.stop() }
         applyCommands()
     }
 

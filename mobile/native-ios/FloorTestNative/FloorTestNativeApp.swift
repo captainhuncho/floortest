@@ -2,7 +2,22 @@ import SwiftUI
 
 @main
 struct FloorTestNativeApp: App {
+    @UIApplicationDelegateAdaptor(SendWakeDelegate.self) private var wake
     @StateObject private var session = SessionStore()
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // The real ask for time after the app leaves the screen (board #144); an invalid id is never handed back.
+        BackgroundWork.begin = { name, expired in
+            // iOS calls the expiry handler on the main thread, and the time must be handed back before it returns.
+            UIApplication.shared.beginBackgroundTask(withName: name) { MainActor.assumeIsolated { expired() } }.rawValue
+        }
+        BackgroundWork.end = { id in
+            let task = UIBackgroundTaskIdentifier(rawValue: id)
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+        }
+    }
+
     /// Settings → Theme, kept on this iPhone; System leaves the look to the phone.
     @AppStorage(AppTheme.storageKey) private var theme = AppTheme.system.rawValue
     var body: some Scene {
@@ -11,6 +26,11 @@ struct FloorTestNativeApp: App {
                 .environmentObject(session)
                 .task { await session.restore() }
                 .preferredColorScheme(scheme)
+                .onChange(of: scenePhase) { phase in
+                    guard phase == .active else { return }
+                    SendUploads.shared.sweep()
+                    Task { await session.retrySaved() }
+                }
         }
         // Face ID lock (board #498): the cover goes up before the app leaves the screen and stays until unlock.
     }
@@ -83,8 +103,31 @@ final class SessionStore: ObservableObject {
     var onTeamDesk: Bool { DeskChoice.shared.current != nil }
     /// A sign-in met the Terms first: the greeting is asked for once they're ticked.
     private var greetAfterTerms = false
+    /// A sign-in or sign-up screen is open: the saved sign-in is never read again under one. Only `SignedOutView` sets
+    /// it, at each move; a sign-in, sign-out or deletion clears it.
+    var signInOpen = false
+    private var signingIn: Bool { working || signInOpen }
     private var humanGate = HumanCheckGate()
     private let core = SessionCore(api: .shared, store: KeychainStore())
+
+    init() {
+        // A send's last step, asked once when its upload ends (board #493), through this sign-in. On a background
+        // wake the saved sign-in may not be read yet: it's read first, and nothing signs out from a wake that can't.
+        SendUploads.shared.ask = { [weak self] send in
+            guard let self else { throw FloorTestError.signedOut }
+            if !self.isSignedIn {
+                // Read only: a wake never clears the saved sign-in or the open desk. Unread, the send stays
+                // "not confirmed" for the Send screen. The same while someone is signing in.
+                guard !self.signingIn else { throw FloorTestError.signedOut }
+                guard await self.core.loadSaved(clearBroken: false) else { throw FloorTestError.signedOut }
+                await self.sync()
+            }
+            return try await self.access {
+                try await APIClient.shared.completeSend(to: send.handle, uploadId: send.uploadId, desk: send.desk, token: $0,
+                                                        keepGoing: { send.mayBeAsked() })
+            }
+        }
+    }
 
     /// Launch: the Keychain decides the first screen (a saved sign-in opens the Floor, otherwise the start screen),
     /// then one refresh runs behind it. Only a refused refresh signs out, back to the start screen.
@@ -100,6 +143,17 @@ final class SessionStore: ObservableObject {
         if isSignedIn { await loadDesks() }
     }
 
+    /// Back on screen after a launch that couldn't read the saved sign-in: read it again.
+    func retrySaved() async {
+        guard await core.state.retries(launched: launched, signingIn: signingIn) else { return }
+        await core.loadSaved()
+        await sync()
+        guard isSignedIn else { return }
+        await core.refreshSaved()
+        await sync()
+        if isSignedIn { await loadDesks() }
+    }
+
     /// The desk list, and a check that the desk the app reopened on is still the person's (Safety, 10 Dec). One the
     /// person can't open any more sends them home with the message. Offline keeps things as they are: every desk
     /// request is checked by the server anyway.
@@ -107,7 +161,10 @@ final class SessionStore: ObservableObject {
 
     /// As loadDesks, but says when the list couldn't be read (the switcher shows it).
     func refreshDesks() async throws {
+        let signIn = SignInCount.shared.value
         let list = try await access { try await APIClient.shared.desks(token: $0) }
+        // An earlier sign-in's list never shows under the next one.
+        guard SignInCount.shared.value == signIn else { return }
         desks = list
         if let open = DeskChoice.shared.current, !list.contains(where: { $0.id == open && $0.role != "owner" }) {
             leaveDesk(named: nil)
@@ -120,6 +177,7 @@ final class SessionStore: ObservableObject {
         guard (own ? nil : desk.id) != DeskChoice.shared.current else { return }
         DeskChoice.shared.set(own ? nil : desk.id)
         QueueArtLoader.clear()
+        SendUploads.shared.deskChanged()
         deskEpoch += 1
     }
 
@@ -130,12 +188,13 @@ final class SessionStore: ObservableObject {
         let gone = name ?? currentDesk?.name
         DeskChoice.shared.set(nil)
         QueueArtLoader.clear()
+        SendUploads.shared.deskChanged()
         deskEpoch += 1
         lostDesk = gone.map(DeskWords.lost) ?? DeskWords.backHome
         desks.removeAll { $0.id == goneID && $0.role != "owner" }
     }
 
-    /// Signed out or the account is gone: the next sign-in starts on its own desk.
+    /// Signed out, the account is gone, or a new sign-in began: it starts on its own desk with its own list.
     private func forgetDesks() {
         DeskChoice.shared.set(nil)
         desks = []
@@ -150,6 +209,8 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.signIn(email: email, password: password, code: code, humanToken: humanToken, deviceId: InstallID.current())
+            signInOpen = false
+            forgetDesks()
             needsCode = false
             await greet()
         } catch FloorTestError.needsCode(let message) {
@@ -174,6 +235,8 @@ final class SessionStore: ObservableObject {
         welcomeBack = nil
         do {
             try await core.adopt(tokens)
+            signInOpen = false
+            forgetDesks()
             needsCode = false
             confirmSent = nil
             await greet()
@@ -239,6 +302,8 @@ final class SessionStore: ObservableObject {
 
     /// The account was deleted: the server ended every session, so this only forgets the sign-in here (no logout call).
     func accountDeleted() async {
+        SignInEnded.fire()
+        signInOpen = false
         forgetDesks()
         isSignedIn = false
         termsNeeded = false
@@ -249,6 +314,8 @@ final class SessionStore: ObservableObject {
     }
 
     func signOut() async {
+        SignInEnded.fire()
+        signInOpen = false
         forgetDesks()
         isSignedIn = false
         QueueArtLoader.clear()
@@ -263,8 +330,13 @@ final class SessionStore: ObservableObject {
     /// A sign-in that ended here (a refused refresh: the Keychain is already clear) drops everything tied to it; the
     /// Floor stops its player as it goes. No logout call and no retry.
     private func sync() async {
-        isSignedIn = await core.isSignedIn
-        if !isSignedIn {
+        let wasSignedIn = isSignedIn
+        let state = await core.state
+        isSignedIn = state == .signedIn
+        // A saved sign-in that can't be read right now isn't a sign-out: the desk and the pending send stay.
+        // Only when a sign-in has just ended: nothing to stop on a launch that was never signed in.
+        if state.ended(wasSignedIn: wasSignedIn) { SignInEnded.fire() }
+        if state.forgets {
             forgetDesks()
             QueueArtLoader.clear()
             termsNeeded = false
@@ -321,5 +393,25 @@ enum LaunchIntro {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let seconds = 0.6
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+}
+
+/// Background sends (board #493): the pending send is checked at every launch the phone's files can be read at (and each
+/// time the app comes on screen), and iOS's wake for a finished upload is
+/// handed to `SendUploads`, which calls iOS back once that wake's work is done.
+final class SendWakeDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if application.isProtectedDataAvailable { MainActor.assumeIsolated { SendUploads.shared.sweep() } }
+        return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                      completionHandler: @escaping () -> Void) {
+        guard identifier == SendUploads.identifier else { return completionHandler() }
+        MainActor.assumeIsolated {
+            SendUploads.shared.setWakeDone(completionHandler)
+            SendUploads.shared.sweep()
+        }
     }
 }

@@ -60,6 +60,7 @@ struct MainTabView<Floor: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .toolbarBackground(Color.boothPanel, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .environment(\.playerOpen, expandedOpen)
         // The Floor's tiles open Queue or Prepare.
         .environment(\.switchTab) { tab = $0 }
         // Open in Queue from a callout's track menu.
@@ -178,7 +179,7 @@ struct MainTabView<Floor: View>: View {
         // Queue direction D (owner, 20 Nov; menu pages built out, 29 Nov).
         case .queue: NavigationStack { QueueView(player: player, openFloor: { tab = .floor }, onTopCard: { queueTopID = $0 }, decisionRequest: $queueDecision, focusRequest: $queueFocus).toolbar { AppLogoItem(); TopRightButtons() } }
         case .prepare: NavigationStack { PrepareView().toolbar { AppLogoItem(); TopRightButtons() } }
-        case .send: NavigationStack { SendView().toolbar { AppLogoItem(); TopRightButtons() } }
+        case .send: NavigationStack { SendView() }
         }
     }
 }
@@ -233,9 +234,12 @@ private struct MiniAccessory: ViewModifier {
 /// new (board #324). Search opens over the whole app, not inside the tab it was opened from (owner, 6 Dec: "when you
 /// select search, it shouldn't pick a menu"), so no tab is highlighted while searching.
 struct TopRightButtons: ToolbarContent {
+    /// For a page that has to know when Search is over it (Send).
+    var searchOpen: Binding<Bool>?
+
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            SearchButton()
+            SearchButton(shared: searchOpen)
             NotificationsButton()
             NavigationLink { SettingsView() } label: {
                 Label("Settings", systemImage: "gearshape")
@@ -248,12 +252,14 @@ struct TopRightButtons: ToolbarContent {
 private struct SearchButton: View {
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var player: PlayerStore
-    @State private var open = false
+    var shared: Binding<Bool>?
+    @State private var own = false
+    private var open: Binding<Bool> { shared ?? $own }
 
     var body: some View {
-        Button { open = true } label: { Label("Search", systemImage: "magnifyingglass") }
-            .fullScreenCover(isPresented: $open) {
-                SearchView(close: { open = false })
+        Button { open.wrappedValue = true } label: { Label("Search", systemImage: "magnifyingglass") }
+            .fullScreenCover(isPresented: open) {
+                SearchView(close: { open.wrappedValue = false })
                 .environmentObject(session)
                 .environmentObject(player)
             }

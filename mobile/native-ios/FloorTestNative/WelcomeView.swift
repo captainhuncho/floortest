@@ -26,6 +26,7 @@ enum WelcomeStory {
 /// account" plays the intro story, then the full Create-an-account page (owner, 28 Nov: "Full page, not a sheet").
 /// Back walks the same way home (SignedOutStep).
 struct SignedOutView: View {
+    @EnvironmentObject var session: SessionStore
     @State private var step = SignedOutStep.start
     /// Typed sign-up and waitlist details, kept while signed out so going back never loses them.
     @StateObject private var drafts = CreateAccountDrafts()
@@ -51,6 +52,7 @@ struct SignedOutView: View {
     private func go(_ action: SignedOutStep.Action) {
         if action.dropsTypedPasswords { drafts.forgetPasswords() }
         step = step.after(action)
+        session.signInOpen = step.signsIn
     }
 }
 
