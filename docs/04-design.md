@@ -29,6 +29,7 @@ Charts: white bars at night, the day accent (#4a6400) by day. Round play buttons
 The approved new look arrives page by page in ten batches. The colours are already on every page (20 Dec, the table above); layouts, type and shapes change with each batch:
 - **`.desk-look`** (`globals.css`) marks a piece or page that has moved: the new text size and pop-up corners. On it since batch 1: the desk's frame (menu, top buttons, phone tabs, players, notices, desk errors, loading) and three pages: the Floor, Search and the first Settings page.
 - **Main button** is light on Night and black on Day (`--desk-pri`), never lime. A fill and its words always change together.
+- **Other filled pieces:** a selected choice and the tick on a chosen track take the main button colours; numbered steps, ticked boxes in settings and small status circles take the count colours; initials are raised grey; a status word has accent text and a thin edge, no fill; the Preview strip takes the banner colours.
 - **Sign-in, sign-up, recovery and Coming soon** keep their photo, glass panel and the text on it; their main button and the plain phone page follow the set.
 - **Type:** the system font at 16px; page titles 30px (26px on phones), the Floor's greeting 34px; addresses in the mono font.
 - **Widths:** under 600px phone tabs; 600 to 1023px a menu that slides in from a button; from 1024px the menu is always open.

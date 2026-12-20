@@ -38,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="site min-h-dvh">
         <NativeApp />
         {isPreview && (
-          <p className="bg-(--desk-fill) px-4 py-1 text-center text-xs font-medium text-(--desk-on-fill)">Preview · test data only, separate from the live site</p>
+          <p className="bg-(--desk-banner) px-4 py-1 text-center text-xs font-medium text-(--desk-on-banner)">Preview · test data only, separate from the live site</p>
         )}
         {children}
         {/* A tapped menu link shows at once; a thin line if the next page takes over 150ms (useNavPath.ts). */}

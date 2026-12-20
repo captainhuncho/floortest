@@ -77,10 +77,10 @@ export function FilterSheet({
                       href={o.href}
                       scroll={false}
                       aria-current={o.active ? "true" : undefined}
-                      className={`inline-flex min-h-11 max-w-[16rem] items-center gap-1.5 rounded-xl border px-3 text-[13px] ${o.active ? "border-lime/40 bg-lime/12 font-semibold text-lime" : "border-line bg-well text-bone"}`}
+                      className={`inline-flex min-h-11 max-w-[16rem] items-center gap-1.5 rounded-xl border px-3 text-[13px] ${o.active ? "border-transparent bg-(--desk-pri) font-semibold text-(--desk-on-pri)" : "border-line bg-well text-bone"}`}
                     >
                       <span className="truncate">{o.label}</span>
-                      {o.count !== undefined && <span className="text-[11.5px] text-mute tnum">{o.count}</span>}
+                      {o.count !== undefined && <span className={`text-[11.5px] tnum ${o.active ? "" : "text-mute"}`}>{o.count}</span>}
                     </Link>
                   </li>
                 ))}

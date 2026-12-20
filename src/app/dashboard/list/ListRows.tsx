@@ -278,7 +278,7 @@ export function ListRows({
           <label className="flex min-h-11 items-center gap-2.5 text-[12px] text-mute">
             <input
               type="checkbox"
-              className="size-5 accent-lime"
+              className="size-5 accent-(--desk-pri)"
               aria-label="Select all tracks"
               checked={allPicked}
               onChange={() => setPicked(allPicked ? new Set() : new Set(rows.slice(0, BATCH_MAX).map((r) => r.id)))}
@@ -363,7 +363,7 @@ export function ListRows({
                 {picking ? (
                   <input
                     type="checkbox"
-                    className="relative z-20 m-3 size-5 shrink-0 accent-lime"
+                    className="relative z-20 m-3 size-5 shrink-0 accent-(--desk-pri)"
                     checked={ticked}
                     onChange={() => toggle(r.id)}
                     onClick={(e) => e.stopPropagation()}
@@ -392,7 +392,7 @@ export function ListRows({
                 {picking && (
                   <input
                     type="checkbox"
-                    className="relative z-20 size-5 shrink-0 accent-lime"
+                    className="relative z-20 size-5 shrink-0 accent-(--desk-pri)"
                     checked={ticked}
                     onChange={() => toggle(r.id)}
                     onClick={(e) => e.stopPropagation()}

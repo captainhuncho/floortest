@@ -58,9 +58,7 @@ export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode
   );
 }
 
-const AVATAR = ["#d5ff48", "#c9c1ff", "#f7b6a8", "#ffd98a", "#a8e6cf"];
-
-/** Initials in a coloured circle, the same colour for the same name every time (pin 107's avatars). */
+/** Initials in a raised grey circle (pin 107's avatars). */
 export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
   const initials = name
     .replace(/^@/, "")
@@ -69,9 +67,8 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join("");
-  const hue = AVATAR[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR.length];
   return (
-    <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-bold text-[#0d0d0d]" style={{ width: size, height: size, background: hue, fontSize: size * 0.38 }}>
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-full bg-ink-4 font-bold text-bone" style={{ width: size, height: size, fontSize: size * 0.38 }}>
       {initials || "?"}
     </span>
   );

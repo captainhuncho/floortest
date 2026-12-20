@@ -7,8 +7,6 @@ import { OpsForm } from "../OpsForm";
 const DAY = 86_400_000;
 /** Messages longer than this fold behind "Show the whole message". */
 const FOLD_AT = 280;
-/** One colour per kind of message, so a glance tells billing from account help (pin 151's tones). */
-const TOPIC_TONE = ["#d5ff48", "#c9c1ff", "#f7b6a8", "#ffd98a", "#a8e6cf"];
 
 type Msg = { id: number; name: string; email: string; topic: string; message: string; handled_at: number | null; created_at: number; user_id: number | null; handle: string | null };
 
@@ -36,8 +34,6 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
     { label: "Yesterday", items: rows.filter((m) => m.created_at >= startOfToday - DAY && m.created_at < startOfToday) },
     { label: "Earlier", items: rows.filter((m) => m.created_at < startOfToday - DAY) },
   ].filter((g) => g.items.length);
-  const topics = [...new Set(rows.map((m) => m.topic))];
-  const tone = (topic: string) => TOPIC_TONE[topics.indexOf(topic) % TOPIC_TONE.length];
   const ago = (ms: number) => {
     const m = Math.floor((t - ms) / 60_000);
     return m < 60 ? `${Math.max(1, m)}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -83,7 +79,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               {g.items.map((m, i) => (
                 <li key={m.id} className="admin-panel admin-rise p-5" style={{ "--i": gi + i + 1 } as React.CSSProperties}>
                   <div className="flex items-start gap-3">
-                    <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full text-[13px] font-bold text-[#0d0d0d]" style={{ background: tone(m.topic) }}>
+                    <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-ink-4 text-[13px] font-bold text-bone">
                       {m.name
                         .split(/\s+/)
                         .slice(0, 2)

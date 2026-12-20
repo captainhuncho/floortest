@@ -119,7 +119,7 @@ export default async function Jobs() {
           const { state, late, used, window } = cardState(j, last, now);
           const scanOutcome = j === "scan" ? scanRunSummary(last?.result) : null;
           const heldAfterScan = j === "scan" && held.count > 0 && state === "OK";
-          const pill = heldAfterScan ? "bg-ink-4 text-bone" : !last ? "bg-ink-4 text-mute" : !last.ok || late ? "bg-danger/15 text-danger" : "bg-(--desk-fill) text-(--desk-on-fill)";
+          const pill = heldAfterScan ? "bg-ink-4 text-bone" : !last ? "bg-ink-4 text-mute" : !last.ok || late ? "bg-danger/15 text-danger" : "text-lime ring-1 ring-inset ring-lime";
           return (
             <li key={j} className="admin-panel admin-rise p-5" style={{ "--i": i } as React.CSSProperties}>
               <div className="flex items-start gap-3">

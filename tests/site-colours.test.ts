@@ -103,7 +103,8 @@ test("a fill with words on it changes together with its words, so no number disa
         return (
           (has("bg-lime") && (has("text-ink") || has("text-bone"))) ||
           has("bg-(--desk-fill)") !== has("text-(--desk-on-fill)") ||
-          has("bg-(--desk-pri)") !== has("text-(--desk-on-pri)")
+          has("bg-(--desk-pri)") !== has("text-(--desk-on-pri)") ||
+          has("bg-(--desk-banner)") !== has("text-(--desk-on-banner)")
         );
       })
       .map((s) => `${f}: ${s}`),

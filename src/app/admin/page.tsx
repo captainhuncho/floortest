@@ -495,13 +495,12 @@ export default async function AdminOverview({ searchParams }: { searchParams: Pr
                 </Link>
               </p>
               <ul className="mt-1 flex -space-x-2">
-                {fresh.map((u, i) => (
+                {fresh.map((u) => (
                   <li key={u.id}>
                     <Link
                       href={`/admin/accounts/${u.id}`}
                       title={`${u.name} @${u.handle}`}
-                      className="admin-press grid size-11 place-items-center rounded-full border-2 border-ink-2 text-[12px] font-bold text-[#0d0d0d]"
-                      style={{ background: ["#d5ff48", "#c9c1ff", "#f7b6a8", "#ffd98a", "#a8e6cf", "#efefef"][i % 6] }}
+                      className="admin-press grid size-11 place-items-center rounded-full border-2 border-ink-2 bg-ink-4 text-[12px] font-bold text-bone"
                     >
                       {u.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}
                       <span className="sr-only">
