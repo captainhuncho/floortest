@@ -730,7 +730,7 @@ private struct BriefRowStyle: ButtonStyle {
 }
 
 /// Contacts, Activity and How it works, below the Your link card (owner, 9 Dec: moved here from Settings). Same card
-/// and row look as the brief list above. Contacts and Activity open the "not in the app yet" page until they're built.
+/// and row look as the brief list above. Contacts and Activity open their own screens (board #506).
 struct FloorMoreRows: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 28
@@ -775,7 +775,8 @@ struct FloorMoreRows: View {
     @ViewBuilder private func destination(_ row: Row) -> some View {
         switch row {
         case .howItWorks: HowItWorksView()
-        default: PlaceholderView(title: row.title, icon: row.icon)
+        case .contacts: ContactsView()
+        case .activity: ActivityView()
         }
     }
 
