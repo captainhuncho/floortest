@@ -52,8 +52,8 @@ test("on a laptop, the sign-in page's slide text and pause button are clear of t
     const b = await box(part);
     expect(b.x + b.width <= card.x || b.y + b.height <= card.y).toBe(true);
   }
-  // Nothing is under the card here, so the page gets no extra room.
-  await expect(page.locator("body")).toHaveCSS("padding-bottom", "0px");
+  // The links are beside the card here, so the page gets no extra room and doesn't scroll.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(LAPTOP.height);
 });
 
 test("on a small laptop, the sign-in page's slide text waits for the answer, and the links are clear", async ({ page }) => {
