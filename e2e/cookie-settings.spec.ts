@@ -61,6 +61,7 @@ async function reopensTheBanner(page: Page) {
 for (const path of PAGES)
   test(`Cookie settings is at the foot of ${path.replace(/e2eLinkPages\w+/, "(a private link)")}`, async ({ page }) => {
     await page.goto(path);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), "the page is no wider than the phone").toBeLessThanOrEqual(375);
     await reopensTheBanner(page);
   });
 
