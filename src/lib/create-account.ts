@@ -207,7 +207,7 @@ export async function createAccount(form: FormData, details: NewAccount, opts: {
       return { id: u.id, teamAccount, acceptanceId: acceptance.id };
     });
     made = true;
-    // Their stamped copy of the Terms, right after sign-up.
+    // Their stamped copy of the Terms, right after sign-up, while "Email Terms copies" is on.
     afterResponse(() => termsPdfMail({ userId: created.id, email: a.email, name: a.name, acceptanceId: created.acceptanceId }), "[signup] terms copy failed; the queue will retry");
     return created;
   } catch (e) {

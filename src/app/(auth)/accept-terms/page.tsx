@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentPerson, viewingAs } from "@/lib/auth";
+import { switchOn } from "@/lib/switches";
 import { currentTermsOrNull, latestAcceptance, needsTermsTick } from "@/lib/terms-record";
 import { AuthFrame } from "../AuthFrame";
 import { logout } from "../actions";
@@ -30,6 +31,7 @@ export default async function AcceptTerms() {
     );
   if (!(await needsTermsTick({ userId: me.actor_id }, terms))) redirect("/dashboard/floor");
   const before = await latestAcceptance({ userId: me.actor_id });
+  const copies = await switchOn("terms_copies");
   return (
     <AuthFrame>
       <div className="flex flex-col gap-6">
@@ -40,7 +42,7 @@ export default async function AcceptTerms() {
             <a href="/terms" target="_blank" rel="noopener" className="underline underline-offset-4">
               Read the whole Terms
             </a>
-            , then tick to keep using your desk. We email you a stamped copy.
+            , then tick to keep using your desk.{copies && " We email you a stamped copy."}
           </p>
         </div>
         <AcceptForm hash={terms.hash} />

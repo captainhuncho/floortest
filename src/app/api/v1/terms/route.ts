@@ -26,7 +26,7 @@ export async function GET(req: Request) {
   return json({ needed, changed, version: terms.version, hash: terms.hash, url: `${env.appUrl}/terms` });
 }
 
-/** The tick: { tick: true, hash } for the Terms the app showed. Emails the stamped copy, as the website does. */
+/** The tick: { tick: true, hash } for the Terms the app showed. Emails the stamped copy, as the website does, while "Email Terms copies" is on. */
 export async function POST(req: Request) {
   const u = await appUser(req);
   if (!u) return unauthorized();

@@ -9,7 +9,7 @@ import { termsPdfMail } from "@/lib/terms-mail";
 /**
  * The tick on /accept-terms: records the person's acceptance of the exact Terms they were shown (the page sends the
  * text's hash; if the Terms changed while it was open they are asked to read the new ones), then emails their stamped
- * copy and opens the desk.
+ * copy (while "Email Terms copies" is on) and opens the desk.
  */
 export async function acceptTerms(_: unknown, form: FormData): Promise<{ error: string } | undefined> {
   if (await viewingAs()) return { error: "Only the person can accept the Terms, not an admin view." };

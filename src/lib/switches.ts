@@ -79,7 +79,12 @@ export const SWITCHES = {
   },
   terms_reaccept: {
     label: "Ask everyone to accept changed Terms",
-    description: "Off (owner, 12 Dec): anyone who has accepted any version of the Terms keeps using FloorTest when the Terms change; only people who never accepted are asked, and they accept the current text. On: everyone who hasn't accepted the current text is asked again at their next visit, send or app open, and gets the stamped copy when they tick.",
+    description: "Off (owner, 12 Dec): anyone who has accepted any version of the Terms keeps using FloorTest when the Terms change; only people who never accepted are asked, and they accept the current text. On: everyone who hasn't accepted the current text is asked again at their next visit, send or app open, and gets the stamped copy when they tick if Email Terms copies is on.",
+    initial: false,
+  },
+  terms_copies: {
+    label: "Email Terms copies",
+    description: "Off: accepting the Terms is recorded as always, but nobody is emailed the stamped PDF copy, and no copy is marked as sent. On: people who accept from then on get theirs. Anyone who accepted before it was turned on isn't sent one. Keep off until the owner says.",
     initial: false,
   },
   uploads_paused: {
@@ -146,6 +151,15 @@ export async function switchOn(key: SwitchKey, a?: SwitchSubject | number | Quer
   const subject = typeof who === "number" ? await subjectOf(who, db ?? q) : who;
   const country = s.rule.countries.length ? await requestCountry() : "";
   return ruleCovers(key, s.rule, subject, country, isSuperAdmin(subject));
+}
+
+/**
+ * When "Email Terms copies" was last turned on, or null while it is off. Read fresh: a copy already emailed can't be
+ * taken back, so a switch just turned off counts at once.
+ */
+export async function termsCopiesSince() {
+  const r = await q.get<{ since: number }>("SELECT updated_at AS since FROM switches WHERE key = 'terms_copies' AND on_ = 1");
+  return r ? Number(r.since) : null;
 }
 
 /**
