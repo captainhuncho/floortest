@@ -17,21 +17,22 @@ test("select tracks in the list and act on them together", async ({ page }) => {
   const toast = (text: string | RegExp) => expect(page.getByText(text).first()).toBeVisible();
 
   // Not for me on two, then both back to Needs review.
-  await pick("Kojo Tetteh - Lagoon Drive", "Ama Mensah - Coastline (Dub)");
+  await pick("Lagoon Drive by Kojo Tetteh", "Coastline (Dub) by Ama Mensah");
   await expect(bar).toContainText("2 selected");
   await bar.getByRole("button", { name: "Not for me" }).click();
-  await toast(/Not for me: \d tracks?/);
-  await pick("Kojo Tetteh - Lagoon Drive", "Ama Mensah - Coastline (Dub)");
+  await toast("2 tracks: Not for me");
+  await pick("Lagoon Drive by Kojo Tetteh", "Coastline (Dub) by Ama Mensah");
   await bar.getByRole("button", { name: "Needs review" }).click();
   await toast("2 tracks back in Needs review");
 
   // Move both into another collection.
-  await pick("Kojo Tetteh - Lagoon Drive", "Ama Mensah - Coastline (Dub)");
-  await bar.getByRole("combobox", { name: "Move to collection" }).selectOption({ label: "Villagers callout" });
+  await pick("Lagoon Drive by Kojo Tetteh", "Coastline (Dub) by Ama Mensah");
+  await bar.getByRole("button", { name: "Move to…" }).click();
+  await page.getByRole("dialog", { name: "Move to" }).getByRole("button", { name: "Villagers callout" }).click();
   await toast(/Moved \d tracks? to Villagers callout/);
 
   // Download the selection as one ZIP (only your own tracks; a stranger's id in the link is ignored).
-  await pick("Kojo Tetteh - Lagoon Drive", "Ama Mensah - Coastline (Dub)");
+  await pick("Lagoon Drive by Kojo Tetteh", "Coastline (Dub) by Ama Mensah");
   const href = await bar.getByRole("link", { name: "Download" }).getAttribute("href");
   const zip = await page.request.get(href!);
   expect(zip.status()).toBe(200);
@@ -40,10 +41,12 @@ test("select tracks in the list and act on them together", async ({ page }) => {
 
   // Delete asks first; Cancel changes nothing, then Delete removes both.
   await bar.getByRole("button", { name: "Delete" }).click();
-  await bar.getByRole("button", { name: "Cancel" }).click();
+  const ask = page.getByRole("dialog", { name: "Delete 2 tracks?" });
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toBeHidden();
   await bar.getByRole("button", { name: "Delete" }).click();
-  await bar.getByRole("button", { name: "Delete 2 tracks" }).click();
-  await toast("Deleted 2 tracks");
+  await ask.getByRole("button", { name: "Delete", exact: true }).click();
+  await toast("2 tracks deleted");
   await page.reload();
   await expect(page.getByText("Lagoon Drive")).toHaveCount(0);
   await expect(page.getByText("Coastline (Dub)")).toHaveCount(0);
@@ -57,7 +60,7 @@ test("the review panel keeps the decision in view and folds the rest into Detail
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL(/\/dashboard\//);
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review?view=queue"); // Needs review: the panel offers Keep (a kept track shows "Kept")
+  await page.goto("/dashboard/review?view=queue&full=1"); // Needs review: the panel offers Keep (a kept track shows "Kept")
 
   const panel = page.getByRole("complementary", { name: "Review" });
   await expect(panel.getByRole("button", { name: /^Keep/ }).locator("visible=true").first()).toBeVisible();

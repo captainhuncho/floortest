@@ -9,7 +9,7 @@ test("phone: five tabs sit alone, the small player joins them, and typing hides 
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, "demo@floortest.test");
-  await page.goto("/dashboard/review");
+  await page.goto("/dashboard/review?view=list");
   const pair = page.locator("[data-bottom-pair]");
   const menu = pair.getByRole("navigation", { name: "Main" });
   const mini = pair.getByRole("region", { name: "Now playing" });
@@ -42,7 +42,7 @@ test("phone: five tabs sit alone, the small player joins them, and typing hides 
   for (const control of [mini.locator("[data-open-player]"), mini.getByRole("button", { name: /^(Play|Pause) / })]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // A text field in use: the pair steps aside, and comes back after.
-  const search = page.getByPlaceholder(/Search/).first();
+  const search = page.getByPlaceholder(/Search/).filter({ visible: true });
   await search.focus();
   await expect(search).toBeFocused();
   await expect(pair).toBeHidden();

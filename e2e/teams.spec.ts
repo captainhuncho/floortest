@@ -111,7 +111,7 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await expect(page.getByRole("button", { name: "Hide this" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Getting started" })).toHaveCount(0);
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review");
+  await page.goto("/dashboard/review?view=queue&full=1");
   // Members can't delete tracks. (Deleting their own Review Together comment, left by an earlier go, is theirs to do.)
   const trackDelete = page.getByRole("button", { name: "Delete", exact: true }).and(page.locator(':not([aria-label="Review together"] *)'));
   await expect(trackDelete).toHaveCount(0);
@@ -140,7 +140,7 @@ test("a member switches to the team's desk, can't open owner settings, and their
 
   // Review Together is part of the team desk: comment on a track for the team.
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review");
+  await page.goto("/dashboard/review?view=queue&full=1");
   // Review together sits in the folded Details under the compact card (owner, 19 Nov).
   await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   const together = page.getByRole("region", { name: "Review together" }).first();
@@ -179,7 +179,7 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await expect(page.getByRole("heading", { name: "Waiting for approval (0)" })).toBeVisible();
   // The member's comment is on the owner's desk, signed by them.
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review");
+  await page.goto("/dashboard/review?view=queue&full=1");
   // Review together sits in the folded Details under the compact card (owner, 19 Nov).
   await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   await expect(page.getByRole("region", { name: "Review together" }).first().getByText("Lena Listener").first()).toBeVisible();

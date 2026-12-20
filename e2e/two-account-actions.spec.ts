@@ -183,9 +183,9 @@ async function tiaWaiting(browser: Browser, baseURL: string) {
   await page.getByRole("dialog").getByRole("button", { name: /Tia Teams/ }).click();
   await expect(page.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
   await page.goto("/dashboard/review");
-  const hrefs = await page.locator("a[href*='/dashboard/review']").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+  const ids = await page.locator("[data-row]").evaluateAll((rows) => rows.map((r) => Number((r as HTMLElement).dataset.row)));
   await ctx.close();
-  return [...new Set(hrefs.map((h) => Number(/(?:track|t)=(\d+)|review\/(\d+)/.exec(h)?.slice(1).find(Boolean))).filter(Boolean))];
+  return ids;
 }
 
 test("a batch with one's own and another desk's tracks changes only one's own", async ({ page, request, browser, baseURL }) => {

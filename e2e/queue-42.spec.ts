@@ -1,14 +1,14 @@
 import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
-// The Queue, direction D (owner, 20 Nov): one hero card per track. The card plays and pauses, a swipe or drag decides,
+// The full review of one track (view=queue&full=1; the Queue itself is in queue-card.spec.ts and desktop-list.spec.ts).
+// Direction D (owner, 20 Nov): one hero card per track. The card plays and pauses, a swipe or drag decides,
 // the playlist plays, the mini and full players show progress.
 
 test("tablet width, mouse and keys: the hero card has no wave, the playlist plays and sorts, typing never decides", async ({ page }) => {
   test.setTimeout(120_000);
-  // The widest the Queue shows: from 1024px the Review Queue is the List (owner, 25 Nov).
   await page.setViewportSize(QUEUE_SIZE);
   await logIn(page, "demo@floortest.test");
-  await page.goto("/dashboard/review?view=queue");
+  await page.goto("/dashboard/review?view=queue&full=1");
   const card = page.locator("#review-card");
   const list = page.getByRole("table", { name: "Up next" });
   await expect(card.getByText(/^1 of \d+$/).locator("visible=true")).toBeVisible();
@@ -153,7 +153,7 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, "demo@floortest.test");
-  await page.goto("/dashboard/review?view=queue");
+  await page.goto("/dashboard/review?view=queue&full=1");
   const card = page.locator("#review-card");
   const hero = card.locator("[data-hero-card]");
   const play = card.locator("[data-card-play]");

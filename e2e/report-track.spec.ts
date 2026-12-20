@@ -8,7 +8,7 @@ import { expect, logIn, QUEUE_SIZE, test } from "./fixtures";
 test("a receiver reports a track from the desk", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review?view=queue&s=all");
+  await page.goto("/dashboard/review?view=queue&s=all&full=1");
   // Report lives in the track's Details.
   const details = page.locator("details[data-panel-details] summary");
   if (!(await page.getByRole("button", { name: "Report", exact: true }).isVisible())) await details.click();

@@ -1,81 +1,130 @@
-import { expect, logIn, QUEUE_SIZE, test } from "./fixtures";
+import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
 /**
- * Desktop shows the List only (owner, 25 Nov; review/DesktopList.tsx): from 1024px every Queue address lands on the
- * List, the Queue / List switch is not shown, and a link to one track opens its row. Below 1024px nothing changes.
+ * The Review Queue on a laptop (new design, 19 Dec; review/QueueTable.tsx): a table at every Queue address, the playing
+ * track beside it, the search and Filters in the top bar. Below 1024px the Queue is the card (queue-card.spec.ts).
  */
-test("desktop: a Queue address shows the List with no switch, and a track link opens its row", async ({ page }) => {
+test("laptop: a Queue address shows the table, and a track link opens its track beside it", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
-  const hero = page.locator("[data-hero-card]");
-  const layout = page.getByRole("group", { name: "Layout" });
+  const card = page.locator("[data-hero-card]");
   const rows = page.locator("[data-row]");
+  const panel = page.getByRole("complementary", { name: "Playing" });
 
-  // Asked for by name, and with the Queue remembered as the layout: still the List.
   await page.context().addCookies([{ name: "ft_submissions_view", value: "queue", url: page.url() }]);
   await page.goto("/dashboard/review?view=queue");
-  await expect(page).toHaveURL(/\/dashboard\/review\?view=list$/);
   await expect(rows.first()).toBeVisible();
-  await expect(hero).toBeHidden();
-  await expect(layout).toBeHidden();
-  await page.goto("/dashboard/review");
-  await expect(page).toHaveURL(/view=list/);
-  await expect(hero).toBeHidden();
+  await expect(card).toBeHidden();
+  await expect(page.getByRole("group", { name: "Layout" })).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: "Review Queue" })).toBeVisible();
+  // Nothing is open until a track is played or linked to.
+  await expect(panel).toHaveCount(0);
 
-  // A link to one track (as search, Floor and notifications write it): its row is current and open, with the cursor
-  // left out of the reply box.
   const id = await rows.last().getAttribute("data-row");
   await page.goto(`/dashboard/review?view=queue&s=all&t=${id}`);
-  await expect(page).toHaveURL(new RegExp(`view=list&t=${id}$`));
   const row = page.locator(`[data-row="${id}"]`);
   await expect(row).toHaveAttribute("aria-current", "true");
-  await expect(row.getByRole("textbox")).toBeVisible();
-  await expect(row.getByRole("textbox")).not.toBeFocused();
   await expect(row).toBeInViewport();
-  // The opened row's link is the one way into the Queue on desktop, and that page leads back to the List.
-  await row.getByRole("link", { name: /Open full review/ }).click();
-  await expect(page).toHaveURL(new RegExp(`view=queue&s=all&t=${id}&full=1$`));
-  await expect(hero.first()).toBeVisible();
-  await page.waitForTimeout(1000);
-  await expect(page).toHaveURL(/full=1$/);
-  // The Queue starts at its top, so the way back is on screen and not under the top bar.
-  await expect.poll(() => page.locator("#main").evaluate((m) => m.scrollTop)).toBe(0);
-  await expect(page.getByRole("link", { name: /Back to the List/ })).toBeInViewport({ ratio: 1 });
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("Paused");
+  // Closing the panel gives the list its width back.
+  await hydrated(panel.getByRole("button", { name: "Close" }));
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+
+  // The full review (comments, stems, history) is one step further, and leads back.
+  await row.getByRole("button", { name: /^More for / }).click();
+  await page.getByRole("menuitem", { name: "Details" }).click();
+  await page.getByRole("dialog", { name: "Details" }).getByRole("link", { name: "Open full review" }).click();
+  await expect(page).toHaveURL(new RegExp(`t=${id}&full=1$`));
+  await expect(card.first()).toBeVisible();
   await page.getByRole("link", { name: /Back to the List/ }).click();
-  await expect(page).toHaveURL(new RegExp(`view=list&t=${id}$`));
+  await expect(page).toHaveURL(new RegExp(`view=list&s=all&t=${id}$`));
 });
 
-test("desktop: the callout head shows the track a row plays, and More shows what the sender added", async ({ page }) => {
+test("laptop: a row plays, the heads sort, the menu works from the keyboard, K and Undo decide", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=list");
+  const table = page.getByRole("table", { name: "Review Queue" });
+  const panel = page.getByRole("complementary", { name: "Playing" });
+  const rows = page.locator("[data-row]");
+  const head = table.getByRole("columnheader", { name: /BPM/i });
+  await hydrated(head.getByRole("button"));
+
+  // Up, down, then the list's own order again.
+  const order = () => rows.evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.row));
+  const own = await order();
+  for (const way of ["ascending", "descending", "none"]) {
+    await head.getByRole("button").click();
+    await expect(head).toHaveAttribute("aria-sort", way);
+  }
+  expect(await order()).toEqual(own);
+
+  // The row plays its track, and the panel opens on it.
+  const first = rows.first();
+  const id = await first.getAttribute("data-row");
+  await first.getByRole("button", { name: /^Play / }).click();
+  await expect(panel).toContainText("Playing");
+  await expect(first).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("[data-player-bar]")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(panel).toContainText("Paused");
+
+  // The menu opens on its first item, wraps, and gives focus back to its button.
+  const more = first.getByRole("button", { name: /^More for / });
+  await more.click();
+  const menu = page.getByRole("menu");
+  const items = menu.getByRole("menuitem");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(items.last()).toBeFocused();
+  // While it is open K belongs to it, not to the track.
+  await page.keyboard.press("k");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await expect(page.locator(`[data-row="${id}"]`)).toBeVisible();
+
+  // K keeps the open track: it leaves the list at once and the next one opens. U brings it back.
+  await page.keyboard.press("k");
+  await expect(page.locator(`[data-row="${id}"]`)).toHaveCount(0);
+  await expect(page.locator("[data-toast]").filter({ hasText: ": Kept" })).toBeVisible();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("u");
+  await expect(page.locator(`[data-row="${id}"]`)).toBeVisible();
+});
+
+test("laptop: the search and Filters in the top bar narrow the list through the address", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=list&s=all");
-  const head = page.locator("[data-callout]");
-  await expect(head).toBeVisible();
-  // Rows have no Keep or reply buttons of their own; the row itself plays.
-  const row = page.locator("[data-row]").nth(1);
-  await expect(row.getByRole("button", { name: /^Keep/ })).toHaveCount(0);
-  const play = row.getByRole("button", { name: /^Play / }).locator("visible=true");
-  const title = ((await play.getAttribute("aria-label")) ?? "").replace(/^Play /, "").replace(/, .*$/, "");
-  await play.click();
-  await expect(head.getByRole("heading", { level: 2 })).toHaveText(title);
-  await expect(row).toHaveAttribute("aria-current", "true");
-  // "Kept" when an earlier test already kept this track.
-  await expect(head.getByRole("button", { name: /^(Keep|Kept)$/ })).toBeVisible();
-  await expect(head.getByRole("button", { name: "Not for me" })).toBeVisible();
-  await head.getByRole("button", { name: /^More about/ }).click();
-  const more = page.getByRole("dialog", { name: title });
-  await expect(more.getByText("Sent by")).toBeVisible();
-  await expect(more.getByRole("link", { name: /Full history/ })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search title, artist or sender" }).filter({ visible: true });
+  await hydrated(search);
+  // Typing is never a decision.
+  await search.fill("kx no such track");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/view=list&s=all&q=kx/);
+  await expect(page.getByText("No tracks match that search.").filter({ visible: true })).toBeVisible();
+
+  await page.goto("/dashboard/review?view=list&s=all");
+  const open = page.getByRole("button", { name: /^Filters/ }).filter({ visible: true });
+  await hydrated(open);
+  await open.click();
+  const sheet = page.getByRole("dialog", { name: "Filters" });
+  await sheet.getByRole("switch", { name: "Verified senders only" }).click();
+  await expect(page).toHaveURL(/verified=1/);
+  await sheet.getByRole("button", { name: "Clear all" }).click();
+  await expect(page).not.toHaveURL(/verified/);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toBeHidden();
 });
 
-test("below 1024px: the Queue, the List and the switch are as before", async ({ page }) => {
+test("below 1024px: the card has a List link, and the list a way back to the card", async ({ page }) => {
   await page.setViewportSize(QUEUE_SIZE);
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=queue");
-  await expect(page.locator("[data-hero-card]").first()).toBeVisible();
-  const layout = page.getByRole("group", { name: "Layout" });
-  await expect(layout).toBeVisible();
-  await page.waitForTimeout(1000);
-  await expect(page).toHaveURL(/view=queue$/);
-  await layout.getByRole("button", { name: "List" }).click();
+  await expect(page.locator("[data-hero-card]")).toBeVisible();
+  await page.getByRole("link", { name: "List", exact: true }).click();
   await expect(page).toHaveURL(/view=list$/);
-  await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
+  await expect(page.locator("[data-row]").first()).toBeVisible();
+  await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Queue" }).click();
+  await expect(page.locator("[data-hero-card]")).toBeVisible();
 });
