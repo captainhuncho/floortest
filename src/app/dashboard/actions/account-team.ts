@@ -107,17 +107,21 @@ export async function saveReplyApproval(_prev: TeamState, form: FormData): Promi
   }
 }
 
-/** The approver (or the owner or an A&R / Admin) sends a held reply, edited if they like, or turns it down. */
+/**
+ * The approver (or the owner or an A&R / Admin) sends a held reply, edited if they like, or turns it down. An emptied one
+ * is never sent: it stays waiting.
+ */
 export async function answerHeldReply(heldId: number, send: boolean, form: FormData) {
   const u = await requireUser();
   // Read and cleaned before the reply is marked sent, so nothing about the text can fail after that.
   const edited = cleanLines(form.get("body"), 4000);
+  if (send && !edited) return done();
   const h = await decideHeld(u, heldId, send ? "sent" : "rejected").catch(() => undefined);
   if (!h) return done();
   const s = await ownedSender(u, h.sender_id);
   if (send && s) {
     const t = h.track_id ? await ownedTrack(u, h.track_id) : undefined;
-    await reply(u, s, t, edited || h.body);
+    await reply(u, s, t, edited);
   }
   await audit(u.id, send ? "reply_approved" : "reply_rejected", s?.name ?? "", h.track_id);
   done();
