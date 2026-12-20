@@ -13,6 +13,8 @@ struct AuthenticatorCodeView: View {
     let onBack: () -> Void
     @FocusState private var fieldFocused: Bool
     @State private var recovery = false
+    /// The field is let go and taken up again, for the keyboard that fits its new kind.
+    @State private var refocus = false
 
     var body: some View {
         ScrollView {
@@ -49,7 +51,12 @@ struct AuthenticatorCodeView: View {
                     recovery.toggle()
                     code = ""
                     onShown()
-                    fieldFocused = true
+                    if fieldFocused {
+                        refocus = true
+                        fieldFocused = false
+                    } else {
+                        fieldFocused = true
+                    }
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.cueLimeText)
@@ -65,6 +72,11 @@ struct AuthenticatorCodeView: View {
         .background(Color.boothBlack.ignoresSafeArea())
         .onAppear {
             onShown()
+            fieldFocused = true
+        }
+        .onChange(of: fieldFocused) { focused in
+            guard refocus, !focused else { return }
+            refocus = false
             fieldFocused = true
         }
         .onChange(of: error) { error in
