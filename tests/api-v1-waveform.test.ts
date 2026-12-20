@@ -223,6 +223,83 @@ test("Projects track: the hourly limit answers before the track is looked up", (
     await refused(asked, () => ROUTES[1].play(token, 987654321), 429, "a missing track gets the same answer");
   }));
 
+/** A real one-second 16-bit mono WAV. */
+function wav() {
+  const b = Buffer.alloc(16044);
+  b.write("RIFF", 0); b.writeUInt32LE(16036, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(16000, 40);
+  return new Uint8Array(b);
+}
+
+const UPLOADS = [
+  {
+    name: "a track sent to a desk",
+    route: ROUTES[0],
+    /** Both steps as the app asks them; the new track's id. */
+    upload: async (_token: string, desk: number, peaks: unknown) => {
+      const { q, now } = await import("../src/lib/db");
+      const { POST: start } = await import("../src/app/api/v1/sends/route");
+      const { POST: complete } = await import("../src/app/api/v1/sends/complete/route");
+      await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('send_music', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", now());
+      const sender = await signedIn(await account()); // nobody sends to their own link
+      const { handle } = (await q.get<{ handle: string }>("SELECT handle FROM users WHERE id = ?", desk))!;
+      const body = { to: handle, title: `Sent ${++serial}`, artist: "A", genre: "House", mix_status: "mastered", release_status: "unsigned", ai_use: "none", fileName: "t.wav", size: 16044 };
+      const { uploadId } = await started(await run(async () => start(request(sender, "/api/v1/sends", { body }))));
+      const done = await run(async () => complete(request(sender, "/api/v1/sends/complete", { body: { to: handle, uploadId, duration: 1, peaks } })));
+      assert.equal(done.status, 200, "sent");
+      return Number((await q.get<{ id: number }>("SELECT id FROM tracks WHERE user_id = ? AND title = ?", desk, body.title))!.id);
+    },
+    key: "SELECT file_key FROM tracks WHERE id = ?",
+  },
+  {
+    name: "a track added to Projects",
+    route: ROUTES[1],
+    upload: async (token: string, _desk: number, peaks: unknown) => {
+      const { POST: start } = await import("../src/app/api/v1/projects/[id]/uploads/route");
+      const { POST: complete } = await import("../src/app/api/v1/projects/[id]/uploads/complete/route");
+      const params = { params: Promise.resolve({ id: "none" }) } as never;
+      const { uploadId } = await started(await run(async () => start(request(token, "/api/v1/projects/none/uploads", { body: { fileName: `t${++serial}.wav`, size: 16044 } }), params)));
+      const done = await run(async () => complete(request(token, "/api/v1/projects/none/uploads/complete", { body: { uploadId, duration: 1, peaks } }), params));
+      assert.equal(done.status, 200, "added");
+      return Number((await done.json()).track.id);
+    },
+    key: "SELECT file_key FROM library_tracks WHERE id = ?",
+  },
+];
+
+/** Step 1 answered: puts the file where the app's own PUT would. */
+async function started(r: Response): Promise<{ uploadId: string }> {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { uploadId, error } = await r.json();
+  assert.equal(r.status, 200, `started: ${error}`);
+  const { file_key } = (await q.get<{ file_key: string }>("SELECT file_key FROM uploads WHERE id = ?", uploadId))!;
+  await (await storage()).put(file_key, wav(), "audio/wav");
+  return { uploadId };
+}
+
+for (const u of UPLOADS)
+  test(`${u.name} by the app: its waveform comes back on the play link, and a bad one never stops the upload`, () =>
+    withLinks(async () => {
+      const { q, now } = await import("../src/lib/db");
+      const desk = await account();
+      const col = (await q.get<{ id: number }>("INSERT INTO collections (user_id, name, created_at) VALUES (?, 'Open', ?) RETURNING id", desk, now()))!.id;
+      await q.run("UPDATE users SET active_collection_id = ? WHERE id = ?", col, desk);
+      const token = await signedIn(desk);
+      const good = Array.from({ length: 180 }, (_, i) => Math.round((i / 179) * 100) / 100);
+      const cases: [string, unknown, number[] | null][] = [
+        ["180 values, as the app sends them", good, good],
+        ["values outside 0 to 1 are held there", [-3, 0.126, 9], [0, 0.13, 1]],
+        ["text among the numbers: no waveform", [0.5, "0.5"], null],
+        ["too many values: no waveform", Array(401).fill(0.5), null],
+      ];
+      for (const [why, peaks, expected] of cases) {
+        const id = await u.upload(token, desk, peaks);
+        const { file_key } = (await q.get<{ file_key: string }>(u.key, id))!;
+        await plays(await u.route.play(token, id), { id, key: file_key }, expected, why);
+      }
+    }));
+
 test("waveformValues: 1 to 400 finite numbers held between 0 and 1, or null; it never throws", () => {
   assert.deepEqual(waveformValues("[0.5]"), [0.5]);
   assert.equal(waveformValues(JSON.stringify(Array(400).fill(0.5)))?.length, 400);
