@@ -24,7 +24,8 @@ const uncovered = (target: Locator) =>
     const r = el.getBoundingClientRect();
     const spots = [[r.x + r.width / 2, r.y + r.height / 2], [r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]];
     return spots.every(([x, y]) => {
-      const top = document.elementFromPoint(x, y);
+      // The round Next.js badge is drawn only in development, over the bottom left corner: nobody using the site has it.
+      const top = document.elementsFromPoint(x, y).find((found) => found.localName !== "nextjs-portal");
       return !!top && (el.contains(top) || top.contains(el));
     });
   });
