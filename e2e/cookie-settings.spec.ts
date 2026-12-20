@@ -69,3 +69,20 @@ test("signed in, Cookie settings is in Settings", async ({ page }) => {
   await page.goto("/dashboard/settings");
   await reopensTheBanner(page);
 });
+
+test("from a legal page, nothing from another site loads between reopening the banner and Accept", async ({ page, baseURL }) => {
+  await page.goto("/privacy");
+  const own = new URL(baseURL ?? page.url()).host;
+  const elsewhere: string[] = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    if (/^(https?|wss?):$/.test(url.protocol) && url.host !== own) elsewhere.push(url.host);
+  });
+  await reopensTheBanner(page);
+  await page.waitForLoadState("networkidle");
+  // The next page is the same until they choose: the banner is there and nothing else has loaded.
+  await page.goto("/cookies");
+  await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(elsewhere).toEqual([]);
+});
