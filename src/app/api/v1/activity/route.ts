@@ -10,6 +10,9 @@ export const runtime = "nodejs";
 /** Account-log entries whose detail is only a sender's display name: safe to show a teammate. */
 const SENDER_NAME_DETAIL = new Set(["blocked", "unblocked", "noted", "replied", "reply_held", "reply_limited"]);
 
+/** Who a reply went to, by display name. A sender with no name, or whose name is an address, isn't named. */
+const repliedTo = (name: string) => (name.trim() && !/\S@\S+\.\S/.test(name) ? name : null);
+
 /**
  * The app's Activity log (board #560): ?view=mine|all|decisions|sent|arrivals&offset= → { entries, more, teammate }.
  * "mine" is the website's account log through recentAudit, whose own teammate filter keeps the holder's sign-ins and
@@ -47,7 +50,14 @@ export async function GET(req: Request) {
       : (await deskEvents(u.id, view[2], { limit: ACTIVITY_PAGE + 1, offset })).map((e) => only(FIELDS.entry, {
           what: EVENT_LABELS[e.type],
           // Blocking names the sender by display name, never the email (Design, 13 Dec).
-          title: e.type === "blocked" || e.type === "unblocked" ? e.sender_name : e.track_title && e.type !== "note" && e.type !== "reply" ? e.track_title : null,
+          title:
+            e.type === "blocked" || e.type === "unblocked"
+              ? e.sender_name
+              : e.type === "reply"
+                ? repliedTo(e.sender_name)
+                : e.track_title && e.type !== "note"
+                  ? e.track_title
+                  : null,
           trackId: e.track_title ? e.track_id : null,
           contactId: e.type === "blocked" || e.type === "unblocked" ? e.sender_id : null,
           who:
