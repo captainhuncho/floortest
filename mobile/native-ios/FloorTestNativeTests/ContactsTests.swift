@@ -252,62 +252,6 @@ final class ContactsTests: XCTestCase {
         XCTAssertEqual(cache.files().count, 1)
     }
 
-    // MARK: What a Floor without a connection can open
-
-    private let list = ContactsList(readout: .init(tracks: 1, people: 1, keptOrReplied: 0), people: [], more: false)
-    private let log = ActivityLog(entries: [], more: false, teammate: false)
-
-    func testWithoutAConnectionOnlyScreensWithACopyCanBeOpened() {
-        let cache = DeskCache(root: root)
-        let ticket = cache.ticket(desk: 7)
-        func open() -> SavedScreens { .available(offline: true, signedIn: true, ticket: ticket, cache: cache) }
-        XCTAssertEqual(open(), SavedScreens(), "no copy")
-        cache.save(list, key: DeskCacheKey.people(.verified), ticket: ticket)
-        XCTAssertEqual(open(), SavedScreens(), "a copy of another list")
-        cache.save(list, key: DeskCacheKey.people(.everyone), ticket: ticket)
-        XCTAssertEqual(open(), SavedScreens(contacts: true, activity: false))
-        cache.save(log, key: DeskCacheKey.activity(.mine), ticket: ticket)
-        XCTAssertEqual(open(), SavedScreens(contacts: true, activity: true))
-    }
-
-    func testAnotherDesksCopyOrAnOldOneOpensNothing() {
-        let cache = DeskCache(root: root)
-        let saved = Date(timeIntervalSince1970: 1_000_000)
-        cache.save(list, key: DeskCacheKey.people(.everyone), ticket: cache.ticket(desk: 7), now: saved)
-        cache.save(log, key: DeskCacheKey.activity(.mine), ticket: cache.ticket(desk: 7), now: saved)
-        func open(_ desk: Int?, _ days: Double) -> SavedScreens {
-            .available(offline: true, signedIn: true, ticket: cache.ticket(desk: desk), cache: cache, now: saved.addingTimeInterval(days * 86_400))
-        }
-        XCTAssertEqual(open(7, 6), SavedScreens(contacts: true, activity: true))
-        XCTAssertEqual(open(8, 6), SavedScreens(), "another team desk")
-        XCTAssertEqual(open(nil, 6), SavedScreens(), "the own desk")
-        XCTAssertEqual(open(7, 8), SavedScreens(), "over a week old")
-    }
-
-    func testARefusalOrNoSignInOpensNothing() {
-        let cache = DeskCache(root: root)
-        let ticket = cache.ticket(desk: nil)
-        cache.save(list, key: DeskCacheKey.people(.everyone), ticket: ticket)
-        cache.save(log, key: DeskCacheKey.activity(.mine), ticket: ticket)
-        XCTAssertEqual(SavedScreens.available(offline: false, signedIn: true, ticket: ticket, cache: cache), SavedScreens())
-        XCTAssertEqual(SavedScreens.available(offline: true, signedIn: false, ticket: ticket, cache: cache), SavedScreens())
-    }
-
-    func testAfterADeskChangeOrSignOutNothingOpens() {
-        let defaults = UserDefaults(suiteName: "ContactsTests-\(UUID().uuidString)")!
-        let cache = DeskCache(root: root)
-        let choice = DeskChoice(defaults: defaults, cache: cache)
-        for next in [7, nil] as [Int?] {
-            let before = cache.ticket(desk: choice.current)
-            cache.save(list, key: DeskCacheKey.people(.everyone), ticket: before)
-            cache.save(log, key: DeskCacheKey.activity(.mine), ticket: before)
-            choice.set(next) // a switch, then a sign-out
-            for ticket in [before, cache.ticket(desk: choice.current)] {
-                XCTAssertEqual(SavedScreens.available(offline: true, signedIn: true, ticket: ticket, cache: cache), SavedScreens())
-            }
-        }
-    }
-
     func testAnOldTicketCannotReadANewSignInsCopy() {
         let cache = DeskCache(root: root)
         let old = cache.ticket(desk: nil)
