@@ -52,18 +52,14 @@ struct QueueCard<Swipe: Gesture>: View {
 
     private var artwork: some View {
         // Full card width at `artSide` tall, cropped, so a shorter card never shows bars beside the cover (owner, 8 Dec).
-        // The picture lies over a space that already has its size, so a wide one can't make the card wider.
-        Color.boothRaised
-            .frame(maxWidth: .infinity)
-            .frame(height: artSide)
-            .overlay {
-                if let art {
-                    Image(uiImage: art).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "music.note").font(.system(size: 56)).foregroundStyle(Color.faint)
-                }
+        CoverSpace(height: artSide) {
+            if let art {
+                Image(uiImage: art).resizable().scaledToFill()
+            } else {
+                Image(systemName: "music.note").font(.system(size: 56)).foregroundStyle(Color.faint)
             }
-        .clipped()
+        }
+        .background(Color.boothRaised)
         .overlay(alignment: .bottomLeading) { playTag }
         .overlay(alignment: stampAlignment) { stamp }
         .accessibilityHidden(true)

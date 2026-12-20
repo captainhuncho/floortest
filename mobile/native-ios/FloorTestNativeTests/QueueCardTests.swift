@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 @testable import FloorTestNativeCore
 
@@ -262,6 +264,18 @@ final class QueueCardTests: XCTestCase {
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 603, accessibilitySize: false), 229.14, accuracy: 0.01)
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 528, containerHeight: 1200, accessibilitySize: false), 440)
         XCTAssertEqual(QueueLayout.artSide(cardWidth: 343, containerHeight: 900, accessibilitySize: true), 240)
+    }
+
+    /// The card on an iPhone 13 and an SE, with covers of different shapes.
+    @MainActor
+    func testACoverOfAnyShapeKeepsTheCardsWidth() {
+        for (width, height) in [(358.0, 286.0), (343.0, 229.0)] {
+            for shape in [NSSize(width: 1000, height: 1000), NSSize(width: 750, height: 1000), NSSize(width: 1500, height: 1000), NSSize(width: 1600, height: 900)] {
+                let picture = NSImage(size: shape, flipped: false) { _ in true }
+                let space = NSHostingController(rootView: CoverSpace(height: height) { Image(nsImage: picture).resizable().scaledToFill() })
+                XCTAssertEqual(space.sizeThatFits(in: CGSize(width: width, height: 700)), CGSize(width: width, height: height), "\(shape)")
+            }
+        }
     }
 
     // MARK: Words
