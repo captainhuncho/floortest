@@ -124,6 +124,39 @@ final class TrackNamesTests: XCTestCase {
         XCTAssertFalse(names.title.isEmpty)
     }
 
+    func testMarkupAndHiddenCharactersInTagsShowAsPlainText() async throws {
+        let url = try file("mp3", id3([("TIT2", "<script>alert(1)</script>\n\u{202E}Last\u{200B} Last"), ("TPE1", "' OR 1=1 --\tBurna Boy")]) + mp3Frames)
+        let names = await TrackNames.read(from: url, fileName: "bounce.mp3")
+        XCTAssertEqual(names, TrackNames(title: "<script>alert(1)</script> Last Last", artist: "' OR 1=1 -- Burna Boy"))
+    }
+
+    func testATagOfOnlyHiddenCharactersLeavesTheFileName() async throws {
+        let url = try file("mp3", id3([("TIT2", "\u{202E}\u{200B}\n \t"), ("TPE1", "\u{FEFF}")]) + mp3Frames)
+        let names = await TrackNames.read(from: url, fileName: "Burna Boy - Last Last.mp3")
+        XCTAssertEqual(names, TrackNames(title: "Last Last", artist: "Burna Boy"))
+    }
+
+    /// Sizes inside the file that point past its end: a text frame, and a WAV chunk.
+    func testWrongSizesInsideAFileGiveItsName() async throws {
+        let frame = Data("TIT2".utf8) + Data([0x7F, 0xFF, 0xFF, 0xFF, 0, 0, 1, 0xFF, 0xFE])
+        let mp3 = try file("mp3", Data("ID3".utf8) + Data([3, 0, 0, 0, 0, 0, UInt8(frame.count)]) + frame + mp3Frames)
+        let wave = try file("wav", wav(extra: Data("id3 ".utf8) + little(UInt32.max) + Data("ID3".utf8)))
+        for url in [mp3, wave] {
+            let names = await TrackNames.read(from: url, fileName: "Burna Boy - Last Last.wav")
+            XCTAssertEqual(names, TrackNames(title: "Last Last", artist: "Burna Boy"))
+        }
+    }
+
+    /// 40 MB of cover picture in front of the music: still read, and soon.
+    func testAVeryLargeTagBlockIsReadSoon() async throws {
+        let picture = Data([0]) + Data("image/jpeg".utf8) + Data([0, 3, 0]) + Data(count: 40_000_000)
+        let url = try file("mp3", id3([("TIT2", "Last Last")], picture: picture) + mp3Frames)
+        let started = Date()
+        let names = await TrackNames.read(from: url, fileName: "Burna Boy - bounce.mp3")
+        XCTAssertEqual(names, TrackNames(title: "Last Last", artist: "Burna Boy"))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
+    }
+
     // MARK: Small made-up files
 
     private func file(_ ending: String, _ data: Data) throws -> URL {
@@ -133,12 +166,17 @@ final class TrackNamesTests: XCTestCase {
         return url
     }
 
-    /// An ID3v2.3 tag of text frames.
-    private func id3(_ frames: [(String, String)]) -> Data {
-        let body = frames.reduce(Data()) { all, frame in
-            let text = Data([1]) + Data([0xFF, 0xFE]) + frame.1.data(using: .utf16LittleEndian)!
-            return all + Data(frame.0.utf8) + withUnsafeBytes(of: UInt32(text.count).bigEndian) { Data($0) } + Data([0, 0]) + text
+    /// An ID3v2.3 tag of text frames, with a cover picture in front if there is one.
+    private func id3(_ frames: [(String, String)], picture: Data? = nil) -> Data {
+        var body = Data()
+        func add(_ name: String, _ content: Data) {
+            body += Data(name.utf8)
+            body += withUnsafeBytes(of: UInt32(content.count).bigEndian) { Data($0) }
+            body += Data([0, 0])
+            body += content
         }
+        if let picture { add("APIC", picture) }
+        for (name, text) in frames { add(name, Data([1, 0xFF, 0xFE]) + text.data(using: .utf16LittleEndian)!) }
         let n = body.count
         return Data("ID3".utf8) + Data([3, 0, 0]) + Data([21, 14, 7, 0].map { UInt8((n >> $0) & 0x7F) }) + body
     }
