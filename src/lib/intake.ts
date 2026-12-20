@@ -239,6 +239,8 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
   if (d.size > MAX_UPLOAD_BYTES) throw new IntakeError("That file is over 250 MB. Send an MP3 or a smaller WAV.", 413);
   if (!d.rights) throw new IntakeError("Confirm you're allowed to keep this file on FloorTest.", 400);
   if (!cleanText(d.title, 200)) throw new IntakeError("Add a track title.", 400);
+  // Ended before the two checks below, so a refusal there leaves the old upload ended and its file gone. The owner still
+  // has the file and no track is lost.
   await clearReplaced(await endReplaced(q, owner.id, d.replaces, "collection"));
   if (await slotsTaken(owner)) throw new IntakeError("Your desk is full. Clear some tracks or upgrade to add more.", 409);
   if (!(await allow("owner_upload", String(owner.id), OWNER_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
@@ -322,7 +324,9 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
   // and a reservation refused by them is removed.
   const { firstOfRelease, old } = await q.tx(async (db) => {
     if (group) await db.get("SELECT pg_advisory_xact_lock(hashtext(?))", `${receiver.id}:${group}`);
-    // Ended before the counts, so the same track doesn't count twice. A refusal below undoes it.
+    // Ended before the counts, so the same track doesn't count twice. A refusal in this transaction undoes it. One after
+    // it (checkIntake, slotsTaken) doesn't: the old upload stays ended and its file goes. The sender still has the file
+    // and no track is lost.
     const old = await endReplaced(db, receiver.id, replaces, "send", meta.email);
     // A release counts as one send: only its first track takes a rate-limit slot, and it holds at most MAX_RELEASE_TRACKS.
     let firstOfRelease = true;
@@ -359,6 +363,8 @@ export async function startUpload(receiver: User, input: SubmissionMeta, size: n
       const passed = await sum("SELECT COUNT(*)::int AS n, 0::bigint AS b FROM uploads WHERE receiver_id = ? AND meta::jsonb->>'batch' = ? AND checked_at IS NOT NULL");
       firstOfRelease = Number(done.n) + Number(passed.n) === 0;
     }
+    // Every restart goes through here, also one that wouldn't have counted by the rules above: each takes a free one or
+    // counts. Don't add "&& firstOfRelease".
     if (old) firstOfRelease = await restartCounts(db, receiver.id, group, old, meta.release ? MAX_RELEASE_TRACKS : MAX_BATCH_TRACKS);
     await db.run(
       "INSERT INTO uploads (id, receiver_id, file_key, ext, size, meta, ip, created_at) VALUES (?,?,?,?,?,?,?,?)",

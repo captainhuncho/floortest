@@ -27,6 +27,17 @@ async function desk(handle: string, plan = "pro") {
   return { uid, col, user: { ...row, actor_id: uid, role: "owner" } as never };
 }
 
+/** A small valid 16-bit mono WAV. */
+function wav() {
+  const n = 8000;
+  const b = Buffer.alloc(44 + n * 2);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVE", 8); b.write("fmt ", 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24);
+  b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 10) * 3000), 44 + i * 2);
+  return new Uint8Array(b);
+}
+
 type Row = { file_key: string; created_at: number; meta: string };
 const rowOf = async (id: string) => (await import("../src/lib/db")).q.get<Row>("SELECT file_key, created_at, meta FROM uploads WHERE id = ?", id);
 const live = async (id: string) => Number((await rowOf(id))?.created_at ?? 0) > 0;
@@ -98,7 +109,9 @@ test("only a cut-off upload of the same desk, kind and sender can be ended; anyt
   assert.ok(await queued(keys[2]));
 });
 
-test("two starts naming the same cut-off upload end it once, and never take more places than there are", async () => {
+// The test database has one connection, so starts sent together run one after the other here. This and the last test
+// show what each start does after the one before it; they don't prove the row locks on a real Postgres.
+test("a second start naming an upload that has already been ended gets no place from it", async () => {
   const { q } = await import("../src/lib/db");
   const { startLibraryUpload, libraryUsed, libraryLimit } = await import("../src/lib/library");
   const d = await desk("rstwice");
@@ -119,6 +132,105 @@ test("a finish that comes after the upload was started again is told it's over, 
   await startLibraryUpload(d.user, own({ replaces: first }));
   await assert.rejects(completeLibraryUpload(d.user, first, { duration: null, bpm: null, peaks: null }), (e: { status?: number }) => e.status === 410);
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM library_tracks WHERE user_id = ?", d.uid), 0);
+});
+
+test("a send refused after the old one was ended frees its place, and the same file can be sent once the desk is open", async () => {
+  const { q } = await import("../src/lib/db");
+  const { startUpload } = await import("../src/lib/intake");
+  const { capacity } = await import("../src/lib/desk");
+  const { setSwitch } = await import("../src/lib/switches");
+  const d = await desk("rsrefused");
+  /** Sets how many tracks this desk can hold. */
+  const places = async (n: number) => q.run("UPDATE users SET bonus_songs = bonus_songs + ? WHERE id = ?", n - (await capacity(d.user)).limit, d.uid);
+  const open = () => q.count("SELECT COUNT(*) AS n FROM uploads WHERE receiver_id = ? AND created_at > 0", d.uid);
+  const pause = (on: boolean) => setSwitch("uploads_paused", on, d.uid);
+
+  const cases = [
+    { email: "full@x.io", close: () => places(0), reopen: () => places(1), says: /isn't accepting new tracks/ },
+    { email: "paused@x.io", close: () => pause(true), reopen: () => pause(false), says: /paused for maintenance/ },
+  ];
+  for (const { email, close, reopen, says } of cases) {
+    await places(1);
+    const start = (replaces?: string) => startUpload(d.user, meta(email), 1000, "6.0.0.1", replaces);
+    const first = (await start()).uploadId;
+    const key = (await rowOf(first))!.file_key;
+    try {
+      await close();
+      await assert.rejects(start(first), says);
+    } finally {
+      await reopen();
+    }
+    assert.ok(!(await live(first)), "the old one is ended");
+    assert.ok(await queued(key), "its file is queued for deletion");
+    assert.equal(await open(), 0, "and no new one is left");
+
+    // One place, and it's free: the same file takes it, and nothing else fits after it.
+    const again = (await start(first)).uploadId;
+    assert.ok(await live(again));
+    await assert.rejects(start(), /isn't accepting new tracks/);
+    await q.run("DELETE FROM uploads WHERE id = ?", again);
+  }
+});
+
+test("a send that's held, being saved right now or over isn't ended by a start that names it", async () => {
+  const { q } = await import("../src/lib/db");
+  const { startUpload } = await import("../src/lib/intake");
+  const d = await desk("rssend");
+  const start = (replaces?: string) => startUpload(d.user, meta("same@x.io"), 1000, "7.0.0.1", replaces);
+  const first = (await start()).uploadId;
+  const made = (await rowOf(first))!;
+  const states = [
+    { held_at: Date.now(), claimed_at: null, created_at: made.created_at },
+    { held_at: null, claimed_at: Date.now(), created_at: made.created_at },
+    { held_at: null, claimed_at: null, created_at: Date.now() - 3 * 3_600_000 },
+  ];
+  for (const s of states) {
+    await q.run("UPDATE uploads SET held_at = ?, claimed_at = ?, created_at = ? WHERE id = ?", s.held_at, s.claimed_at, s.created_at, first);
+    await start(first);
+    const row = await q.get<typeof s & { meta: string }>("SELECT held_at, claimed_at, created_at, meta FROM uploads WHERE id = ?", first);
+    assert.deepEqual({ ...row }, { ...s, meta: made.meta });
+    assert.equal(await queued(made.file_key), undefined, "no file is touched");
+  }
+});
+
+test("a start naming an upload whose finish has begun leaves it alone, and the finish saves its track", async () => {
+  const { q } = await import("../src/lib/db");
+  const { storage } = await import("../src/lib/storage");
+  const { startUpload, completeUpload } = await import("../src/lib/intake");
+  const { startLibraryUpload, completeLibraryUpload } = await import("../src/lib/library");
+  const d = await desk("rsfinish");
+  const store = await storage();
+  const file = wav();
+  const analysis = { duration: 1, bpm: null, peaks: null };
+  const size = file.length;
+  const kinds = [
+    { table: "library_tracks", start: (replaces?: string) => startLibraryUpload(d.user, own({ size, replaces })), finish: (id: string) => completeLibraryUpload(d.user, id, analysis) },
+    { table: "tracks", start: (replaces?: string) => startUpload(d.user, meta("fin@x.io"), size, "8.0.0.1", replaces), finish: (id: string) => completeUpload(d.user, id, analysis) },
+  ];
+  for (const { table, start, finish } of kinds) {
+    const id = (await start()).uploadId;
+    const key = (await rowOf(id))!.file_key;
+    await store.put(key, file, "audio/wav");
+    // The finish looks for the file right after it has claimed the upload: the new start arrives at that moment.
+    const head = store.head;
+    let arrived = false;
+    store.head = async (k: string) => {
+      if (k === key && !arrived) {
+        arrived = true;
+        await start(id);
+        assert.ok(await live(id), "it isn't ended");
+        assert.equal(await queued(key), undefined, "no file is touched");
+      }
+      return head.call(store, k);
+    };
+    try {
+      await finish(id);
+    } finally {
+      store.head = head;
+    }
+    assert.ok(arrived);
+    assert.equal(await q.count(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, d.uid), 1);
+  }
 });
 
 test("a track sent again in its batch stays one send, up to a fixed number; every start after that counts", async () => {
@@ -168,7 +280,7 @@ test("a restart is free only for an upload that had passed the send limits, in t
   assert.equal(await q.count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'upload_restart' AND starts_with(key, ?)", `${d.uid}:`), 0);
 });
 
-test("starts sent at once share the same fixed number of free restarts", async () => {
+test("several restarts in a row take no more than the free ones left, and the rest count", async () => {
   const { q } = await import("../src/lib/db");
   const { startUpload } = await import("../src/lib/intake");
   const d = await desk("rsburst");
