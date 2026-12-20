@@ -2,6 +2,12 @@ import { LegalPage } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 import { SHARING_LEGAL, sharingWording } from "@/lib/legal-sharing";
 
+/**
+ * This page's own date (owner, 19 Dec 2026): the day its newest text goes live, so set it on the day it ships. Never
+ * LEGAL.updated or SHARING_LEGAL.updated: those are also the version of the Terms people accept.
+ */
+const UPDATED = "20 December 2026";
+
 export const metadata = { title: "Cookie Policy — FloorTest", description: "Learn which cookies and browser storage FloorTest uses, when optional analytics runs, and how to change your cookie choice.", alternates: { canonical: "/cookies" } };
 
 export default async function Cookies() {
@@ -9,7 +15,7 @@ export default async function Cookies() {
   return (
     <LegalPage
       title="Cookie Policy"
-      updated={sharing ? SHARING_LEGAL.updated : LEGAL.updated}
+      updated={UPDATED}
       sections={[
         [
           "The short version",
@@ -29,6 +35,7 @@ export default async function Cookies() {
             "ft_team_invite: holds a team invitation while you sign in or sign up to accept it. Strictly necessary. Lasts 1 hour.",
             "ft_desk: remembers which desk you're working on, if you're on a team. Strictly necessary. Lasts 1 year.",
             "ft_sender: remembers that this browser confirmed your email with a 6-digit code, so you aren't asked again each time you send music without an account. Strictly necessary. Lasts 30 days.",
+            "ft_receipt: remembers that this browser sent a track, or confirmed the sender's email with a code, so your receipts open in full. Strictly necessary. Lasts 30 days.",
             "ft_gate: lets you through while the site is open by invitation only. Strictly necessary. Lasts 30 days.",
             "ft_consent: remembers whether you chose Accept or Not now on the cookie banner. Strictly necessary. Lasts 1 year.",
             "ft_theme: remembers whether you chose Night, Day or match your device. A setting you asked for. Lasts 1 year.",
