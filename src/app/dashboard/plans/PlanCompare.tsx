@@ -84,8 +84,9 @@ export function PlanCompare({
         </h2>
         {note && <p className="text-[12px] text-faint">{note}</p>}
       </div>
-      {/* Focusable so keyboard users can scroll it sideways on narrow screens. */}
-      <div className="overflow-x-auto overscroll-x-contain" tabIndex={0} role="region" aria-labelledby="compare-h">
+      {/* Focusable so keyboard users can scroll it sideways on narrow screens. `relative` keeps the cells' hidden words
+          (sr-only, so absolute) inside this scroll area: without it they made the whole page wider than a phone. */}
+      <div className="relative overflow-x-auto overscroll-x-contain" tabIndex={0} role="region" aria-labelledby="compare-h">
         <table className="w-full min-w-[480px] border-collapse text-left text-[13px]">
           <caption className="sr-only">What each plan includes</caption>
           <thead>

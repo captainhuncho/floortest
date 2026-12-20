@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, hydrated, test } from "./fixtures";
 
 /**
  * The cookie banner's choice lasts a year in every browser (board #562): the server sets it too, because Safari keeps
@@ -64,14 +64,20 @@ test("an Accept answered after Cookie settings and Not now: this tab stays rejec
   // The late Accept lands; this tab remembers its own Not now and writes it back.
   await late();
   await page.reload();
+  await hydrated(page.getByRole("link", { name: "Cookie settings", exact: true }));
   await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
   await expect.poll(consent).toMatch(/^rejected\.\d+$/);
 
-  // It lands again, and this time a new tab reads it (the tab that chose has nothing to say there).
-  await late();
+  // It lands again once that tab has closed, and a new tab reads it. While the first tab was open it could write its Not
+  // now back first, and the new tab then rightly showed no banner. Its last answer is in before it closes.
+  await page.waitForLoadState("networkidle");
   const fresh = await page.context().newPage();
+  await page.close();
+  await late();
   await fresh.goto("/privacy");
   const seen = await fresh.evaluate(() => document.cookie);
+  // The new tab really holds the late Accept: with that rule broken it would count, no banner would show, and this fails.
+  expect(seen).toContain(`ft_consent=accepted.${acceptSeq}`);
   await expect(fresh.getByRole("button", { name: "Accept" }), `older than Not now: no choice, the banner asks again (${seen})`).toBeVisible();
   await fresh.close();
 });
