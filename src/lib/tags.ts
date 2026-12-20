@@ -34,22 +34,49 @@ export async function readTags(file: File): Promise<Tags> {
   }
 }
 
-/** "01 - Artist - Title (Extended Mix).wav" → track 1, artist, title. */
+/**
+ * A track number only when it is clearly one: "01 Title", "1 - Title", "1. Title", "1) Title". A bare number and a
+ * space is part of the name ("50 Cent", "99 Problems").
+ */
+const TRACK_NO = /^(?:(0[1-9])[\s.\-–—)]+|([1-9]\d?)(?:\s*[-–—]\s+|[.)]\s*(?=\D)))(.+)$/;
+
+/**
+ * A last part that says which version, not the title: "Extended Mix", "(Ade Remix)", "Master v3", "Live at Fabric",
+ * "feat. Ade", "128 BPM", "Part 2". When unsure it counts as one: the title then keeps more of the name, never less.
+ */
+const VERSION = new RegExp(
+  [
+    /\b(?:(?:re)?mix|edit|version|dub|vip|bootleg|rework|flip|instrumental|acapella|live|demo|clean|dirty|explicit|extended|original|(?:re)?master(?:ed)?|final|v\d+)(?:\s*\d+)?$/,
+    /^\(.*\)$|^\[.*\]$/,
+    /^live (?:at|from|in) /,
+    /^(?:feat\.?|ft\.?|featuring) /,
+    /^(?:part|pt\.?) \w+$/,
+    /^\d{2,3} ?bpm$/,
+  ]
+    .map((r) => r.source)
+    .join("|"),
+  "i",
+);
+
+/**
+ * "01 - Artist - Title (Extended Mix).wav" → track 1, artist, title. In "Artist - Album - Title" the album is left out.
+ * The expected answers, for the website and the app, are in tests/fixtures/file-names.json.
+ */
 export function parseFilename(name: string): Tags {
-  let base = name
+  const whole = name
     .replace(/\.(wav|mp3)$/i, "")
     .replace(/_+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  let trackNo: number | null = null;
-  const num = base.match(/^(\d{1,2})[\s.\-–—)]+\s*(.+)$/);
-  if (num && Number(num[1]) >= 1) {
-    trackNo = Number(num[1]);
-    base = num[2];
-  }
-  const m = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  const num = whole.match(TRACK_NO);
+  const trackNo = num ? Number(num[1] ?? num[2]) : null;
+  const [first, ...rest] = (num ? num[3] : whole).split(/\s+[-–—]\s+/).map((p) => p.trim());
   const empty = { album: "", bpm: null, key: "", isrc: "", trackNo };
-  return m ? { ...empty, artist: m[1].trim(), title: m[2].trim() } : { ...empty, artist: "", title: base };
+  if (!rest.length) return { ...empty, artist: "", title: first };
+  // The title is the last part, with any version parts after it.
+  let at = rest.length - 1;
+  while (at > 0 && VERSION.test(rest[at])) at--;
+  return { ...empty, artist: first, title: rest.slice(at).join(" - ") };
 }
 
 /**

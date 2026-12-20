@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fillFromFile, parseFilename } from "../src/lib/tags";
+import fileNames from "./fixtures/file-names.json";
 
 const initial = parseFilename("My Track.wav");
 
@@ -29,3 +30,9 @@ test("owner upload: a late tag read keeps a typed artist and fills the untouched
   assert.equal(filled.artist, "Owner Typed");
   assert.equal(filled.title, "Tagged Title");
 });
+
+for (const { file, ...expected } of fileNames)
+  test(`file name: ${file}`, () => {
+    const { trackNo, artist, title } = parseFilename(file);
+    assert.deepEqual({ trackNo, artist, title }, expected);
+  });
