@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Logo } from "@/components/Logo";
 import { useNavPath } from "@/components/useNavPath";
@@ -9,6 +9,8 @@ import type { Notice } from "@/lib/notifications";
 import { DESK_COLUMN, DESK_ICON_BUTTON, DeskIcon } from "./DeskLook";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "./deskMenuStore";
 import { Notifications } from "./Notifications";
+import { QUEUE } from "./review/queueAddress";
+import { QueueTools } from "./review/QueueTools";
 import { SEARCH, SETTINGS } from "./deskKeys";
 import { useDeskKeys } from "./useDeskKeys";
 
@@ -22,7 +24,8 @@ type Props = { notices: { items: Notice[]; unread: number }; canSend: boolean; l
 
 /**
  * The row at the top of every desk page (new design, 19 Dec): the Menu button on tablets, the logo where the menu is
- * out of sight, then Search, Notifications and Settings. It scrolls with the page. Search has its own field in its
+ * out of sight, then Search, Notifications and Settings. It scrolls with the page. A laptop's Queue
+ * has its title here, and its list's search and Filters in place of the Search icon. Search has its own field in its
  * place, so the row isn't there.
  */
 export function TopBar({ notices, canSend, linkOff }: Props) {
@@ -54,12 +57,21 @@ export function TopBar({ notices, canSend, linkOff }: Props) {
         {path === SETTINGS ? (
           <h1 className="text-[26px] font-bold leading-[1.1] tracking-[-0.02em] tab:text-[30px]">Settings</h1>
         ) : (
-          <Logo href="/" compact className="min-h-11 lg:hidden" />
+          <>
+            <Logo href="/" compact className="min-h-11 lg:hidden" />
+            {/* A laptop's Queue has its title and its own search on this row; below 1024px the page draws them. */}
+            {path === QUEUE && <h1 className="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] max-lg:hidden">Review Queue</h1>}
+          </>
         )}
         <span className="flex-1" />
+        {path === QUEUE && (
+          <Suspense>
+            <QueueTools id="queue-q-top" className="queue-top-tools w-[322px]" />
+          </Suspense>
+        )}
         {/* On phones the Settings page has only its title here, as drawn; Search and the bell are a tab away. */}
         <div className={`flex items-center gap-1 ${path === SETTINGS ? "max-tab:hidden" : ""}`}>
-          <Link href={SEARCH} aria-label="Search" className={DESK_ICON_BUTTON}>
+          <Link href={SEARCH} aria-label="Search" className={`${DESK_ICON_BUTTON} ${path === QUEUE ? "queue-top-search" : ""}`}>
             <DeskIcon name="search" className="size-[22px]" />
           </Link>
           <button type="button" onClick={() => setBell(true)} aria-haspopup="dialog" aria-expanded={bell} aria-label={notices.unread ? `Notifications, ${notices.unread} new` : "Notifications"} className={DESK_ICON_BUTTON}>

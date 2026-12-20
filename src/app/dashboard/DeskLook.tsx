@@ -54,6 +54,11 @@ const PATHS = {
   dl: <path d="M12 4v11M8 11.5l4 4 4-4M5 20h14" />,
   note: <path d="M6 4h9l4 4v12H6zM9 12h7M9 16h7" />,
   wave: <path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4" />,
+  list: <><path d="M4 6h10M4 11h10M4 16h6M18 6v11" /><circle cx="16.5" cy="17.5" r="2" /></>,
+  sort: <path d="M8 5v14M5 8l3-3 3 3M16 19V5M13 16l3 3 3-3" />,
+  more: <g fill="currentColor" stroke="none"><circle cx="6" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="18" cy="12" r="1.6" /></g>,
+  clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  folder: <path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,
 } as const;
 export type DeskIconName = keyof typeof PATHS;
 

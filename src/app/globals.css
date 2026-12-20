@@ -623,16 +623,16 @@ html:has([data-cookie-card]):has([data-batch-bar]) [data-toast-region] { bottom:
    the line above it, the hint line, the two buttons and the bars at the top and bottom are counted, so all of them
    show without scrolling; on a short screen it stops at its smallest size and the page scrolls. 100dvh, safe areas in. */
 .queue-hero-card {
-  height: clamp(11rem, calc(100dvh - 374px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
+  height: clamp(11rem, calc(100dvh - 432px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
   /* A sideways drag decides (useCardSwipe writes the transform); up and down stay the page's scroll and pull to refresh. */
   touch-action: pan-y;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 html:has([data-mini-player]) .queue-hero-card {
-  height: clamp(11rem, calc(100dvh - 446px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
+  height: clamp(11rem, calc(100dvh - 504px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
 }
 @media (min-width: 48rem) {
-  .queue-hero-card, html:has([data-mini-player]) .queue-hero-card { height: clamp(15rem, calc(100dvh - 400px), 27.5rem); }
+  .queue-hero-card, html:has([data-mini-player]) .queue-hero-card { height: clamp(15rem, calc(100dvh - 458px), 27.5rem); }
 }
 /* The stamps follow the drag: --swipe runs 0 to 1 as the card nears the line. The tag gives way to Not for me. */
 .queue-hero-card [data-stamp] { opacity: 0; }
@@ -656,9 +656,32 @@ html:has(.queue-hero-card[data-swipe]), html:has(.queue-hero-card[data-swipe]) b
 [data-queue-toasts] [data-toast-region] { position: static; padding: 0; }
 [data-queue-toasts]:has([data-toast]) [data-queue-hint] { visibility: hidden; }
 
+/* Queue card (new design, 19 Dec; review/QueueCard.tsx): the same swipe, on a card as tall as its words. */
+.queue-swipe { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.queue-swipe [data-stamp] { opacity: 0; }
+.queue-swipe[data-swipe="kept"] [data-stamp="kept"], .queue-swipe[data-swipe="passed"] [data-stamp="passed"] { opacity: var(--swipe, 0); }
+html:has(.queue-swipe[data-swipe]), html:has(.queue-swipe[data-swipe]) body { overflow-x: clip; }
+@media (prefers-reduced-motion: reduce) { .queue-swipe { transform: none !important; transition: none !important; } }
+/* Keep and Not for me float bottom right, over whatever else stands there; messages come in above them. */
+.queue-round { right: calc(20px + env(safe-area-inset-right)); bottom: calc(var(--cookie-lift) + 22px); }
+html:has([data-cookie-card]) .queue-round { bottom: calc(var(--cookie-top) + 12px); }
+@media (width < 64rem) {
+  html:has([data-queue-round]) [data-toast-region] { bottom: calc(var(--cookie-lift) + 158px); }
+  html:has([data-cookie-card]):has([data-queue-round]) [data-toast-region] { bottom: calc(var(--cookie-top) + 148px); }
+}
+@media (width >= 64rem) { .queue-round { display: none; } }
+
 /* Inside the FloorTest phone app only: no long-press callouts or accidental text selection, except where you type. */
 .native-app { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .native-app :is(input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+/* Review Queue on a laptop: the list's search and Filters take the Search icon's place in the top bar, only while the
+   list they act on is on the page (data-queue-list). */
+.queue-top-tools { display: none; }
+@media (width >= 64rem) {
+  html:has([data-queue-list]) .queue-top-tools { display: flex; }
+  html:has([data-queue-list]) .queue-top-search { display: none; }
+}
 
 /* Review Queue: while a status tab loads, the list steps back so the tap visibly registered. */
 .review-list { transition: opacity 150ms var(--ease-out); }

@@ -18,12 +18,17 @@ export function ReportTrack({
   action,
   senderName,
   canBlock,
+  startOpen = false,
+  onCancel,
 }: {
   action: (state: ReportState, form: FormData) => Promise<ReportState>;
   senderName: string;
   canBlock: boolean;
+  /** Already asked for by name (the Queue's ··· menu): the form shows at once, and Cancel is the caller's. */
+  startOpen?: boolean;
+  onCancel?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const noteId = useId();
   const [state, submit, pending] = useActionState(action, undefined);
 
@@ -73,7 +78,7 @@ export function ReportTrack({
         <button className="btn-ghost btn-sm" disabled={pending}>
           {pending ? "Sending…" : "Send report"}
         </button>
-        <button type="button" className="btn btn-sm text-mute" onClick={() => setOpen(false)}>
+        <button type="button" className="btn btn-sm text-mute" onClick={() => (onCancel ? onCancel() : setOpen(false))}>
           Cancel
         </button>
       </div>

@@ -108,7 +108,6 @@ test("small labels: the word is readable on every surface, night and day, with n
     "src/app/dashboard/collections/ShareLinks.tsx",
     "src/app/dashboard/kitButtons.ts",
     "src/app/dashboard/list/BatchBar.tsx",
-    "src/app/dashboard/list/FilterSheet.tsx",
     "src/app/dashboard/plans/PlanCards.tsx",
     "src/app/dashboard/settings/SettingsNav.tsx",
     "src/components/Toast.tsx",

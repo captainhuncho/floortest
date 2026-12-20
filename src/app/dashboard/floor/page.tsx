@@ -80,7 +80,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
     ? []
     : [
         recent > 0 && <DeskLinkRow key="waiting" href={QUEUE} strong lead={<DeskCount n={recent} />} title="waiting to review" />,
-        waiting.stale > 0 && <DeskLinkRow key="stale" href={QUEUE} strong lead={<DeskCount n={waiting.stale} late />} title="waiting over a week" />,
+        waiting.stale > 0 && <DeskLinkRow key="stale" href={`${QUEUE}&old=1`} strong lead={<DeskCount n={waiting.stale} late />} title="waiting over a week" />,
         held.length > 0 && <DeskLinkRow key="held" href="/dashboard/settings/team" strong lead={<DeskCount n={held.length} />} title={heldWords} />,
         active && closing && (
           <DeskLinkRow
