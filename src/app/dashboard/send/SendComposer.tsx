@@ -13,7 +13,7 @@ import { CuePoint } from "@/components/CuePoint";
 import { ProfileLinks } from "@/components/ProfileLinks";
 import { lookupReceiver, type ReceiverLookup } from "../actions/desk";
 import { CARD, Cover, initials } from "@/components/Kit";
-import { LatestSends, SentToBefore, type LatestSend, type SentBefore } from "./SendLists";
+import { SendTabs, SentToBefore, type SentBefore } from "./SendLists";
 
 type Found = Extract<ReceiverLookup, { found: true }>;
 
@@ -36,12 +36,26 @@ function Avatar({ f, size }: { f: Found; size: number }) {
   );
 }
 
-/**
- * Send music (option 58 A): who it's for first (the field, then who it is), then the link page's own form. Beside it on a
- * laptop, under it on a phone until a person shows, the people you've sent to before and your latest sends.
- */
-export function SendComposer({ host, account, initial, before, latest, total }: {
-  host: string; account: { name: string; email: string }; initial: string; before: SentBefore[]; latest: LatestSend[]; total: number;
+function Brief({ recipient }: { recipient: Found }) {
+  return recipient.brief.some((b) => b.k !== "Deadline") && (
+    <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+      <p className="text-[12px] font-semibold text-bone">What {recipient.name} is looking for</p>
+      <dl className="flex flex-col gap-1 text-[12.5px]">
+        {recipient.brief
+          .filter((b) => b.k !== "Deadline")
+          .map((b) => (
+            <div key={b.k} className="flex gap-2">
+              <dt className="w-16 shrink-0 text-mute">{b.k}</dt>
+              <dd className="min-w-0 text-bone">{b.v}</dd>
+            </div>
+          ))}
+      </dl>
+    </div>
+  );
+}
+
+export function SendComposer({ account, initial, before }: {
+  account: { name: string; email: string }; initial: string; before: SentBefore[];
 }) {
   const originals = useOriginals();
   const router = useRouter();
@@ -64,13 +78,16 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
     if (proceed) draft.current = false;
     return proceed;
   }
-  const [handle, setHandle] = useState(initial);
-  // A ?to= link goes straight to the form once its lookup says yes; otherwise the form waits for "Add tracks".
+  const [query, setQuery] = useState(initial);
+  const term = query.trim().toLowerCase();
+  const handle = /^[a-z0-9_-]{1,30}$/.test(term) ? term : "";
+  const matches = before.filter(({ handle, name }) => handle.includes(term) || name.toLowerCase().includes(term));
+  // Recent, Return and direct links open the upload form only after the recipient accepts submissions.
   const [step, setStep] = useState<"pick" | "form">(initial ? "form" : "pick");
   const [mode, setMode] = useState<"tracks" | "folder">("tracks");
   // The lookup's answer, kept with the link name it was for: a newer name shows nothing until its own answer arrives.
   const [lookup, setLookup] = useState<{ handle: string; found: ReceiverLookup } | null>(null);
-  const found = lookup && lookup.handle === handle.trim() ? lookup.found : null;
+  const found = lookup && lookup.handle === handle ? lookup.found : null;
   const person = found?.found ? found : null;
   const [pending, start] = useTransition();
   // In the app: files shared in from another app, waiting to be sent.
@@ -80,6 +97,7 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
   const focusField = useRef(false);
   const slim = useRef<HTMLDivElement | null>(null);
   const focusSlim = useRef(false);
+  const sending = step === "form" && person?.accepting ? person : null;
 
   useEffect(() => {
     sharedFiles().then((list) => {
@@ -96,10 +114,17 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
   }, [shared]);
 
   useEffect(() => {
-    const h = handle.trim();
+    const h = handle;
     if (!h) return;
-    const t = setTimeout(() => start(async () => setLookup({ handle: h, found: await lookupReceiver(h) })), 300);
-    return () => clearTimeout(t);
+    let current = true;
+    const t = setTimeout(() => start(async () => {
+      const result = await lookupReceiver(h);
+      if (current) setLookup({ handle: h, found: result });
+    }), 300);
+    return () => {
+      current = false;
+      clearTimeout(t);
+    };
   }, [handle]);
 
   // "Change" puts the field back, empty, with the cursor in it.
@@ -109,37 +134,41 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
       focusField.current = false;
       field.current?.focus();
     }
-    if (step === "form" && focusSlim.current) {
+    if (sending && focusSlim.current) {
       focusSlim.current = false;
       slim.current?.focus();
     }
-  }, [step]);
+  }, [step, sending]);
 
-  // Return looks the name up now rather than after the pause.
+  // A selection still needs a positive, accepting lookup for that exact handle.
+  const pick = (h: string) => {
+    focusSlim.current = true;
+    setMode("tracks");
+    setQuery(h);
+    setStep("form");
+  };
   const go = (e: FormEvent) => {
     e.preventDefault();
-    const h = handle.trim();
-    if (h && !found) start(async () => setLookup({ handle: h, found: await lookupReceiver(h) }));
-  };
-  const pick = async (h: string) => {
-    if (sending?.handle === h || !(await replaceDraft())) return;
-    setMode("tracks");
-    setHandle(h);
-    setStep("pick");
+    if (handle) pick(handle);
+    else if (matches.length === 1 && term) pick(matches[0].handle);
   };
   const change = async () => {
     if (!(await replaceDraft())) return;
     setMode("tracks");
     focusField.current = true;
-    setHandle("");
+    setQuery("");
+    setLookup(null);
     setStep("pick");
   };
 
-  const sending = step === "form" && person?.accepting ? person : null;
-  const invalid = !pending && found && !found.found && !!found.reason;
+  const error = !pending && found && !found.found && !matches.length ? found.reason :
+    term && !handle && !matches.length ? "Enter a username or FloorTest link." : "";
 
   return (
-    <div className="mx-auto grid w-full max-w-[1040px] min-w-0 gap-6 min-[1180px]:grid-cols-[minmax(0,560px)_minmax(0,1fr)] min-[1180px]:items-start min-[1180px]:gap-7">
+    <div className="mx-auto w-full min-w-0 max-w-[590px]">
+      <SendTabs sent={false} disabled={uploading} openSent={async () => {
+        if (await replaceDraft()) router.push("/dashboard/send?all=1");
+      }} />
       {confirmDraft}
       <div className="flex min-w-0 flex-col gap-4">
         {shared.length > 0 && (
@@ -164,18 +193,20 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
             <h1 className="sr-only">Send music to {sending.name}</h1>
             {/* Who it's going to, slim, with the way back to the field. */}
             <div ref={slim} tabIndex={-1} className="flex min-w-0 items-center gap-3 outline-none">
-              <Avatar f={sending} size={36} />
+              <Avatar f={sending} size={44} />
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-[14px] font-semibold text-bone">{sending.name}</span>
                   {sending.verified && <CuePoint size={16} label="Verified by FloorTest: this account controls the linked profile" />}
                 </p>
+                <p className="truncate text-[13px] text-mute">/{sending.handle}</p>
                 {receivingLine(sending) && <p className="truncate text-[11.5px] text-mute">{receivingLine(sending).replace(/^Receiving for /, "")}</p>}
               </div>
               <button type="button" disabled={uploading} onClick={change} className="inline-flex min-h-11 shrink-0 items-center rounded-[11px] px-2.5 text-[13px] font-semibold text-mute underline-offset-4 hover:text-bone hover:underline">
                 Change
               </button>
             </div>
+            <Brief recipient={sending} />
             <section key={sending.handle} aria-label={`Your track for ${sending.name}`} className="flex min-w-0 flex-col gap-3">
               {!uploading && sending.folderBytes > 0 && <SendModeTabs mode={mode} setMode={async (next) => {
                 if (next !== mode && await replaceDraft()) setMode(next);
@@ -192,47 +223,53 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
           </>
         ) : (
           <>
-            <header className="flex flex-col gap-1 px-0.5">
-              <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em] text-bone">Send music</h1>
-              <p className="text-[13px] leading-5 text-mute">Send a track to anyone with a FloorTest link. You get a receipt for each one.</p>
-            </header>
-
-            <form method="post" onSubmit={go} noValidate className="flex flex-col gap-1.5">
-              <label htmlFor="send-to" className="px-1 text-[13px] font-semibold text-bone">
-                Who&apos;s it for?
-              </label>
-              <div className="flex min-h-12 items-center rounded-[14px] border border-line bg-card px-3.5 focus-within:border-lime/70">
-                <span className="max-w-[60%] shrink-0 truncate font-mono text-[14px] text-faint">{host}/</span>
+            <form method="post" onSubmit={go} noValidate className="flex flex-col gap-3">
+              <h1 className="text-[26px] font-semibold tracking-[-0.035em] text-bone">
+                <label htmlFor="send-to">Send to</label>
+              </h1>
+              <div className="flex min-h-[54px] items-center rounded-[14px] bg-card px-3.5 focus-within:bg-well">
+                <label htmlFor="send-to" className="shrink-0 cursor-text text-base text-mute select-none">floortest.app/</label>
                 <input
                   id="send-to"
                   ref={field}
-                  value={handle}
+                  value={query}
                   onChange={(e) => {
-                    setHandle(e.target.value.toLowerCase().replace(/^.*\//, "").replace(/[^a-z0-9-_]/g, ""));
+                    const raw = e.target.value;
+                    const value = raw.replace(/^\s*(?:https?:\/\/)?(?:www\.)?floortest\.app\//i, "");
+                    const next = value === raw ? raw.replace(/^@/, "") : value.split(/[?#]/)[0].replace(/\/+$/, "");
+                    if (next.trim().toLowerCase() !== term) setLookup(null);
+                    setQuery(next);
+                    focusSlim.current = false;
                     setStep("pick");
                   }}
-                  placeholder="link-name"
+                  placeholder="username"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
                   enterKeyHint="go"
-                  aria-invalid={invalid || undefined}
+                  aria-invalid={!!error || undefined}
                   aria-describedby="send-to-status"
-                  // The field's box carries the focus ring (globals.css), so the bare input inside draws none.
                   style={{ outline: "none" }}
-                  className="min-w-0 flex-1 bg-transparent py-2 font-mono text-base text-lime outline-none placeholder:text-faint"
+                  className="min-w-0 flex-1 bg-transparent py-2 text-base text-bone outline-none placeholder:text-faint"
                 />
               </div>
-              <div id="send-to-status" className="min-h-5 px-1 text-[12px]" aria-live="polite">
+              <div id="send-to-status" className="px-1 text-[13px] empty:hidden" aria-live="polite">
                 {pending && <span className="text-mute">Looking…</span>}
-                {invalid && (
+                {!!error && (
                   <span role="alert" className="text-danger">
-                    {found.reason}
+                    {error}
                   </span>
                 )}
               </div>
             </form>
 
+            {!person && <SentToBefore people={matches} onPick={pick} searching={!!term} />}
+            {!term && originals && before.length > 0 && (
+              <button type="button" className="inline-flex min-h-11 w-fit items-center px-1 text-sm font-semibold text-mute hover:text-bone"
+                onClick={() => router.push("/dashboard/send?people=1")}>
+                People you’ve sent to
+              </button>
+            )}
             {person && (
               <section
                 key={person.handle}
@@ -261,21 +298,7 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
                 {person.links.length > 0 && <ProfileLinks links={person.links} size={18} />}
                 {person.accepting ? (
                   <>
-                    {person.brief.some((b) => b.k !== "Deadline") && (
-                      <div className="flex flex-col gap-1.5 border-t border-line pt-3">
-                        <p className="text-[12px] font-semibold text-bone">What {person.name} is looking for</p>
-                        <dl className="flex flex-col gap-1 text-[12.5px]">
-                          {person.brief
-                            .filter((b) => b.k !== "Deadline")
-                            .map((b) => (
-                              <div key={b.k} className="flex gap-2">
-                                <dt className="w-16 shrink-0 text-mute">{b.k}</dt>
-                                <dd className="min-w-0 text-bone">{b.v}</dd>
-                              </div>
-                            ))}
-                        </dl>
-                      </div>
-                    )}
+                    <Brief recipient={person} />
                     {/* On phones the button stays above the player and menu (globals.css [data-send-bar]). */}
                     <div data-send-bar className="max-md:sticky max-md:bottom-0 max-md:z-10 min-[1180px]:self-start">
                       <button type="button" onClick={() => {
@@ -298,18 +321,6 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
           </>
         )}
       </div>
-
-      {/* Both lists: always beside the form on a laptop; on a phone they step out while a person is shown. */}
-      <aside inert={uploading} aria-label="Your sends" className={`flex min-w-0 flex-col gap-6 ${person ? "max-[1179px]:hidden" : ""}`}>
-        <SentToBefore people={before} onPick={pick} />
-        {originals && before.length > 0 && (
-          <button type="button" className="-mt-4 inline-flex min-h-11 w-fit items-center gap-2 px-1 text-sm font-semibold text-lime"
-            onClick={async () => { if (await replaceDraft()) router.push("/dashboard/send?people=1"); }}>
-            People you’ve sent to
-          </button>
-        )}
-        <LatestSends sends={latest} total={total} />
-      </aside>
     </div>
   );
 }

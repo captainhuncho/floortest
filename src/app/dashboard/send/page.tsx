@@ -1,6 +1,5 @@
 import { now } from "@/lib/db";
 import { trackUse } from "@/lib/usage";
-import Link from "next/link";
 import { requireRole, viewingAs } from "@/lib/auth";
 import { switchOn } from "@/lib/switches";
 import { redirect } from "next/navigation";
@@ -8,27 +7,19 @@ import { VerifyBanner } from "../VerifyBanner";
 import { Recipients } from "./Recipients";
 import { personalHistory } from "@/lib/sent-people";
 import { sentBy } from "@/lib/sent";
-import { APP_URL } from "@/lib/mail";
 import { RETAIN_UNREVIEWED_DAYS, unheardAfterWindow } from "@/lib/plans";
 import { ago } from "@/lib/format";
 import { countsLine, isListened, isWaiting, sendStep } from "@/lib/sent-groups";
 import { receiptPath } from "@/lib/receipt-token";
-import { Icon } from "@/components/Kit";
 import type { SentRow } from "../../sent/[token]/SentList";
 import { PersonalSentList } from "./OriginalFiles";
 import { SendComposer } from "./SendComposer";
-import type { SentBefore } from "./SendLists";
+import { SendTabs, type SentBefore } from "./SendLists";
 
 export const metadata = { title: "Send — FloorTest" };
 
-/** How many people Sent to before shows, and how many sends Your latest sends shows (option 58 A). */
-const BEFORE_MAX = 3;
-const LATEST_MAX = 3;
+const BEFORE_MAX = 5;
 
-/**
- * Send your own music to another user's link (option 58 A): who it's for first, then the link page's own form. Beside it
- * (or under it on phones) the people you've sent to before and your latest sends; ?all=1 shows every send.
- */
 export default async function Send({ searchParams }: { searchParams: Promise<{ to?: string; all?: string; people?: string; recipient?: string }> }) {
   const user = await requireRole("admin");
   if (!(await switchOn("send_music", user))) redirect("/dashboard/floor");
@@ -64,16 +55,6 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
       ({ id, handle, receiver, created_at, receipt: sends[i] }))} />;
   }
 
-  // Sent to before: the people from your own sends, newest first, once each, with the latest step of your last send to them.
-  const before: SentBefore[] = [];
-  sent.forEach((r, i) => {
-    if (before.length >= BEFORE_MAX || before.some((b) => b.handle === r.handle)) return;
-    const s = sends[i];
-    before.push({ handle: r.handle, name: r.receiver, label: s.label, lit: s.lit, when: s.when });
-  });
-  // Your latest sends: only what a row prints.
-  const latest = sends.slice(0, LATEST_MAX).map(({ href, title, receiver, label, lit, when }) => ({ href, title, receiver, label, lit, when }));
-
   const banner = !view && !user.email_verified_at && <VerifyBanner email={user.email} />;
 
   if (params.all === "1") {
@@ -83,10 +64,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
         {banner}
         <div className="page-gutter py-4 sm:py-7">
           <div className="mx-auto flex w-full max-w-2xl min-w-0 flex-col">
-            <Link href="/dashboard/send" className="-ml-1 inline-flex min-h-11 w-fit items-center gap-1 rounded-[11px] px-1 text-[13px] text-mute hover:text-bone">
-              <Icon name="chev" className="size-4 rotate-180" />
-              Send music
-            </Link>
+            <SendTabs sent />
             <h1 className="mt-1 text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">Everything you&apos;ve sent</h1>
             <p className="tnum mt-1 text-[13px] text-mute">{countsLine(sends)}</p>
             {sends.length ? <PersonalSentList rows={sends} now={t} /> : <p className="py-8 text-center text-[13px] text-mute">Nothing sent yet. Each track gets a private receipt.</p>}
@@ -96,18 +74,22 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
     );
   }
 
+  // sentBy is newest first. The picker needs only the name and handle.
+  const before: SentBefore[] = [];
+  for (const r of sent) {
+    if (!before.some((b) => b.handle === r.handle)) before.push({ handle: r.handle, name: r.receiver });
+    if (before.length === BEFORE_MAX) break;
+  }
+
   return (
     <>
       {banner}
       <div className="page-gutter py-4 sm:py-7">
         <SendComposer
           key={to}
-          host={APP_URL.replace(/^https?:\/\//, "")}
           account={{ name: user.name, email: user.email }}
           initial={to}
           before={before}
-          latest={latest}
-          total={sends.length}
         />
       </div>
     </>

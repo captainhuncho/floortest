@@ -1,5 +1,7 @@
 # FloorTest project handoff
 
+**Send test build, 21 December 2026.** Recipient-first web Send with a fixed domain and Recent, on the combined website branch. Sent uses the existing private history. Track and eligible folder uploads are unchanged. Project sharing remains a separate prototype.
+
 **Contacts search (21 Dec)** The owner chose no rings. The existing search border changes colour on focus. Check keyboard focus and blur on desktop and touch focus on a phone.
 
 **Website sidebar (21 Dec)** At 600px and above, Contacts, Activity, permitted Analytics and How it works move from the Floor card into the sidebar below the main links. Phones retain their card and tabs.
