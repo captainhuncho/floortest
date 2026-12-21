@@ -68,7 +68,8 @@ const notFound = (req: NextRequest, request: { headers: Headers }) => NextRespon
  * it on its own scripts, so the same policy goes on the request (for rendering) and on the response (for the browser).
  */
 export async function proxy(req: NextRequest) {
-  const csp = contentSecurityPolicy({ nonce: makeNonce(), dev: process.env.NODE_ENV !== "production" });
+  const nonce = makeNonce();
+  const csp = contentSecurityPolicy({ nonce, dev: process.env.NODE_ENV !== "production" });
   const request = { headers: new Headers(req.headers) };
   request.headers.set("Content-Security-Policy", csp);
   // The read mark (src/lib/read-marker.ts): any client copy is deleted, and only a GET or HEAD gets the real one.
@@ -76,6 +77,16 @@ export async function proxy(req: NextRequest) {
   request.headers.delete(READ_HEADER);
   if (req.method === "GET" || req.method === "HEAD") request.headers.set(READ_HEADER, readMarker());
   const res = await route(req, request);
+  // Keep the test site's gate and the app's other routes intact. Only a document
+  // navigation to the designated preview root receives the isolated mock desk.
+  if (process.env.VERCEL_ENV === "preview" &&
+      req.headers.get("host") === "floortest-git-mobile-next-maxwelladjavon-5776s-projects.vercel.app" &&
+      req.nextUrl.pathname === "/" && !req.nextUrl.search && req.method === "GET" &&
+      req.headers.get("accept")?.includes("text/html") && !req.headers.has("rsc") &&
+      res.headers.get("x-middleware-next") === "1") {
+    const { designPreview } = await import("./lib/design-preview-response");
+    return designPreview(nonce);
+  }
   // Verification proof files send their own, stricter policy (default-src 'none', frame-ancestors 'none'; security
   // review M2): the page policy isn't laid over it. Host separation and the cross-site check above still apply.
   if (!OWN_CSP.some((p) => p.test(req.nextUrl.pathname))) res.headers.set("Content-Security-Policy", csp);

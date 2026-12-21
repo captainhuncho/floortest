@@ -1,5 +1,7 @@
 # FloorTest project handoff
 
+**Full design preview, 21 December.** Preview only. Desk and Safety review required before the mobile-next test. The sample desk opens on Floor at the protected test root. Other routes still serve the test app. Do not ship this preview to main. See docs/design-preview.md.
+
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.
 **Status:** SEO and Ops Metrics handoff refreshed on 4 December 2026 after SEO release `a597ccda` on `main`. The broader project reconciliation originated in merged
 [#879](https://github.com/captainhuncho/floortest/pull/879); verify older non-SEO items against current code and board before acting on them.
