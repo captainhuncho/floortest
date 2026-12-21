@@ -1,5 +1,7 @@
 # Receiver features
 
+**Queue interactions on the website branch.** The artist, title and metadata open Details. The hit area stays fixed during a press. In full review, More brings the selected control into view immediately. A late scroll event leaves the menu open if its button has stayed in place. Moving the button by scrolling still closes the menu.
+
 ## People and Profile (website branch, 21 Dec)
 
 People defaults to latest received track first, with undated contacts last. Search and filters stay available. Tracks received and Messages jump to sections of the contact. The People and Messages switch remains on contact and track pages. Returning to People restores the search, filters and number shown. A message link targets its line in the track conversation.

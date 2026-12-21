@@ -94,7 +94,7 @@ test("delete account keeps the two-step check on the server, no password (owner,
 });
 
 test("Settings keeps the way to your public page", () => {
-  assert.match(read("app/dashboard/settings/(index)/page.tsx"), /show\.editProfile && <Row href=\{`\/\$\{user\.handle\}`\} icon="link" title="See your public page" external \/>/);
+  assert.match(read("app/dashboard/settings/(index)/page.tsx"), /show\.editProfile && <Row href=\{`\/\$\{user\.handle\}`\} icon="link" title="See your public page" sub=\{<span [^>]+>.*user\.handle.*<\/span>\} external \/>/);
 });
 
 test("the desk menu says on every page when the link is paused or the desk is full", () => {

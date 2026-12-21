@@ -54,8 +54,16 @@ export function ActionMenu({ label, head, entries, anchor, onClose }: { /** What
     shut.current = onClose;
   });
   useEffect(() => {
+    // A scroll that brought the opener into view may be delivered after the menu mounts.
+    // Ignore it if the opener is still where we positioned the menu.
+    const start = anchor.getBoundingClientRect();
     const away = (e: Event) => {
-      if (!(e.target instanceof Node && box.current?.contains(e.target))) shut.current();
+      if (e.target instanceof Node && box.current?.contains(e.target)) return;
+      if (e.type === "scroll") {
+        const now = anchor.getBoundingClientRect();
+        if (now.top === start.top && now.left === start.left) return;
+      }
+      shut.current();
     };
     window.addEventListener("scroll", away, true);
     window.addEventListener("resize", away);
@@ -63,7 +71,7 @@ export function ActionMenu({ label, head, entries, anchor, onClose }: { /** What
       window.removeEventListener("scroll", away, true);
       window.removeEventListener("resize", away);
     };
-  }, []);
+  }, [anchor]);
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Tab" || e.key === "Escape") {

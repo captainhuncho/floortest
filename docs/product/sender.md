@@ -1,5 +1,7 @@
 # Sender features
 
+**Original preview on the website branch.** The upload form pairs each completed, unheld original with its receipt address. The player uses that pair in memory and checks the signed-in account again before playback. Its button uses the primary fill and matching text color in both themes.
+
 ## People you’ve sent to (website branch, 21 Dec)
 
 Verified senders on their own desk can open People you’ve sent to from Contacts or Send. The list groups the latest 200 sends by handle, newest first. Open a person for their receipts or choose Send music to fill in the link. Changing recipient or send mode with files selected asks before replacing the draft. Cancel keeps the files. These controls are unavailable during upload. Team desks, support viewing sessions and public receipts have no access to the personal list.

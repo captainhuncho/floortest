@@ -116,11 +116,11 @@ function Card({ row: r, playing, onToggle, onDecide, onDetails, onMenu }: Pick<P
           Not for me
         </span>
         <div className="flex items-center gap-2 py-3.5 pl-4 pr-1.5">
-          {/* The third line's button reaches over the artist and the title too: all three open Details. */}
+          {/* Keep the button untransformed on press. Scaling would pull its absolute hit area off the artist and title. */}
           <div className="relative min-w-0 flex-1">
             <p className={`${DESK_EYE} truncate`}>{r.artist}</p>
             <h2 className="line-clamp-3 text-[27px] font-bold leading-[1.15] tracking-[-0.02em] [overflow-wrap:anywhere]">{r.title}</h2>
-            <button type="button" aria-haspopup="dialog" onClick={() => !moved() && onDetails()} className="-mb-2.5 flex min-h-11 w-full items-center gap-1.5 text-left text-[14px] text-mute before:absolute before:-left-4 before:-top-3.5 before:bottom-0 before:right-0 before:content-[''] focus-visible:outline-none focus-visible:before:rounded-[6px] focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-bone">
+            <button type="button" aria-haspopup="dialog" onClick={() => !moved() && onDetails()} className="scale-none! -mb-2.5 flex min-h-11 w-full items-center gap-1.5 text-left text-[14px] text-mute before:absolute before:-left-4 before:-top-3.5 before:bottom-0 before:right-0 before:content-[''] focus-visible:outline-none focus-visible:before:rounded-[6px] focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-bone">
               <span className="truncate">{[r.genre, r.sender].filter(Boolean).join(" · ")}</span>
               {r.bpm && <span className="shrink-0 font-mono tnum">{Math.round(r.bpm)} BPM</span>}
             </button>

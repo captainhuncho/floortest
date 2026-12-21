@@ -6,10 +6,9 @@ import { ActionMenu, type MenuEntry } from "../ActionMenu";
 import { DESK_ICON_BUTTON, DeskIcon, type DeskIconName } from "../DeskLook";
 import { useStep, type Step } from "./QueueState";
 
-/** Brings a part of the page lower down into view without a slide when motion is reduced. */
+/** Finish moving before focus returns. A pending scroll would dismiss a reopened menu. */
 function reveal(el: Element) {
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  el.scrollIntoView({ block: "center", behavior: "instant" });
 }
 
 /**

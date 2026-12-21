@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, hydrated, test } from "./fixtures";
 import { OPS_FEEDBACK_MESSAGE } from "./ops-account";
 import { opsLogIn } from "./ops-login";
 
@@ -30,6 +30,7 @@ test("ops kit: Feedback switch, ⌘K people, bulk select and tag, confirm focus"
 
   await test.step("⌘K finds a person by @handle and Enter opens them", async () => {
     await page.goto("/admin");
+    await hydrated(page.getByRole("button", { name: "Sign out" }));
     await page.keyboard.press("ControlOrMeta+k");
     const palette = page.getByRole("dialog", { name: "Search people, pages and actions" });
     await expect(palette).toBeVisible();

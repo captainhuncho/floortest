@@ -5,24 +5,23 @@ import { SentList, type SentRow } from "../../sent/[token]/SentList";
 import { PlayIcon, usePlayer } from "@/components/Player";
 import { fmtTime } from "@/lib/format";
 import { canPreviewOriginal } from "../actions/desk";
-import type { Item } from "../../[handle]/useTrackUpload";
+
+type Original = { href: string; file: File };
 
 type Originals = {
   scope: string;
   files: Map<string, File>;
-  remember: (items: Item[]) => void;
+  remember: (items: Original[]) => void;
 };
 const OriginalsContext = createContext<Originals | null>(null);
 export const useOriginals = () => useContext(OriginalsContext);
 
 export function OriginalFiles({ children, scope }: { children: React.ReactNode; scope: string }) {
   const [files, setFiles] = useState(() => new Map<string, File>());
-  function remember(items: Item[]) {
+  function remember(items: Original[]) {
     setFiles((previous) => {
       const next = new Map(previous);
-      for (const item of items) {
-        if (item.status === "done" && item.token && !item.held) next.set(`/receipt/${item.token}`, item.file);
-      }
+      for (const { href, file } of items) next.set(href, file);
       // Match the Sent history limit. Never persist a file or copy it to the desk.
       return new Map(Array.from(next).slice(-200));
     });
@@ -113,7 +112,7 @@ function Preview({ file, href, title, scope }: { file: File; href: string; title
         onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
       />
       <button type="button" onClick={toggle} aria-label={`${verb} original of ${title}`}
-        className="grid size-11 shrink-0 place-items-center rounded-full bg-lime text-ink">
+        className="grid size-11 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)">
         {state === "checking" ? "…" : <PlayIcon playing={playing} className="size-4" />}
       </button>
       <div className="min-w-0 flex-1">

@@ -101,7 +101,7 @@ export function SubmitForm({
   initialFiles?: File[];
   /** Called once everything has been sent. */
   onDraft?: (active: boolean, uploading: boolean) => void;
-  onSent?: (items: Item[]) => void;
+  onSent?: (originals: { href: string; file: File }[]) => void;
   showSentLink?: boolean;
   /** A genre the sender tapped in the receiver's brief; it fills the Genre field. */
   presetGenre?: string;
@@ -257,7 +257,11 @@ export function SubmitForm({
     // Sent: nothing left to keep for this tab.
     touched.current = false;
     writeDraft(handle, null);
-    onSent?.(items);
+    onSent?.(items.flatMap((item) =>
+      item.status === "done" && item.token && !item.held
+        ? [{ href: `/receipt/${item.token}`, file: item.file }]
+        : [],
+    ));
   }, [account, phase, router, onSent, handle, items]);
   // The page above folds away (data-picked on the done screen), so bring the confirmation to the top once it shows.
   useEffect(() => {

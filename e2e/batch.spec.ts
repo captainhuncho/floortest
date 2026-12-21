@@ -16,11 +16,11 @@ test("select tracks in the list and act on them together", async ({ page }) => {
   const bar = page.getByRole("region", { name: "Selected tracks" });
   const toast = (text: string | RegExp) => expect(page.getByText(text).first()).toBeVisible();
 
-  // Not for me on two, then both back to Needs review.
+  // Lagoon Drive already has Not for me. Only Coastline changes, then both return to Needs review.
   await pick("Lagoon Drive by Kojo Tetteh", "Coastline (Dub) by Ama Mensah");
   await expect(bar).toContainText("2 selected");
   await bar.getByRole("button", { name: "Not for me" }).click();
-  await toast("2 tracks: Not for me");
+  await toast("1 track: Not for me");
   await pick("Lagoon Drive by Kojo Tetteh", "Coastline (Dub) by Ama Mensah");
   await bar.getByRole("button", { name: "Needs review" }).click();
   await toast("2 tracks back in Needs review");

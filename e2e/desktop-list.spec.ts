@@ -110,8 +110,11 @@ test("laptop: Energy and cues, Report and Move open as one window each, and a do
   const prep = page.getByRole("dialog", { name: "Energy and cues" });
   await expect(prep.getByText("Set prep")).toHaveCount(0);
   const four = prep.getByRole("group", { name: "Energy" }).getByRole("button", { name: "4" });
-  const box = (await four.boundingBox())!;
-  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  // The dialog scales from 97% on entry. Measure the final hit target.
+  await expect.poll(async () => {
+    const box = await four.boundingBox();
+    return box ? Math.min(box.width, box.height) : 0;
+  }).toBeGreaterThanOrEqual(44);
   await four.click();
   await expect(four).toHaveAttribute("aria-pressed", "true");
   await prep.getByRole("button", { name: "Close" }).click();

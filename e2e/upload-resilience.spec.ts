@@ -20,6 +20,8 @@ async function fillSend(page: Page, title: string, seconds: number) {
 // One upload covers both (the suite shares an hourly per-connection upload limit): about 13 MB, and its first
 // attempt is dropped, so it has to be tried again by itself and arrive whole.
 test("a track bigger than 10 MB whose first attempt drops is tried again and arrives whole", async ({ page }) => {
+  // Isolate this local retry from the other specs' hourly connection allowance.
+  await page.context().setExtraHTTPHeaders({ "x-vercel-forwarded-for": "192.0.2.77" });
   await logIn(page, "sender@floortest.test");
   await fillSend(page, "Second Wind", 300);
   let puts = 0;
