@@ -1,3 +1,4 @@
+import { OriginalPreview } from "./OriginalFiles";
 import Link from "next/link";
 import { CARD, Chip, initials } from "@/components/Kit";
 
@@ -69,6 +70,7 @@ export function LatestSends({ sends, total }: { sends: LatestSend[]; total: numb
                 </span>
                 <Step label={s.label} lit={s.lit} when={s.when} />
               </Link>
+              <div className="px-3"><OriginalPreview href={s.href} title={s.title} /></div>
             </li>
           ))}
         </ul>

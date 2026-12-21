@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent
 import { fmtBytes } from "@/lib/format";
 import { clearShared, sharedFiles, type SharedFile } from "@/lib/native-share";
 import { SubmitForm } from "../../[handle]/SubmitForm";
+import { useOriginals } from "./OriginalFiles";
 import { FolderSend } from "./FolderSend";
 import { SendModeTabs } from "../../[handle]/SendModes";
 import { CuePoint } from "@/components/CuePoint";
@@ -40,6 +41,7 @@ function Avatar({ f, size }: { f: Found; size: number }) {
 export function SendComposer({ host, account, initial, before, latest, total }: {
   host: string; account: { name: string; email: string }; initial: string; before: SentBefore[]; latest: LatestSend[]; total: number;
 }) {
+  const originals = useOriginals();
   const [handle, setHandle] = useState(initial);
   // A ?to= link goes straight to the form once its lookup says yes; otherwise the form waits for "Add tracks".
   const [step, setStep] = useState<"pick" | "form">(initial ? "form" : "pick");
@@ -152,7 +154,10 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
               {sending.folderBytes > 0 && mode === "folder" ? (
                 <FolderSend handle={sending.handle} receiverName={sending.name} genres={sending.genres} folderBytes={sending.folderBytes} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} />
               ) : (
-                <SubmitForm handle={sending.handle} receiverName={sending.name} genres={sending.genres} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} initialFiles={sharedReady} onSent={shared.length ? dropShared : undefined} />
+                <SubmitForm handle={sending.handle} receiverName={sending.name} genres={sending.genres} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} initialFiles={sharedReady} showSentLink={!!originals} onSent={(items) => {
+                  originals?.remember(items);
+                  if (shared.length) dropShared();
+                }} />
               )}
             </section>
           </>

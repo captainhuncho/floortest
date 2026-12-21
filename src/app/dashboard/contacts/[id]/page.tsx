@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { ownedSender } from "@/lib/desk";
+import { toPlayer } from "@/lib/player-track";
+import { DetailPlayer } from "../../DetailPlayer";
+import { ownedSender, ownedTrack } from "@/lib/desk";
 import { contactHistory, MAX_MESSAGES, MAX_TRACKS, TRACK_PAGE, tracksShown } from "@/lib/contact";
 import { ago, fmtDate, fmtDay, fmtTime } from "@/lib/format";
 import { addNote, blockSender, replyToSender } from "../../actions/review";
@@ -14,13 +16,49 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: `${s?.name ?? "Contact"} — FloorTest` };
 }
 
-export default async function Contact({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ n?: string }> }) {
+export default async function Contact({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ n?: string; track?: string }> }) {
   const user = await requireUser();
   const s = await ownedSender(user, Number((await params).id));
   if (!s) notFound();
-  const shown = tracksShown((await searchParams).n);
+  const { n, track } = await searchParams;
+  const shown = tracksShown(n);
+  const trackId = track === undefined ? undefined : Number(track);
+  if (trackId !== undefined && (!Number.isSafeInteger(trackId) || trackId <= 0 || trackId > 2147483647)) notFound();
   // The numbers count every track this person sent; the list and the conversation are the latest ones only (1 Nov).
-  const { sent, kept, downloaded, firstSent, lastSent, tracks, thread, olderMessages } = await contactHistory(user.actor_id, user.id, s.id, shown);
+  const { sent, kept, downloaded, firstSent, lastSent, tracks, thread, olderMessages } = await contactHistory(user.actor_id, user.id, s.id, shown, trackId);
+  const contact = `/dashboard/contacts/${s.id}`;
+  if (trackId) {
+    const item = tracks[0];
+    if (!item) notFound();
+    const source = item.deleted_at ? null : await ownedTrack(user, trackId);
+    const audio = source?.sender_id === s.id ? source : null;
+    return (
+      <div className="page-gutter py-4 sm:py-7">
+        <div className="mx-auto flex max-w-xl flex-col gap-4">
+          <Link href={contact} className="inline-flex min-h-11 items-center gap-2 text-sm text-mute hover:text-bone">
+            <Icon name="chev" className="size-4 rotate-180" />{s.name}
+          </Link>
+          <section className={`${CARD} flex flex-col gap-4 p-4`}>
+            <h1 className="text-[22px] font-semibold wrap-anywhere text-bone">{item.title}</h1>
+            {audio ? (
+              <DetailPlayer track={toPlayer({ ...audio, peaks: audio.peaks ? JSON.parse(audio.peaks) : null, played: !!audio.played_at })} />
+            ) : <p className="text-sm text-mute">This track is no longer on your desk.</p>}
+            {olderMessages && <p className="text-xs text-mute">Showing the latest {MAX_MESSAGES} messages.</p>}
+            <ol aria-label="Track conversation" className="flex flex-col gap-3">
+              {!thread.length && <li className="text-sm text-mute">No messages about this track yet.</li>}
+              {thread.map((line) => (
+                <li key={line.id} className={`max-w-[88%] rounded-2xl px-4 py-3 wrap-anywhere ${line.kind === "reply" ? "self-end rounded-br-sm bg-lime/12" : "self-start rounded-bl-sm bg-well"}`}>
+                  <p className="mb-1 text-xs text-mute">{line.kind === "reply" ? "You, by email" : s.name} · {fmtDate(line.at)}</p>
+                  <p className="text-sm whitespace-pre-wrap text-bone">{line.text}</p>
+                </li>
+              ))}
+            </ol>
+            {audio && <Composer key={trackId} replyOnly senderName={s.name} onNote={addNote.bind(null, s.id, trackId)} onReply={replyToSender.bind(null, s.id, trackId)} />}
+          </section>
+        </div>
+      </div>
+    );
+  }
   const tz = user.tz || undefined;
 
   return (
@@ -100,7 +138,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                           {" "}
                           · about{" "}
                           {m.trackId ? (
-                            <Link href={`/dashboard/review?view=queue&s=all&t=${m.trackId}`} className="underline underline-offset-2 hover:text-bone">
+                            <Link href={`${contact}?track=${m.trackId}`} className="underline underline-offset-2 hover:text-bone">
                               {m.track}
                             </Link>
                           ) : (
@@ -110,7 +148,12 @@ export default async function Contact({ params, searchParams }: { params: Promis
                       )}{" "}
                       · {fmtDate(m.at)}
                     </p>
-                    <p className="whitespace-pre-wrap leading-[1.45] text-bone">{m.text}</p>
+                    {m.trackId && m.kind !== "note" ? (
+                      <Link href={`${contact}?track=${m.trackId}`} className="block text-bone hover:underline">
+                        <p className="whitespace-pre-wrap leading-[1.45]">{m.text}</p>
+                        <span className="mt-1 block text-xs text-lime">Open conversation →</span>
+                      </Link>
+                    ) : <p className="whitespace-pre-wrap leading-[1.45] text-bone">{m.text}</p>}
                   </li>
                 ))}
               </ol>
@@ -158,6 +201,9 @@ export default async function Contact({ params, searchParams }: { params: Promis
                             {inner}
                           </Link>
                         )}
+                        <Link href={`${contact}?track=${t.id}`} className="inline-flex min-h-11 items-center text-xs text-mute hover:text-bone" aria-label={`Conversation about ${t.title}`}>
+                          Open conversation →
+                        </Link>
                       </li>
                     );
                   })}

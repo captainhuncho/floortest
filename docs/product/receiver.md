@@ -1,5 +1,9 @@
 # Receiver features
 
+## Track conversations in Contacts (website branch, 21 Dec)
+
+Select a track message in Contacts or open a conversation from the sender’s track list. The track title heads the conversation. The original message and email replies appear oldest first, filtered to this submission before the latest 200 messages are selected. A reply uses the existing email limits and approval flow. Private notes and general correspondence stay on the contact. Existing Review links remain available. Playback uses the normal receiver player and its listening rules. Removed audio leaves the history readable.
+
 The features listed under Features (receiver) in [01 · Product requirements](../01-product.md), one section each. Keep each section true to what is live and update it in the same commit as the feature.
 
 ## Sign-up / sign-in

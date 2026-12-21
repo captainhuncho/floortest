@@ -50,6 +50,8 @@ account; the receiver listens and privately chooses **Keep** or **Not for me**; 
 receipt: Delivered, Listened, Downloaded, Replied, Played out. Receiver and sender are activities, not separate account
 types.
 
+**Website Sent and Contacts · 21 Dec** The owner confirmed the iPhone trial at 965926fa and requested website parity. Branch codex/web-sent-conversations-21dec targets main for inclusion with the website update. Check the personal Send flow in e2e/sent-original.spec.ts and the receiver history in tests/contact-history.test.ts. Browser originals last within Send in one tab. Public receipt access is unchanged. Local work awaiting Safety and preview.
+
 ## Current direction (owner)
 
 - **Native app first (29 Nov):** "everything we're doing now is to finish the native up. don't touch the web.. native

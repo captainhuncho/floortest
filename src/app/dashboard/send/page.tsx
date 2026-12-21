@@ -12,7 +12,8 @@ import { ago } from "@/lib/format";
 import { countsLine, isListened, isWaiting, sendStep } from "@/lib/sent-groups";
 import { receiptPath } from "@/lib/receipt-token";
 import { Icon } from "@/components/Kit";
-import { SentList, type SentRow } from "../../sent/[token]/SentList";
+import type { SentRow } from "../../sent/[token]/SentList";
+import { PersonalSentList } from "./OriginalFiles";
 import { SendComposer } from "./SendComposer";
 import type { SentBefore } from "./SendLists";
 
@@ -78,7 +79,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
             </Link>
             <h1 className="mt-1 text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">Everything you&apos;ve sent</h1>
             <p className="tnum mt-1 text-[13px] text-mute">{countsLine(sends)}</p>
-            {sends.length ? <SentList rows={sends} now={t} /> : <p className="py-8 text-center text-[13px] text-mute">Nothing sent yet. Each track gets a private receipt.</p>}
+            {sends.length ? <PersonalSentList rows={sends} now={t} /> : <p className="py-8 text-center text-[13px] text-mute">Nothing sent yet. Each track gets a private receipt.</p>}
           </div>
         </div>
       </>
