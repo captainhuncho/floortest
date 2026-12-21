@@ -97,11 +97,11 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
               <form action="/dashboard/contacts" role="search" className="flex min-w-0 flex-1">
                 {sp.show && <input type="hidden" name="show" value={sp.show} />}
                 {sp.sort && <input type="hidden" name="sort" value={sp.sort} />}
-                <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-well px-3 text-mute focus-within:border-line-2">
+                <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-well px-3 text-mute focus-within:border-mute forced-colors:focus-within:border-[Highlight]">
                   <Icon name="search" className="size-4" />
                   <span className="sr-only">Search contacts</span>
                   {/* 16px on phones so iOS doesn't zoom into the field; the desk's 13px from 640px up. */}
-                  <input name="q" defaultValue={search} placeholder="Search names or emails" className="min-w-0 flex-1 bg-transparent text-base text-bone outline-none placeholder:text-mute sm:text-[13px]" />
+                  <input name="q" defaultValue={search} placeholder="Search names or emails" className="min-w-0 flex-1 bg-transparent text-base text-bone focus-visible:outline-none! placeholder:text-mute sm:text-[13px]" />
                 </label>
               </form>
               {/* Four filters can outgrow a phone: the track scrolls sideways inside the gutter, never the page. */}

@@ -1,6 +1,6 @@
-import { expect, logIn, test, wav } from "./fixtures";
+import { expect, logIn, preparePage, test, wav } from "./fixtures";
 
-test("a personal preview uses only the local file and Contacts keeps the reply with that track", async ({ page }) => {
+test("a personal preview uses only the local file and Contacts keeps the reply with that track", async ({ page, baseURL }) => {
   test.slow();
   const title = `Personal mix ${Date.now()}`;
   const message = `Opening edit for ${title}`;
@@ -56,6 +56,7 @@ test("a personal preview uses only the local file and Contacts keeps the reply w
   // Open Contacts in a fresh tab in the same sender session.
   const receiptPage = page;
   page = await receiptPage.context().newPage();
+  await preparePage(page, baseURL);
   await page.setViewportSize({ width: 390, height: 844 });
   await receiptPage.close();
   await page.goto("/dashboard/contacts");

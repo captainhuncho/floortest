@@ -1,5 +1,7 @@
 # FloorTest project handoff
 
+**Contacts search (21 Dec)** The owner chose no rings. The existing search border changes colour on focus. Check keyboard focus and blur on desktop and touch focus on a phone.
+
 **Website sidebar (21 Dec)** At 600px and above, Contacts, Activity, permitted Analytics and How it works move from the Floor card into the sidebar below the main links. Phones retain their card and tabs.
 
 **Website regression fixes, 21 December 2026.** The first combined run found three unit and nine browser failures. The focused rerun passed 25 unit tests and 18 browser tests including mobile Details and Undo, desktop batch actions, reopening More after a private note, and interrupted upload recovery. The follow-up fixes late resize dismissal and keeps the original playback slider in sync in WebKit. Six focused Chromium tests and the WebKit Sent flow passed. Direct automated navigation crashed the WebKit process, so the test follows the receipt link and opens Contacts in another tab. Same-tab mobile Safari remains unverified. Check the full suite and obtain independent review before preview.
@@ -7,6 +9,7 @@
 **Website #563, 21 December 2026.** Local integration of the website redesign and personal Sent playback with the iPhone trial changes on codex/web-people-profile-21dec. Review Contacts, personal recipients, Send drafts and Settings together. Safety review and preview verification remain open.
 
 **Review Queue, 20 December 2026.** Website part 2 (#563) recovered on main e0296031 with the changes after ac189302. The Queue now tracks each pending answer separately, checks Undo results, preserves unsent drafts and restores playback after a refused decision. The approved phone menu and wording are in the receiver guide. Local only. Safety and both readers need the new changes, followed by full checks, browser tests and Design pictures. The live reply fix (#664) remains separate.
+
 
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.
 **Status:** SEO and Ops Metrics handoff refreshed on 4 December 2026 against `origin/main` `7a4eff39`; the Ops Metrics code was verified at `mobile-next` `73d67cc1`. The broader project reconciliation originated in merged
