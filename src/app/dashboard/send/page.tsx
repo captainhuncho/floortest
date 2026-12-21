@@ -5,6 +5,8 @@ import { requireRole, viewingAs } from "@/lib/auth";
 import { switchOn } from "@/lib/switches";
 import { redirect } from "next/navigation";
 import { VerifyBanner } from "../VerifyBanner";
+import { Recipients } from "./Recipients";
+import { personalHistory } from "@/lib/sent-people";
 import { sentBy } from "@/lib/sent";
 import { APP_URL } from "@/lib/mail";
 import { RETAIN_UNREVIEWED_DAYS, unheardAfterWindow } from "@/lib/plans";
@@ -27,14 +29,17 @@ const LATEST_MAX = 3;
  * Send your own music to another user's link (option 58 A): who it's for first, then the link page's own form. Beside it
  * (or under it on phones) the people you've sent to before and your latest sends; ?all=1 shows every send.
  */
-export default async function Send({ searchParams }: { searchParams: Promise<{ to?: string; all?: string }> }) {
+export default async function Send({ searchParams }: { searchParams: Promise<{ to?: string; all?: string; people?: string; recipient?: string }> }) {
   const user = await requireRole("admin");
   if (!(await switchOn("send_music", user))) redirect("/dashboard/floor");
   await trackUse(user.id, "send");
   const params = await searchParams;
   const to = (params.to || "").trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop()!.replace(/^@/, "").toLowerCase().replace(/[^a-z0-9-_]/g, "").slice(0, 30);
   // Only this account's own sends (lib/sent: scoped on the server, named columns).
-  const [sent, view] = await Promise.all([sentBy(user), viewingAs()]);
+  const view = await viewingAs();
+  const personal = personalHistory(user, !!view);
+  if (params.people === "1" && !personal) redirect("/dashboard/contacts");
+  const sent = await sentBy(user);
   const t = now();
 
   // What the browser gets for each send: the words a row prints, never the track id, token or the receiver's timestamps.
@@ -53,6 +58,11 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
       waiting: isWaiting(r, unheard),
     };
   });
+
+  if (params.people === "1") {
+    return <Recipients now={t} handle={params.recipient} rows={sent.map(({ id, handle, receiver, created_at }, i) =>
+      ({ id, handle, receiver, created_at, receipt: sends[i] }))} />;
+  }
 
   // Sent to before: the people from your own sends, newest first, once each, with the latest step of your last send to them.
   const before: SentBefore[] = [];
@@ -91,6 +101,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
       {banner}
       <div className="page-gutter py-4 sm:py-7">
         <SendComposer
+          key={to}
           host={APP_URL.replace(/^https?:\/\//, "")}
           account={{ name: user.name, email: user.email }}
           initial={to}

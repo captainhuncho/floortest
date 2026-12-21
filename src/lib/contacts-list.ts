@@ -36,7 +36,7 @@ export async function contactRows(user: Desk, opts: { show?: string; sort?: stri
   const sort = pickSort(opts.sort);
   const search = (opts.search ?? "").trim().slice(0, 100);
   return asPerson(user.actor_id, () => q.all<ContactRow>(`WITH msgs AS (
-         SELECT sender_id, created_at AS at, message AS text, 'message' AS kind FROM tracks WHERE user_id = ? AND message != ''
+         SELECT sender_id, created_at AS at, message AS text, 'message' AS kind FROM tracks WHERE user_id = ? AND message != '' AND project_track_id IS NULL
          UNION ALL
          SELECT sender_id, created_at, detail, 'reply' FROM events WHERE user_id = ? AND type = 'reply'
        ), lm AS (
@@ -67,7 +67,7 @@ export async function latestTrackBySender(user: Desk, ids: number[]) {
     q.all<{ sender_id: number; title: string; collection: string | null; created_at: number }>(
       `SELECT DISTINCT ON (t.sender_id) t.sender_id, t.title, c.name AS collection, t.created_at
          FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-         WHERE t.user_id = ? AND t.project_track_id IS NULL AND t.sender_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.sender_id, t.created_at DESC`,
+         WHERE t.user_id = ? AND t.project_track_id IS NULL AND t.deleted_at IS NULL AND t.sender_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.sender_id, t.created_at DESC, t.id DESC`,
       user.id,
       ...ids,
     ),

@@ -1,8 +1,14 @@
 # Receiver features
 
+## People and Profile (website branch, 21 Dec)
+
+People defaults to latest received track first, with undated contacts last. Search and filters stay available. Tracks received and Messages jump to sections of the contact. The People and Messages switch remains on contact and track pages. Returning to People restores the search, filters and number shown. A message link targets its line in the track conversation.
+
+Settings groups the desk photo, professional name, Edit profile and public link for roles allowed to edit. Account name contains the private first name and surname. Public profile contains the professional name and username. The existing warning about losing verification still applies.
+
 ## Track conversations in Contacts (website branch, 21 Dec)
 
-Select a track message in Contacts or open a conversation from the sender’s track list. The track title heads the conversation. The original message and email replies appear oldest first, filtered to this submission before the latest 200 messages are selected. A reply uses the existing email limits and approval flow. Private notes and general correspondence stay on the contact. Existing Review links remain available. Playback uses the normal receiver player and its listening rules. Removed audio leaves the history readable.
+Select a track message in Contacts or open a conversation from the sender’s track list. The track title heads the conversation. The original message and email replies appear oldest first, filtered to this submission before paging in groups of 200. Earlier messages and Newer messages navigate the full conversation. Reply from the newest page. A reply uses the existing email limits and approval flow. Private notes and general correspondence stay on the contact. Existing Review links remain available. Playback uses the normal receiver player and its listening rules. Removed audio leaves the history readable.
 
 The features listed under Features (receiver) in [01 · Product requirements](../01-product.md), one section each. Keep each section true to what is live and update it in the same commit as the feature.
 

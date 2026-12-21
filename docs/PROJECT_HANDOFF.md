@@ -1,5 +1,7 @@
 # FloorTest project handoff
 
+**Website #563, 21 December 2026.** Local integration of the website redesign and personal Sent playback with the iPhone trial changes on codex/web-people-profile-21dec. Review Contacts, personal recipients, Send drafts and Settings together. Safety review and preview verification remain open.
+
 **Review Queue, 20 December 2026.** Website part 2 (#563) recovered on main e0296031 with the changes after ac189302. The Queue now tracks each pending answer separately, checks Undo results, preserves unsent drafts and restores playback after a refused decision. The approved phone menu and wording are in the receiver guide. Local only. Safety and both readers need the new changes, followed by full checks, browser tests and Design pictures. The live reply fix (#664) remains separate.
 
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.

@@ -67,6 +67,7 @@ export function SubmitForm({
   callout = null,
   trackArt = false,
   initialFiles,
+  onDraft,
   onSent,
   showSentLink,
   presetGenre = "",
@@ -99,6 +100,7 @@ export function SubmitForm({
   /** Files already chosen, e.g. shared into the app from another app (added once, when the form opens). */
   initialFiles?: File[];
   /** Called once everything has been sent. */
+  onDraft?: (active: boolean, uploading: boolean) => void;
   onSent?: (items: Item[]) => void;
   showSentLink?: boolean;
   /** A genre the sender tapped in the receiver's brief; it fills the Genre field. */
@@ -195,6 +197,7 @@ export function SubmitForm({
   useEffect(() => {
     if (error) alertRef.current?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
   }, [error]);
+  useEffect(() => { onDraft?.(items.length > 0 && phase !== "done", phase === "uploading"); }, [items.length, phase, onDraft]);
   const many = items.length > 1;
   const busy = phase === "uploading";
   // The moment it's sent, the bar holds at full for 200ms before the done screen replaces it, so the sender sees it

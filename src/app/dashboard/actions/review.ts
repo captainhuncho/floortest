@@ -234,12 +234,15 @@ export async function blockSender(senderId: number, blocked: boolean) {
 
 /** Keep or pass every track of a release still waiting for a decision, in one go. */
 export async function decideRelease(releaseId: string, decision: Decision) {
-  await decideFolder(releaseId, decision);
+  await applyFolderDecision(await requireUser(), releaseId, decision);
 }
 
 /** Answers every undecided track of a folder. Returns how many changed. */
 export async function decideFolder(releaseId: string, decision: Decision): Promise<number> {
-  const u = await requireUser();
+  return applyFolderDecision(await requireUser(), releaseId, decision);
+}
+
+async function applyFolderDecision(u: Awaited<ReturnType<typeof requireUser>>, releaseId: string, decision: Decision) {
   if (!isDecision(decision)) return 0;
   const tracks = await q.all<{ id: number }>(
     "SELECT id FROM tracks WHERE user_id = ? AND release_id = ? AND deleted_at IS NULL AND decision IS NULL",

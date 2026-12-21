@@ -37,6 +37,7 @@ const releaseId = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (
  * keep or pass whole, and download as its own folder in a crate. Every file still goes through the usual checks.
  */
 export function FolderSend({
+  onDraft,
   handle,
   receiverName,
   genres,
@@ -48,6 +49,7 @@ export function FolderSend({
   presetGenre = "",
   receiverAsksPlay = false,
 }: {
+  onDraft?: (active: boolean, uploading: boolean) => void;
   /** The receiver's plan takes artwork: one optional cover for the whole release. */
   trackArt?: boolean;
   handle: string;
@@ -114,6 +116,7 @@ export function FolderSend({
   const total = items.reduce((s, i) => s + i.file.size, 0);
   const done = items.length > 0 && items.every((i) => i.state === "sent");
 
+  useEffect(() => { onDraft?.(items.length > 0 && !done, running); }, [items.length, done, running, onDraft]);
   const [drag, setDrag] = useState(false);
 
   async function choose(list: FileList | File[] | null) {

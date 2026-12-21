@@ -26,7 +26,7 @@ export const tracksShown = (n: unknown) => Math.min(MAX_TRACKS, Math.max(TRACK_P
  * Read as `actor`, the signed-in person (per-person rules, B8), so the database itself shows nothing from a desk they
  * don't work, whatever sender id reaches it; every read also names `desk`, the desk being worked.
  */
-export async function contactHistory(actor: number, desk: number, senderId: number, shown: number, conversationTrack?: number) {
+export async function contactHistory(actor: number, desk: number, senderId: number, shown: number, conversationTrack?: number, messagePage = 0) {
   const [stats, tracks, latest] = await asPerson(actor, () => Promise.all([
     q.get<{ sent: number; kept: number; downloaded: number; first_at: number | null; last_at: number | null }>(
       `SELECT COUNT(*)::int AS sent, (COUNT(*) FILTER (WHERE decision = 'kept'))::int AS kept,
@@ -50,13 +50,14 @@ export async function contactHistory(actor: number, desk: number, senderId: numb
          UNION ALL
          SELECT 'e' || e.id, e.type, e.created_at, e.detail, t.title, CASE WHEN t.sender_id = e.sender_id THEN t.id END FROM events e LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
            WHERE e.sender_id = ? AND e.user_id = ? AND e.type IN ('reply', 'note') AND t.project_track_id IS NULL
-       ) m ${conversationTrack ? "WHERE track_id = ? AND kind IN ('message', 'reply')" : ""} ORDER BY at DESC LIMIT ?`,
+       ) m ${conversationTrack ? "WHERE track_id = ? AND kind IN ('message', 'reply')" : ""} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,
       senderId,
       desk,
       senderId,
       desk,
       ...(conversationTrack ? [conversationTrack] : []),
       MAX_MESSAGES + 1,
+      conversationTrack ? messagePage * MAX_MESSAGES : 0,
     ),
   ]));
   const thread = latest

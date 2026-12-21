@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/mail";
 import { COOKIE_SETTINGS_HASH } from "@/lib/consent";
 import { coverUrl } from "@/lib/cover-url";
 import { requireUser } from "@/lib/auth";
@@ -44,9 +45,8 @@ export default async function Settings() {
 
   const paused = isPaused(user);
   const until = user.pause_until ? new Date(user.pause_until).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: tz }) : null;
-  const photo = own ? coverUrl(user.handle, user.cover_key) : null;
-  // On a team's desk the card is about you: your name, not the desk's.
-  const name = own ? user.name : user.actor_name;
+  const photo = show.editProfile ? coverUrl(user.handle, user.cover_key) : null;
+  const name = show.editProfile ? user.name : user.actor_name;
   const you = (
     <>
       {photo ? (
@@ -79,7 +79,7 @@ export default async function Settings() {
           ) : (
             <div className={ROW}>{you}</div>
           )}
-          {show.editProfile && <Row href={`/${user.handle}`} icon="link" title="See your public page" external />}
+          {show.editProfile && <Row href={`/${user.handle}`} icon="link" title="See your public page" sub={<span className="wrap-anywhere">{APP_URL.replace(/^https?:\/\//, "")}/{user.handle}</span>} external />}
         </section>
         {show.switchDesk && (
           <div className={DESK_CARD}>

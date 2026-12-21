@@ -1,5 +1,9 @@
 # Sender features
 
+## People you’ve sent to (website branch, 21 Dec)
+
+Verified senders on their own desk can open People you’ve sent to from Contacts or Send. The list groups the latest 200 sends by handle, newest first. Open a person for their receipts or choose Send music to fill in the link. Changing recipient or send mode with files selected asks before replacing the draft. Cancel keeps the files. These controls are unavailable during upload. Team desks, support viewing sessions and public receipts have no access to the personal list.
+
 ## Original playback in dashboard Send (website branch, 21 Dec)
 
 After a verified personal account sends a track, the confirmation links to Sent. The latest sends and full history can play, pause and seek the selected original in the same browser tab. This lasts while navigating within Send. A reload or leaving Send discards the file references. The browser holds the original File in memory, with no additional upload or persistent copy. Older sends, folder sends, held uploads, public receipts, team desks and admin viewing sessions have no local playback.

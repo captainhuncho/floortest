@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/Dialog";
 import { fmtBytes } from "@/lib/format";
 import { clearShared, sharedFiles, type SharedFile } from "@/lib/native-share";
 import { SubmitForm } from "../../[handle]/SubmitForm";
@@ -42,6 +44,26 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
   host: string; account: { name: string; email: string }; initial: string; before: SentBefore[]; latest: LatestSend[]; total: number;
 }) {
   const originals = useOriginals();
+  const router = useRouter();
+  const [ask, confirmDraft] = useConfirm();
+  const draft = useRef(false);
+  const [uploading, setUploading] = useState(false);
+  const reportDraft = useCallback((active: boolean, busy: boolean) => {
+    draft.current = active;
+    setUploading(busy);
+  }, []);
+  async function replaceDraft() {
+    if (uploading) return false;
+    if (!draft.current) return true;
+    const proceed = await ask({
+      title: "Leave this draft?",
+      body: "You’ll need to choose your files again. Nothing else will be sent.",
+      confirmLabel: "Leave draft",
+      danger: true,
+    });
+    if (proceed) draft.current = false;
+    return proceed;
+  }
   const [handle, setHandle] = useState(initial);
   // A ?to= link goes straight to the form once its lookup says yes; otherwise the form waits for "Add tracks".
   const [step, setStep] = useState<"pick" | "form">(initial ? "form" : "pick");
@@ -99,11 +121,15 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
     const h = handle.trim();
     if (h && !found) start(async () => setLookup({ handle: h, found: await lookupReceiver(h) }));
   };
-  const pick = (h: string) => {
+  const pick = async (h: string) => {
+    if (sending?.handle === h || !(await replaceDraft())) return;
+    setMode("tracks");
     setHandle(h);
     setStep("pick");
   };
-  const change = () => {
+  const change = async () => {
+    if (!(await replaceDraft())) return;
+    setMode("tracks");
     focusField.current = true;
     setHandle("");
     setStep("pick");
@@ -114,6 +140,7 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
 
   return (
     <div className="mx-auto grid w-full max-w-[1040px] min-w-0 gap-6 min-[1180px]:grid-cols-[minmax(0,560px)_minmax(0,1fr)] min-[1180px]:items-start min-[1180px]:gap-7">
+      {confirmDraft}
       <div className="flex min-w-0 flex-col gap-4">
         {shared.length > 0 && (
           <div role="status" className="flex items-start justify-between gap-3 rounded-[14px] border border-lime/40 bg-lime/5 px-3.5 py-3 text-[13px]">
@@ -145,16 +172,18 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
                 </p>
                 {receivingLine(sending) && <p className="truncate text-[11.5px] text-mute">{receivingLine(sending).replace(/^Receiving for /, "")}</p>}
               </div>
-              <button type="button" onClick={change} className="inline-flex min-h-11 shrink-0 items-center rounded-[11px] px-2.5 text-[13px] font-semibold text-mute underline-offset-4 hover:text-bone hover:underline">
+              <button type="button" disabled={uploading} onClick={change} className="inline-flex min-h-11 shrink-0 items-center rounded-[11px] px-2.5 text-[13px] font-semibold text-mute underline-offset-4 hover:text-bone hover:underline">
                 Change
               </button>
             </div>
             <section key={sending.handle} aria-label={`Your track for ${sending.name}`} className="flex min-w-0 flex-col gap-3">
-              {sending.folderBytes > 0 && <SendModeTabs mode={mode} setMode={setMode} />}
+              {!uploading && sending.folderBytes > 0 && <SendModeTabs mode={mode} setMode={async (next) => {
+                if (next !== mode && await replaceDraft()) setMode(next);
+              }} />}
               {sending.folderBytes > 0 && mode === "folder" ? (
-                <FolderSend handle={sending.handle} receiverName={sending.name} genres={sending.genres} folderBytes={sending.folderBytes} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} />
+                <FolderSend onDraft={reportDraft} handle={sending.handle} receiverName={sending.name} genres={sending.genres} folderBytes={sending.folderBytes} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} />
               ) : (
-                <SubmitForm handle={sending.handle} receiverName={sending.name} genres={sending.genres} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} initialFiles={sharedReady} showSentLink={!!originals} onSent={(items) => {
+                <SubmitForm onDraft={reportDraft} handle={sending.handle} receiverName={sending.name} genres={sending.genres} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} initialFiles={sharedReady} showSentLink={!!originals} onSent={(items) => {
                   originals?.remember(items);
                   if (shared.length) dropShared();
                 }} />
@@ -271,8 +300,14 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
       </div>
 
       {/* Both lists: always beside the form on a laptop; on a phone they step out while a person is shown. */}
-      <aside aria-label="Your sends" className={`flex min-w-0 flex-col gap-6 ${person ? "max-[1179px]:hidden" : ""}`}>
+      <aside inert={uploading} aria-label="Your sends" className={`flex min-w-0 flex-col gap-6 ${person ? "max-[1179px]:hidden" : ""}`}>
         <SentToBefore people={before} onPick={pick} />
+        {originals && before.length > 0 && (
+          <button type="button" className="-mt-4 inline-flex min-h-11 w-fit items-center gap-2 px-1 text-sm font-semibold text-lime"
+            onClick={async () => { if (await replaceDraft()) router.push("/dashboard/send?people=1"); }}>
+            People you’ve sent to
+          </button>
+        )}
         <LatestSends sends={latest} total={total} />
       </aside>
     </div>

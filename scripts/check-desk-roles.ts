@@ -29,7 +29,7 @@ const ROLES: Record<string, Record<string, Need>> = {
   "review.ts": {
     decideTrack: "member", clearDecision: "member", undoDecision: "member", moveTrack: "member", deleteTrack: "admin", clearKept: "admin", playedOut: "member", playerTrackState: "member", playedOutBatch: "admin", skipPlayedOutPrompt: "admin",
     getReplyTemplates: "member", saveReplyTemplate: "member", deleteReplyTemplate: "member", addNote: "member", replyToSender: "member", askForStems: "member",
-    savePrep: "member", blockSender: "admin", decideRelease: "member",
+    savePrep: "member", blockSender: "admin", decideRelease: "member", decideFolder: "member",
   },
   "security.ts": { changePassword: "owner", signOutOtherDevices: "owner", signOutAllMyDevices: "owner", signOutDevice: "owner", startTwoFactor: "owner", confirmTwoFactor: "owner", disableTwoFactor: "owner", setSigninAlerts: "owner", disconnectGoogle: "owner" },
   "passkeys.ts": { startAddPasskey: "owner", finishAddPasskey: "owner", deletePasskey: "owner" },

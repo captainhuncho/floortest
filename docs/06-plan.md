@@ -4,7 +4,7 @@
 
 ## Website follow-up to the iPhone trial (21 December 2026)
 
-- [ ] Include track conversations in Contacts and local original playback in personal Sent with the website changes. Review the combined branch, test mobile Safari and verify the receipt on preview before release.
+- [ ] Review the combined website #563 branch with People, track conversations, personal recipient history, original playback, draft protection and Profile. Check mobile Safari and desktop, team access and public receipts on preview before release.
 
 ## Vercel build cost control (owner request, 14 December 2026)
 

@@ -1,7 +1,10 @@
 import { EmptyState } from "@/components/Feedback";
 import { trackUse } from "@/lib/usage";
 import Link from "next/link";
-import { requireUser } from "@/lib/auth";
+import { contactLinks, ContactViews } from "./ContactViews";
+import { personalHistory } from "@/lib/sent-people";
+import { switchOn } from "@/lib/switches";
+import { requireUser, viewingAs } from "@/lib/auth";
 import { contactMessages, contactRows, latestTrackBySender } from "@/lib/contacts-list";
 import { pickShow, pickSort, SHOWS } from "./filters";
 import { ago } from "@/lib/format";
@@ -57,6 +60,9 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
   const latestBy = await latestTrackBySender(user, rows.map((r) => r.id));
   const from = sp.from === "them" || sp.from === "you" ? sp.from : "all";
   const messages = await contactMessages(user, from);
+  const view = { ...sp, q: search, limit: shown > PAGE ? String(shown) : undefined };
+  const links = contactLinks(view);
+  const canSeeRecipients = personalHistory(user, !!(await viewingAs())) && await switchOn("send_music", user);
   const totals = {
     people: Number(rows[0]?.total_people ?? 0),
     sent: Number(rows[0]?.total_sent ?? 0),
@@ -66,7 +72,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
 
   const href = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ sort: sp.sort, show: sp.show, q: search || undefined, ...patch })) if (v) p.set(k, v);
+    for (const [k, v] of Object.entries({ sort: sp.sort, show: sp.show, q: search || undefined, n: tab === "messages" ? view.limit : undefined, ...patch })) if (v) p.set(k, v);
     return `/dashboard/contacts${p.size ? `?${p}` : ""}`;
   };
 
@@ -83,18 +89,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
             </span>
           }
         />
-        <nav aria-label="Contacts view" className={`${SEG} flex`}>
-          {(
-            [
-              ["people", "People", href({ tab: undefined })],
-              ["messages", "Messages", href({ tab: "messages" })],
-            ] as const
-          ).map(([k, label, to]) => (
-            <Link key={k} href={to} aria-current={tab === k ? "page" : undefined} className={`${segTab(tab === k)} flex-1 pointer-coarse:min-h-11`}>
-              {label}
-            </Link>
-          ))}
-        </nav>
+        <ContactViews view={view} />
 
         {tab === "people" ? (
           <>
@@ -113,8 +108,15 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
               <SegLinks label="Show" value={show[0]} items={SHOWS.map(([k, label]) => ({ key: k, label, href: href({ show: k === "all" ? undefined : k }) }))} />
             </div>
 
+            {canSeeRecipients && (
+              <Link href="/dashboard/send?people=1" className={`${CARD} flex min-h-12 items-center gap-3 px-4 text-sm font-semibold text-bone hover:bg-well`}>
+                <Icon name="send" className="size-4 text-lime" />
+                <span className="flex-1">People you’ve sent to</span>
+                <Icon name="chev" className="size-4 text-mute" />
+              </Link>
+            )}
             <section aria-labelledby="people-h" className={`${CARD} flex flex-col gap-1 p-3`}>
-              <SectionHead id="people-h" icon="contacts" title="People" aside={<span>Sorted by {sort[1] === "A–Z" ? "name" : sort[1].toLowerCase()}</span>} />
+              <SectionHead id="people-h" icon="contacts" title="People" aside={<span>{sort[0] === "recent" ? "Newest track first" : sort[1]}</span>} />
               {rows.length === 0 ? (
                 search ? (
                   <EmptyState action={{ href: "/dashboard/contacts", label: "Clear the search" }}>
@@ -131,7 +133,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                     const downloaded = Number(r.downloaded);
                     return (
                       <li key={r.id} className={LI}>
-                        <Link href={`/dashboard/contacts/${r.id}`} className="-my-2 flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-[10px] py-2 transition-colors duration-150 hover:bg-well motion-reduce:transition-none">
+                        <Link href={links.contact(r.id)} className="-my-2 flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-[10px] py-2 transition-colors duration-150 hover:bg-well motion-reduce:transition-none">
                           <Cover text={initials(r.name)} />
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span className="flex min-w-0 items-center gap-1.5">
@@ -197,9 +199,9 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                 <p className="py-8 text-center text-[12px] text-mute">Messages from senders, and your replies, show up here.</p>
               ) : (
                 <ul aria-label="Messages" className="flex flex-col">
-                  {messages.map((m, i) => (
-                    <li key={i} className="border-t border-line first:border-t-0">
-                      <Link href={`/dashboard/contacts/${m.sender_id}${m.track_id ? `?track=${m.track_id}` : ""}`} className="-mx-1.5 flex min-h-11 gap-2.5 rounded-[10px] px-1.5 py-2.5 transition-colors duration-150 hover:bg-well motion-reduce:transition-none">
+                  {messages.map((m) => (
+                    <li key={m.id} className="border-t border-line first:border-t-0">
+                      <Link href={links.contact(m.sender_id, m.track_id, m.id)} className="-mx-1.5 flex min-h-11 gap-2.5 rounded-[10px] px-1.5 py-2.5 transition-colors duration-150 hover:bg-well motion-reduce:transition-none">
                         <Cover text={initials(m.name)} size="size-8" />
                         <span className="flex min-w-0 flex-1 flex-col gap-1">
                           <span className="flex items-center justify-between gap-3">

@@ -26,22 +26,38 @@ export function SettingsForm({ name, firstName, lastName, handle, base, nextChan
   const isOn = (t: Tool) => picked[t] ?? toolDefault(type, t);
   return (
     <form method="post" onSubmit={guarded} className="flex flex-col gap-5">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <fieldset className="flex min-w-0 flex-col gap-4">
+        <legend className="mb-3 font-semibold text-bone">Account name</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5">
+            <span className={FIELD}>First name</span>
+            <input name="first_name" defaultValue={firstName} autoComplete="given-name" className="input" required />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className={FIELD}>Surname</span>
+            <input name="last_name" defaultValue={lastName} autoComplete="family-name" className="input" required />
+          </label>
+        </div>
+        <p className={`-mt-3 ${HELP}`}>Private. Never shown on your page.</p>
+      </fieldset>
+      <fieldset className="flex min-w-0 flex-col gap-4">
+        <legend className="mb-3 font-semibold text-bone">Public profile</legend>
         <label className="flex flex-col gap-1.5">
-          <span className={FIELD}>First name</span>
-          <input name="first_name" defaultValue={firstName} autoComplete="given-name" className="input" required />
+          <span className={FIELD}>Professional name</span>
+          <input name="name" defaultValue={name} className="input" placeholder="DJ, artist or label name" />
+          <span className={HELP}>Shown on your page. Leave empty to show your username.</span>
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className={FIELD}>Surname</span>
-          <input name="last_name" defaultValue={lastName} autoComplete="family-name" className="input" required />
+          <span className={FIELD}>Username</span>
+          <div className="flex items-stretch overflow-hidden rounded-md border border-field bg-well focus-within:border-lime/70 focus-within:ring-2 focus-within:ring-lime/15">
+            <span className="flex shrink-0 items-center pl-3 text-[13px] text-mute">{base.replace(/^https?:\/\//, "")}/</span>
+            <input name="handle" defaultValue={handle} className="min-h-11 w-full min-w-0 bg-transparent py-2.5 pr-3 text-[13px] text-bone outline-none" required />
+          </div>
+          <span className={HELP}>
+            You can change it once a year{nextChange ? ` (next: ${nextChange})` : ""}. Your old link forwards here for 14 days and stays reserved for you for a year, so you can switch back. Update your bios first.
+          </span>
         </label>
-      </div>
-      <p className={`-mt-3 ${HELP}`}>Private. Never shown on your page.</p>
-      <label className="flex flex-col gap-1.5">
-        <span className={FIELD}>Professional name</span>
-        <input name="name" defaultValue={name} className="input" placeholder="DJ, artist or label name" />
-        <span className={HELP}>Shown on your page. Leave empty to show your username.</span>
-      </label>
+      </fieldset>
       <fieldset className="flex flex-col gap-2">
         <legend className={`${FIELD} mb-2`}>What best describes you?</legend>
         <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-3">
@@ -71,16 +87,6 @@ export function SettingsForm({ name, firstName, lastName, handle, base, nextChan
           </label>
         ))}
       </fieldset>
-      <label className="flex flex-col gap-1.5">
-        <span className={FIELD}>Username</span>
-        <div className="flex items-stretch overflow-hidden rounded-md border border-field bg-well focus-within:border-lime/70 focus-within:ring-2 focus-within:ring-lime/15">
-          <span className="flex shrink-0 items-center pl-3 text-[13px] text-mute">{base.replace(/^https?:\/\//, "")}/</span>
-          <input name="handle" defaultValue={handle} className="min-h-11 w-full min-w-0 bg-transparent py-2.5 pr-3 text-[13px] text-bone outline-none" required />
-        </div>
-        <span className={HELP}>
-          You can change it once a year{nextChange ? ` (next: ${nextChange})` : ""}. Your old link forwards here for 14 days and stays reserved for you for a year, so you can switch back. Update your bios first.
-        </span>
-      </label>
       <SaveBar pending={pending} state={state} />
       {confirmDialog}
     </form>
