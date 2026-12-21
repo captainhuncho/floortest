@@ -2,14 +2,14 @@ import { expect, logIn, test } from "./fixtures";
 
 /**
  * Analytics (owner, 16 Nov): the desk's own numbers and its shared links, for a period picked from one menu. The owner
- * reaches it from the Analytics row on the Floor; it never shows
+ * reaches it from the sidebar or the phone Floor; it never shows
  * visits to the link.
  */
 test("the owner opens Analytics, switches period, and sees the desk's own numbers", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/dashboard/floor");
-  await page.locator("#main").getByRole("link", { name: /^Analytics/ }).click();
+  await page.locator("#desk-menu").getByRole("link", { name: "Analytics" }).click();
   await page.waitForURL(/\/dashboard\/analytics/);
   await expect(page.getByRole("heading", { name: "Analytics", level: 1 })).toBeVisible();
 

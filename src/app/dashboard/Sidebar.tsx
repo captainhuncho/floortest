@@ -6,9 +6,9 @@ import { Logo } from "@/components/Logo";
 import { useFocusTrap } from "@/components/useFocusTrap";
 import { useNavPath } from "@/components/useNavPath";
 import type { MenuGroups, MenuItem } from "@/lib/desk-menu";
-import { DeskCover, DeskIcon } from "./DeskLook";
+import { DeskCover, DeskIcon, type DeskIconName } from "./DeskLook";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "./deskMenuStore";
-import { placesFor } from "./places";
+import { morePlacesFor, placesFor } from "./places";
 
 const close = () => setDeskMenu(null);
 
@@ -16,6 +16,7 @@ type Props = {
   needsReview: number;
   /** Members can't send as the account, so Send isn't offered on a team desk. */
   canSend: boolean;
+  canViewAnalytics: boolean;
   /** Still loading when the page is ready; last in the menu, so nothing moves when they arrive. */
   groups: Promise<MenuGroups>;
   cap: { used: number; limit: number; full: boolean };
@@ -23,11 +24,11 @@ type Props = {
 };
 
 /**
- * The desk menu (new design, 19 Dec): the five places, then the newest callouts and projects. From 1024px it is always
+ * The desk menu (new design, 19 Dec): the primary places, More, then the newest callouts and projects. From 1024px it is always
  * open beside the page; from 600px it slides in over the page from the Menu button (TopBar); phones have the tabs
  * instead (MobileTabBar).
  */
-export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
+export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, paused }: Props) {
   const path = useNavPath();
   const open = useSyncExternalStore(subscribeDeskMenu, deskMenuPath, () => null) === path;
   const panel = useRef<HTMLElement>(null);
@@ -52,6 +53,27 @@ export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
     };
   }, [open]);
 
+  function menuLink(p: { href: string; label: string; icon: DeskIconName }, here: boolean) {
+    return (
+      <Link
+        key={p.href}
+        href={p.href}
+        onClick={close}
+        aria-current={here ? "page" : undefined}
+        className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 text-[15px] transition-colors ${here ? "bg-ink-4 font-semibold text-lime" : "text-bone hover:bg-ink-4/55"}`}
+      >
+        <DeskIcon name={p.icon} />
+        {p.label}
+        {p.icon === "queue" && needsReview > 0 && (
+          <span className="ml-auto font-mono text-[13px] font-normal text-faint tnum">
+            {needsReview}
+            <span className="sr-only"> need review</span>
+          </span>
+        )}
+      </Link>
+    );
+  }
+
   return (
     <>
       {open && <div aria-hidden onClick={close} className="fixed inset-0 z-[55] bg-black/50 max-tab:hidden lg:hidden" />}
@@ -67,27 +89,10 @@ export function Sidebar({ needsReview, canSend, groups, cap, paused }: Props) {
       >
         <Logo href="/" className="min-h-11 shrink-0 px-2" />
         <nav aria-label="Main" className="flex flex-col gap-0.5">
-          {placesFor(canSend).map((p) => {
-            const here = p.here(path);
-            return (
-              <Link
-                key={p.href}
-                href={p.href}
-                onClick={close}
-                aria-current={here ? "page" : undefined}
-                className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 text-[15px] transition-colors ${here ? "bg-ink-4 font-semibold text-lime" : "text-bone hover:bg-ink-4/55"}`}
-              >
-                <DeskIcon name={p.icon} />
-                {p.label}
-                {p.icon === "queue" && needsReview > 0 && (
-                  <span className="ml-auto font-mono text-[13px] font-normal text-faint tnum">
-                    {needsReview}
-                    <span className="sr-only"> need review</span>
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+          {placesFor(canSend).map((p) => menuLink(p, p.here(path)))}
+        </nav>
+        <nav aria-label="More" className="mt-2 flex flex-col gap-0.5 border-t border-line pt-2">
+          {morePlacesFor(canViewAnalytics).map((p) => menuLink(p, path === p.href || path.startsWith(`${p.href}/`)))}
         </nav>
         {notice && (
           <Link href={notice.href} onClick={close} className="mt-1.5 flex min-h-11 shrink-0 items-start gap-3 rounded-lg px-2.5 py-2.5 text-[13px] leading-snug text-mute transition-colors hover:bg-ink-4/55">

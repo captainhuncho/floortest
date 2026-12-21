@@ -51,8 +51,9 @@ test("every row a Member doesn't see is also refused by the server", () => {
   assert.match(read("app/dashboard/settings/security/page.tsx"), /requireRole\("owner"\)/);
   assert.match(read("app/dashboard/referrals/page.tsx"), /requireRole\("owner"\)/);
   assert.match(read("app/dashboard/analytics/page.tsx"), /requireRole\("admin"\)/);
-  // The Floor's Analytics row is for the owner and A&R / Admins, as the page is.
-  assert.match(read("app/dashboard/floor/page.tsx"), /atLeast\(user\.role, "admin"\) && <DeskLinkRow href="\/dashboard\/analytics"/);
+  // Both layouts use the same role threshold as the Analytics page.
+  assert.match(read("app/dashboard/floor/page.tsx"), /morePlacesFor\(atLeast\(user\.role, "admin"\)\)/);
+  assert.match(read("app/dashboard/layout.tsx"), /canViewAnalytics=\{atLeast\(user\.role, "admin"\)\}/);
   assert.match(read("lib/played-out-prompt.ts"), /canMarkPlayedOut = .*\n?.*user\.role !== "member"/);
   // Played out: the page opens only when playedOutPicks answers, and that answers no one who can't mark tracks.
   assert.match(read("lib/played-out-prompt.ts"), /export async function playedOutPicks\([^]*?\{\s*if \(!canMarkPlayedOut\(user\)\) return null;/);

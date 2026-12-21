@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placesFor } from "../src/app/dashboard/places";
+import { morePlacesFor, placesFor } from "../src/app/dashboard/places";
 import { deskInitials } from "../src/app/dashboard/DeskLook";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "../src/app/dashboard/deskMenuStore";
 import { deskKeyTarget } from "../src/app/dashboard/deskKeys";
@@ -10,6 +10,11 @@ const key = (k: string, more: Partial<KeyboardEvent> = {}) => ({ key: k, metaKey
 test("the menu lists five places, and Send only for someone who may send", () => {
   assert.deepEqual(placesFor(true).map((p) => p.label), ["Floor", "Collections", "Queue", "Prepare", "Send"]);
   assert.deepEqual(placesFor(false).map((p) => p.label), ["Floor", "Collections", "Queue", "Prepare"]);
+});
+
+test("More keeps the same order on phones and in the sidebar, with Analytics only for permitted roles", () => {
+  assert.deepEqual(morePlacesFor(true).map((p) => p.label), ["Contacts", "Activity", "Analytics", "How it works"]);
+  assert.deepEqual(morePlacesFor(false).map((p) => p.label), ["Contacts", "Activity", "How it works"]);
 });
 
 test("a page under a place marks that place, and a look-alike path does not", () => {

@@ -13,3 +13,15 @@ const PLACES: Place[] = [
 
 /** Send is there only for someone who may send from this desk (never a member on a team's desk). */
 export const placesFor = (canSend: boolean) => (canSend ? PLACES : PLACES.filter((p) => p.icon !== "send"));
+
+/** One list for the tablet/desktop sidebar and the phone's Floor card. */
+const MORE = [
+  { href: "/dashboard/contacts", label: "Contacts", icon: "people" },
+  { href: "/dashboard/activity", label: "Activity", icon: "activity" },
+  { href: "/dashboard/analytics", label: "Analytics", icon: "bars" },
+  { href: "/dashboard/how-it-works", label: "How it works", icon: "help" },
+] as const;
+
+export function morePlacesFor(canViewAnalytics: boolean) {
+  return MORE.filter((p) => canViewAnalytics || p.href !== "/dashboard/analytics");
+}

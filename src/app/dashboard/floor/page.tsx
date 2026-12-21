@@ -15,6 +15,7 @@ import { homeStats } from "@/lib/stats";
 import { trackUse } from "@/lib/usage";
 import { shareCardTarget } from "../collections/callout-card";
 import { DESK_CARD, DESK_COLUMN, DESK_EYE, DESK_LINK, DeskCount, DeskCover, DeskIcon, DeskLinkRow, DeskNote } from "../DeskLook";
+import { morePlacesFor } from "../places";
 import { VerifyLine } from "../VerifyBanner";
 import { LinkCard } from "./LinkCard";
 import { Onboarding, OnboardingSkeleton } from "./Onboarding";
@@ -197,12 +198,10 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
             blocked={cap.full || closed}
             canPause={canFix}
           />
-          <nav aria-label="More" className={DESK_CARD}>
-            <DeskLinkRow href="/dashboard/contacts" lead={<DeskIcon name="people" className="size-[22px]" />} title="Contacts" />
-            <DeskLinkRow href="/dashboard/activity" lead={<DeskIcon name="activity" className="size-[22px]" />} title="Activity" />
-            {/* For the owner and A&R / Admins, as the Analytics page itself requires. */}
-            {atLeast(user.role, "admin") && <DeskLinkRow href="/dashboard/analytics" lead={<DeskIcon name="bars" className="size-[22px]" />} title="Analytics" />}
-            <DeskLinkRow href="/dashboard/how-it-works" lead={<DeskIcon name="help" className="size-[22px]" />} title="How it works" />
+          <nav aria-label="More" className={`${DESK_CARD} tab:hidden`}>
+            {morePlacesFor(atLeast(user.role, "admin")).map((p) => (
+              <DeskLinkRow key={p.href} href={p.href} lead={<DeskIcon name={p.icon} className="size-[22px]" />} title={p.label} />
+            ))}
           </nav>
         </div>
       </div>

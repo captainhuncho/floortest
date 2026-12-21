@@ -13,7 +13,7 @@ test("a new account gets no pop-up, and How FloorTest works plays the tour", asy
   await expect(page.getByRole("heading", { name: /Tove/ })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.locator("#main").getByRole("link", { name: "How it works" }).click();
+  await page.getByRole("navigation", { name: "More" }).getByRole("link", { name: "How it works" }).click();
   await page.waitForURL(/\/dashboard\/how-it-works/);
   await page.getByRole("button", { name: "Take the tour" }).click();
   const tour = page.getByRole("dialog", { name: "Your link is your inbox" });

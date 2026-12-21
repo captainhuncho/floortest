@@ -50,7 +50,8 @@ test("the tour opens from How it works, reached from the Floor; the Floor never 
   // New design, 19 Dec: on a first visit only Getting started shows.
   const floor = read("../src/app/dashboard/floor/page.tsx");
   assert.doesNotMatch(floor, /FirstVisitTour/);
-  assert.match(floor, /<DeskLinkRow href="\/dashboard\/how-it-works"/);
+  assert.match(floor, /morePlacesFor\(/);
+  assert.match(read("../src/app/dashboard/places.ts"), /href: "\/dashboard\/how-it-works"/);
   assert.match(read("../src/app/dashboard/how-it-works/page.tsx"), /<ReplayTour /);
   const desk = read("../src/app/dashboard/actions/desk.ts");
   const fn = desk.slice(desk.indexOf("export async function markTourSeen(")).split("\nexport ")[0];

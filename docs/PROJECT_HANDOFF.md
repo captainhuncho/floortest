@@ -1,5 +1,7 @@
 # FloorTest project handoff
 
+**Website sidebar (21 Dec)** At 600px and above, Contacts, Activity, permitted Analytics and How it works move from the Floor card into the sidebar below the main links. Phones retain their card and tabs.
+
 **Website regression fixes, 21 December 2026.** The first combined run found three unit and nine browser failures. The focused rerun passed 25 unit tests and 18 browser tests including mobile Details and Undo, desktop batch actions, reopening More after a private note, and interrupted upload recovery. The follow-up fixes late resize dismissal and keeps the original playback slider in sync in WebKit. Six focused Chromium tests and the WebKit Sent flow passed. Direct automated navigation crashed the WebKit process, so the test follows the receipt link and opens Contacts in another tab. Same-tab mobile Safari remains unverified. Check the full suite and obtain independent review before preview.
 
 **Website #563, 21 December 2026.** Local integration of the website redesign and personal Sent playback with the iPhone trial changes on codex/web-people-profile-21dec. Review Contacts, personal recipients, Send drafts and Settings together. Safety review and preview verification remain open.
