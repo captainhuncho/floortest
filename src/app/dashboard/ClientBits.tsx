@@ -91,10 +91,12 @@ export function NoteForm({ onNote }: { onNote: (fd: FormData) => Promise<void> }
 
 /** Contact composer: reply by email, or keep a private note. */
 export function Composer({
+  replyOnly = false,
   senderName,
   onNote,
   onReply,
 }: {
+  replyOnly?: boolean;
   senderName: string;
   onNote: (fd: FormData) => Promise<void>;
   onReply: (fd: FormData) => Promise<ReplyResult>;
@@ -125,7 +127,7 @@ export function Composer({
         });
       }}
     >
-      <div className={SEG} role="tablist">
+      {!replyOnly && <div className={SEG} role="tablist">
         {(["reply", "note"] as const).map((m) => (
           <button
             key={m}
@@ -138,7 +140,7 @@ export function Composer({
             {m === "reply" ? `Email ${senderName}` : "Private note"}
           </button>
         ))}
-      </div>
+      </div>}
       <label className="sr-only" htmlFor="composer">
         {mode === "reply" ? `Message to ${senderName}` : "Private note"}
       </label>

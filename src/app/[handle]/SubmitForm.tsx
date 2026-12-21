@@ -68,6 +68,7 @@ export function SubmitForm({
   trackArt = false,
   initialFiles,
   onSent,
+  showSentLink,
   presetGenre = "",
   bpmRange = null,
   receiverFirstName,
@@ -98,7 +99,8 @@ export function SubmitForm({
   /** Files already chosen, e.g. shared into the app from another app (added once, when the form opens). */
   initialFiles?: File[];
   /** Called once everything has been sent. */
-  onSent?: () => void;
+  onSent?: (items: Item[]) => void;
+  showSentLink?: boolean;
   /** A genre the sender tapped in the receiver's brief; it fills the Genre field. */
   presetGenre?: string;
   /** The BPM range the receiver asked for, shown next to each track's own BPM. */
@@ -252,8 +254,8 @@ export function SubmitForm({
     // Sent: nothing left to keep for this tab.
     touched.current = false;
     writeDraft(handle, null);
-    onSent?.();
-  }, [account, phase, router, onSent, handle]);
+    onSent?.(items);
+  }, [account, phase, router, onSent, handle, items]);
   // The page above folds away (data-picked on the done screen), so bring the confirmation to the top once it shows.
   useEffect(() => {
     if (showDone) requestAnimationFrame(() => doneRef.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() }));
@@ -428,6 +430,9 @@ export function SubmitForm({
           <Link href={`/receipt/${firstToken}`} className="btn-lime min-h-12 w-full rounded-full text-[15px] font-bold">
             Open your receipt
           </Link>
+        )}
+        {showSentLink && firstToken && (
+          <Link href="/dashboard/send?all=1" className={`${QUIET_LINK} underline`}>Play your original in Sent</Link>
         )}
         <button type="button" onClick={reset} className={`${QUIET_LINK} underline`}>
           Send another track

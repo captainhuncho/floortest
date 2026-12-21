@@ -43,6 +43,18 @@ test("a contact's page counts every track but lists the latest 50 tracks and 200
   assert.ok(h.thread.every((m, i) => i === 0 || m.at >= h.thread[i - 1].at), "oldest first");
   assert.ok(!h.thread.some((m) => m.text === "not sam"), "another sender's messages stay out");
 
+  const oldest = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ? AND title = 'T0'", sam))!;
+  for (const kind of ["note", "reply"]) {
+    await q.run("INSERT INTO events (user_id, sender_id, track_id, type, detail, created_at) VALUES (?,?,?,?,?,?)",
+      desk, sam, oldest.id, kind, kind === "note" ? "private" : "feedback", t0 + 5);
+  }
+  const wrong = await contactHistory(desk, desk, other, TRACK_PAGE, oldest.id);
+  assert.deepEqual(wrong.tracks, []);
+  assert.deepEqual(wrong.thread, []);
+  const conversation = await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id);
+  assert.deepEqual(conversation.tracks.map((t) => t.id), [oldest.id], "the track is outside the first page");
+  assert.deepEqual(conversation.thread.map((line) => line.text), ["m0", "feedback"], "exclude notes and apply the submission filter before the contact history limit");
+
   assert.equal(tracksShown("-5"), TRACK_PAGE);
   assert.equal(tracksShown("999999"), 1000);
   const quiet = await contactHistory(desk, desk, other, TRACK_PAGE);

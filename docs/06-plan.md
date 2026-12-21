@@ -2,6 +2,10 @@
 
 **The one to-do list.** What gets built, in what order. Older lists (`docs/archive/CLAUDE_NEXT_WORK.md`, `docs/archive/HANDOFF.md`, `docs/beta-launch-plan.md` checklists) are history; new work goes here. Ship something → tick it and move it to Done in the same commit.
 
+## Website follow-up to the iPhone trial (21 December 2026)
+
+- [ ] Include track conversations in Contacts and local original playback in personal Sent with the website changes. Review the combined branch, test mobile Safari and verify the receipt on preview before release.
+
 ## Vercel build cost control (owner request, 14 December 2026)
 
 - [ ] Review and ship the branch deployment gate: routine pull-request branches build and test in GitHub Checks; only `mobile-next` and `main` auto-deploy on Vercel. Confirm the PR check, owner test preview, production build, migrations, and rollback path before considering the gate live.

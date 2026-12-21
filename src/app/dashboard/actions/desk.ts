@@ -4,7 +4,11 @@
 import { markBell } from "@/lib/notifications";
 import { revalidatePath } from "next/cache";
 import { receiverLookup, type ReceiverLookup } from "@/lib/receiver-lookup";
-import { requirePerson, requireUser, requireRole } from "@/lib/auth";
+import { sentBy } from "@/lib/sent";
+import { receiptPath } from "@/lib/receipt-token";
+import { hashToken } from "@/lib/token-hash";
+import { switchOn } from "@/lib/switches";
+import { currentSessionHash, viewingAs, requirePerson, requireUser, requireRole } from "@/lib/auth";
 import { now, q } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { closeFeedbackAskFor, fileFeedback, markFeedbackAsked } from "@/lib/feedback";
@@ -15,6 +19,16 @@ import { dismissNoticeFor } from "@/lib/site-notices";
 import { noteLinkShared } from "@/lib/getting-started";
 import { searchDesk, type SearchHit } from "@/lib/search";
 import { allow } from "@/lib/ratelimit";
+
+/** A receipt alone never enables playback. No receiver audio, events or decision fields. */
+export async function canPreviewOriginal(scope: string, href: string): Promise<boolean> {
+  const user = await requireRole("owner");
+  const session = await currentSessionHash();
+  if (!session || scope !== hashToken(`sent-original:${session}`) || user.id !== user.actor_id ||
+      !user.email_verified_at || await viewingAs() || !(await switchOn("send_music", user))) return false;
+  if (typeof href !== "string" || !href.startsWith("/receipt/") || href.length > 110) return false;
+  return (await sentBy(user)).some((row) => receiptPath(row) === href);
+}
 
 /** Beta feedback, signed by the person who sent it (src/lib/feedback.ts). */
 export async function sendFeedback(kind: string, message: string, path: string, fromAsk = false, viewport?: number) {

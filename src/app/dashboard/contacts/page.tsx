@@ -199,7 +199,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                 <ul aria-label="Messages" className="flex flex-col">
                   {messages.map((m, i) => (
                     <li key={i} className="border-t border-line first:border-t-0">
-                      <Link href={`/dashboard/contacts/${m.sender_id}`} className="-mx-1.5 flex min-h-11 gap-2.5 rounded-[10px] px-1.5 py-2.5 transition-colors duration-150 hover:bg-well motion-reduce:transition-none">
+                      <Link href={`/dashboard/contacts/${m.sender_id}${m.track_id ? `?track=${m.track_id}` : ""}`} className="-mx-1.5 flex min-h-11 gap-2.5 rounded-[10px] px-1.5 py-2.5 transition-colors duration-150 hover:bg-well motion-reduce:transition-none">
                         <Cover text={initials(m.name)} size="size-8" />
                         <span className="flex min-w-0 flex-1 flex-col gap-1">
                           <span className="flex items-center justify-between gap-3">

@@ -1,5 +1,11 @@
 # Sender features
 
+## Original playback in dashboard Send (website branch, 21 Dec)
+
+After a verified personal account sends a track, the confirmation links to Sent. The latest sends and full history can play, pause and seek the selected original in the same browser tab. This lasts while navigating within Send. A reload or leaving Send discards the file references. The browser holds the original File in memory, with no additional upload or persistent copy. Older sends, folder sends, held uploads, public receipts, team desks and admin viewing sessions have no local playback.
+
+On each play or resume, the server checks the personal session, email verification, Send switch and membership in the latest 200 sends. The original plays from a browser blob URL, without a receiver stream, listening event, download event or email. A hidden page pauses playback.
+
 ## Public sender answer page (search and AI discovery, `mobile-next`)
 
 `/after-you-send-a-track` gives artists and producers one public, indexable explanation of the private receipt: Delivered, Listened, Downloaded, Replied and Played out appear only when true; Keep and Not for me stay private. It explains file retention without revealing a particular receiver decision, points a sender who lost a receipt to `/sent`, and says receiving links come from the receiver rather than a public directory. It has its own title, description and canonical, is in the explicit public sitemap, and is linked from the receiver workflow page and site footer. It is prepared on `mobile-next`; do not describe it as live before an owner-approved release.

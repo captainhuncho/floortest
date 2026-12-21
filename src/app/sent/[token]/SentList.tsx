@@ -32,7 +32,7 @@ export type SentRow = {
  * already on the page. Nothing is fetched and the choice isn't saved. `now` comes from the server, so the first render
  * in the browser groups the rows exactly as the server did. Months and each row's date are in the sender's own time zone.
  */
-export function SentList({ rows, now }: { rows: SentRow[]; now: number }) {
+export function SentList({ rows, now, preview }: { rows: SentRow[]; now: number; preview?: (row: SentRow) => React.ReactNode }) {
   const [filter, setFilter] = useState<SentFilter>("all");
   const id = useId();
   const zone = useSyncExternalStore(noChange, browserZone, serverZone);
@@ -83,6 +83,7 @@ export function SentList({ rows, now }: { rows: SentRow[]; now: number }) {
                   </span>
                   <Icon name="chev" className="size-4 shrink-0 text-dim" />
                 </Link>
+                {preview?.(r)}
               </li>
             ))}
           </ul>

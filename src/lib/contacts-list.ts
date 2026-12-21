@@ -81,11 +81,11 @@ export async function contactMessages(user: Desk, from: "all" | "them" | "you") 
     `SELECT id, sender_id, name, at, text, kind, track_id, title, collection FROM (
        SELECT 't' || t.id AS id, t.sender_id, s.name, t.created_at AS at, t.message AS text, 'message' AS kind, t.id AS track_id, t.title, c.name AS collection
          FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-         WHERE t.user_id = ? AND t.message != ''
+         WHERE t.user_id = ? AND t.message != '' AND t.project_track_id IS NULL
        UNION ALL
        SELECT 'e' || e.id, e.sender_id, s.name, e.created_at, e.detail, 'reply', t.id, COALESCE(t.title, ''), c.name
-         FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-         WHERE e.user_id = ? AND e.type = 'reply'
+         FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id AND t.sender_id = e.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
+         WHERE e.user_id = ? AND e.type = 'reply' AND t.project_track_id IS NULL
      ) m ${from === "them" ? "WHERE kind = 'message'" : from === "you" ? "WHERE kind = 'reply'" : ""} ORDER BY at DESC LIMIT ${MESSAGES_SHOWN}`,
     user.id,
     user.id,
