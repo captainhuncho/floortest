@@ -54,15 +54,14 @@ export function ActionMenu({ label, head, entries, anchor, onClose }: { /** What
     shut.current = onClose;
   });
   useEffect(() => {
-    // A scroll that brought the opener into view may be delivered after the menu mounts.
-    // Ignore it if the opener is still where we positioned the menu.
+    // Scroll and resize events can arrive after a menu opens at the new position.
     const start = anchor.getBoundingClientRect();
+    const { innerWidth, innerHeight } = window;
     const away = (e: Event) => {
       if (e.target instanceof Node && box.current?.contains(e.target)) return;
-      if (e.type === "scroll") {
-        const now = anchor.getBoundingClientRect();
-        if (now.top === start.top && now.left === start.left) return;
-      }
+      const now = anchor.getBoundingClientRect();
+      if (anchor.isConnected && now.top === start.top && now.left === start.left &&
+          window.innerWidth === innerWidth && window.innerHeight === innerHeight) return;
       shut.current();
     };
     window.addEventListener("scroll", away, true);

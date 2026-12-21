@@ -1,6 +1,6 @@
 # Sender features
 
-**Original preview on the website branch.** The upload form pairs each completed, unheld original with its receipt address. The player uses that pair in memory and checks the signed-in account again before playback. Its button uses the primary fill and matching text color in both themes.
+**Original preview on the website branch.** The upload form pairs each completed, unheld original with its receipt address. The player uses that pair in memory and checks the signed-in account again before playback. When seeking, the slider immediately reflects the chosen position before the browser reports playback time. Its button uses the primary fill and matching text color in both themes.
 
 ## People you’ve sent to (website branch, 21 Dec)
 

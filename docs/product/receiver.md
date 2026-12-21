@@ -1,6 +1,6 @@
 # Receiver features
 
-**Queue interactions on the website branch.** The artist, title and metadata open Details. The hit area stays fixed during a press. In full review, More brings the selected control into view immediately. A late scroll event leaves the menu open if its button has stayed in place. Moving the button by scrolling still closes the menu.
+**Queue interactions on the website branch.** The artist, title and metadata open Details. The hit area stays fixed during a press. In full review, More brings the selected control into view immediately. Late scroll and resize events leave the menu open when the viewport and button position are unchanged. Moving the button by scrolling still closes the menu.
 
 ## People and Profile (website branch, 21 Dec)
 

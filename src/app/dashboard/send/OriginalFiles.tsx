@@ -120,7 +120,12 @@ function Preview({ file, href, title, scope }: { file: File; href: string; title
         {duration > 0 && Number.isFinite(duration) ? (
           <div className="flex items-center gap-2">
             <input aria-label={`Seek original of ${title}`} className="h-9 min-w-0 flex-1 accent-lime" type="range" min={0}
-              max={duration} step={0.1} value={position} onChange={(e) => { audio.current!.currentTime = e.target.valueAsNumber; }} />
+              max={duration} step={0.1} value={position} onChange={(e) => {
+                // Keep the controlled slider in sync before WebKit delivers timeupdate.
+                const seconds = e.currentTarget.valueAsNumber;
+                setPosition(seconds);
+                audio.current!.currentTime = seconds;
+              }} />
             <span className="tnum text-xs text-mute">{fmtTime(position)} / {fmtTime(duration)}</span>
           </div>
         ) : <p className="text-xs text-mute">Playing it won’t change your receipt.</p>}

@@ -35,18 +35,29 @@ test("a personal preview uses only the local file and Contacts keeps the reply w
   await expect(pause).toBeVisible();
   await expect(page.locator('audio[src^="blob:"]')).toHaveCount(1);
   await pause.click();
-  await page.getByLabel(`Seek original of ${title}`).fill("31");
+  const seek = page.getByLabel(`Seek original of ${title}`);
+  await seek.fill("31");
+  await expect(seek).toHaveValue("31");
   await play.click();
   await expect(pause).toBeVisible();
   await expect.poll(() => page.locator('audio[src^="blob:"]').evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(31);
   await pause.click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.reload();
-  await expect(page.getByRole("link").filter({ hasText: title })).toContainText("Delivered");
+  const delivered = page.getByRole("link").filter({ hasText: title });
+  await expect(delivered).toContainText("Delivered");
+  await expect(delivered).toHaveAttribute("href", receipt!);
   await expect(play).toHaveCount(0);
-  await page.goto(receipt!);
+  await delivered.click();
+  await expect(page).toHaveURL(new URL(receipt!, page.url()).href);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Play original/ })).toHaveCount(0);
 
+  // Open Contacts in a fresh tab in the same sender session.
+  const receiptPage = page;
+  page = await receiptPage.context().newPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await receiptPage.close();
   await page.goto("/dashboard/contacts");
   await page.getByRole("link", { name: "People you’ve sent to" }).click();
   await page.locator('a[href*="recipient=maxwell"]').click();
