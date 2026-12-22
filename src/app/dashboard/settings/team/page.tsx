@@ -23,7 +23,8 @@ function Avatar({ name, owner }: { name: string; owner?: boolean }) {
 }
 
 /**
- * The people on this account. Everyone sees who's on it; owners and admins invite and remove; the owner changes
+ * The people on this account. Everyone sees who's on it by name and role; emails, waiting invites and two-step notes are
+ * for the owner and admins (each person still sees their own). Owners and admins invite and remove; the owner changes
  * roles. Owners and admins choose whether members' replies to senders need approval, and by whom.
  */
 export default async function Team({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
@@ -33,6 +34,9 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
   const team = await teamOf(user.id);
   // Owners manage the team only with two-step sign-in on (owner, 15 Oct), as A&R / Admins need it for their powers.
   const manage = atLeast(user.role, "admin") && !ownerNeedsTwoStep(user);
+  // Not `manage`: an owner without two-step sign-in can't change the team yet, but it is still theirs to see.
+  const runsDesk = atLeast(user.role, "admin");
+  const invites = runsDesk ? team.invites : [];
   const approval = await replyApproval(user.id);
   const approver = approval.approver === team.owner.id ? team.owner.name : team.members.find((m) => m.user_id === approval.approver)?.name;
   const held = await heldReplies(user);
@@ -60,20 +64,22 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
               : undefined
         }
       >
-        <Fold title="People" count={1 + team.members.length + team.invites.length} lead={`${team.owner.name} (${ROLE_LABEL.owner})${team.members.length ? ` and ${team.members.length} more` : ""}${team.invites.length ? `, ${team.invites.length} waiting to join` : ""}`}>
+        <Fold title="People" count={1 + team.members.length + invites.length} lead={`${team.owner.name} (${ROLE_LABEL.owner})${team.members.length ? ` and ${team.members.length} more` : ""}${invites.length ? `, ${invites.length} waiting to join` : ""}`}>
         <ul>
           <li className={ROW}>
             <span className="flex min-w-0 flex-1 items-center gap-2.5">
               <Avatar name={team.owner.name} owner />
               <span className="min-w-0">
                 <span className="block truncate text-[13px] font-semibold text-bone">{team.owner.name}</span>
-                <span className="block truncate text-[11.5px] text-mute">{team.owner.email}</span>
+                {runsDesk && <span className="block truncate text-[11.5px] text-mute">{team.owner.email}</span>}
               </span>
             </span>
             <Chip tone="acc">{ROLE_LABEL.owner}</Chip>
           </li>
           {team.members.map((m) => {
             const self = m.user_id === user.actor_id;
+            // Their email and two-step note: the owner's and admins' to see, and the person's own.
+            const showOwn = runsDesk || self;
             const canRemove = self || (manage && (m.role === "member" || user.role === "owner"));
             return (
               <li key={m.id} className={ROW}>
@@ -83,11 +89,11 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
                     <span className="block truncate text-[13px] font-semibold text-bone">
                       {m.name} {self && <span className="font-normal text-mute">(you)</span>}
                     </span>
-                    <span className="block truncate text-[11.5px] text-mute">
-                      {m.email}, joined {fmtDay(m.created_at)}
+                    <span className={`block truncate text-[11.5px] text-mute ${showOwn ? "" : "first-letter:uppercase"}`}>
+                      {showOwn && `${m.email}, `}joined {fmtDay(m.created_at)}
                     </span>
                     {m.paused && <span className="mt-1 block text-[11.5px] text-danger">Paused: over your plan&apos;s seats. Remove someone or add seats to bring them back.</span>}
-                    {m.role === "admin" && !m.twofa && (
+                    {showOwn && m.role === "admin" && !m.twofa && (
                       <span className="mt-1 block text-[11.5px] text-[#d98a2b]">Works as a member until they turn on two-step sign-in, so they can&apos;t run callouts until then.</span>
                     )}
                   </span>
@@ -109,7 +115,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
               </li>
             );
           })}
-          {team.invites.map((i) => (
+          {invites.map((i) => (
             <li key={i.id} className={ROW}>
               <span className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] border border-dashed border-line-2 text-faint">
