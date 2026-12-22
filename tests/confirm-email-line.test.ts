@@ -1,9 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
-import { fileURLToPath } from "node:url";
 import { agreeTerms } from "./agree-terms";
+import { stubBrowserParts } from "./browser-parts";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
 
@@ -15,17 +13,7 @@ delete process.env.RESEND_API_KEY;
 delete process.env.VERCEL_ENV;
 delete process.env.ADMIN_EMAILS;
 
-// Files for the browser need its React build; the pages only pass them props, so each stands in as empty parts.
-registerHooks({
-  resolve(specifier, context, next) {
-    const found = next(specifier, context);
-    if (!found.url.startsWith("file:") || !found.url.includes("/src/")) return found;
-    const source = readFileSync(fileURLToPath(found.url.split("?")[0]), "utf8");
-    if (!/^\s*["']use client["']/.test(source)) return found;
-    const names = [...source.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]);
-    return { url: `data:text/javascript,${names.map((n) => `export const ${n} = () => null;`).join("")}`, shortCircuit: true };
-  },
-});
+stubBrowserParts();
 
 const IP = "203.0.113.96";
 const T = Date.now();
