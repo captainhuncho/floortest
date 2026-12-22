@@ -143,7 +143,7 @@ export function TrackInfo({ row: r, onClose }: { row: ListRow | null; onClose: (
               </Link>
             </div>
             <p className="text-mute [overflow-wrap:anywhere]">
-              {r.senderEmail} · {r.senderVerified ? "Verified email" : "Unverified email"}
+              {r.senderEmail && `${r.senderEmail} · `}{r.senderVerified ? "Verified email" : "Unverified email"}
             </p>
             {!!r.senderLinks?.length && (
               <div className="mt-1 flex flex-wrap items-center gap-3">

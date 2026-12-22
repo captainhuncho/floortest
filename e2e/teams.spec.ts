@@ -161,6 +161,12 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await page.goto("/dashboard/settings/team");
   await expect(page.getByRole("heading", { name: "Your replies waiting for approval" })).toBeVisible();
   await expect(page.getByText(reply)).toBeVisible();
+  // Who is on the team shows by name; other people's emails and the waiting invite aren't in the page at all.
+  await expect(page.getByText("Tia Teams", { exact: true }).first()).toBeVisible();
+  const html = await (await page.request.get("/dashboard/settings/team")).text();
+  expect(html).toContain("listener@floortest.test");
+  expect(html).not.toContain("teams@floortest.test");
+  expect(html).not.toContain("newperson@example.test");
 
   // The desk's log shows what was done on it, but never the owner's own sign-ins or security settings.
   await page.goto("/dashboard/activity");
@@ -180,6 +186,23 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await page.waitForURL(/\/dashboard\/settings\/team/);
   await expect(page.getByRole("heading", { name: "Waiting for approval (1)" })).toBeVisible();
   await expect(page.getByText(/Lena Listener → /).first()).toBeVisible();
+  // An approval that fails: the page says so in its own words, with nothing of the error, and the reply still waits.
+  let failed = 0;
+  await page.route("**/dashboard/settings/team*", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    failed++;
+    return route.fulfill({ status: 500, contentType: "text/plain", body: "RAWERROR held_replies\n    at decideReply (src/lib/review.ts:1:1)\ndigest 1234567890" });
+  });
+  const approve = page.getByRole("button", { name: "Approve and send" });
+  await hydrated(approve);
+  await approve.click();
+  await expect(page.getByRole("alert").filter({ hasText: "This page didn't load" })).toBeVisible();
+  expect(failed).toBe(1);
+  // innerText reads the page alone, not the dev server's own error window.
+  expect(await page.locator("body").innerText()).not.toMatch(/RAWERROR|held_replies|review\.ts|digest|1234567890/i);
+  await page.unroute("**/dashboard/settings/team*");
+  await page.goto("/dashboard/settings/team");
+  await expect(page.getByRole("heading", { name: "Waiting for approval (1)" })).toBeVisible();
   await page.getByRole("button", { name: "Approve and send" }).click();
   await expect(page.getByRole("heading", { name: "Waiting for approval (0)" })).toBeVisible();
   // The member's comment is on the owner's desk, signed by them.

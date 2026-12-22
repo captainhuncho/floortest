@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { collectionsFor } from "@/lib/desk";
 import { asPerson, q, likeContains, type Sender, type Track } from "@/lib/db";
 import { APP_URL } from "@/lib/mail";
+import { senderEmailSql } from "@/lib/sender-email";
 import { ReviewPanel } from "../ReviewPanel";
 import { LIST_COLUMNS, type ListTrack } from "../rows";
 import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
@@ -39,8 +40,8 @@ const PANEL_TRACK_COLUMNS = ["id", "user_id", "collection_id", "sender_id", "tit
   "decided_at", "decided_by", "decided_role", "release_status", "ai_use", "mix_status", "genre", "replied_at", "receiver_notified_at", "deleted_at",
   "set_cleared_at", "created_at", "stems_requested_at", "stems_sent", "share_ok", "energy", "cues", "share_terms", "release_id", "track_no",
   "musical_key", "isrc", "sets_ok", "art_key"].map((c) => `t.${c}`).join(", ");
-/** The sender's named fields, as one object. */
-const PANEL_SENDER = "json_build_object('id', s.id, 'user_id', s.user_id, 'email', CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END, 'name', CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END, 'created_at', s.created_at, 'verified_at', s.verified_at, 'blocked_at', s.blocked_at, 'account_id', s.account_id, 'links', s.links)";
+/** The sender's named fields, as one object, with the email as this person reads it. */
+const panelSender = (email: string) => `json_build_object('id', s.id, 'user_id', s.user_id, 'email', CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE ${email} END, 'name', CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END, 'created_at', s.created_at, 'verified_at', s.verified_at, 'blocked_at', s.blocked_at, 'account_id', s.account_id, 'links', s.links)`;
 
 export default async function Submissions({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
@@ -63,8 +64,9 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     base.push("t.collection_id = ?");
     args.push(collection.id);
   }
+  const email = senderEmailSql(user.role);
   if (search) {
-    base.push("(t.title ILIKE ? OR t.artist ILIKE ? OR s.name ILIKE ? OR s.email ILIKE ? OR t.genre ILIKE ?)");
+    base.push(`(t.title ILIKE ? OR t.artist ILIKE ? OR s.name ILIKE ? OR ${email} ILIKE ? OR t.genre ILIKE ?)`);
     args.push(...Array(5).fill(likeContains(search)));
   }
   const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";
@@ -78,7 +80,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     Number.isSafeInteger(id)
       ? asMe(() =>
           q.get<Track & { s: Sender }>(
-            `SELECT ${PANEL_TRACK_COLUMNS}, ${PANEL_SENDER} AS s FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`,
+            `SELECT ${PANEL_TRACK_COLUMNS}, ${panelSender(email)} AS s FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`,
             id,
             user.id,
           ),

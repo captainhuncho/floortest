@@ -74,9 +74,17 @@ export const AUDIT_LABELS = {
 } as const;
 export type AuditAction = keyof typeof AUDIT_LABELS;
 
+/** What an entry says happened, on the website and in the app: with no detail to follow, the label loses its last colon or "to". */
+export function auditWhat({ action, detail }: { action: AuditAction; detail: string | null }) {
+  const label: string = AUDIT_LABELS[action] ?? action;
+  if (detail) return label;
+  return action === "team_invite_revoked" ? "Cancelled an invite" : label.replace(/:$/, "");
+}
+
 /** `actor_name`: on a team desk, the teammate who did it (null when it was the account holder). */
 /** `actor_id`: who did it (the account itself when null), for telling the viewer their own entries; never sent out. */
-export type AuditRow = { id: number; action: AuditAction; detail: string; track_id: number | null; created_at: number; actor_name: string | null; actor_id: number | null };
+/** `detail`: null when the entry shows a teammate only what was done (recentAudit). */
+export type AuditRow = { id: number; action: AuditAction; detail: string | null; track_id: number | null; created_at: number; actor_name: string | null; actor_id: number | null };
 
 /** Records one thing the account holder did. Never throws: the audit trail must not break the action. */
 export async function audit(userId: number, action: AuditAction, detail = "", trackId: number | null = null) {
@@ -98,19 +106,30 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
   "app_token_reused", "app_team_desk", "deletion_requested", "account_restored", "passkey_added", "passkey_removed",
 ];
 
+/** Invites to the team: for the people who run the desk, like the Team page's list of them. */
+const INVITE_ACTIONS: readonly AuditAction[] = ["team_invited", "team_invite_revoked"];
+
+/** Entries whose detail is only a sender's display name. */
+const SENDER_NAME_DETAIL: ReadonlySet<AuditAction> = new Set(["blocked", "unblocked", "noted", "replied", "reply_held", "reply_limited"]);
+
 /**
  * The account's log, newest first, each teammate's actions with their name. `teammate`: someone on the team looking at
- * the desk, who sees what was done on it but not the holder's personal entries.
+ * the desk, who sees what was done on it but not the holder's personal entries. They get an entry's detail when it names
+ * a track or a sender; the rest (team, settings, callouts) shows as the action alone. `runsDesk`: an A&R / Admin, who
+ * also gets the entries about invites; without it a teammate doesn't. The website and the app share this.
  */
-export const recentAudit = (userId: number, limit = 50, { teammate = false, offset = 0 } = {}) =>
-  q.all<AuditRow>(
+export async function recentAudit(userId: number, limit = 50, { teammate = false, runsDesk = false, offset = 0 } = {}): Promise<AuditRow[]> {
+  const hidden = teammate ? [...PERSONAL_ACTIONS, ...(runsDesk ? [] : INVITE_ACTIONS)] : [];
+  const rows = await q.all<AuditRow>(
     `SELECT l.id, l.action, l.detail, l.track_id, l.created_at, a.name AS actor_name, l.actor_id FROM account_log l LEFT JOIN users a ON a.id = l.actor_id AND l.actor_id <> l.user_id
-     WHERE l.user_id = ? ${teammate ? `AND l.action NOT IN (${PERSONAL_ACTIONS.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
+     WHERE l.user_id = ? ${hidden.length ? `AND l.action NOT IN (${hidden.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
     userId,
-    ...(teammate ? PERSONAL_ACTIONS : []),
+    ...hidden,
     limit,
     offset,
   );
+  return teammate ? rows.map((r) => (r.track_id || SENDER_NAME_DETAIL.has(r.action) ? r : { ...r, detail: null })) : rows;
+}
 
 export const trackLabel = (t: { artist: string; title: string }) => `${t.artist} – ${t.title}`;
 

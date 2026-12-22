@@ -36,7 +36,7 @@ test("search: forgives typos, ranks the closest first, knows the floor's other s
   await q.run("UPDATE tracks SET deleted_at = ? WHERE id = ?", now, gone);
   const theirs = await track(b, other, "Afro Theirs", "Kwame", "Afro House");
 
-  const desk = { id: a, actor_id: a };
+  const desk = { id: a, actor_id: a, role: "owner" as const };
   const ids = async (text: string, kind = "track") => (await searchDesk(desk, text)).filter((h) => h.kind === kind).map((h) => h.id);
 
   // Typos.
@@ -58,7 +58,7 @@ test("search: forgives typos, ranks the closest first, knows the floor's other s
   const all = await searchDesk(desk, "afro");
   assert.ok(!all.some((h) => h.id === gone), "deleted: never");
   assert.ok(!all.some((h) => h.id === theirs || (h.kind === "contact" && h.id === other)), "another desk: never");
-  const faked = await searchDesk({ id: a, actor_id: b }, "afro");
+  const faked = await searchDesk({ id: a, actor_id: b, role: "member" }, "afro");
   assert.ok(!faked.some((h) => h.id === afro || h.id === kwame), "the per-person rules hold even if the desk id is faked");
 
   // One character: substring only (every hit contains it), never a typo match.

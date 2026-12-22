@@ -117,11 +117,58 @@ test("the read carries exactly these fields; a Member sees what the website's Te
   assert.equal(asMember.role, "member");
   assert.equal(asMember.canManage, false);
   assert.equal(asMember.members.find((m: { id: number }) => m.id === memberId).you, true);
-  assert.equal(asMember.invites.length, 1);
+  assert.deepEqual(asMember.invites, []);
+  // Three people; the owner's read above counts the waiting invite as well.
+  assert.equal(asMember.used, 3);
   // The person's own desk: the owner of it, no members.
   const own = await (await read(mem)).json();
   assert.equal(own.role, "owner");
   assert.equal(own.members.length, 0);
+});
+
+test("a Member's read has the same fields, with names and roles only for other people", async () => {
+  await teams(true);
+  const { q } = await import("../src/lib/db");
+  const owner = await person();
+  const withStep = await person();
+  const noStep = await person({ twoStep: false });
+  const mem = await person({ twoStep: false });
+  await join(owner.id, withStep.id, "admin");
+  await join(owner.id, noStep.id, "admin");
+  await join(owner.id, mem.id);
+  assert.equal((await inviteAs(owner, { email: "waiting@example.test", role: "member" })).status, 201);
+  const email = async (p: Person) => (await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", p.id))!.email;
+
+  const full = await (await read(owner)).json();
+  const res = await read(mem, owner.id);
+  const raw = await res.text();
+  const t = JSON.parse(raw);
+  assert.deepEqual(Object.keys(t).sort(), Object.keys(full).sort());
+  assert.deepEqual(Object.keys(t.owner).sort(), ["email", "name"]);
+  for (const m of t.members) assert.deepEqual(Object.keys(m).sort(), Object.keys(full.members[0]).sort());
+  assert.equal(t.owner.email, "");
+  assert.deepEqual(t.members.map((m: { email: string; twoStep: boolean | null }) => [m.email, m.twoStep]), [["", null], ["", null], [await email(mem), null]]);
+  for (const p of [owner, withStep, noStep]) assert.ok(!raw.includes(await email(p)), "no one else's address");
+  assert.ok(!raw.includes("waiting@example.test"));
+  assert.deepEqual(t.invites, []);
+  assert.equal(t.used, 4);
+  assert.equal(full.used, 5);
+
+  // An A&R / Admin reads everything the owner does.
+  const asAdmin = await (await read(withStep, owner.id)).json();
+  assert.equal(asAdmin.owner.email, await email(owner));
+  assert.deepEqual(asAdmin.members.map((m: { email: string }) => m.email), full.members.map((m: { email: string }) => m.email));
+  assert.deepEqual(asAdmin.members.map((m: { twoStep: boolean | null }) => m.twoStep), [true, false, null]);
+  assert.equal(asAdmin.invites.length, 1);
+  assert.equal(asAdmin.used, 5);
+
+  // An owner without two-step sign-in can't change the team, and still sees all of it.
+  await q.run("UPDATE users SET totp_enabled_at = NULL, totp_secret = NULL WHERE id = ?", owner.id);
+  const later = await (await read(owner)).json();
+  assert.equal(later.canManage, false);
+  assert.equal(later.owner.email, await email(owner));
+  assert.equal(later.invites.length, 1);
+  assert.equal(later.members.filter((m: { email: string }) => m.email).length, 3);
 });
 
 test("two desks: nothing on desk B can be read, changed or removed from desk A", async () => {
@@ -202,7 +249,11 @@ test("raising a role and removing someone need the password and code; a wrong on
   assert.equal((await (await read(owner)).json()).members.find((m: { id: number }) => m.id === memId).role, "member");
   const up = await patch(owner, memId, { role: "admin", password: PASSWORD, code: await code(owner) });
   assert.equal(up.status, 200);
-  assert.equal((await up.json()).member.role, "admin");
+  // The answer is the owner's own view of the person: their email and two-step too.
+  const { q } = await import("../src/lib/db");
+  const memEmail = (await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", mem.id))!.email;
+  const raised = (await up.json()).member;
+  assert.deepEqual([raised.role, raised.email, raised.twoStep], ["admin", memEmail, true]);
   // Lowering takes no step-up.
   assert.equal((await patch(owner, memId, { role: "member" })).status, 200);
 

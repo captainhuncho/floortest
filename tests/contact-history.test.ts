@@ -43,6 +43,33 @@ test("a contact's page counts every track but lists the latest 50 tracks and 200
   assert.ok(h.thread.every((m, i) => i === 0 || m.at >= h.thread[i - 1].at), "oldest first");
   assert.ok(!h.thread.some((m) => m.text === "not sam"), "another sender's messages stay out");
 
+  const oldest = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ? AND title = 'T0'", sam))!;
+  const before = await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id);
+  assert.deepEqual(before.thread.map((line) => line.text), ["m0"]);
+  for (const kind of ["note", "reply"]) {
+    await q.run("INSERT INTO events (user_id, sender_id, track_id, type, detail, created_at) VALUES (?,?,?,?,?,?)",
+      desk, sam, oldest.id, kind, kind === "note" ? "private" : "feedback", t0 + 5);
+  }
+  const wrong = await contactHistory(desk, desk, other, TRACK_PAGE, oldest.id);
+  assert.deepEqual(wrong.tracks, []);
+  assert.deepEqual(wrong.thread, []);
+  const conversation = await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id);
+  assert.deepEqual(conversation.tracks.map((t) => t.id), [oldest.id], "the track is outside the first page");
+  assert.deepEqual(conversation.thread.map((line) => line.text), ["m0", "feedback"], "exclude notes and apply the submission filter before the contact history limit");
+
+  await q.run("INSERT INTO events (user_id, sender_id, track_id, type, detail, created_at) SELECT ?, ?, ?, 'reply', 'answer', cast(? as bigint) + i FROM generate_series(1, 200) AS i", desk, sam, oldest.id, t0 + 500);
+  const earlier = await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id, 1);
+  assert.deepEqual(earlier.thread.map((m) => m.text), ["m0", "feedback"]);
+  assert.equal(earlier.olderMessages, false);
+  const newest = await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id);
+  for (const page of [-1, 0.5, NaN, Infinity]) assert.deepEqual((await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id, page)).thread, newest.thread, `page ${page} is the first`);
+
+  // Messages from the same moment keep the order they were written in, past ten as well.
+  const same = await contactHistory(desk, desk, other, TRACK_PAGE);
+  await q.run("INSERT INTO events (user_id, sender_id, type, detail, created_at) SELECT ?, ?, 'note', 'n' || i, ? FROM generate_series(1, 120) AS i ORDER BY i", desk, other, t0 + 9000);
+  assert.deepEqual((await contactHistory(desk, desk, other, TRACK_PAGE)).thread.map((m) => m.text), [...same.thread.map((m) => m.text), ...Array.from({ length: 120 }, (_, i) => `n${i + 1}`)]);
+  await q.run("DELETE FROM events WHERE sender_id = ? AND type = 'note'", other);
+
   assert.equal(tracksShown("-5"), TRACK_PAGE);
   assert.equal(tracksShown("999999"), 1000);
   const quiet = await contactHistory(desk, desk, other, TRACK_PAGE);

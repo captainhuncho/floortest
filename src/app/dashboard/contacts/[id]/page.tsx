@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { ownedSender } from "@/lib/desk";
+import { senderEmailFor } from "@/lib/sender-email";
 import { contactHistory, MAX_MESSAGES, MAX_TRACKS, TRACK_PAGE, tracksShown } from "@/lib/contact";
 import { ago, fmtDate, fmtDay, fmtTime } from "@/lib/format";
 import { addNote, blockSender, replyToSender } from "../../actions/review";
@@ -18,6 +19,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
   const user = await requireUser();
   const s = await ownedSender(user, Number((await params).id));
   if (!s) notFound();
+  const email = await senderEmailFor(user, s.id);
   const shown = tracksShown((await searchParams).n);
   // The numbers count every track this person sent; the list and the conversation are the latest ones only (1 Nov).
   const { sent, kept, downloaded, firstSent, lastSent, tracks, thread, olderMessages } = await contactHistory(user.actor_id, user.id, s.id, shown);
@@ -42,7 +44,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                     {s.name}
                   </h1>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-mute">
-                    <span className="break-all">{s.email}</span>
+                    {email && <span className="break-all">{email}</span>}
                     {s.verified_at ? (
                       <Chip tone="acc">
                         <Icon name="check" className="size-3" />
@@ -75,10 +77,12 @@ export default async function Contact({ params, searchParams }: { params: Promis
                 {firstSent && sent > 1 && <InfoRow icon="cal" label="First sent">{fmtDay(firstSent, tz)}</InfoRow>}
                 {lastSent && <InfoRow icon="clock" label="Last sent">{fmtDay(lastSent, tz)}</InfoRow>}
               </dl>
-              <a href={`mailto:${s.email}`} className="btn-ghost btn-sm gap-1.5 bg-well">
-                <Icon name="mail" className="size-4" />
-                Email
-              </a>
+              {email && (
+                <a href={`mailto:${email}`} className="btn-ghost btn-sm gap-1.5 bg-well">
+                  <Icon name="mail" className="size-4" />
+                  Email
+                </a>
+              )}
             </section>
 
             <section aria-labelledby="conversation-h" className={`${CARD} flex flex-col gap-3 p-3`}>
@@ -177,8 +181,8 @@ export default async function Contact({ params, searchParams }: { params: Promis
                 <SectionHead id="intake-h" icon="shield" title="Intake" />
                 <p className="text-[12px] leading-[1.5] text-mute">
                   {s.blocked_at
-                    ? `Blocked on ${fmtDay(s.blocked_at)}. Uploads from ${s.email} are refused.`
-                    : `Blocking refuses future uploads from ${s.email}. Existing tracks stay.`}
+                    ? `Blocked on ${fmtDay(s.blocked_at)}. Uploads from ${email} are refused.`
+                    : `Blocking refuses future uploads from ${email}. Existing tracks stay.`}
                 </p>
                 <ConfirmButton
                   action={blockSender.bind(null, s.id, !s.blocked_at)}

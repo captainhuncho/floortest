@@ -149,7 +149,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                               {r.email}
                               {r.last_at && (
                                 <>
-                                  {" · "}
+                                  {r.email && " · "}
                                   <span className="hidden sm:inline">last sent </span>
                                   {short(r.last_at, tz)}
                                 </>

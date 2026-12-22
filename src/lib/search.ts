@@ -1,5 +1,6 @@
 import "server-only";
 import { asPerson, likeContains, q, type User } from "./db";
+import { senderEmailSql } from "./sender-email";
 
 export type SearchHit = { kind: "track" | "contact"; id: number; title: string; detail: string; href: string };
 
@@ -41,7 +42,7 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
  * transaction (threshold and a 2 s timeout set locally), and every value is bound: input never shapes the SQL beyond
  * how many spellings it has (one to four, from SYNONYMS) and whether it is long enough for the typo match.
  */
-export async function searchDesk(desk: Pick<User, "id" | "actor_id">, query: string): Promise<SearchHit[]> {
+export async function searchDesk(desk: Pick<User, "id" | "actor_id" | "role">, query: string): Promise<SearchHit[]> {
   const text = String(query ?? "").trim().toLowerCase().slice(0, MAX_QUERY);
   if (!text) return [];
   const fuzzy = text.length >= MIN_FUZZY;
@@ -49,6 +50,7 @@ export async function searchDesk(desk: Pick<User, "id" | "actor_id">, query: str
   const starts = `${escapeLike(text)}%`;
   const anyLike = (field: string) => likes.map(() => `${field} LIKE ? ESCAPE '\\'`).join(" OR ");
   const title = "lower(t.title)", artist = "lower(t.artist)", genre = "lower(coalesce(t.genre, ''))", name = "lower(s.name)";
+  const email = senderEmailSql(desk.role);
   const close = (field: string) => (fuzzy ? `? <% ${field} OR ` : "");
   const closeArgs = (n: number) => (fuzzy ? Array<string>(n).fill(text) : []);
   const score = (field: string) => (fuzzy ? `word_similarity(?, ${field})` : "0::real");
@@ -71,8 +73,8 @@ export async function searchDesk(desk: Pick<User, "id" | "actor_id">, query: str
         desk.id, ...closeArgs(3), ...likes, ...likes, ...likes, text, text, starts, starts, ...closeArgs(3),
       );
       const contacts = await t.all<{ id: number; name: string; email: string }>(
-        `SELECT s.id, s.name, s.email FROM senders s
-         WHERE s.user_id = ? AND (${close(name)}${name} LIKE ? ESCAPE '\\' OR lower(s.email) LIKE ? ESCAPE '\\')
+        `SELECT s.id, s.name, ${email} AS email FROM senders s
+         WHERE s.user_id = ? AND (${close(name)}${name} LIKE ? ESCAPE '\\' OR lower(${email}) LIKE ? ESCAPE '\\')
          ORDER BY (${name} LIKE ? ESCAPE '\\') DESC, ${score(name)} DESC, ${name}
          LIMIT ${MAX_CONTACTS}`,
         desk.id, ...closeArgs(1), likes[0], likes[0], starts, ...closeArgs(1),

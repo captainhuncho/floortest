@@ -46,10 +46,12 @@ export function ContactMenu({ id, name, email }: { id: number; name: string; ema
       </button>
       {open && (
         <div role="menu" aria-label={name} className="absolute right-0 top-full z-30 mt-1 w-64 rounded-[13px] border border-line bg-card p-1 shadow-pop">
-          <a role="menuitem" href={`mailto:${email}`} onClick={() => setOpen(false)} className={`${item} flex-col items-start justify-center gap-0.5 py-1.5`}>
-            <span>Email</span>
-            <span className="max-w-full truncate text-[11.5px] text-mute">{email}</span>
-          </a>
+          {email && (
+            <a role="menuitem" href={`mailto:${email}`} onClick={() => setOpen(false)} className={`${item} flex-col items-start justify-center gap-0.5 py-1.5`}>
+              <span>Email</span>
+              <span className="max-w-full truncate text-[11.5px] text-mute">{email}</span>
+            </a>
+          )}
           <Link role="menuitem" href={`/dashboard/contacts/${id}`} onClick={() => setOpen(false)} className={item}>
             Open contact
           </Link>
