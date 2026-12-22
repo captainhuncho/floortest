@@ -3,8 +3,9 @@ import { canApprove, decideHeld, TeamError } from "./account-members";
 import { asPerson, asSystem, now, q, type User } from "./db";
 import { ownedSender, ownedTrack } from "./desk";
 import { audit } from "./audit";
-import { isProjectCopy, NO_REPLY_FROM_PROJECTS } from "./project-track-actions";
-import { reply } from "./review";
+import { NO_REPLY_FROM_PROJECTS } from "./project-track-actions";
+import { deliverLater } from "./mail";
+import { writeReply } from "./review";
 
 type Desk = Pick<User, "id" | "role" | "actor_id">;
 
@@ -81,13 +82,18 @@ export async function waitingOn(desk: Desk, trackIds: number[]): Promise<Set<num
 
 export type Decision = { status: "sent" | "rejected" | "refused"; message: string } | "not found" | "not allowed";
 
+/** Why a reply can't go out. Thrown inside the decision's transaction, so the reply is left waiting. */
+class ReplyRefused extends Error {}
+
 /**
- * An approver sends a waiting reply exactly as written (the app never edits another person's words) or turns it down.
- * The same rules as the website's answerHeldReply, plus the app's: never the person's own reply, never to a blocked
- * sender, never about a copy from Projects. A refusal leaves the reply waiting.
+ * An approver sends a waiting reply or turns it down, on the website and in the app: never the person's own reply, never
+ * to a blocked sender, never about a copy from Projects. Marking it sent, the track's replied mark, the log entry and the
+ * queued email are one transaction, so a refusal or a failure leaves the reply waiting. `edited` is the website
+ * approver's wording; the app sends the reply exactly as written (it never edits another person's words).
  */
-export async function decideInApp(u: User, heldId: number, send: boolean): Promise<Decision> {
+export async function decideReply(u: User, heldId: number, send: boolean, edited = ""): Promise<Decision> {
   if (!(await canApprove(u))) return "not allowed";
+  if (!Number.isSafeInteger(heldId)) return "not found";
   const h = await asPerson(u.actor_id, () =>
     q.get<{ sender_id: number; track_id: number | null; author_id: number | null }>(
       "SELECT sender_id, track_id, author_id FROM held_replies WHERE id = ? AND account_id = ? AND status = 'waiting'",
@@ -95,24 +101,32 @@ export async function decideInApp(u: User, heldId: number, send: boolean): Promi
     ),
   );
   if (!h || h.author_id === u.actor_id) return "not found";
-  const s = await asPerson(u.actor_id, () => ownedSender(u, h.sender_id));
+  const s = await ownedSender(u, h.sender_id);
   if (!s) return "not found";
-  const t = h.track_id ? await asPerson(u.actor_id, () => ownedTrack(u, Number(h.track_id))) : undefined;
-  if (send) {
-    if (s.blocked_at) return { status: "refused", message: `Not sent: you blocked ${s.name}.` };
-    if (t && (await isProjectCopy(u.id, t.id))) return { status: "refused", message: NO_REPLY_FROM_PROJECTS };
-  }
-  // As the website's answerHeldReply: decideHeld reads the desk's approval setting, which is the app's own column.
-  const d = await decideHeld(u, heldId, send ? "sent" : "rejected").catch((e) => {
-    if (e instanceof TeamError) return undefined;
+  const t = h.track_id ? await ownedTrack(u, Number(h.track_id)) : undefined;
+  let mail = 0;
+  try {
+    // The reply, sender and track were found as the person. The desk's approval setting, the mail queue and the track's
+    // replied mark are the app's own, so the decision itself runs as the app (as sendReply).
+    const d = await asSystem(() =>
+      decideHeld(u, heldId, send ? "sent" : "rejected", async (db, held) => {
+        if (!send) return;
+        // Read here, and held until the end, so a block made at the same moment is either seen or waits its turn.
+        const sender = await db.get<{ blocked_at: number | null }>("SELECT blocked_at FROM senders WHERE id = ? FOR SHARE", s.id);
+        if (!sender || sender.blocked_at) throw new ReplyRefused(`Not sent: you blocked ${s.name}.`);
+        mail = await writeReply(db, u, s, t, edited || held.body);
+        if (!mail) throw new ReplyRefused(NO_REPLY_FROM_PROJECTS);
+      }),
+    );
+    if (!d) return "not found";
+  } catch (e) {
+    if (e instanceof ReplyRefused) return { status: "refused", message: e.message };
+    if (e instanceof TeamError) return "not found";
     throw e;
-  });
-  if (!d) return "not found";
+  }
+  if (mail) deliverLater(mail);
   await audit(u.id, send ? "reply_approved" : "reply_rejected", s.name, h.track_id);
-  if (!send) return { status: "rejected", message: "Turned down." };
-  // As sendReply: the mail queue and the track's replied mark are the app's own tables, written in one transaction.
-  await asSystem(() => reply(u, s, t, d.body));
-  return { status: "sent", message: `Reply emailed to ${s.name}.` };
+  return send ? { status: "sent", message: `Reply emailed to ${s.name}.` } : { status: "rejected", message: "Turned down." };
 }
 
 /** The author withdraws their own waiting reply (owner's pick, 10 Dec). Only theirs, only while it waits; once. */

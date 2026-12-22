@@ -1,7 +1,7 @@
 import { rateKey } from "@/lib/app-desk";
 import { appTrackId } from "@/lib/app-track-id";
 import { fail, json } from "@/lib/api-v1";
-import { decideInApp } from "@/lib/app-replies";
+import { decideReply } from "@/lib/app-replies";
 import type { User } from "@/lib/db";
 import { allow } from "@/lib/ratelimit";
 
@@ -14,7 +14,7 @@ export async function decide(u: User, rawId: string, send: boolean) {
   if (!(await allow("app_reply_decide", rateKey(u), 120, 3_600_000))) return fail("Too many changes. Try again shortly.", 429);
   const id = appTrackId(rawId);
   if (!id) return fail("Not found", 404);
-  const r = await decideInApp(u, id, send);
+  const r = await decideReply(u, id, send);
   if (r === "not allowed") return fail("Only the approver, the owner or an A&R / Admin can do that.", 403);
   if (r === "not found") return fail("Not found", 404);
   return json(r);
