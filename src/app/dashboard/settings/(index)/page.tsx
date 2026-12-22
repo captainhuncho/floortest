@@ -134,7 +134,7 @@ export default async function Settings() {
         </Group>
         <Group id="account-h" label="Account">
           {show.security && <Row href="/dashboard/settings/security" icon="lock" title="Sign-in and security" sub="Email, password and devices" />}
-          <SettingsMenu everywhere={show.signOutAllMyDevices} canDelete={show.deleteAccount} twoFactor={!!user.totp_enabled_at} />
+          <SettingsMenu everywhere={show.signOutAllMyDevices} canDelete={show.deleteAccount} twoFactor={own && !!user.totp_enabled_at} />
         </Group>
         <p className="px-1 text-[13px] text-mute">Signing out ends the session in this browser. Your tracks, sends and receipts stay on FloorTest.</p>
       </div>
