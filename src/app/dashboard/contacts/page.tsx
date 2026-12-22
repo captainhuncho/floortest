@@ -122,6 +122,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
               <h2 id="people-h" className="sr-only">
                 People
               </h2>
+              {sort[0] === "recent" && rows.length > 0 && <p className="text-[13px] text-mute">Newest track first</p>}
               {rows.length === 0 ? (
                 search ? (
                   <EmptyState action={{ href: "/dashboard/contacts", label: "Clear the search" }}>
