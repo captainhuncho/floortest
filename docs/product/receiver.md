@@ -4,7 +4,7 @@
 
 ## People and Profile (website branch, 21 Dec)
 
-People defaults to latest received track first, with undated contacts last. Search and filters stay available. Tracks received and Messages jump to sections of the contact. The People and Messages switch remains on contact and track pages. Returning to People restores the search, filters and number shown. A message link targets its line in the track conversation.
+People defaults to latest received track first, with undated contacts last. “Sorted by” above the list changes the order: Recent, Most kept or A–Z. The search and filter stay. Tracks received and Messages jump to sections of the contact. The People and Messages switch remains on contact and track pages. Returning to People restores the search, filters and number shown. A message link targets its line in the track conversation.
 
 Settings groups the desk photo, professional name, Edit profile and public link for roles allowed to edit. Account name contains the private first name and surname. Public profile contains the professional name and username. The existing warning about losing verification still applies.
 

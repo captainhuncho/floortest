@@ -6,10 +6,11 @@ import { personalHistory } from "@/lib/sent-people";
 import { switchOn } from "@/lib/switches";
 import { requireUser, viewingAs } from "@/lib/auth";
 import { contactMessages, contactRows, latestTrackBySender } from "@/lib/contacts-list";
-import { pickShow, pickSort, SHOWS } from "./filters";
+import { pickShow, pickSort, SHOWS, SORTS } from "./filters";
 import { ago } from "@/lib/format";
 import { Cover, Icon, SEG, segTab, initials } from "@/components/Kit";
 import { ContactMenu } from "./ContactMenu";
+import { SortMenu } from "./SortMenu";
 
 export const metadata = { title: "Contacts — FloorTest" };
 
@@ -122,7 +123,12 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
               <h2 id="people-h" className="sr-only">
                 People
               </h2>
-              {sort[0] === "recent" && rows.length > 0 && <p className="text-[13px] text-mute">Newest track first</p>}
+              {rows.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <SortMenu options={SORTS.map(([key, label]) => ({ label, href: href({ sort: key === "recent" ? undefined : key }), on: key === sort[0] }))} />
+                  {sort[0] === "recent" && <p className="text-[13px] text-mute">Newest track first</p>}
+                </div>
+              )}
               {rows.length === 0 ? (
                 search ? (
                   <EmptyState action={{ href: "/dashboard/contacts", label: "Clear the search" }}>
