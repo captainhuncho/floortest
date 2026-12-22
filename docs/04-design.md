@@ -82,7 +82,7 @@ The approved new look arrives page by page in ten batches. The colours are alrea
 ## Buttons (one system)
 - Corners `rounded-lg` everywhere. Two sizes: regular (`btn`) and small (`btn-sm`, 12px bold; still a 44px target on touch).
 - **Main** (`btn-lime`, named for its colour before 20 Dec) = the main action, one per area. **Outline** (`btn-ghost`) = secondary. **Red outline** (`btn-danger`) = destructive; confirmation dialogs use solid red for the final yes.
-- Labels say what you get: "Download collection", "Download kept", "Files only", "Start a new batch", "Edit collection", "Open collection".
+- Labels say what you get: "Download collection", "Download kept", "Files only", "Start a new batch", "Edit callout", "Open collection".
 - Filters and tabs are chips/segmented controls, not buttons.
 
 ## Layout

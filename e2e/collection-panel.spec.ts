@@ -12,14 +12,14 @@ test("the details panel folds, opens, remembers the choice, and has no Add track
 
   // Phone: folded at first; the contents are out of the tab order.
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(page.locator("section[aria-labelledby=about-h] [inert]").getByRole("button", { name: "Edit collection" })).toHaveCount(1);
+  await expect(page.locator("section[aria-labelledby=about-h] [inert]").getByRole("button", { name: "Edit callout" })).toHaveCount(1);
 
   // Keyboard opens it.
   await toggle(page).focus();
   await page.keyboard.press("Enter");
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("section[aria-labelledby=about-h] [inert]")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Edit collection" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit callout" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add tracks" })).toHaveCount(0);
 
   // Remembered after a reload, even on a phone.
@@ -33,5 +33,5 @@ test("the details panel folds, opens, remembers the choice, and has no Add track
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   await toggle(page).click();
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("button", { name: "Edit collection" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit callout" })).toBeVisible();
 });

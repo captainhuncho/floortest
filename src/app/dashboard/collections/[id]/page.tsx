@@ -134,7 +134,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
             ))}
           </dl>
         ) : (
-          <p className="text-[12px] text-mute">No brief yet. Use Edit collection to add BPM, genres, what you want and a note for senders.</p>
+          <p className="text-[12px] text-mute">No brief yet. Use Edit callout to add BPM, genres, what you want and a note for senders.</p>
         )}
       </div>
       <div className="border-t border-dashed border-line-2" />

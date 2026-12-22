@@ -298,7 +298,7 @@ export function CollectionTile({ c, receiving, closed, canManage = true, canEdit
 }
 
 /** Everything one callout's ··· button opens: the menu, then the link, its notes, the edit form, Move to folder or the download. */
-function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, folders, folderId = null, notes, label, showOpen }: { c: C; receiving: boolean; closed: boolean; canManage: boolean; /** May run callouts: shows Edit collection. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; card?: ShareCardTarget; /** Move to folder, where the list offers folders. */ folders?: FolderChoice[]; folderId?: number | null; /** The callout's Notes (its page only). */ notes?: NotesData; /** The button's spoken name. */ label: string; showOpen: boolean }) {
+function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, folders, folderId = null, notes, label, showOpen }: { c: C; receiving: boolean; closed: boolean; canManage: boolean; /** May run callouts: shows Edit callout. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; card?: ShareCardTarget; /** Move to folder, where the list offers folders. */ folders?: FolderChoice[]; folderId?: number | null; /** The callout's Notes (its page only). */ notes?: NotesData; /** The button's spoken name. */ label: string; showOpen: boolean }) {
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [window, setWindow] = useState<"link" | "notes" | "edit" | "move" | "download" | null>(null);
   const [pending, start] = useTransition();
@@ -310,7 +310,7 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, fol
     c.needsReview > 0 && { label: `Review ${c.needsReview} new`, icon: "queue", href: `/dashboard/review?view=queue&c=${c.id}` },
     "-",
     notes && { label: notesLabel(notes.count), icon: "note", run: () => setWindow("notes") },
-    canEdit && { label: "Edit collection", icon: "gear", run: () => setWindow("edit") },
+    canEdit && { label: "Edit callout", icon: "gear", run: () => setWindow("edit") },
     canManage && canMoveFolder(folders, folderId) && { label: "Move to folder", icon: "folder", run: () => setWindow("move") },
     "-",
     { label: "Download collection", icon: "dl", disabled: !c.count, run: () => setWindow("download") },
@@ -358,19 +358,19 @@ export function CalloutTools({ c, receiving, closed, canManage = true, canEdit =
 /** The edit form in a window over the page. */
 function EditDialog({ c, receiving, closed, onClose }: { c: C; receiving: boolean; closed: boolean; onClose: () => void }) {
   return (
-    <Dialog open wide onClose={onClose} title={`Edit ${c.name}`}>
+    <Dialog open wide onClose={onClose} title="Edit callout">
       <CollectionCard c={c} receiving={receiving} closed={closed} onDone={onClose} />
     </Dialog>
   );
 }
 
-/** "Edit collection" as a button that opens the edit form in a pop-up. */
+/** "Edit callout" as a button that opens the edit form in a pop-up. */
 export function EditCollectionInfo({ c, receiving, closed, className = GHOST }: { c: C; receiving: boolean; closed: boolean; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button onClick={() => setOpen(true)} className={className}>
-        Edit collection
+        Edit callout
       </button>
       {open && <EditDialog c={c} receiving={receiving} closed={closed} onClose={() => setOpen(false)} />}
     </>
