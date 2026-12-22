@@ -156,6 +156,23 @@ test("searching by the owner's email finds the entry for the people who run the 
   }
 });
 
+test("a Member's search for the owner's email answers like a search for a made-up one", async () => {
+  const w = await desk();
+  const { searchDesk } = await import("../src/lib/search");
+  const { contactRows } = await import("../src/lib/contacts-list");
+  for (const who of [w.member, w.plainAdmin]) {
+    const user = await userOf(who);
+    const answers = async (address: string) => ({
+      top: await searchDesk(user, address),
+      contacts: await contactRows(user, { search: address, limit: 50 }),
+      // The page repeats the words searched for, and may carry the time: both are taken out before comparing.
+      queue: (await pages.queue(who, { q: address })).replaceAll(address, "WORDS").replaceAll(encodeURIComponent(address), "WORDS").replace(/\d{13}/g, "TIME"),
+    });
+    for (const [real, madeUp] of [[OWNER, "oscar@example.test"], [EARLIER, "oscar-earlier@example.test"], ["olive@exam", "oscar@exam"]])
+      assert.deepEqual(await answers(real), await answers(madeUp), `${user.role}: ${real}`);
+  }
+});
+
 test("the app's Contacts and search routes give a Member the desk's own entry with an empty email", async () => {
   const w = await desk();
   const { issueAppSession } = await import("../src/lib/app-auth");
