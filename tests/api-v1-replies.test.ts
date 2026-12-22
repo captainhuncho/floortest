@@ -260,7 +260,7 @@ async function waysToApprove(d: Awaited<ReturnType<typeof approvalDesk>>) {
   await inRequest(jar, "203.0.113.73", () => createSession(d.owner));
   const token = await signedIn(d.approver);
   return {
-    website: async (id: number, body = "") => void (await inRequest(jar, "203.0.113.73", () => answerHeldReply(id, true, form({ body })), { dropAfter: true })),
+    website: async (id: number, body = "As written") => void (await inRequest(jar, "203.0.113.73", () => answerHeldReply(id, true, form({ body })), { dropAfter: true })),
     app: async (id: number) => void (await run(async () => r.send.POST(req(token, `/api/v1/replies/${id}/send`, { desk: d.owner, body: {} }), params(id) as never))),
     down: {
       website: async (id: number) => void (await inRequest(jar, "203.0.113.73", () => answerHeldReply(id, false, form({})), { dropAfter: true })),
@@ -348,13 +348,19 @@ for (const way of ["website", "app"] as const) {
     await q.run("UPDATE senders SET blocked_at = ? WHERE id = ?", now(), d.sender);
     await approve(id);
     assert.deepEqual(await traces(d, id), UNTOUCHED);
+    await q.run("UPDATE senders SET blocked_at = NULL WHERE id = ?", d.sender);
+    await approve(id);
+    assert.deepEqual(await traces(d, id), SENT, "only the block stopped it");
   });
 
   test(`${way}: nothing goes out about a copy from Projects, and the reply waits`, async () => {
-    const { d, id, approve } = await waiting();
+    const { q, d, id, approve } = await waiting();
     await asProjectCopy(d);
     await approve(id);
     assert.deepEqual(await traces(d, id), UNTOUCHED);
+    await q.run("UPDATE tracks SET project_track_id = NULL WHERE id = ?", d.track);
+    await approve(id);
+    assert.deepEqual(await traces(d, id), SENT, "only being a copy stopped it");
   });
 
   test(`${way}: a block or a move to Projects made while approving still stops the email, and the reply waits`, async () => {
@@ -373,6 +379,13 @@ for (const way of ["website", "app"] as const) {
     assert.deepEqual(await traces(d, id), UNTOUCHED);
     await turnDown(id);
     assert.deepEqual(await traces(d, id), { ...UNTOUCHED, status: "rejected" });
+    const back = await waiting();
+    await q.run("UPDATE tracks SET deleted_at = ? WHERE id = ?", now(), back.d.track);
+    await back.approve(back.id);
+    assert.deepEqual(await traces(back.d, back.id), UNTOUCHED);
+    await q.run("UPDATE tracks SET deleted_at = NULL WHERE id = ?", back.d.track);
+    await back.approve(back.id);
+    assert.deepEqual(await traces(back.d, back.id), SENT, "only the missing track stopped it");
   });
 
   test(`${way}: turning a reply down sends nothing`, async () => {
@@ -387,6 +400,8 @@ for (const way of ["website", "app"] as const) {
     await mine.turnDown(theirs.id);
     assert.deepEqual(await traces(theirs.d, theirs.id), UNTOUCHED);
     assert.deepEqual(await traces(mine.d, mine.id), UNTOUCHED);
+    await theirs.approve(theirs.id);
+    assert.deepEqual(await traces(theirs.d, theirs.id), SENT, "their own desk can send it");
   });
 }
 
