@@ -151,20 +151,20 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
         {manage && <InviteForm canInviteAdmins={user.role === "owner"} full={team.used >= team.seats} />}
         {/* Side by side only when this card has the room: the menu and the settings rail take a share of the window. */}
         <div className="@container mt-5 border-t border-line pt-4">
-        <dl className="grid gap-2 text-[12px] leading-snug @xl:grid-cols-3">
-          {(
-            [
-              ["Owner", "Everything."],
-              ["A&R / Admin", "Everything except plan, billing, account security and deleting the account. Can change members' calls and approve replies (needs two-step sign-in)."],
-              ["Member", "Review, Keep / Not for me, notes and replies."],
-            ] as const
-          ).map(([r, what]) => (
-            <div key={r} className="min-w-0">
-              <dt className="font-semibold text-bone">{r}</dt>
-              <dd className="text-mute">{what}</dd>
-            </div>
-          ))}
-        </dl>
+          <dl className="grid gap-2 text-[12px] leading-snug @xl:grid-cols-3">
+            {(
+              [
+                ["Owner", "Everything."],
+                ["A&R / Admin", "Everything except plan, billing, account security and deleting the account. Can change members' calls and approve replies (needs two-step sign-in)."],
+                ["Member", "Review, Keep / Not for me, notes and replies."],
+              ] as const
+            ).map(([r, what]) => (
+              <div key={r} className="min-w-0">
+                <dt className="font-semibold text-bone">{r}</dt>
+                <dd className="text-mute">{what}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </Section>
 
