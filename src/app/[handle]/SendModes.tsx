@@ -63,7 +63,7 @@ export function SendModeTabs({ mode, setMode, className = "" }: { mode: "tracks"
             type="button"
             aria-pressed={mode === m}
             onClick={() => setMode(m)}
-            className={`tap-tall ${segTab(mode === m)}`}
+            className={`tap-tall border border-transparent focus-visible:border-mute focus-visible:outline-none! forced-colors:focus-visible:border-[Highlight] ${segTab(mode === m)}`}
           >
             {m === "tracks" ? "Up to 3 tracks" : "A folder (EP, album)"}
           </button>
