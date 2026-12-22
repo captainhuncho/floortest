@@ -84,7 +84,7 @@ export function MusicList({ tracks, canEdit, folders, here, empty, numbered = fa
       ? ([
           "-",
           { label: "Rename", icon: "rename", run: () => setEditing(t) },
-          ...(places.length ? [{ label: "Move to project", icon: "folder", run: () => setMoving(t) }] : []),
+          ...(places.length ? [{ label: here === null ? "Move to project" : "Move to another project", icon: "folder", run: () => setMoving(t) }] : []),
           "-",
           { label: "Delete", icon: "trash", danger: true, run: () => void remove(t) },
         ] as MenuEntry[])

@@ -310,10 +310,10 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
                   <span className="max-w-full truncate text-[14px] leading-5 text-mute">{[r.artist, ...r.meta].join(" · ")}</span>
                   {r.duplicateOf && <span className="text-[14px] leading-5 text-danger">Possible duplicate</span>}
                 </button>
-                {/* Phones: the length with the status under it. From lg: status, then length, lined up from row to row. */}
-                <span className="flex shrink-0 flex-col-reverse items-end text-[13px] leading-5 text-mute lg:flex-row lg:items-center lg:text-[14px]">
-                  <span className="lg:w-24 lg:text-right">{decision ? decisionLabel(decision) : "Waiting"}</span>
-                  <span className="text-[14px] tnum lg:w-14 lg:text-right">{fmtTime(r.duration)}</span>
+                {/* The length with the status under it. From xl: status, then length, lined up from row to row. */}
+                <span className="flex shrink-0 flex-col-reverse items-end text-[13px] leading-5 text-mute xl:flex-row xl:items-center xl:text-[14px]">
+                  <span className="xl:w-24 xl:text-right">{decision ? decisionLabel(decision) : "Waiting"}</span>
+                  <span className="text-[14px] tnum xl:w-14 xl:text-right">{fmtTime(r.duration)}</span>
                 </span>
                 <button type="button" aria-haspopup="menu" aria-expanded={menu?.id === r.id} aria-label={`More for ${r.title}`} onClick={(e) => (e.stopPropagation(), setSelected(r.id), setMenu({ id: r.id, anchor: e.currentTarget }))} className={`${ROUND} ${picking ? "invisible" : ""}`}>
                   <MoreDots />

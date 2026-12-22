@@ -5,14 +5,14 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { DeskCover, DeskIcon, type DeskIconName } from "./DeskLook";
 
-export type MenuItem = { label: string; icon: DeskIconName; /** A short second line. */ detail?: string; danger?: boolean; disabled?: boolean } & ({ run: () => void } | { href: string; /** A file, not a page. */ download?: boolean; /** A plain link: a file too, but the server may answer with words that say why not, and those must show as a page. */ plain?: boolean; run?: () => void });
+export type MenuItem = { label: string; icon: DeskIconName; /** A short second line. */ detail?: string; danger?: boolean; disabled?: boolean; /** One choice of several: a tick on the one that is on. */ checked?: boolean } & ({ run: () => void } | { href: string; /** A file, not a page. */ download?: boolean; /** A plain link: a file too, but the server may answer with words that say why not, and those must show as a page. */ plain?: boolean; run?: () => void });
 /** An item, "-" for a thin line between groups, or a few words that aren't an item. */
 export type MenuEntry = MenuItem | "-" | { words: string; tone?: "amber" };
 /** The top of the sheet on phones. */
 export type MenuHead = { title: string; line?: string; /** Left out when the thing has no cover (a person, a list). */ cover?: string | null };
 
 const ITEM = "flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-[16px] text-bone hover:bg-(--desk-sec) focus-visible:bg-(--desk-sec) focus-visible:-outline-offset-2 disabled:opacity-45 md:text-[14px]";
-const CHOICE = '[role="menuitem"]:not([disabled])';
+const CHOICE = '[role^="menuitem"]:not([disabled])';
 /** Between the menu and its button, and the edge of the window. */
 const GAP = 6;
 const EDGE = 8;
@@ -126,7 +126,7 @@ function Item({ item, close }: { item: MenuItem; close: () => void }) {
   const look = `${ITEM} ${item.danger ? "text-danger" : ""}`;
   const body = (
     <>
-      <DeskIcon name={item.icon} className={item.danger ? "size-5" : "size-5 text-mute"} />
+      <DeskIcon name={item.icon} className={item.danger ? "size-5" : `size-5 text-mute ${item.checked === false ? "invisible" : ""}`} />
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         {item.label}
         {item.detail && <span className="block text-[13px] leading-snug text-mute md:text-[12px]">{item.detail}</span>}
@@ -135,7 +135,7 @@ function Item({ item, close }: { item: MenuItem; close: () => void }) {
   );
   if (!("href" in item) || item.disabled)
     return (
-      <button type="button" role="menuitem" tabIndex={-1} disabled={item.disabled} onClick={pick} className={look}>
+      <button type="button" role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked} tabIndex={-1} disabled={item.disabled} onClick={pick} className={look}>
         {body}
       </button>
     );

@@ -30,7 +30,7 @@ function usePairHeight() {
 
 /**
  * "+ Add" on Collections (owner, 20 Nov: option 66). One button per tab, the word visible next to the plus. Phones: a
- * pill floating bottom-right above the mini player, the menu and the safe area. From 768px: the same button in the tab
+ * button floating in the middle above the mini player, the menu and the safe area. From 768px: the same button in the tab
  * header, aligned right. It opens the desk's one menu (ActionMenu), each item with a short line on what it is. Callouts
  * offers Callout and Folder; Projects offers Import, Project and Folder. Each item opens the name sheet it needs (a new
  * project opens its page); Import opens the file picker (OwnerUpload). Inside a folder there's no Folder item, and a new
@@ -72,7 +72,7 @@ export function AddMenu({ tab, folder, canEdit, canCreate = canEdit }: { tab: Ad
         aria-haspopup="menu"
         aria-expanded={!!anchor}
         onClick={(e) => setAnchor(e.currentTarget)}
-        className="btn-lime fixed bottom-(--add-lift) right-[max(1rem,env(safe-area-inset-right))] z-40 inline-flex h-[52px] items-center gap-1.5 rounded-full pl-4! pr-5! text-[16px]! font-bold md:static md:h-11 md:rounded-[13px] md:px-4! md:text-[13px]! md:font-semibold"
+        className="btn-lime fixed bottom-(--add-lift) left-1/2 z-40 inline-flex h-[52px] -translate-x-1/2 items-center gap-1.5 rounded-[16px] pl-4! pr-5! text-[16px]! font-bold md:static md:h-11 md:translate-x-0 md:rounded-[13px] md:px-4! md:text-[13px]! md:font-semibold"
       >
         <Icon name="plus" className="size-[18px] md:size-4" />
         Add

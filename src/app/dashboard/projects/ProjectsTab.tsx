@@ -20,7 +20,7 @@ import { addItems, folderChoice } from "../collections/add-items";
  * senders send, so they never show in the Review Queue, stats or receipts. Everyone on the desk can listen; the owner
  * and admins add, move, rename and delete.
  *
- * Layout (owner, 19 Nov: option 63 A): the tabs, the room line and + Add (option 66) in one bar; the tiles two a row on
+ * Layout (owner, 19 Nov: option 63 A): the tabs and + Add (option 66), the room line under them; the tiles two a row on
  * phones and five on a laptop; then the tracks in no project as rows. Nothing in Projects at all: one sentence.
  */
 export async function ProjectsTab({ folderParam }: { /** `?folder=`, as typed in the address. */ folderParam?: string }) {
@@ -39,13 +39,13 @@ export async function ProjectsTab({ folderParam }: { /** `?folder=`, as typed in
   const folder = folderId === null ? null : (deskFolders.find((f) => f.id === folderId) ?? null);
   const folderList = deskFolders.map(folderChoice);
   const items = [
-    ...(folder ? [] : deskFolders.map((f) => ({ key: `pf${f.id}`, name: f.name, node: <FolderTile kind="project" f={f} canEdit={canEdit} tile /> }))),
+    ...(folder ? [] : deskFolders.map((f) => ({ key: `pf${f.id}`, name: f.name, node: <FolderTile kind="project" f={f} canEdit={canEdit} /> }))),
     ...projects
       .filter((p) => p.desk_folder_id === (folder?.id ?? null))
       .map((p) => ({
         key: `p${p.id}`,
         name: p.name,
-        node: <ProjectTile p={{ id: p.id, name: p.name, count: p.count, duration: p.duration, art: p.art }} canEdit={canEdit} folders={canEdit ? folderList : undefined} folderId={p.desk_folder_id} tile />,
+        node: <ProjectTile p={{ id: p.id, name: p.name, count: p.count, duration: p.duration, art: p.art }} canEdit={canEdit} folders={canEdit ? folderList : undefined} folderId={p.desk_folder_id} />,
       })),
   ];
   const add = canEdit ? <AddMenu tab="projects" folder={folder?.id ?? null} canEdit={canEdit} /> : null;
@@ -67,8 +67,6 @@ export async function ProjectsTab({ folderParam }: { /** `?folder=`, as typed in
               <FolderList
                 items={items}
                 label={folder ? folder.name : "Projects"}
-                tiles
-                searchFrom={7}
                 empty={folder ? "Nothing in this folder yet. Make a project with + Add, or move one here from its ··· menu." : "No projects yet."}
               />
               {!folder && (

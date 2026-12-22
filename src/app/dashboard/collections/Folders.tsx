@@ -123,7 +123,7 @@ export function FolderArea({ canAdd, label, children }: { /** Someone here may a
 }
 
 /** One of your own folders in the list: the covers of what's inside (newest first), its name and how much is in it. The whole row opens it; ··· renames or deletes. */
-export function FolderTile({ kind, f, canEdit, tile = false }: { kind: FolderKind; f: FolderView; canEdit: boolean; /** A tile on phones too (Projects, option 63 A). */ tile?: boolean }) {
+export function FolderTile({ kind, f, canEdit }: { kind: FolderKind; f: FolderView; canEdit: boolean }) {
   const router = useRouter();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [rename, setRename] = useState(false);
@@ -155,8 +155,7 @@ export function FolderTile({ kind, f, canEdit, tile = false }: { kind: FolderKin
       spoken={`Open ${f.name}, folder, ${holds}`}
       covers={f.art ? [f.art] : f.preview.flatMap((p) => (p.art ? [p.art] : []))}
       empty={f.count === 0 && !f.art}
-      line={`Folder · ${holds}`}
-      tile={tile}
+      line={holds}
       menu={
         canEdit && (
           <button onClick={(e) => setMenu(e.currentTarget)} aria-haspopup="menu" aria-expanded={!!menu} aria-label={`More for ${f.name}`} className={ROUND}>

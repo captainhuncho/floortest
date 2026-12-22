@@ -29,7 +29,7 @@ export function DownloadCrate({ count }: { count: number }) {
 
   return (
     <>
-      <button type="button" onClick={show} aria-haspopup="dialog" className="btn-lime min-h-12 w-full gap-2 rounded-[14px] px-5! text-[14px]! font-semibold lg:w-auto">
+      <button type="button" onClick={show} aria-haspopup="dialog" className="btn-lime min-h-12 gap-2 rounded-[14px] px-5! text-[14px]! font-semibold">
         <Icon name="dl" className="size-4" />
         Download crate
       </button>

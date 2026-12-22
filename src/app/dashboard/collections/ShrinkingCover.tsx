@@ -10,14 +10,14 @@ const SMALLEST = 0.4;
 export const coverScale = (down: number, size: number) => (down <= 0 || size <= 0 ? 1 : Math.max(SMALLEST, 1 - (RATE * down) / size));
 
 /**
- * A folder page's cover. Below 1024px it shrinks towards the name as the page scrolls and grows back on the way up; the
- * space it takes never changes, so the list doesn't jump. On a laptop it stays beside the list at full size. With Reduce
+ * A folder page's cover. Below 768px it shrinks towards the name as the page scrolls and grows back on the way up; the
+ * space it takes never changes, so the list doesn't jump. On a tablet or laptop it stays beside the list at full size. With Reduce
  * Motion it keeps its size and scrolls away.
  */
 export function ShrinkingCover({ className, children }: { className: string; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const still = window.matchMedia("(min-width: 1024px), (prefers-reduced-motion: reduce)");
+    const still = window.matchMedia("(min-width: 768px), (prefers-reduced-motion: reduce)");
     const main = document.getElementById("main");
     let frame = 0;
     const draw = () => {

@@ -24,7 +24,7 @@ export function CollectionsTabs({ on }: { on: CollectionsTab }) {
     tabs[(at + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length].focus();
   };
   return (
-    <div role="tablist" aria-label="Collections" onKeyDown={onKeyDown} className="flex gap-1 rounded-[14px] border border-line bg-card p-1 md:w-[260px] md:shrink-0">
+    <div role="tablist" aria-label="Collections" onKeyDown={onKeyDown} className="flex gap-1 rounded-[14px] border border-line bg-card p-1">
       {TABS.map((t) => {
         const current = on === t.key;
         return (
@@ -34,7 +34,7 @@ export function CollectionsTabs({ on }: { on: CollectionsTab }) {
             role="tab"
             aria-selected={current}
             tabIndex={current ? 0 : -1}
-            className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-[10px] px-3 text-[14px] font-semibold transition-colors ${current ? "bg-well text-bone" : "text-mute hover:text-bone"}`}
+            className={`inline-flex min-h-11 min-w-[84px] flex-1 items-center justify-center rounded-[10px] px-3 md:min-w-[100px] text-[14px] font-semibold transition-colors ${current ? "bg-well text-bone" : "text-mute hover:text-bone"}`}
           >
             {t.label}
           </Link>
@@ -45,15 +45,22 @@ export function CollectionsTabs({ on }: { on: CollectionsTab }) {
 }
 
 /**
- * The tab header (option 66): the tabs, the tab's room line, and + Add aligned right from 768px. On phones + Add floats
- * bottom-right instead (AddMenu places itself), so here it's the tabs with the room line under them.
+ * The tab header (owner, 21 Dec): the tabs stay in the middle whatever stands beside them; the sort, then + Add, on the
+ * right. On phones + Add floats at the foot instead (AddMenu places itself). The room line is under them.
  */
-export function CollectionsBar({ on, room, add }: { on: CollectionsTab; /** One quiet line, e.g. "12 of 500 tracks used on your plan". */ room?: React.ReactNode; /** The + Add menu, when someone here may add. */ add?: React.ReactNode }) {
+export function CollectionsBar({ on, room, sort, add }: { on: CollectionsTab; /** One quiet line, e.g. "12 of 500 tracks used on your plan". */ room?: React.ReactNode; /** The order of the list (Callouts). */ sort?: React.ReactNode; /** The + Add menu, when someone here may add. */ add?: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
-      <CollectionsTabs on={on} />
-      <p className="text-[13px] text-mute tnum empty:hidden md:min-w-0 md:flex-1 md:truncate">{room}</p>
-      {add && <div className="md:ml-auto md:shrink-0">{add}</div>}
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div className="col-start-2">
+          <CollectionsTabs on={on} />
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          {sort}
+          {add}
+        </div>
+      </div>
+      {room && <p className="text-[13px] text-mute tnum">{room}</p>}
     </div>
   );
 }

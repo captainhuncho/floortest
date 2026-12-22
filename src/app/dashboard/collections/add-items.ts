@@ -37,3 +37,20 @@ export const folderChoice = (f: { id: number; name: string; count: number; art: 
 
 /** Move to folder has somewhere to go: another folder, or out of the one it's in. */
 export const canMoveFolder = (folders: FolderChoice[] | undefined, current: number | null) => !!folders && (current !== null || folders.length > 0);
+
+/** The sort menu on Callouts, in its order; the first is how the list opens. */
+export const CALLOUT_SORTS = ["Receiving first", "Newest", "Most waiting", "Name"] as const;
+export type CalloutSort = (typeof CALLOUT_SORTS)[number];
+
+/** The list arrives with the receiving callout first; the other orders move the callouts and leave your folders on top. */
+export function sortCallouts<T extends { name: string; at?: number; waiting?: number }>(items: T[], by: CalloutSort): T[] {
+  if (by === "Receiving first") return items;
+  const folders = items.filter((i) => i.at === undefined);
+  const callouts = items.filter((i) => i.at !== undefined);
+  const order = {
+    Newest: (a: T, b: T) => b.at! - a.at!,
+    "Most waiting": (a: T, b: T) => (b.waiting ?? 0) - (a.waiting ?? 0),
+    Name: (a: T, b: T) => a.name.localeCompare(b.name),
+  }[by];
+  return [...folders, ...callouts.sort(order)];
+}

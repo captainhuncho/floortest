@@ -268,8 +268,8 @@ export function Folder({ tab, hatched = false, children }: { tab: React.ReactNod
 }
 
 /**
- * One callout as a folder in the list (owner, 17 Nov: option 43): its cover, its name and one line (where it stands,
- * what it is, how many tracks). The whole row opens it; ··· has every option.
+ * One callout as a tile in the list (owner, 17 Nov: option 43; 21 Dec): its cover, where it stands with what is new, its
+ * name, then its closing day or its counts. The whole tile opens it; ··· has every option.
  */
 export function CollectionTile({ c, receiving, closed, canManage = true, canEdit = true, link, card, folders, folderId = null }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, shared from the receiving callout's ··· menu. */ link?: string; /** The callout the link's Share offers as a card. */ card?: ShareCardTarget; /** The desk's callout folders, for Move to folder (owners and admins). */ folders?: FolderChoice[]; /** The folder it's filed in. */ folderId?: number | null }) {
   const live = receiving && !closed;
@@ -281,11 +281,15 @@ export function CollectionTile({ c, receiving, closed, canManage = true, canEdit
       spoken={`Open ${c.name}, callout, ${state}, ${trackCount(c.count)}`}
       covers={c.covers}
       empty={c.count === 0 && c.covers.length === 0}
-      line={
+      state={
         <>
-          <CalloutState live={live} closed={closed} full={c.full} closesLabel={c.closesLabel} /> · Callout · {trackCount(c.count)}
+          <span>
+            <CalloutState live={live} closed={closed} full={c.full} closesLabel={c.closesLabel} />
+          </span>
+          {c.needsReview > 0 && <span className="rounded-[6px] bg-(--desk-fill) px-1.5 text-(--desk-on-fill) tnum">{c.needsReview} new</span>}
         </>
       }
+      line={!closed && c.closesLabel ? <span className="text-(--desk-amber)">Closes {c.closesLabel}</span> : c.count ? `${trackCount(c.count)} · ${c.needsReview} waiting · ${c.kept} kept` : "No tracks yet"}
       menu={
         <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={live ? link : undefined} card={card} folders={folders} folderId={folderId} label={`More for ${c.name}`} showOpen />
       }

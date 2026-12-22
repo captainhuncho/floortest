@@ -12,6 +12,7 @@ import { ActionMenu, type MenuEntry } from "../ActionMenu";
 import { MoveToFolder, NameSheet } from "../collections/Folders";
 import { canMoveFolder, type FolderChoice } from "../collections/add-items";
 import { FolderRow, MoreDots, ROUND, trackCount } from "../collections/FolderRow";
+import { fmtLength } from "../collections/FolderPage";
 import { useCoverChoice } from "../collections/CoverChoice";
 import { NotesSheet, notesLabel, type NotesData } from "../NotesSheet";
 
@@ -139,7 +140,7 @@ function ProjectMenu({ p, showOpen, onMove, canEdit = true, notes }: { p: Projec
 }
 
 /** One project as a folder in the list: its own cover, else the plain music tile (project tracks carry no artwork yet), its name and its tracks. The whole row opens it. */
-export function ProjectTile({ p, canEdit, folders, folderId = null, tile = false }: { p: ProjectView; canEdit: boolean; /** The desk's project folders, for Move to folder. */ folders?: FolderChoice[]; folderId?: number | null; /** A tile on phones too (Projects, option 63 A). */ tile?: boolean }) {
+export function ProjectTile({ p, canEdit, folders, folderId = null }: { p: ProjectView; canEdit: boolean; /** The desk's project folders, for Move to folder. */ folders?: FolderChoice[]; folderId?: number | null }) {
   const [moving, setMoving] = useState(false);
   return (
     <FolderRow
@@ -148,8 +149,7 @@ export function ProjectTile({ p, canEdit, folders, folderId = null, tile = false
       spoken={`Open ${p.name}, project, ${trackCount(p.count)}`}
       covers={p.art ? [p.art] : []}
       empty={p.count === 0 && !p.art}
-      line={`Project · ${trackCount(p.count)}`}
-      tile={tile}
+      line={p.count ? `${trackCount(p.count)}${p.duration ? ` · ${fmtLength(p.duration)}` : ""}` : "No tracks yet"}
       menu={canEdit && <ProjectMenu p={p} showOpen onMove={canMoveFolder(folders, folderId) ? () => setMoving(true) : undefined} />}
     >
       {moving && folders && <MoveToFolder kind="project" itemId={p.id} itemName={p.name} current={folderId} folders={folders} onClose={() => setMoving(false)} />}

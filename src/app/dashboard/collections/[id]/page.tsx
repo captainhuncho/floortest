@@ -32,8 +32,8 @@ export const metadata = { title: "Collection — FloorTest" };
 
 /**
  * A callout's folder page (owner, 17 Nov: option 43; the same page as a project's): a big cover, its name, its facts in
- * one or two lines, shuffle and play, "Review N new", then every track in it, numbered, with its status. Its details
- * (brief, dates, download, edit), share links and delete come after the tracks.
+ * one or two lines, shuffle and play, "Review N new", its details folded (brief, dates, download, edit), then every track
+ * in it, numbered, with its status. Share links and delete come after the tracks.
  */
 export default async function CollectionFolder({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -182,12 +182,15 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
       ]}
       play={<PlayAll queue={cards.map(toPlayer)} name={c.name} />}
       action={
-        c.needs_review > 0 && (
-          <Link href={`/dashboard/review?view=queue&c=${c.id}`} className={WIDE}>
-            <Icon name="inbox" className="size-4" />
-            Review {c.needs_review} new
-          </Link>
-        )
+        <>
+          {c.needs_review > 0 && (
+            <Link href={`/dashboard/review?view=queue&c=${c.id}`} className={WIDE}>
+              <Icon name="inbox" className="size-4" />
+              Review {c.needs_review} new
+            </Link>
+          )}
+          {details}
+        </>
       }
     >
       <section aria-labelledby="tracks-h" className="flex flex-col gap-2">
@@ -202,7 +205,6 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
         )}
       </section>
       {links && <ShareLinks collectionId={c.id} links={links as ShareLinkView[]} sharedTracks={sharedTracks} at={now()} />}
-      {details}
       {admin && <DeleteCollection c={{ id: c.id, name: c.name }} canDelete={all.length > 1} />}
     </FolderPage>
   );

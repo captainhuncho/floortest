@@ -14,14 +14,13 @@ import { briefItems } from "@/lib/brief";
 import { APP_URL } from "@/lib/mail";
 import { CollectionTile } from "./CollectionForms";
 import { FolderArea, FolderCrumb, FolderTile } from "./Folders";
-import { FolderList } from "./FolderList";
+import { CalloutList } from "./CalloutList";
 import { ProjectsTab } from "../projects/ProjectsTab";
 import { AddMenu } from "./AddMenu";
 import { addItems, folderChoice, tabFrom } from "./add-items";
 import { shareCardTarget } from "./callout-card";
 import { sharedLinksFor } from "@/lib/share-links";
 import { CARD, SectionHead } from "@/components/Kit";
-import { CollectionsBar } from "./CollectionsTabs";
 import { Notice } from "../settings/ui";
 
 export const metadata = { title: "Collections — FloorTest" };
@@ -62,6 +61,7 @@ export default async function Collections({ searchParams }: { searchParams: Prom
           name: c.name,
           rank: c.id === user.active_collection_id ? 0 : isClosed(c) ? 2 : 1,
           at: c.created_at,
+          waiting: c.needs_review,
           node: (
             <CollectionTile
               c={{ id: c.id, name: c.name, closesAt: c.closes_at, closesLabel: c.closes_at ? fmtDay(c.closes_at) : null, count: c.count, needsReview: c.needs_review, kept: c.kept, briefWanted: c.brief_wanted, bpmMin: c.bpm_min, bpmMax: c.bpm_max, briefNote: c.brief_note, allowSharing: !!c.allow_sharing, sharingAvailable: sharing, genres, brief: briefItems(c, genres, user.tz), maxTracks: c.max_tracks, full: !!c.full_at, art: c.art_key ? collectionArtUrl(c.id, c.art_key) : null, covers: covers.get(c.id) ?? [], canCap: canCapCallouts(user.plan) }}
@@ -81,7 +81,7 @@ export default async function Collections({ searchParams }: { searchParams: Prom
   const canAdd = addItems({ tab: "callouts", inFolder: !!folder, canEdit: canManage, canCreate: callouts }).length > 0;
   const items = [
     ...(folder ? [] : folders.map((f) => ({ key: `cf${f.id}`, name: f.name, node: <FolderTile kind="callout" f={f} canEdit={canManage} /> }))),
-    ...entries.map(({ key, name, node }) => ({ key, name, node })),
+    ...entries.map(({ key, name, node, at, waiting }) => ({ key, name, node, at, waiting })),
   ];
   return (
     <div className="page-gutter pb-20 pt-4 sm:pt-7 md:pb-7">
@@ -93,9 +93,11 @@ export default async function Collections({ searchParams }: { searchParams: Prom
         )}
         {/* Right-click on the page: the + Add menu; on a callout or folder: its ··· menu (FolderArea). */}
         <FolderArea canAdd={canAdd}>
-          <CollectionsBar on="callouts" add={canAdd ? <AddMenu tab="callouts" folder={folder?.id ?? null} canEdit={canManage} canCreate={callouts} /> : null} />
-          {folder && <FolderCrumb kind="callout" name={folder.name} />}
-          <FolderList
+          <CalloutList
+            // Each folder opens in the usual order.
+            key={folder?.id ?? 0}
+            add={canAdd ? <AddMenu tab="callouts" folder={folder?.id ?? null} canEdit={canManage} canCreate={callouts} /> : null}
+            crumb={folder && <FolderCrumb kind="callout" name={folder.name} />}
             items={items}
             label={folder ? folder.name : "Callouts"}
             empty={folder ? (canAdd ? "Nothing in this folder yet. Make a callout with + Add, or move one here from its ··· menu." : "Nothing in this folder yet. Move a callout here from its ··· menu.") : canAdd ? "No callouts yet. Use + Add to make one." : "No callouts yet."}
