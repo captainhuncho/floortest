@@ -1,7 +1,9 @@
 /**
  * Restore drill: loads a nightly backup into a brand-new, throwaway in-memory database (never production)
  * and checks every table comes back with the same row count.
- *   BACKUP_KEY=… npx tsx scripts/restore-drill.ts path/to/db-YYYY-MM-DDTHHMM.json.gz.enc
+ *   read -rs BACKUP_KEY && export BACKUP_KEY     (type the key and press Return; nothing shows)
+ *   npx tsx scripts/restore-drill.ts path/to/db-YYYY-MM-DDTHHMM.json.gz.enc
+ *   unset BACKUP_KEY
  * (BACKUP_KEY: the same key the server uses, from your password manager; after a key change, the old one in
  *  BACKUP_OLD_KEYS, comma-separated. The backup names the key it needs.)
  * Download the file from the backups/ folder in the storage bucket first. Run it after schema changes too.
