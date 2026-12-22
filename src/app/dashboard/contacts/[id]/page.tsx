@@ -9,12 +9,22 @@ import { contactHistory, MAX_MESSAGES, MAX_TRACKS, TRACK_PAGE, tracksShown } fro
 import { ago, fmtDate, fmtDay, fmtTime } from "@/lib/format";
 import { addNote, blockSender, replyToSender } from "../../actions/review";
 import { Composer, ConfirmButton } from "../../ClientBits";
-import { CARD, Chip, Cover, Icon, InfoRow, SectionHead, initials } from "@/components/Kit";
+import { CARD, Chip, Cover, Icon, SectionHead, initials } from "@/components/Kit";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const s = await ownedSender(user, Number((await params).id));
   return { title: `${s?.name ?? "Contact"} — FloorTest` };
+}
+
+/** One fact about them: what it is, then the answer at the right. */
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-[46px] items-center justify-between gap-4">
+      <dt className="text-mute">{label}</dt>
+      <dd className="text-right font-medium text-bone">{children}</dd>
+    </div>
+  );
 }
 
 export default async function Contact({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<ContactView & { n?: string; track?: string; page?: string; message?: string }> }) {
@@ -72,7 +82,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
     <div className="page-gutter py-4 sm:py-7">
       <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4">
         <ContactViews view={view} />
-        <Link href={view.tab === "messages" ? links.messages : links.people} className="tap-text -ml-0.5 inline-flex w-fit items-center gap-1.5 text-[12px] text-mute hover:text-bone">
+        <Link href={view.tab === "messages" ? links.messages : links.people} className="tap-text -ml-0.5 inline-flex w-fit items-center gap-1.5 text-[14px] text-mute hover:text-bone">
           <Icon name="chev" className="size-3.5 rotate-180" />
           Contacts
         </Link>
@@ -80,14 +90,14 @@ export default async function Contact({ params, searchParams }: { params: Promis
         {/* Phones: one column, the person first. From 1024px the person and the conversation on the left, their tracks on the right. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
           <div className="flex min-w-0 flex-col gap-4">
-            <section aria-labelledby="contact-h" className={`${CARD} flex flex-col gap-3 p-3`}>
+            <section aria-labelledby="contact-h" className="flex flex-col gap-4">
               <div className="flex items-center gap-3">
                 <Cover text={initials(s.name)} size="size-[52px] rounded-[14px]! text-[16px]!" />
                 <div className="min-w-0 flex-1">
                   <h1 id="contact-h" className="truncate text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">
                     {s.name}
                   </h1>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-mute">
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-mute">
                     <span className="break-all">{s.email}</span>
                     {s.verified_at ? (
                       <Chip tone="acc">
@@ -102,7 +112,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                 </div>
               </div>
               {/* The three numbers, then the dates: one readout, no stat tiles. */}
-              <dl className="grid grid-cols-3 border-b border-dashed border-line-2 pb-2.5 text-center tnum">
+              <dl className="grid grid-cols-3 text-center tnum">
                 {(
                   [
                     ["Sent", sent],
@@ -111,41 +121,41 @@ export default async function Contact({ params, searchParams }: { params: Promis
                   ] as const
                 ).map(([label, v]) => (
                   <div key={label} className="flex flex-col-reverse">
-                    <dd className="mt-0.5 text-[14px] font-semibold text-bone">{v}</dd>
-                    <dt className="text-[11.5px] text-mute">{label}</dt>
+                    <dd className="mt-0.5 text-[18px] font-semibold text-bone">{v}</dd>
+                    <dt className="text-[13px] text-mute">{label}</dt>
                   </div>
                 ))}
               </dl>
-              <dl className="flex flex-col gap-1.5">
-                <InfoRow icon="user" label="Contact since">{fmtDay(s.created_at, tz)}</InfoRow>
-                {firstSent && sent > 1 && <InfoRow icon="cal" label="First sent">{fmtDay(firstSent, tz)}</InfoRow>}
-                {lastSent && <InfoRow icon="clock" label="Last sent">{fmtDay(lastSent, tz)}</InfoRow>}
+              <dl className="rounded-[14px] border border-line bg-card px-4 text-[15px] [&>div+div]:border-t [&>div+div]:border-line">
+                <Fact label="Contact since">{fmtDay(s.created_at, tz)}</Fact>
+                {firstSent && sent > 1 && <Fact label="First sent">{fmtDay(firstSent, tz)}</Fact>}
+                {lastSent && <Fact label="Last sent">{fmtDay(lastSent, tz)}</Fact>}
               </dl>
               <div className="grid grid-cols-2 gap-2">
                 <a className="btn-ghost min-h-11 text-sm" href="#tracks-h">Tracks received</a>
                 <a className="btn-ghost min-h-11 text-sm" href="#conversation-h">Messages</a>
               </div>
-              <a href={`mailto:${s.email}`} className="btn-ghost btn-sm gap-1.5 bg-well">
+              <a href={`mailto:${s.email}`} className="btn-ghost min-h-11 gap-1.5 text-sm">
                 <Icon name="mail" className="size-4" />
                 Email
               </a>
             </section>
 
-            <section aria-labelledby="conversation-h" className={`${CARD} flex flex-col gap-3 p-3`}>
-              <SectionHead id="conversation-h" icon="reply" title="Messages" />
-              {olderMessages && <p className="text-[11.5px] text-mute">Showing the latest {MAX_MESSAGES} messages.</p>}
+            <section aria-labelledby="conversation-h" className="flex flex-col gap-3">
+              <SectionHead id="conversation-h" title="Messages" />
+              {olderMessages && <p className="text-[13px] text-mute">Showing the latest {MAX_MESSAGES} messages.</p>}
               <ol className="flex flex-col gap-1.5" aria-label="Messages">
-                {thread.length === 0 && <li className="text-[12px] leading-[1.5] text-mute">No messages yet. Email {s.name} below, or keep a private note only you can see.</li>}
+                {thread.length === 0 && <li className="text-[14px] leading-[1.5] text-mute">No messages yet. Email {s.name} below, or keep a private note only you can see.</li>}
                 {thread.map((m) => (
                   <li
                     key={m.id}
                     id={`message-${m.id}`}
                     aria-current={m.id === view.message ? "location" : undefined}
-                    className={`scroll-mt-32 aria-[current=location]:ring-1 aria-[current=location]:ring-lime/50 flex flex-col gap-1 rounded-[11px] border px-2.5 py-2 text-[12.5px] ${
+                    className={`scroll-mt-32 aria-[current=location]:ring-1 aria-[current=location]:ring-lime/50 flex flex-col gap-1 rounded-[12px] border px-3 py-2.5 text-[14px] ${
                       m.kind === "message" ? "border-line bg-well" : m.kind === "reply" ? "border-transparent bg-lime/12" : "border-dashed border-line-2"
                     }`}
                   >
-                    <p className="text-[11px] text-mute">
+                    <p className="text-[12px] text-mute">
                       {m.kind === "message" ? s.name : m.kind === "reply" ? "You, by email" : "Private note"}
                       {m.track && (
                         <>
@@ -176,10 +186,10 @@ export default async function Contact({ params, searchParams }: { params: Promis
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">
-            <section aria-labelledby="tracks-h" className={`${CARD} flex flex-col gap-1 p-3`}>
-              <SectionHead id="tracks-h" icon="music" title={`Tracks from ${s.name}`} />
+            <section aria-labelledby="tracks-h" className="flex flex-col gap-1">
+              <SectionHead id="tracks-h" title={`Tracks from ${s.name}`} />
               {tracks.length === 0 ? (
-                <p className="py-3 text-[12px] leading-[1.5] text-mute">No tracks from {s.name} on this desk any more. What you said to each other stays in the conversation.</p>
+                <p className="py-3 text-[14px] leading-[1.5] text-mute">No tracks from {s.name} on this desk any more. What you said to each other stays in the conversation.</p>
               ) : (
                 <ul className="flex flex-col">
                   {tracks.map((t) => {
@@ -193,14 +203,14 @@ export default async function Contact({ params, searchParams }: { params: Promis
                           <Icon name="music" className="size-4" />
                         </span>
                         <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-[12.5px] font-semibold text-bone">{t.title}</span>
-                          <span className="truncate text-[11.5px] text-mute">{sub}</span>
+                          <span className="truncate text-[15px] font-semibold text-bone">{t.title}</span>
+                          <span className="truncate text-[13px] text-mute">{sub}</span>
                         </span>
-                        <span className="shrink-0 text-[11px] text-faint tnum">
+                        <span className="shrink-0 text-[13px] text-mute tnum">
                           <span className="sr-only">Length </span>
                           {fmtTime(t.duration)}
                         </span>
-                        {status && <Chip tone={status === "Kept" ? "up" : status === "Needs review" ? "warn" : "flat"}>{status}</Chip>}
+                        {status && <span className="shrink-0 text-[13px] text-mute">{status}</span>}
                       </>
                     );
                     return (
@@ -215,7 +225,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                             {inner}
                           </Link>
                         )}
-                        <Link href={links.contact(s.id, t.id, undefined, n ? shown : undefined)} className="inline-flex min-h-11 items-center text-xs text-mute hover:text-bone" aria-label={`Conversation about ${t.title}`}>
+                        <Link href={links.contact(s.id, t.id, undefined, n ? shown : undefined)} className="inline-flex min-h-11 items-center text-[13px] text-mute hover:text-bone" aria-label={`Conversation about ${t.title}`}>
                           Open conversation →
                         </Link>
                       </li>
@@ -226,16 +236,16 @@ export default async function Contact({ params, searchParams }: { params: Promis
               {sent > tracks.length && tracks.length < MAX_TRACKS && (
                 <Link
                   href={`${links.contact(s.id, undefined, undefined, shown + TRACK_PAGE)}#tracks-h`}
-                  className="mt-1 flex min-h-11 items-center justify-center rounded-[10px] border-t border-line text-[12.5px] font-semibold text-mute transition-colors duration-150 hover:bg-well hover:text-bone motion-reduce:transition-none"
+                  className="mt-1 flex min-h-11 items-center justify-center rounded-[10px] text-[14px] font-semibold text-mute transition-colors duration-150 hover:bg-well hover:text-bone motion-reduce:transition-none"
                 >
                   Show more ({tracks.length} of {sent})
                 </Link>
               )}
             </section>
             {user.role !== "member" && (
-              <section aria-labelledby="intake-h" className={`${CARD} flex flex-col gap-2.5 p-3`}>
-                <SectionHead id="intake-h" icon="shield" title="Intake" />
-                <p className="text-[12px] leading-[1.5] text-mute">
+              <section aria-labelledby="intake-h" className="flex flex-col gap-2.5">
+                <SectionHead id="intake-h" title="Intake" />
+                <p className="text-[14px] leading-[1.5] text-mute">
                   {s.blocked_at
                     ? `Blocked on ${fmtDay(s.blocked_at)}. Uploads from ${s.email} are refused.`
                     : `Blocking refuses future uploads from ${s.email}. Existing tracks stay.`}
@@ -245,7 +255,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                   message={s.blocked_at ? `Unblock ${s.name}? They can send to your link again.` : `Block ${s.name}? They can't send to your link any more, and they won't be told. You can unblock them here.`}
                   confirmLabel={s.blocked_at ? "Unblock" : "Block sender"}
                   danger={!s.blocked_at}
-                  className={`btn btn-sm gap-1.5 border bg-well ${s.blocked_at ? "border-line text-bone hover:border-mute" : "border-line text-danger hover:border-danger/50 hover:bg-danger/10"}`}
+                  className={`btn min-h-11 gap-1.5 border bg-well text-sm ${s.blocked_at ? "border-line text-bone hover:border-mute" : "border-line text-danger hover:border-danger/50 hover:bg-danger/10"}`}
                 >
                   {!s.blocked_at && <Icon name="x" className="size-4" />}
                   {s.blocked_at ? "Unblock sender" : "Block sender"}

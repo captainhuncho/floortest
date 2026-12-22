@@ -17,7 +17,7 @@ export function ContactMenu({ id, name, email }: { id: number; name: string; ema
           label={name}
           head={{ title: name }}
           entries={[
-            { label: "Email", icon: "mail", detail: email, href: `mailto:${email}` },
+            { label: `Email ${name}`, icon: "mail", detail: email, href: `mailto:${email}` },
             { label: "Open contact", icon: "people", href: `/dashboard/contacts/${id}` },
           ]}
           anchor={anchor}

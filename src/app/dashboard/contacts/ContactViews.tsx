@@ -40,7 +40,7 @@ export function ContactViews({ view }: { view: ContactView }) {
     <nav aria-label="Contacts view" className={`${SEG} flex`}>
       {(["people", "messages"] as const).map((key) => (
         <Link key={key} href={links[key]} aria-current={tab === key ? "page" : undefined}
-          className={`${segTab(tab === key)} flex-1 pointer-coarse:min-h-11`}>
+          className={`${segTab(tab === key)} min-h-11! flex-1 text-[15px]!`}>
           {key === "people" ? "People" : "Messages"}
         </Link>
       ))}

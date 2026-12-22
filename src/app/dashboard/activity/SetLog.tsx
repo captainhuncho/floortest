@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { CARD, Icon, type IconName } from "@/components/Kit";
 
 /** One line of the log: when, what happened (to which track), and who did it. */
 export type LogEntry = {
@@ -18,27 +17,11 @@ export type LogEntry = {
   quote?: string | null;
   /** The person (a teammate, "You", the sender, or "Automatic"). */
   who: string;
-  /** The icon in the entry's box, and a tint for the good news (a keep) and our own words (a reply). */
-  icon?: IconName;
-  tone?: "up" | "acc";
 };
 
-/** An entry's icon box: lime for a keep or a reply, plain for the rest. */
-function EntryIcon({ icon = "activity", tone }: { icon?: IconName; tone?: LogEntry["tone"] }) {
-  const tones = {
-    up: "border-transparent bg-lime/12 text-lime",
-    acc: "border-transparent bg-lime/12 text-lime",
-  };
-  return (
-    <span aria-hidden className={`grid size-8 shrink-0 place-items-center rounded-[10px] border ${tone ? tones[tone] : "border-line bg-well text-bone"}`}>
-      <Icon name={icon} className="size-4" />
-    </span>
-  );
-}
-
 /**
- * The desk's log: one card per day (the day and how many entries over its list), each entry an icon box, what happened
- * (to which track) with who did it and a note under it, and the time on the right. Same at every width.
+ * The desk's log: each day's heading, then its entries as plain rows with a hairline between them: what happened (to
+ * which track), and under it who did it, the time and any note. Same at every width.
  */
 export function SetLog({ entries, tz }: { entries: LogEntry[]; tz: string }) {
   const days: { key: string; label: string; rows: LogEntry[] }[] = [];
@@ -52,43 +35,39 @@ export function SetLog({ entries, tz }: { entries: LogEntry[]; tz: string }) {
   return (
     <div className="flex flex-col gap-4">
       {days.map((d) => (
-        <section key={d.key} aria-label={d.label} className={`${CARD} flex flex-col gap-0.5 p-3`}>
-          <div className="flex items-center justify-between gap-2 pb-1">
-            <h2 className="text-[12px] font-semibold text-bone">{d.label}</h2>
-            <span className="text-[11px] text-faint tnum">
-              {d.rows.length} {d.rows.length === 1 ? "entry" : "entries"}
-            </span>
-          </div>
+        <section key={d.key} aria-label={d.label} className="flex flex-col">
+          <h2 className="text-[13px] font-semibold text-mute">{d.label}</h2>
           <ol className="flex flex-col">
             {d.rows.map((e) => (
-              <li key={e.key} className="flex min-h-11 items-start gap-2.5 border-t border-line py-2 first:border-t-0">
-                <EntryIcon icon={e.icon} tone={e.tone} />
-                <div className="min-w-0 flex-1 text-[12.5px] leading-[1.4]">
-                  <p className="break-words text-bone">
-                    {e.what}
-                    {e.object &&
-                      (e.href ? (
-                        <Link href={e.href} className="font-semibold underline-offset-4 hover:underline">
-                          {" "}
+              <li key={e.key} className="border-b border-line py-[11px]">
+                <p className="text-[15px] leading-[1.4] text-bone [overflow-wrap:anywhere]">
+                  <b className="font-semibold">{e.what}</b>
+                  {e.object && (
+                    <>
+                      {" · "}
+                      {e.href ? (
+                        <Link href={e.href} className="tap-text font-semibold underline-offset-4 hover:underline">
                           {e.object}
                         </Link>
                       ) : (
-                        <b className="font-semibold"> {e.object}</b>
-                      ))}
-                  </p>
-                  <p className="truncate text-[11.5px] text-mute">
-                    {/* "by" is read out but not shown: the line under the action is always who did it first. */}
-                    <span>
-                      <span className="sr-only">by </span>
-                      {e.who}
-                    </span>
-                    {e.note && <> · {e.note}</>}
-                  </p>
-                  {e.quote && <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap rounded-[11px] border border-line bg-well px-2.5 py-1.5 text-[12px] leading-[1.45] text-bone">{e.quote}</p>}
-                </div>
-                <time dateTime={new Date(e.at).toISOString()} className="shrink-0 pt-0.5 text-[11px] text-faint tnum">
-                  {clock(e.at, tz)}
-                </time>
+                        <b className="font-semibold">{e.object}</b>
+                      )}
+                    </>
+                  )}
+                </p>
+                <p className="mt-0.5 text-[13px] text-mute [overflow-wrap:anywhere]">
+                  {/* "by" is read out but not shown: the line under the action is always who did it first. */}
+                  <span>
+                    <span className="sr-only">by </span>
+                    {e.who}
+                  </span>
+                  {" · "}
+                  <time dateTime={new Date(e.at).toISOString()} className="tnum">
+                    {clock(e.at, tz)}
+                  </time>
+                  {e.note && <> · {e.note}</>}
+                </p>
+                {e.quote && <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-[14px] leading-[1.45] text-bone [overflow-wrap:anywhere]">{e.quote}</p>}
               </li>
             ))}
           </ol>

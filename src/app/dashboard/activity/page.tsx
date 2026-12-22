@@ -2,74 +2,16 @@ import { EmptyState } from "@/components/Feedback";
 import { trackUse } from "@/lib/usage";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { type EventRow } from "@/lib/db";
 import { ACTIVITY_VIEWS, deskEvents, EVENT_LABELS, pickView, type ActivityView } from "@/lib/activity-log";
-import { AUDIT_LABELS, recentAudit, type AuditAction } from "@/lib/audit";
+import { AUDIT_LABELS, recentAudit } from "@/lib/audit";
 import { prefsForView } from "@/lib/notify";
-import { CARD, Icon, PageHead, SEG, segTab, type IconName } from "@/components/Kit";
+import { Icon } from "@/components/Kit";
+import { FilterMenu } from "@/app/dashboard/list/FilterMenu";
 import { SetLog, type LogEntry } from "./SetLog";
 
 export const metadata = { title: "Activity — FloorTest" };
 
 type Key = ActivityView;
-
-/** Each desk event's icon; a keep is good news and a reply our own words (both lime). */
-const EVENT_ICON: Record<EventRow["type"], { icon: IconName; tone?: LogEntry["tone"] }> = {
-  submitted: { icon: "inbox" },
-  played: { icon: "head" },
-  downloaded: { icon: "dl" },
-  kept: { icon: "heart", tone: "up" },
-  passed: { icon: "x" },
-  note: { icon: "tag" },
-  reply: { icon: "reply", tone: "acc" },
-  deleted: { icon: "x" },
-  expired: { icon: "clock" },
-  moved: { icon: "folder" },
-  blocked: { icon: "shield" },
-  unblocked: { icon: "shield" },
-  played_out: { icon: "star" },
-  shared: { icon: "share" },
-};
-
-/** Your own actions' icons, by what kind of thing they touched; anything not listed gets the plain activity line. */
-function auditIcon(action: AuditAction): { icon: IconName; tone?: LogEntry["tone"] } {
-  if (action === "kept") return { icon: "heart", tone: "up" };
-  if (action === "replied" || action === "reply_approved") return { icon: "reply", tone: "acc" };
-  const byPrefix: [string, IconName][] = [
-    ["signin_alerts", "shield"],
-    ["sign", "lock"],
-    ["password", "lock"],
-    ["passkey", "lock"],
-    ["two_factor", "lock"],
-    ["google", "lock"],
-    ["app_token", "lock"],
-    ["reply", "reply"],
-    ["passed", "x"],
-    ["decision", "clock"],
-    ["listened", "head"],
-    ["downloaded", "dl"],
-    ["exported", "dl"],
-    ["set_", "prep"],
-    ["moved", "folder"],
-    ["deleted", "x"],
-    ["played_out", "star"],
-    ["noted", "tag"],
-    ["blocked", "shield"],
-    ["unblocked", "shield"],
-    ["link_", "link"],
-    ["collection_activated", "link"],
-    ["collection", "folder"],
-    ["team", "contacts"],
-    ["share", "share"],
-    ["stems", "music"],
-    ["plan", "card"],
-    ["identity", "user"],
-    ["notifications", "bell"],
-    ["digest", "mail"],
-  ];
-  const hit = byPrefix.find(([p]) => action.startsWith(p));
-  return { icon: hit ? hit[1] : action.endsWith("_updated") || action.startsWith("cover") ? "gear" : "activity" };
-}
 
 /** Empty: one sentence on what will appear, and the one thing that makes it appear. */
 const EMPTY: Record<Key, { text: string; action: string; href: string }> = {
@@ -108,19 +50,17 @@ export default async function Activity({ searchParams }: { searchParams: Promise
           object: r.detail || null,
           href: r.detail ? trackHref(r.track_id) : null,
           who: r.actor_name ?? holder,
-          ...auditIcon(r.action),
         }))
       : events.map((e) => ({
           key: `e${e.id}`,
           at: Number(e.created_at),
           what: EVENT_LABELS[e.type],
-          object: e.track_title && e.type !== "note" && e.type !== "reply" ? `“${e.track_title}”` : null,
+          object: e.track_title && e.type !== "note" && e.type !== "reply" ? e.track_title : null,
           href: e.track_title ? trackHref(e.track_id) : null,
           note: e.type === "moved" || e.type === "submitted" ? [e.type === "submitted" ? null : e.sender_name, e.detail].filter(Boolean).join(" · ") || null : e.sender_name,
           quote: e.type === "note" || e.type === "reply" ? e.detail : null,
           // Arrivals are the sender's doing, auto-deletes the desk's own rules; the rest someone on the desk did.
           who: e.type === "submitted" ? e.sender_name : e.type === "expired" ? "Automatic" : (e.actor_name ?? holder),
-          ...EVENT_ICON[e.type],
         }));
   const empty = EMPTY[key];
 
@@ -133,39 +73,28 @@ export default async function Activity({ searchParams }: { searchParams: Promise
             <span className="sr-only">Back to </span>Settings
           </span>
         </Link>
-        <PageHead
-          title="Activity"
-          label={
-            key === "you"
-              ? teammate
-                ? "Everything done on this desk, newest first. The account holder's sign-ins and settings aren't shown."
-                : "Everything done on your desk, newest first."
-              : "What happened on your desk, including what senders did."
-          }
-        />
-        {/* Five filters outgrow a phone: the track scrolls sideways inside the gutter, never the page. */}
-        <nav aria-label="Filter" className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
-          <div className={SEG}>
-            {ACTIVITY_VIEWS.map(([k, label]) => (
-              <Link
-                key={k}
-                href={k === "you" ? "/dashboard/activity" : `/dashboard/activity?f=${k}`}
-                aria-current={k === key ? "page" : undefined}
-                className={`${segTab(k === key)} pointer-coarse:min-h-11`}
-              >
-                {label}
-              </Link>
-            ))}
+        <header>
+          <div className="flex items-center justify-between gap-4">
+            <h1 className="text-[26px] font-bold leading-tight tracking-[-0.03em] text-bone lg:text-[34px]">Activity</h1>
+            <FilterMenu
+              label="Filter"
+              showValue
+              options={ACTIVITY_VIEWS.map(([k, label]) => ({ label, href: k === "you" ? "/dashboard/activity" : `/dashboard/activity?f=${k}`, active: k === key }))}
+            />
           </div>
-        </nav>
+          {/* One sentence for every view (owner, 20 Dec), left out for what senders were told, where it isn't true. */}
+          {key !== "signals" && (
+            <p className="mt-1 text-[14px] leading-snug text-mute lg:text-[15px]">
+              {!teammate ? "Everything done on your desk, newest first." : `Everything done on this desk, newest first.${key === "you" ? " The account holder's sign-ins and settings aren't shown." : ""}`}
+            </p>
+          )}
+        </header>
         {entries.length ? (
           <SetLog entries={entries} tz={prefs.tz} />
         ) : (
-          <div className={`${CARD} px-3`}>
-            <EmptyState icon="activity" action={{ href: empty.href, label: empty.action }}>
-              {empty.text}
-            </EmptyState>
-          </div>
+          <EmptyState icon="activity" action={{ href: empty.href, label: empty.action }}>
+            {empty.text}
+          </EmptyState>
         )}
       </div>
     </div>

@@ -56,7 +56,7 @@ export function FilterMenu({ label, options, icon = false, showValue = false }: 
         </svg>
       </button>
       {open && (
-        <div role="menu" className="absolute left-0 top-full z-30 mt-1 max-h-80 min-w-52 overflow-y-auto rounded-[13px] border border-line bg-card p-1 shadow-pop">
+        <div role="menu" className={`absolute ${showValue ? "right-0" : "left-0"} top-full z-30 mt-1 max-h-80 min-w-52 overflow-y-auto rounded-[13px] border border-line bg-card p-1 shadow-pop`}>
           {options.map((o) => (
             <Link
               key={o.href}
