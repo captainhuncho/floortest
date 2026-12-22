@@ -37,6 +37,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
   // Not `manage`: an owner without two-step sign-in can't change the team yet, but it is still theirs to see.
   const runsDesk = atLeast(user.role, "admin");
   const invites = runsDesk ? team.invites : [];
+  // Waiting invites hold seats too. A Member's page counts people only, so its seat line never tells of an invite.
+  const seatsTaken = team.used - (team.invites.length - invites.length);
   const approval = await replyApproval(user.id);
   const approver = approval.approver === team.owner.id ? team.owner.name : team.members.find((m) => m.user_id === approval.approver)?.name;
   const held = await heldReplies(user);
@@ -59,7 +61,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
         sub={
           pausedCount
             ? `More people than seats, so ${pausedCount} ${pausedCount === 1 ? "is" : "are"} paused (the latest to join). Remove someone or add seats.`
-            : team.used >= team.seats
+            : seatsTaken >= team.seats
               ? "All seats are in use. Remove someone, or ask us for extra seats."
               : undefined
         }
