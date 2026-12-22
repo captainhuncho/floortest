@@ -178,12 +178,12 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
                     <label className="sr-only" htmlFor={`held-${h.id}`}>
                       Reply
                     </label>
-                    <textarea id={`held-${h.id}`} name="body" defaultValue={h.body} rows={3} maxLength={4000} className="input" />
+                    <textarea id={`held-${h.id}`} name="body" defaultValue={h.body} required rows={3} maxLength={4000} className="input" />
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <button formAction={answerHeldReply.bind(null, h.id, true)} className={BTN}>
                         Approve and send
                       </button>
-                      <button formAction={answerHeldReply.bind(null, h.id, false)} className={BTN_GHOST}>
+                      <button formAction={answerHeldReply.bind(null, h.id, false)} formNoValidate className={BTN_GHOST}>
                         Don&apos;t send
                       </button>
                     </div>
