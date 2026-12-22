@@ -11,7 +11,8 @@ import { useToastHost } from "./Toast";
  *
  * Content: a title, an optional line under it, the body, and the actions in a footer. On phones the actions stack
  * full width with the main one on top; on wider screens they sit right-aligned in a row.
- * Messages shown while it is open (Toast.tsx) are drawn inside it, at the top of the screen, clear of its buttons.
+ * Messages shown while it is open (Toast.tsx) are drawn inside it, in their own room between the title and the body, so
+ * they never cover the title, the close button or the actions.
  */
 export function Dialog({
   open,
@@ -73,11 +74,13 @@ export function Dialog({
             </svg>
           </button>
         </header>
-        {children && <div className="mt-4 text-[13px] leading-5 text-bone">{children}</div>}
+        {/* The messages' room ends with the body (globals.css data-dialog-toasts), so it is wrapped apart from the actions. */}
+        <div>
+          {open && <div ref={toastHost} data-dialog-toasts className="has-[[data-toast]]:mt-4" />}
+          {children && <div className="mt-4 text-[13px] leading-5 text-bone">{children}</div>}
+        </div>
         {actions && <footer className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">{actions}</footer>}
       </div>
-      {/* Last, so the window still starts on its own first control when a message is already up. */}
-      {open && <div ref={toastHost} />}
     </dialog>
   );
 }
