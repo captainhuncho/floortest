@@ -15,8 +15,8 @@ export type LogEntry = {
   note?: ReactNode;
   /** A reply or private note: the words themselves, set apart under the line. */
   quote?: string | null;
-  /** The person (a teammate, "You", the sender, or "Automatic"). */
-  who: string;
+  /** The person (a teammate, "You", the sender, or "Automatic"); null when the entry names nobody. */
+  who: string | null;
 };
 
 /**
@@ -57,11 +57,15 @@ export function SetLog({ entries, tz }: { entries: LogEntry[]; tz: string }) {
                 </p>
                 <p className="mt-0.5 text-[13px] text-mute [overflow-wrap:anywhere]">
                   {/* "by" is read out but not shown: the line under the action is always who did it first. */}
-                  <span>
-                    <span className="sr-only">by </span>
-                    {e.who}
-                  </span>
-                  {" · "}
+                  {e.who && (
+                    <>
+                      <span>
+                        <span className="sr-only">by </span>
+                        {e.who}
+                      </span>
+                      {" · "}
+                    </>
+                  )}
                   <time dateTime={new Date(e.at).toISOString()} className="tnum">
                     {clock(e.at, tz)}
                   </time>

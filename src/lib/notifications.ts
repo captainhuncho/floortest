@@ -2,7 +2,7 @@ import "server-only";
 import { activeCollection, capacity, isClosed, isPaused } from "./desk";
 import { now, q, type User } from "./db";
 import { linkNoticesFor, sharedLinksFor, sharingOn } from "./share-links";
-import { canApprove, teamsOn } from "./account-members";
+import { atLeast, canApprove, teamsOn } from "./account-members";
 import { cursorText, isOlder, olderSql, parseCursor, type BellCursor } from "./bell-cursor";
 import { musicLinkPlaysFor } from "./music-links";
 import { choicesFor, type NoticeKind } from "./notification-prefs";
@@ -133,9 +133,12 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
         tone: "info" as const,
       },
     });
+  // A callout's share links are run by the owner and A&R / Admins, so their rows (requests, opens, plays, downloads,
+  // warnings) are read for them only: before the page is cut, so a Member's pages and unread count stay exact.
+  const runsDesk = atLeast(user.role, "admin");
   // Share links: each request to join, until it's answered.
   const [rOlder, rArgs] = olderSql(cursor, "r", "r.created_at", "r.id");
-  const asks = await q.all<{ id: number; name: string; email: string; created_at: number; collection_id: number; collection: string }>(
+  const asks = !runsDesk ? [] : await q.all<{ id: number; name: string; email: string; created_at: number; collection_id: number; collection: string }>(
     `SELECT r.id, r.name, r.email, r.created_at, r.collection_id, c.name AS collection FROM link_requests r JOIN collections c ON c.id = r.collection_id
      WHERE c.user_id = ? AND r.status = 'pending' AND ${rOlder} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
     user.id,
@@ -158,7 +161,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
         tone: "info" as const,
       },
     });
-  // Share links, the owner's side: first visit by each person, first plays, downloads, and security warnings.
+  // Share links, the desk's side: first visit by each person, first plays, downloads, and security warnings.
   const LINK_TITLE: Record<string, (x: { email: string | null; collection: string; title: string | null }) => string> = {
     verified: (x) => `${x.email} opened ${x.collection}`,
     listened: (x) => `${x.email} played ${x.title ? `“${x.title}”` : "a track"}`,
@@ -167,7 +170,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
     probed: (x) => `Someone may have your share link for ${x.collection}`,
   };
   const linksOn = await sharingOn();
-  for (const e of linksOn ? await linkNoticesFor(user.id, olderSql(cursor, "l", "e.created_at", "e.id"), take) : []) {
+  for (const e of linksOn && runsDesk ? await linkNoticesFor(user.id, olderSql(cursor, "l", "e.created_at", "e.id"), take) : []) {
     const warn = e.kind === "requests_paused" || e.kind === "probed";
     entries.push({
       at: Number(e.created_at),

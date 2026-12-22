@@ -38,7 +38,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
   const runsDesk = atLeast(user.role, "admin");
   const invites = runsDesk ? team.invites : [];
   // Waiting invites hold seats too. A Member's page counts people only, so its seat line never tells of an invite.
-  const seatsTaken = team.used - (team.invites.length - invites.length);
+  const headcount = 1 + team.members.length;
+  const seatsTaken = runsDesk ? team.used : headcount;
   const approval = await replyApproval(user.id);
   const approver = approval.approver === team.owner.id ? team.owner.name : team.members.find((m) => m.user_id === approval.approver)?.name;
   const held = await heldReplies(user);
@@ -56,7 +57,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
 
       <Section
         id="people-h"
-        title={`People (${team.used - team.invites.length} of ${team.seats} seats)`}
+        title={`People (${headcount} of ${team.seats} seats)`}
         sub={
           pausedCount
             ? `More people than seats, so ${pausedCount} ${pausedCount === 1 ? "is" : "are"} paused (the latest to join). Remove someone or add seats.`

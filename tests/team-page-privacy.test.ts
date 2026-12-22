@@ -58,6 +58,7 @@ test("a Member's Team page holds names only; the owner's holds every email, the 
   );
 
   const seen = await page(member.jar);
+  assert.ok(seen.includes("People (4 of 5 seats)"), "the seat line is the people on the list");
   assert.equal(seen, beforeInvite, "an invite changes nothing a Member is sent, the seat line included");
   for (const name of ["olive", "tomas", "ada"]) assert.ok(seen.includes(`"${name}"`), `${name} shows by name`);
   assert.ok(seen.includes("mina@example.test"), "their own email shows");
@@ -79,4 +80,29 @@ test("a Member's Team page holds names only; the owner's holds every email, the 
   assert.ok(full.includes("1 waiting to join"));
   assert.ok(full.includes("All seats are in use"), "the invite holds the last seat");
   assert.ok(full.includes(TWO_STEP));
+});
+
+test("a Member's seat line stays the people on the list while an invite runs out", async (t) => {
+  const { q } = await import("../src/lib/db");
+  const [owner, member] = [await person("otis", true), await person("mara", false)];
+  await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)", owner.id, member.id, T);
+  const { setDesk } = await import("../src/lib/auth");
+  await inRequest(member.jar, IP, () => setDesk(owner.id));
+  const expires = Date.now() + 60_000;
+  await q.run(
+    "INSERT INTO account_invites (account_id, email, role, token_hash, invited_by, created_at, expires_at) VALUES (?, 'late@example.test', 'member', 'hash-team-late', ?, ?, ?)",
+    owner.id, owner.id, T, expires,
+  );
+  /** The page made with a clock that moves on a millisecond each time it's read, and how often it was read. */
+  const startedAt = async (at: number) => {
+    let reads = 0;
+    const clock = t.mock.method(Date, "now", () => at + reads++);
+    const text = await page(member.jar).finally(() => clock.mock.restore());
+    return { text, reads };
+  };
+  // Across these starts the invite runs out at every point while the page is being made, between its two counts included.
+  // The test database reads the clock too, so the reads are counted first.
+  const { reads } = await startedAt(expires - 30_000);
+  for (let before = reads + 10; before > 0; before--)
+    assert.ok((await startedAt(expires - before)).text.includes("People (2 of 5 seats)"), `started ${before} ms before it runs out`);
 });
