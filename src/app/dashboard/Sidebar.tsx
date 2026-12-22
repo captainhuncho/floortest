@@ -91,7 +91,7 @@ export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, p
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {placesFor(canSend).map((p) => menuLink(p, p.here(path)))}
         </nav>
-        <nav aria-label="More" className="mt-2 flex flex-col gap-0.5 border-t border-line pt-2">
+        <nav aria-label="More" className="flex flex-col gap-0.5">
           {morePlacesFor(canViewAnalytics).map((p) => menuLink(p, path === p.href || path.startsWith(`${p.href}/`)))}
         </nav>
         {notice && (
