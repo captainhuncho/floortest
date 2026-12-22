@@ -53,3 +53,25 @@ test("a note that can't be saved says so clear of the title, Close and Save, at 
     await closeUnder(dialog, message);
   }
 });
+
+test("Share as a card says a link was copied, or wasn't, inside its own window and clear of its buttons", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  for (const [i, size] of SMALL.entries()) {
+    await page.setViewportSize(size);
+    await page.goto("/dashboard/floor");
+    const share = page.getByRole("button", { name: "Share link", exact: true });
+    await hydrated(share);
+    // The clipboard says yes and no in turn: the test browser's own answer depends on its permissions.
+    const works = i % 2 === 0;
+    await page.evaluate((ok) => {
+      Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: () => (ok ? Promise.resolve() : Promise.reject(new Error("no"))) });
+    }, works);
+    await share.click();
+    const dialog = page.getByRole("dialog", { name: /^Share / });
+    const copy = dialog.getByRole("button", { name: "Copy link" });
+    await copy.click();
+    const message = dialog.locator("[data-toast]").filter({ hasText: works ? "Link copied." : "Couldn't copy. Try again." });
+    await clearOf(message, [dialog.getByRole("heading", { name: /^Share / }), dialog.getByRole("button", { name: "Close", exact: true }), copy]);
+    await closeUnder(dialog, message);
+  }
+});

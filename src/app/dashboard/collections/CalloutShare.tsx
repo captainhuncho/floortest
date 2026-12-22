@@ -4,7 +4,7 @@ import { linkShared } from "../link-shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { useModalDialog } from "@/components/Dialog";
 import { Icon } from "@/components/Kit";
-import { useToast } from "@/components/Toast";
+import { useToast, useToastHost } from "@/components/Toast";
 import { GHOST_TALL, LIME } from "../kitButtons";
 import { isAppUserAgent } from "@/lib/app-ua";
 import { cardCaption, cardProblem, clipNote, NOTE_MAX, noteLength, saveCardVia, type CardFormat } from "./callout-card";
@@ -68,6 +68,7 @@ export function CalloutShare({
     setOpen(false);
   };
   const { modalProps } = useModalDialog(open, close);
+  const toastHost = useToastHost();
 
   async function load(f: CardFormat, words = applied) {
     const started = opening.current;
@@ -176,56 +177,62 @@ export function CalloutShare({
                 <Icon name="x" className="size-5" />
               </button>
             </div>
-            <div role="group" aria-label="Card size" className="grid grid-cols-2 gap-2">
-              {FORMATS.map((x) => (
-                <button key={x.id} type="button" aria-pressed={format === x.id} onClick={() => choose(x.id)} className={`${GHOST_TALL} ${format === x.id ? "border-lime/40 text-lime" : ""}`}>
-                  {x.label}
-                </button>
-              ))}
-            </div>
-            <form method="post" onSubmit={addNote} className="flex flex-col gap-1.5">
-              <label htmlFor={noteId} className="text-[13px] text-mute">
-                Your words on the card (optional)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id={noteId}
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(clipNote(e.target.value))}
-                  placeholder="Warm-up house, out on Friday"
-                  enterKeyHint="done"
-                  autoComplete="off"
-                  aria-describedby={`${noteId}-count`}
-                  className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-well px-3 text-[16px] text-bone placeholder:text-mute/70 focus:border-lime/50 focus:outline-none"
-                />
-                <button type="submit" disabled={note.trim() === applied} className={`${GHOST_TALL} shrink-0 disabled:opacity-40`}>
-                  {applied && !note.trim() ? "Remove" : "Add to card"}
-                </button>
-              </div>
-              <p id={`${noteId}-count`} className="flex justify-between text-[12px] text-mute">
-                <span>Emoji don&apos;t print on the card.</span>
-                <span aria-live="polite">
-                  {noteLength(note)}/{NOTE_MAX}
-                </span>
-              </p>
-            </form>
-            <div aria-live="polite" className="flex justify-center">
-              {card.status === "problem" ? (
-                <div className="flex w-full flex-col items-start gap-3 rounded-xl border border-line bg-well p-3">
-                  <p className="text-[13px] leading-5 text-bone">{card.message}</p>
-                  {card.canRetry && (
-                    <button type="button" onClick={() => void load(format)} className={GHOST_TALL}>
-                      Try again
+            {/* Messages sit under the title and end where the card does, clear of Close and of the buttons below. */}
+            <div>
+              <div ref={toastHost} data-dialog-toasts className="has-[[data-toast]]:mb-3" />
+              <div className="flex flex-col gap-3">
+                <div role="group" aria-label="Card size" className="grid grid-cols-2 gap-2">
+                  {FORMATS.map((x) => (
+                    <button key={x.id} type="button" aria-pressed={format === x.id} onClick={() => choose(x.id)} className={`${GHOST_TALL} ${format === x.id ? "border-lime/40 text-lime" : ""}`}>
+                      {x.label}
                     </button>
+                  ))}
+                </div>
+                <form method="post" onSubmit={addNote} className="flex flex-col gap-1.5">
+                  <label htmlFor={noteId} className="text-[13px] text-mute">
+                    Your words on the card (optional)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id={noteId}
+                      type="text"
+                      value={note}
+                      onChange={(e) => setNote(clipNote(e.target.value))}
+                      placeholder="Warm-up house, out on Friday"
+                      enterKeyHint="done"
+                      autoComplete="off"
+                      aria-describedby={`${noteId}-count`}
+                      className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-well px-3 text-[16px] text-bone placeholder:text-mute/70 focus:border-lime/50 focus:outline-none"
+                    />
+                    <button type="submit" disabled={note.trim() === applied} className={`${GHOST_TALL} shrink-0 disabled:opacity-40`}>
+                      {applied && !note.trim() ? "Remove" : "Add to card"}
+                    </button>
+                  </div>
+                  <p id={`${noteId}-count`} className="flex justify-between text-[12px] text-mute">
+                    <span>Emoji don&apos;t print on the card.</span>
+                    <span aria-live="polite">
+                      {noteLength(note)}/{NOTE_MAX}
+                    </span>
+                  </p>
+                </form>
+                <div aria-live="polite" className="flex justify-center">
+                  {card.status === "problem" ? (
+                    <div className="flex w-full flex-col items-start gap-3 rounded-xl border border-line bg-well p-3">
+                      <p className="text-[13px] leading-5 text-bone">{card.message}</p>
+                      {card.canRetry && (
+                        <button type="button" onClick={() => void load(format)} className={GHOST_TALL}>
+                          Try again
+                        </button>
+                      )}
+                    </div>
+                  ) : card.status === "ready" ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- a generated image held in the browser; Next's optimizer can't read blob URLs
+                    <img src={card.url} alt={`${format === "story" ? "Story" : "Square"} card for ${collectionName}`} className={`${aspect} max-h-[50dvh] rounded-xl border border-line`} />
+                  ) : (
+                    <div role="status" aria-label="Making your card" className={`${aspect} h-[50dvh] max-w-full animate-pulse rounded-xl bg-well`} />
                   )}
                 </div>
-              ) : card.status === "ready" ? (
-                // eslint-disable-next-line @next/next/no-img-element -- a generated image held in the browser; Next's optimizer can't read blob URLs
-                <img src={card.url} alt={`${format === "story" ? "Story" : "Square"} card for ${collectionName}`} className={`${aspect} max-h-[50dvh] rounded-xl border border-line`} />
-              ) : (
-                <div role="status" aria-label="Making your card" className={`${aspect} h-[50dvh] max-w-full animate-pulse rounded-xl bg-well`} />
-              )}
+              </div>
             </div>
             <div className="flex flex-col gap-2">
               {card.status === "ready" && (
