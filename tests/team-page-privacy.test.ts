@@ -50,22 +50,35 @@ test("a Member's Team page holds names only; the owner's holds every email, the 
   const [owner, member, other, admin] = [await person("olive", true), await person("mina", false), await person("tomas", false), await person("ada", false)];
   for (const [who, role] of [[member, "member"], [other, "member"], [admin, "admin"]] as const)
     await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, ?, ?)", owner.id, who.id, role, T);
+  const { setDesk } = await import("../src/lib/auth");
+  for (const viewer of [member, admin]) await inRequest(viewer.jar, IP, () => setDesk(owner.id));
+  const beforeInvite = await page(member.jar);
+  // Four people and one invite: every one of the plan's five seats is taken.
   await q.run(
     "INSERT INTO account_invites (account_id, email, role, token_hash, invited_by, created_at, expires_at) VALUES (?, 'waiting@example.test', 'member', 'hash-team-page', ?, ?, ?)",
     owner.id, owner.id, T, T + 86_400_000,
   );
-  const { setDesk } = await import("../src/lib/auth");
-  await inRequest(member.jar, IP, () => setDesk(owner.id));
 
   const seen = await page(member.jar);
+  assert.equal(seen, beforeInvite, "an invite changes nothing a Member is sent, the seat line included");
   for (const name of ["olive", "tomas", "ada"]) assert.ok(seen.includes(`"${name}"`), `${name} shows by name`);
   assert.ok(seen.includes("mina@example.test"), "their own email shows");
   for (const email of ["olive", "tomas", "ada", "waiting"]) assert.ok(!seen.includes(`${email}@example.test`), `${email}'s email is not sent`);
   assert.ok(!seen.includes("waiting to join"), "no invite is counted");
   assert.ok(!seen.includes(TWO_STEP), "nor who has no two-step sign-in");
 
+  // An A&R / Admin without two-step sign-in works as a Member, and sees the note about themselves only.
+  const asMember = await page(admin.jar);
+  assert.ok(asMember.includes("ada@example.test") && asMember.includes(TWO_STEP), "their own email and note show");
+  for (const email of ["olive", "mina", "tomas", "waiting"]) assert.ok(!asMember.includes(`${email}@example.test`), `${email}'s email is not sent`);
+  await q.run("UPDATE users SET totp_enabled_at = ? WHERE id = ?", T, admin.id);
+  const asAdmin = await page(admin.jar);
+  for (const email of ["olive", "mina", "tomas", "ada", "waiting"]) assert.ok(asAdmin.includes(`${email}@example.test`), `an A&R / Admin sees ${email}'s email`);
+  await q.run("UPDATE users SET totp_enabled_at = NULL WHERE id = ?", admin.id);
+
   const full = await page(owner.jar);
   for (const email of ["olive", "mina", "tomas", "ada", "waiting"]) assert.ok(full.includes(`${email}@example.test`), `the owner sees ${email}'s email`);
   assert.ok(full.includes("1 waiting to join"));
+  assert.ok(full.includes("All seats are in use"), "the invite holds the last seat");
   assert.ok(full.includes(TWO_STEP));
 });
