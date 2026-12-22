@@ -129,13 +129,19 @@ test("a Member's pages show the desk's own entry by name; the owner and an A&R /
     "review, by account": await pages.review(who, { t: String(w.own[0].track) }),
     "review, by address": await pages.review(who, { t: String(w.own[1].track) }),
   });
+  // The entry (or both, on a page that lists them) each page is about.
+  const about = (where: string) => [
+    { name: "Monday Crates", email: EARLIER, on: !where.endsWith("by address") },
+    { name: "Friday Crates", email: OWNER, on: !where.endsWith("by account") },
+  ].filter((entry) => entry.on);
   for (const who of [w.member, w.plainAdmin])
     for (const [where, text] of Object.entries(await seen(who))) {
-      assert.ok(text.includes("Monday Crates") || text.includes("Friday Crates"), `${where}: the entry is there`);
+      for (const { name } of about(where)) assert.ok(text.includes(name), `${where}: ${name} is there`);
       assert.ok(!text.includes(OWNER) && !text.includes(EARLIER), `${where}: without its email`);
     }
   for (const who of [w.owner, w.admin])
-    for (const [where, text] of Object.entries(await seen(who))) assert.ok(text.includes(OWNER) || text.includes(EARLIER), `${where}: with its email`);
+    for (const [where, text] of Object.entries(await seen(who)))
+      for (const { name, email } of about(where)) assert.ok(text.includes(email), `${where}: ${name} with its own email`);
 });
 
 test("a Member still reads a sender's email", async () => {
