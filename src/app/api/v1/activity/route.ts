@@ -40,7 +40,8 @@ export async function GET(req: Request) {
           title: r.detail || null,
           trackId: r.detail ? r.track_id : null,
           contactId: null,
-          who: by(r.actor_id, r.actor_name),
+          // An entry about the team names nobody to a teammate. The app needs the field, so the name is empty.
+          who: r.unnamed ? only(FIELDS.who, { kind: "teammate", name: "" }) : by(r.actor_id, r.actor_name),
           at: ms(r.created_at),
           deleted: false,
         }))

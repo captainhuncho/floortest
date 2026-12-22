@@ -118,7 +118,7 @@ Where: `/dashboard/contacts`
 
 ## Activity
 
-The desk's log as a **set log** (batch 3, 14 Oct): TIME · WHAT · WHO columns with 1px rules and day headings (Today / Yesterday / Mon 13 Oct, in your time zone), two lines per entry on phones; WHO names the teammate, You, the sender (arrivals) or Automatic; tabs Your actions / Everything / Decisions / Sent to senders / Arrivals; an empty tab says what will appear and offers one action. Teammates never see the holder's sign-ins or settings, and get an entry's detail only when it names a track or a sender; entries about team invites are for the owner and A&R / Admins; on the website and in the app (`recentAudit`, `src/lib/audit.ts`)
+The desk's log as a **set log** (batch 3, 14 Oct): TIME · WHAT · WHO columns with 1px rules and day headings (Today / Yesterday / Mon 13 Oct, in your time zone), two lines per entry on phones; WHO names the teammate, You, the sender (arrivals) or Automatic; tabs Your actions / Everything / Decisions / Sent to senders / Arrivals; an empty tab says what will appear and offers one action. Teammates never see the holder's sign-ins or settings, and get an entry's detail only when it names a track or a sender. Without it the line is a whole sentence ("Kept 4 tracks", "Changed where new tracks go"), and an entry about the team ("Someone joined the team") shows only the time, with nobody named; the holder's own lines keep their detail (owner, 22 Dec); entries about team invites are for the owner and A&R / Admins; on the website and in the app (`recentAudit`, `src/lib/audit.ts`)
 
 Where: `/dashboard/activity`
 
