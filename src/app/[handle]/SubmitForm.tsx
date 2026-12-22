@@ -23,7 +23,7 @@ import { sendDoneOnce } from "@/lib/send-done";
 const ENTER = "starting:opacity-0 motion-safe:starting:translate-y-1 transition-[opacity,translate] duration-200 ease-[var(--ease-out)]";
 const LABEL = "text-[12px] text-mute";
 const HELP = "text-[12px] text-dim";
-/** The quiet links under a step: add a message, send another track. */
+/** The quiet links under a step: add a message, send another. */
 const QUIET_LINK = "inline-flex min-h-11 items-center text-[13px] text-mute underline-offset-4 hover:text-bone hover:underline";
 /** Every missing answer says the same thing under its field (option 48); the one-of-two profile rule keeps its own sentence. */
 const NEEDED = "Needed to send";
@@ -447,7 +447,7 @@ export function SubmitForm({
           </Link>
         )}
         <button type="button" onClick={reset} className={`${QUIET_LINK} underline`}>
-          Send another track
+          Send another
         </button>
       </section>
     );
