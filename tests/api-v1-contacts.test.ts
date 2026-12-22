@@ -342,9 +342,11 @@ test("a teammate's Activity gives a detail only for tracks and senders, the same
   const [member, admin] = [await account(), await account()];
   await join(team, member);
   await join(team, admin, "admin");
+  await q.run("UPDATE users SET totp_enabled_at = 1 WHERE id = ?", admin);
   const sender = await contact(team, "Log Sender");
   const trackId = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", sender))!.id;
   for (const action of ["team_invited", "team_joined", "team_left", "team_removed"] as const) await audit(team, action, `${action}@example.test`);
+  await audit(team, "team_invite_revoked", "invite 4");
   await audit(team, "team_role", "member 12 → admin");
   await audit(team, "team_callouts_on", "Lena (user 12)");
   await audit(team, "settings_updated", "link is now /elsewhere");
@@ -352,17 +354,20 @@ test("a teammate's Activity gives a detail only for tracks and senders, the same
   await audit(team, "kept", "A – Log Sender Track", trackId);
 
   const site = await recentAudit(team, 500, { teammate: true });
-  assert.equal(site.length, 9, "every entry still shows");
+  assert.equal(site.length, 8, "every entry but the two about invites");
+  assert.ok(!site.some((r) => r.action === "team_invited" || r.action === "team_invite_revoked"));
+  assert.equal((await recentAudit(team, 500, { teammate: true, runsDesk: true })).length, 10, "an A&R / Admin gets those too");
   assert.deepEqual(site.filter((r) => r.detail).map((r) => [r.action, r.detail]), [["kept", "A – Log Sender Track"], ["noted", "Log Sender"]]);
   for (const who of [member, admin]) {
     const { entries } = await (await routes.activity(await signedIn(who), "?view=mine", team)).json();
     const titles = (entries as { title: string | null }[]).map((e) => e.title).filter(Boolean);
     const said = (entries as { what: string }[]).map((e) => e.what);
-    assert.ok(said.includes("Invited to the team") && !said.some((w) => w.endsWith(":")), "no label ends in a colon");
+    for (const label of ["Invited to the team", "Cancelled an invite"]) assert.equal(said.includes(label), who === admin, label);
+    assert.ok(said.includes("Joined the team") && !said.some((w) => w.endsWith(":")), "no label ends in a colon");
     assert.deepEqual(titles, ["A – Log Sender Track", "Log Sender"]);
   }
   const holder = await recentAudit(team, 500);
-  assert.equal(holder.filter((r) => r.detail).length, 9, "the holder still sees every detail");
+  assert.equal(holder.filter((r) => r.detail).length, 10, "the holder still sees every detail");
 });
 
 test("an Activity label keeps its colon or \"to\" only when a detail follows it", async () => {
@@ -385,7 +390,7 @@ test("the website's Contacts and Activity reads keep their columns and stay on t
   await logEvent({ user_id: mine, sender_id: s, track_id: null, type: "submitted", detail: "" });
   const { contactRows, contactMessages, latestTrackBySender } = await import("../src/lib/contacts-list");
   const { deskEvents } = await import("../src/lib/activity-log");
-  const desk = { id: mine, actor_id: mine };
+  const desk = { id: mine, actor_id: mine, role: "owner" as const };
   const rows = await contactRows(desk, { limit: 100 });
   assert.deepEqual(rows.map((r) => r.name), ["Site Shape"], "this desk's people only");
   assert.deepEqual(Object.keys(rows[0]).sort(), [

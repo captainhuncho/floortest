@@ -1,3 +1,4 @@
+import { atLeast } from "@/lib/account-members";
 import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
   const view = pickView(key);
   const entries =
     view[0] === "you"
-      ? (await recentAudit(u.id, ACTIVITY_PAGE + 1, { teammate, offset })).map((r) => only(FIELDS.entry, {
+      ? (await recentAudit(u.id, ACTIVITY_PAGE + 1, { teammate, runsDesk: atLeast(u.role, "admin"), offset })).map((r) => only(FIELDS.entry, {
           what: auditWhat(r),
           // For a teammate, recentAudit has already left out the details they don't get.
           title: r.detail || null,

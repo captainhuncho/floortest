@@ -4,6 +4,7 @@ import { fail, json, unauthorized } from "@/lib/api-v1";
 import { canBlock, CONTACT_TRACK_MAX_OFFSET, CONTACT_TRACK_PAGE, FIELDS, ms, only, pickId, pickOffset, READS_PER_MINUTE } from "@/lib/app-contacts";
 import { contactHistory } from "@/lib/contact";
 import { ownedSender } from "@/lib/desk";
+import { senderEmailFor } from "@/lib/sender-email";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]
     contact: only(FIELDS.contact, {
       id: s.id,
       name: s.name,
-      email: s.email,
+      email: await senderEmailFor(u, s.id),
       verified: s.verified_at !== null,
       blocked: s.blocked_at !== null,
       blockedAt: ms(s.blocked_at),

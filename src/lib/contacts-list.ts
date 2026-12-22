@@ -1,4 +1,6 @@
 import { asPerson, q, likeContains } from "@/lib/db";
+import { senderEmailSql } from "@/lib/sender-email";
+import type { TeamRole } from "@/lib/account-members";
 import { pickShow, pickSort } from "@/app/dashboard/contacts/filters";
 
 /**
@@ -31,10 +33,11 @@ export const MESSAGES_SHOWN = 200;
 type Desk = { id: number; actor_id: number };
 
 /** Senders with their track stats and latest message, `limit` from `offset`; the totals count everyone who matches. */
-export async function contactRows(user: Desk, opts: { show?: string; sort?: string; search?: string; limit: number; offset?: number }) {
+export async function contactRows(user: Desk & { role: TeamRole }, opts: { show?: string; sort?: string; search?: string; limit: number; offset?: number }) {
   const show = pickShow(opts.show);
   const sort = pickSort(opts.sort);
   const search = (opts.search ?? "").trim().slice(0, 100);
+  const email = senderEmailSql(user.role);
   return asPerson(user.actor_id, () => q.all<ContactRow>(`WITH msgs AS (
          SELECT sender_id, created_at AS at, message AS text, 'message' AS kind FROM tracks WHERE user_id = ? AND message != ''
          UNION ALL
@@ -42,7 +45,7 @@ export async function contactRows(user: Desk, opts: { show?: string; sort?: stri
        ), lm AS (
          SELECT sender_id, text, kind, ROW_NUMBER() OVER (PARTITION BY sender_id ORDER BY at DESC) AS rn FROM msgs
        )
-       SELECT s.id, s.name, s.email, s.verified_at, s.blocked_at,
+       SELECT s.id, s.name, ${email} AS email, s.verified_at, s.blocked_at,
               COUNT(t.id) AS sent,
               COUNT(CASE WHEN t.decision = 'kept' THEN 1 END) AS kept,
               COUNT(t.downloaded_at) AS downloaded,
@@ -55,7 +58,7 @@ export async function contactRows(user: Desk, opts: { show?: string; sort?: stri
        -- Copies added from Projects (board #406) aren't sends from anyone.
        LEFT JOIN tracks t ON t.sender_id = s.id AND t.user_id = s.user_id AND t.deleted_at IS NULL AND t.project_track_id IS NULL
        LEFT JOIN lm ON lm.sender_id = s.id AND lm.rn = 1
-       WHERE s.user_id = ? AND ${show[2]} ${search ? "AND (s.name ILIKE ? OR s.email ILIKE ?)" : ""}
+       WHERE s.user_id = ? AND ${show[2]} ${search ? "AND (s.name ILIKE ? OR ${email} ILIKE ?)" : ""}
        GROUP BY s.id, lm.text, lm.kind ORDER BY ${sort[2]}, s.id LIMIT ? OFFSET ?`,
     user.id, user.id, user.id, ...(search ? [likeContains(search), likeContains(search)] : []), opts.limit, opts.offset ?? 0));
 }

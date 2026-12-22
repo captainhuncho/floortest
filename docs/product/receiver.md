@@ -112,13 +112,13 @@ Where: collection page, row menu, Prepare
 
 ## Contacts
 
-Everyone who sent: People and Messages tabs; one readout line ("6 tracks from 4 people · 1 kept or replied"); Everyone / Verified / With messages / Blocked; the first 100 people, then Show more; each person a two-line row (initials, name, Verified tag, "N tracks · last sent 3 Oct", kept and downloaded from wider screens) with email in its ··· menu; a contact page has a readout line ("N sent · N kept · N downloaded · since …"), their tracks as rows (the latest 50, then Show more), the conversation (the latest 200 messages, replies and notes), block; the readout counts every track
+Everyone who sent: People and Messages tabs; one readout line ("6 tracks from 4 people · 1 kept or replied"); Everyone / Verified / With messages / Blocked; the first 100 people, then Show more; each person a two-line row (initials, name, Verified tag, "N tracks · last sent 3 Oct", kept and downloaded from wider screens) with email in its ··· menu; a contact page has a readout line ("N sent · N kept · N downloaded · since …"), their tracks as rows (the latest 50, then Show more), the conversation (the latest 200 messages, replies and notes), block; the readout counts every track. A track the desk adds itself is filed under the owner's name: the owner and A&R / Admins see that entry's email, a Member its name only, here and in the Review Queue, a collection, search and the app (`src/lib/sender-email.ts`)
 
 Where: `/dashboard/contacts`
 
 ## Activity
 
-The desk's log as a **set log** (batch 3, 14 Oct): TIME · WHAT · WHO columns with 1px rules and day headings (Today / Yesterday / Mon 13 Oct, in your time zone), two lines per entry on phones; WHO names the teammate, You, the sender (arrivals) or Automatic; tabs Your actions / Everything / Decisions / Sent to senders / Arrivals; an empty tab says what will appear and offers one action. Teammates never see the holder's sign-ins or settings, and get an entry's detail only when it names a track or a sender, on the website and in the app (`recentAudit`, `src/lib/audit.ts`)
+The desk's log as a **set log** (batch 3, 14 Oct): TIME · WHAT · WHO columns with 1px rules and day headings (Today / Yesterday / Mon 13 Oct, in your time zone), two lines per entry on phones; WHO names the teammate, You, the sender (arrivals) or Automatic; tabs Your actions / Everything / Decisions / Sent to senders / Arrivals; an empty tab says what will appear and offers one action. Teammates never see the holder's sign-ins or settings, and get an entry's detail only when it names a track or a sender; entries about team invites are for the owner and A&R / Admins; on the website and in the app (`recentAudit`, `src/lib/audit.ts`)
 
 Where: `/dashboard/activity`
 

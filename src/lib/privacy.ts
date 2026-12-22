@@ -4,6 +4,7 @@ import { accountKeys, discardFiles, drainNow, queueDeletion, trackKeys } from "@
 import { forgetLinkEmail, forgetLinkPerson, linkDataFor } from "@/lib/share-links";
 import { DELETED_HANDLE_HOLD_DAYS } from "@/lib/accounts";
 import { normalEmail } from "./email-normal";
+import { OWN_ENTRY } from "./sender-email";
 
 /**
  * Deletes an account and everything it owns. Every file (audio, stems, unfinished uploads, cover) is queued
@@ -128,7 +129,7 @@ export async function dataFor(email: string) {
 }
 
 /** A desk owner's own tracks on their own desk are stored as if they had sent them: those belong to the account. */
-const NOT_OWN_DESK = "s.account_id IS DISTINCT FROM s.user_id AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.user_id AND lower(u.email) = lower(s.email))";
+const NOT_OWN_DESK = `NOT ${OWN_ENTRY}`;
 
 /**
  * Uploads this person started as a sender and hasn't finished, held ones included: those with their address, and stems

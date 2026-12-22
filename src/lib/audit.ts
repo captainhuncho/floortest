@@ -106,20 +106,25 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
   "app_token_reused", "app_team_desk", "deletion_requested", "account_restored", "passkey_added", "passkey_removed",
 ];
 
+/** Invites to the team: for the people who run the desk, like the Team page's list of them. */
+const INVITE_ACTIONS: readonly AuditAction[] = ["team_invited", "team_invite_revoked"];
+
 /** Entries whose detail is only a sender's display name. */
 const SENDER_NAME_DETAIL: ReadonlySet<AuditAction> = new Set(["blocked", "unblocked", "noted", "replied", "reply_held", "reply_limited"]);
 
 /**
  * The account's log, newest first, each teammate's actions with their name. `teammate`: someone on the team looking at
  * the desk, who sees what was done on it but not the holder's personal entries. They get an entry's detail when it names
- * a track or a sender; the rest (team, settings, callouts) shows as the action alone. The website and the app share this.
+ * a track or a sender; the rest (team, settings, callouts) shows as the action alone. `runsDesk`: an A&R / Admin, who
+ * also gets the entries about invites; without it a teammate doesn't. The website and the app share this.
  */
-export async function recentAudit(userId: number, limit = 50, { teammate = false, offset = 0 } = {}): Promise<AuditRow[]> {
+export async function recentAudit(userId: number, limit = 50, { teammate = false, runsDesk = false, offset = 0 } = {}): Promise<AuditRow[]> {
+  const hidden = teammate ? [...PERSONAL_ACTIONS, ...(runsDesk ? [] : INVITE_ACTIONS)] : [];
   const rows = await q.all<AuditRow>(
     `SELECT l.id, l.action, l.detail, l.track_id, l.created_at, a.name AS actor_name, l.actor_id FROM account_log l LEFT JOIN users a ON a.id = l.actor_id AND l.actor_id <> l.user_id
-     WHERE l.user_id = ? ${teammate ? `AND l.action NOT IN (${PERSONAL_ACTIONS.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
+     WHERE l.user_id = ? ${hidden.length ? `AND l.action NOT IN (${hidden.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
     userId,
-    ...(teammate ? PERSONAL_ACTIONS : []),
+    ...hidden,
     limit,
     offset,
   );

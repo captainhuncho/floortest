@@ -7,6 +7,7 @@ import { requireUser, viewingAs } from "@/lib/auth";
 import { calloutBlock, capacity, collectionsFor, isClosed } from "@/lib/desk";
 import { asPerson, now, q } from "@/lib/db";
 import { fmtDay } from "@/lib/format";
+import { senderEmailSql } from "@/lib/sender-email";
 import { genresFor, MIX_STATUS } from "@/lib/plans";
 import { briefItems } from "@/lib/brief";
 import { calloutCovers, collectionArtUrl, playerCover } from "@/lib/covers";
@@ -60,7 +61,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     q.all<ListTrack & { art_key: string | null; sender_name: string; sender_email: string; sender_verified: number | null; project_track_id: number | null }>(
       // A copy added from Projects (board #406) and moved here reads From your projects, with no email and no Reply.
       `SELECT ${LIST_COLUMNS}, t.art_key, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name,
-              CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, t.project_track_id
+              CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE ${senderEmailSql(user.role)} END AS sender_email, s.verified_at AS sender_verified, t.project_track_id
          FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
          WHERE t.user_id = ? AND t.collection_id = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC LIMIT 500`,
       user.id,

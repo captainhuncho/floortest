@@ -66,10 +66,10 @@ test("search on desk A, as its owner or a member of both desks, never shows desk
   const { searchDesk } = await import("../src/lib/search");
   for (const actor of [w.a, w.both]) {
     for (const words of ["groove", "bright", "other", "secret", "brightother"]) {
-      const hits = await searchDesk({ id: w.a, actor_id: actor }, words);
+      const hits = await searchDesk({ id: w.a, actor_id: actor, role: actor === w.a ? "owner" : "member" }, words);
       nothingOfB(hits, `search "${words}" as ${actor === w.a ? "owner" : "member of both"}`);
     }
-    const own = await searchDesk({ id: w.a, actor_id: actor }, "own groove");
+    const own = await searchDesk({ id: w.a, actor_id: actor, role: actor === w.a ? "owner" : "member" }, "own groove");
     assert.equal(own[0]?.id, w.aTrack, "A's own track still found, first");
     assert.ok(!own.some((h) => h.kind === "track" && h.id === w.crossSender), "a track whose sender is on another desk isn't shown with that sender");
   }

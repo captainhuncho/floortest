@@ -2,6 +2,7 @@ import { EmptyState } from "@/components/Feedback";
 import { trackUse } from "@/lib/usage";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { atLeast } from "@/lib/account-members";
 import { type EventRow } from "@/lib/db";
 import { ACTIVITY_VIEWS, deskEvents, EVENT_LABELS, pickView, type ActivityView } from "@/lib/activity-log";
 import { auditWhat, recentAudit, type AuditAction } from "@/lib/audit";
@@ -92,7 +93,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const holder = teammate ? user.name : "You";
   const [prefs, mine, events] = await Promise.all([
     prefsForView(user.id),
-    key === "you" ? recentAudit(user.id, 300, { teammate }) : [],
+    key === "you" ? recentAudit(user.id, 300, { teammate, runsDesk: atLeast(user.role, "admin") }) : [],
     key === "you"
       ? []
       : deskEvents(user.id, types, { limit: 200 }),
