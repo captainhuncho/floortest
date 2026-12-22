@@ -74,10 +74,11 @@ export const AUDIT_LABELS = {
 } as const;
 export type AuditAction = keyof typeof AUDIT_LABELS;
 
-/** What an entry says happened, as the Activity page shows it: a label ending in a colon loses it when no detail follows. */
+/** What an entry says happened, on the website and in the app: with no detail to follow, the label loses its last colon or "to". */
 export function auditWhat({ action, detail }: { action: AuditAction; detail: string | null }) {
   const label: string = AUDIT_LABELS[action] ?? action;
-  return detail ? label : label.replace(/:$/, "");
+  if (detail) return label;
+  return action === "team_invite_revoked" ? "Cancelled an invite" : label.replace(/:$/, "");
 }
 
 /** `actor_name`: on a team desk, the teammate who did it (null when it was the account holder). */

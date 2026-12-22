@@ -357,16 +357,20 @@ test("a teammate's Activity gives a detail only for tracks and senders, the same
   for (const who of [member, admin]) {
     const { entries } = await (await routes.activity(await signedIn(who), "?view=mine", team)).json();
     const titles = (entries as { title: string | null }[]).map((e) => e.title).filter(Boolean);
+    const said = (entries as { what: string }[]).map((e) => e.what);
+    assert.ok(said.includes("Invited to the team") && !said.some((w) => w.endsWith(":")), "no label ends in a colon");
     assert.deepEqual(titles, ["A – Log Sender Track", "Log Sender"]);
   }
   const holder = await recentAudit(team, 500);
   assert.equal(holder.filter((r) => r.detail).length, 9, "the holder still sees every detail");
 });
 
-test("an Activity label keeps its colon only when a detail follows it", async () => {
+test("an Activity label keeps its colon or \"to\" only when a detail follows it", async () => {
   const { AUDIT_LABELS, auditWhat } = await import("../src/lib/audit");
   assert.equal(auditWhat({ action: "team_invited", detail: "ama@example.test (member)" }), "Invited to the team:");
   for (const detail of [null, ""]) assert.equal(auditWhat({ action: "team_invited", detail }), "Invited to the team");
+  assert.equal(auditWhat({ action: "team_invite_revoked", detail: "invite 4" }), "Cancelled an invite to");
+  assert.equal(auditWhat({ action: "team_invite_revoked", detail: null }), "Cancelled an invite");
   assert.equal(auditWhat({ action: "settings_updated", detail: null }), "Changed name or link");
   for (const action of Object.keys(AUDIT_LABELS) as (keyof typeof AUDIT_LABELS)[]) assert.doesNotMatch(auditWhat({ action, detail: null }), /:\s*$/, action);
 });

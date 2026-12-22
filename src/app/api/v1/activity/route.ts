@@ -3,7 +3,7 @@ import { fail, json, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
 import { READS_PER_MINUTE, ACTIVITY_MAX_OFFSET, ACTIVITY_PAGE, FIELDS, ms, only, pickKey, pickOffset, VIEW_KEYS } from "@/lib/app-contacts";
 import { deskEvents, EVENT_LABELS, pickView } from "@/lib/activity-log";
-import { AUDIT_LABELS, recentAudit } from "@/lib/audit";
+import { auditWhat, recentAudit } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -34,7 +34,7 @@ export async function GET(req: Request) {
   const entries =
     view[0] === "you"
       ? (await recentAudit(u.id, ACTIVITY_PAGE + 1, { teammate, offset })).map((r) => only(FIELDS.entry, {
-          what: AUDIT_LABELS[r.action] ?? r.action,
+          what: auditWhat(r),
           // For a teammate, recentAudit has already left out the details they don't get.
           title: r.detail || null,
           trackId: r.detail ? r.track_id : null,
