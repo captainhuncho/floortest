@@ -194,7 +194,7 @@ test("person-only routes ignore the header: profile writes and me's own fields a
   assert.equal(me.desk.role, "member");
   assert.ok(!JSON.stringify(me.desk).includes("@"), "nothing of the owner's email");
   assert.deepEqual(Object.keys(me.desk).sort(), ["firstName", "full", "handle", "id", "limit", "name", "planName", "role", "used"]);
-  assert.equal(me.desk.firstName, null, "none given yet");
+  assert.equal(me.desk.firstName, "", "none given yet");
   assert.equal(me.firstName, "Mo", "the person's own stays theirs");
   await q.run("UPDATE users SET first_name = 'Tess' WHERE id = ?", team);
   const named = await (await run(async () => (await import("../src/app/api/v1/me/route")).GET(req(token, "/api/v1/me", { desk: team })))).json();

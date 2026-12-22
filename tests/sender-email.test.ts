@@ -158,7 +158,8 @@ test("the website's top search gives a Member the desk's own entry with an empty
     const runsDesk = who === w.owner || who === w.admin;
     const found = async (words: string) =>
       ((await answerOf(who, () => quickSearch(words))) as Awaited<ReturnType<typeof quickSearch>>).filter((h) => h.kind === "contact").map((h) => [h.title, h.detail]);
-    assert.deepEqual(await found("Friday Crates"), [["Friday Crates", runsDesk ? OWNER : ""]]);
+    // Both of the desk's own entries: the search also finds names close to the words.
+    assert.deepEqual(await found("Friday Crates"), [["Friday Crates", runsDesk ? OWNER : ""], ["Monday Crates", runsDesk ? EARLIER : ""]]);
     assert.deepEqual(await found("olive@exam"), runsDesk ? [["Friday Crates", OWNER]] : []);
     assert.deepEqual(await found("sam@send"), [["Sam Sender", SENDER]], "a sender's email is found and shown");
   }

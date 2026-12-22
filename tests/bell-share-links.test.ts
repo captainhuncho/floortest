@@ -83,7 +83,7 @@ async function site(who: Person, page: { before?: string; limit?: number } = {})
   const { requireUser } = await import("../src/lib/auth");
   const { notificationsFor } = await import("../src/lib/notifications");
   const { parseCursor } = await import("../src/lib/bell-cursor");
-  const { answer } = await inRequest(who.jar, IP, async () => notificationsFor(await requireUser(), { limit: page.limit, before: page.before ? parseCursor(page.before) : null }));
+  const { answer } = await inRequest(who.jar, IP, async () => notificationsFor(await requireUser(), { limit: page.limit, before: page.before ? parseCursor(page.before) : null }), { dropAfter: true });
   return answer as Bell;
 }
 

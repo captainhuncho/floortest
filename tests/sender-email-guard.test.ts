@@ -23,6 +23,7 @@ const USES_ADDRESS: Record<string, string> = {
   "src/lib/held-uploads.ts": "emails the sender",
   "src/lib/senderLink.ts": "emails the sender a link to their own sends",
   "src/lib/intake.ts": "takes an upload in: finds or makes the sender",
+  "src/lib/accounts.ts": "an email change: links the desk's own sender entry to the account",
   "src/lib/project-track-actions.ts": "makes the desk's own sender entry",
   "src/lib/sent.ts": "a sender's own list of sends",
   "src/lib/receipt.ts": "a sender's own receipt",
@@ -65,7 +66,7 @@ function read(name: string, source: string): Found {
     const plain = text.replace(/\$\{[^{}]*\}/g, "");
     if (/\bsenders\.email\b/.test(text) || (/\bs\.email\b/.test(text) && !otherS)) found.address.push(text);
     else if (senders && /(?<!\.|\bAS\s+)\bemail\b/.test(plain)) found.address.push(text);
-    else if (senders && /\bs\.\*|\bjsonb?\w*\(\s*s\s*\)|\brow_to_json\(\s*s\s*\)|\bSELECT\s+\*/i.test(text)) found.address.push(text);
+    else if (senders && /\bs\.\*|jsonb?\w*\(\s*s\s*\)|\bSELECT\s+\*/i.test(text)) found.address.push(text);
     // By any other name the checks above wouldn't see it.
     if (/\b(?:FROM|JOIN)\s+senders\s+(?:AS\s+)?(?!(?:s|AS|WHERE|ON|ORDER|GROUP|LIMIT|LEFT|JOIN)\b)\w/.test(text)) found.misuse.push(`senders not called s: ${text}`);
   };
