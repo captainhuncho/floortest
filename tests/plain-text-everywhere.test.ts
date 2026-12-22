@@ -86,6 +86,38 @@ test("a waiting reply edited by the approver is cleaned before it is sent, and r
   assert.match(html, /overflow:hidden;opacity:0">Love it /, "the inbox preview starts with the reply");
 });
 
+test("a waiting reply the approver emptied isn't sent: it stays waiting, and can still be sent or turned down", async () => {
+  const q = await db();
+  await on("teams");
+  const d = await desk();
+  const writer = await desk();
+  const { answerHeldReply } = await import("../src/app/dashboard/actions/account-team");
+  const hold = async () =>
+    (await q.get<{ id: number }>(
+      "INSERT INTO held_replies (account_id, author_id, sender_id, track_id, body, status, created_at) VALUES (?,?,?,?,'First words','waiting',?) RETURNING id",
+      d.id, writer.id, d.sender, await d.track(), Date.now(),
+    ))!.id;
+  const answer = (id: number, send: boolean, fields: Record<string, string>) => inRequest(d.jar, IP, () => answerHeldReply(id, send, form(fields)), { dropAfter: true });
+  const row = (id: number) => q.get("SELECT status, decided_by, decided_at FROM held_replies WHERE id = ?", id);
+  const mails = () => q.count("SELECT COUNT(*) AS n FROM outbox WHERE user_id = ?", d.id);
+
+  const held = await hold();
+  const before = await mails();
+  for (const fields of [{ body: "" }, { body: " \n\t " }, { body: "\u0000" }, {}] as Record<string, string>[]) {
+    await answer(held, true, fields);
+    assert.deepEqual(await row(held), { status: "waiting", decided_by: null, decided_at: null }, JSON.stringify(fields));
+  }
+  assert.equal(await mails(), before, "nothing was sent");
+  assert.equal(await q.count("SELECT COUNT(*) AS n FROM account_log WHERE user_id = ? AND action = 'reply_approved'", d.id), 0, "and nothing says it was");
+
+  await answer(held, true, { body: "First words" });
+  assert.equal(((await row(held)) as { status: string }).status, "sent");
+  assert.ok((await lastMail(d.id)).body.includes("First words"));
+  const other = await hold();
+  await answer(other, false, { body: "" });
+  assert.equal(((await row(other)) as { status: string }).status, "rejected", "an emptied box can still be turned down");
+});
+
 test("app sign-up saves one-line names, and a team invite shows an old name as one line", async () => {
   const q = await db();
   await on("open_signup");

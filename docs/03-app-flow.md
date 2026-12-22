@@ -293,7 +293,7 @@ Invitee ─► /join/<invite> ─┬─ signed in with that email ─► "You're
 Desk bar ─► Switch desk ─► your own desk | each team (role shown)
 Lost the team desk (removed, seat paused, teams off, account suspended) ─► pages show your own desk
    a change made from the old desk ─► refused ─► your own Floor with "You don't have access to that team's desk any more, so nothing was changed" (?desk=ended)
-Member reply ─► approval off ─► sent │ approval on ─► held ─► approver / owner / admin: edit ─► Approve and send | Don't send
+Member reply ─► approval off ─► sent │ approval on ─► held ─► approver / owner / admin: edit ─► Approve and send (never empty: it stays held) | Don't send
 Member Keep / Not for me on an owner's or admin's call ─► refused (desk refreshes); owner/admin can change anyone's
 Owner-only or admin-only page as a member ─► Settings → Team (?denied)
 ```
