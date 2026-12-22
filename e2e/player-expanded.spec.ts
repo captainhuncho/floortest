@@ -118,6 +118,12 @@ test("started from a callout, the full player names the callout, whatever each t
   const full = player(page);
   await expect(full.getByText(`Playing from ${name}`)).toBeVisible();
   await full.getByRole("button", { name: "Up next" }).click();
-  await page.getByRole("dialog", { name: "Up next" }).getByRole("button", { name: /^Play / }).first().click();
+  // The track picked there is the one that plays: its name is the player's title now, and it wasn't before.
+  const next = page.getByRole("dialog", { name: "Up next" }).getByRole("button", { name: /^Play / }).first();
+  const picked = ((await next.getAttribute("aria-label")) ?? "").replace(/^Play /, "");
+  const title = full.getByRole("heading", { level: 2 });
+  await expect(title).not.toHaveText(picked);
+  await next.click();
+  await expect(title).toHaveText(picked);
   await expect(full.getByText(`Playing from ${name}`)).toBeVisible();
 });
