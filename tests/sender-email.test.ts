@@ -141,7 +141,8 @@ test("searching by the owner's email finds the entry for the people who run the 
   for (const who of [w.owner, w.admin, w.member, w.plainAdmin]) {
     const user = await userOf(who);
     const runsDesk = who === w.owner || who === w.admin;
-    for (const [address, name] of [[EARLIER, "Olive Before"], [OWNER, "Olive Now"]]) {
+    // The whole address, and a part of it that isn't in the name.
+    for (const [address, name] of [[EARLIER, "Olive Before"], ["earlier@example", "Olive Before"], [OWNER, "Olive Now"], ["olive@exam", "Olive Now"]]) {
       const people = (await searchDesk(user, address)).filter((h) => h.kind === "contact" && h.title === name);
       assert.equal(people.length, runsDesk ? 1 : 0, `top search, ${user.role}`);
       const rows = await contactRows(user, { search: address, limit: 50 });
@@ -154,12 +155,13 @@ test("searching by the owner's email finds the entry for the people who run the 
   }
 });
 
-test("the app's Contacts routes give a Member the desk's own entry with an empty email", async () => {
+test("the app's Contacts and search routes give a Member the desk's own entry with an empty email", async () => {
   const w = await desk();
   const { issueAppSession } = await import("../src/lib/app-auth");
   const terms = await import("../src/app/api/v1/terms/route");
   const list = await import("../src/app/api/v1/contacts/route");
   const one = await import("../src/app/api/v1/contacts/[id]/route");
+  const search = await import("../src/app/api/v1/search/route");
   const run = async (fn: () => Promise<Response>) => (await inRequest(new Map(), IP, fn, { dropAfter: true })).answer as Response;
   for (const who of [w.owner, w.admin, w.member, w.plainAdmin]) {
     const runsDesk = who === w.owner || who === w.admin;
@@ -178,6 +180,12 @@ test("the app's Contacts routes give a Member the desk's own entry with an empty
     });
     const found = (await (await run(async () => list.POST(req("/api/v1/contacts", { q: OWNER })))).json()) as { people: unknown[] };
     assert.equal(found.people.length, runsDesk ? 1 : 0);
+    const inSearch = async (words: string) => {
+      const { results } = await (await run(async () => search.GET(req(`/api/v1/search?q=${encodeURIComponent(words)}`)))).json();
+      return (results as { kind: string; title: string; detail: string }[]).filter((r) => r.kind === "contact" && r.title === "Olive Now").map((r) => r.detail);
+    };
+    assert.deepEqual(await inSearch("Olive Now"), [runsDesk ? OWNER : ""]);
+    assert.deepEqual(await inSearch("olive@exam"), runsDesk ? [OWNER] : []);
     for (const [i, address] of [EARLIER, OWNER].entries()) {
       const id = String(w.own[i].sender);
       const page = await (await run(async () => one.GET(req(`/api/v1/contacts/${id}`), { params: Promise.resolve({ id }) } as never))).json();

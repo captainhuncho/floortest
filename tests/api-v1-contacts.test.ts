@@ -356,6 +356,8 @@ test("a teammate's Activity gives a detail only for tracks and senders, the same
   const site = await recentAudit(team, 500, { teammate: true });
   assert.equal(site.length, 8, "every entry but the two about invites");
   assert.ok(!site.some((r) => r.action === "team_invited" || r.action === "team_invite_revoked"));
+  assert.equal((await recentAudit(team, 6, { teammate: true })).length, 6, "a page is full");
+  assert.deepEqual((await recentAudit(team, 6, { teammate: true, offset: 6 })).map((r) => r.id), site.slice(6).map((r) => r.id), "and the next one carries on");
   assert.equal((await recentAudit(team, 500, { teammate: true, runsDesk: true })).length, 10, "an A&R / Admin gets those too");
   assert.deepEqual(site.filter((r) => r.detail).map((r) => [r.action, r.detail]), [["kept", "A – Log Sender Track"], ["noted", "Log Sender"]]);
   for (const who of [member, admin]) {
