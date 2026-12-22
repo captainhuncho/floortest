@@ -151,8 +151,8 @@ test("a Member's read has the same fields, with names and roles only for other p
   for (const p of [owner, withStep, noStep]) assert.ok(!raw.includes(await email(p)), "no one else's address");
   assert.ok(!raw.includes("waiting@example.test"));
   assert.deepEqual(t.invites, []);
-  assert.equal(t.used, 4);
-  assert.equal(full.used, 5);
+  assert.equal(t.used, 1 + t.members.length, "the people on the list and the owner");
+  assert.equal(full.used, 1 + full.members.length + 1, "and the waiting invite");
 
   // An A&R / Admin reads everything the owner does.
   const asAdmin = await (await read(withStep, owner.id)).json();
@@ -161,6 +161,18 @@ test("a Member's read has the same fields, with names and roles only for other p
   assert.deepEqual(asAdmin.members.map((m: { twoStep: boolean | null }) => m.twoStep), [true, false, null]);
   assert.equal(asAdmin.invites.length, 1);
   assert.equal(asAdmin.used, 5);
+
+  // One without two-step sign-in works as a Member, and reads what a Member does: their own email and two-step only.
+  const rawPlain = await (await read(noStep, owner.id)).text();
+  const asPlain = JSON.parse(rawPlain);
+  assert.equal(asPlain.role, "member");
+  assert.equal(asPlain.canManage, false);
+  assert.equal(asPlain.owner.email, "");
+  assert.deepEqual(asPlain.members.map((m: { email: string; twoStep: boolean | null }) => [m.email, m.twoStep]), [["", null], [await email(noStep), false], ["", null]]);
+  for (const p of [owner, withStep, mem]) assert.ok(!rawPlain.includes(await email(p)), "no one else's address");
+  assert.ok(!rawPlain.includes("waiting@example.test"));
+  assert.deepEqual(asPlain.invites, []);
+  assert.equal(asPlain.used, 1 + asPlain.members.length);
 
   // An owner without two-step sign-in can't change the team, and still sees all of it.
   await q.run("UPDATE users SET totp_enabled_at = NULL, totp_secret = NULL WHERE id = ?", owner.id);

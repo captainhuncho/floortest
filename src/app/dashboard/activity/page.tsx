@@ -108,7 +108,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
           what: auditWhat(r),
           object: r.detail || null,
           href: r.detail ? trackHref(r.track_id) : null,
-          who: r.actor_name ?? holder,
+          who: r.unnamed ? null : (r.actor_name ?? holder),
           ...auditIcon(r.action),
         }))
       : events.map((e) => ({

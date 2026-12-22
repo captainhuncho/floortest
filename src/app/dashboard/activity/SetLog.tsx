@@ -16,8 +16,8 @@ export type LogEntry = {
   note?: ReactNode;
   /** A reply or private note: the words themselves, set apart under the line. */
   quote?: string | null;
-  /** The person (a teammate, "You", the sender, or "Automatic"). */
-  who: string;
+  /** The person (a teammate, "You", the sender, or "Automatic"); null when the entry names nobody. */
+  who: string | null;
   /** The icon in the entry's box, and a tint for the good news (a keep) and our own words (a reply). */
   icon?: IconName;
   tone?: "up" | "acc";
@@ -76,14 +76,19 @@ export function SetLog({ entries, tz }: { entries: LogEntry[]; tz: string }) {
                         <b className="font-semibold"> {e.object}</b>
                       ))}
                   </p>
-                  <p className="truncate text-[11.5px] text-mute">
-                    {/* "by" is read out but not shown: the line under the action is always who did it first. */}
-                    <span>
-                      <span className="sr-only">by </span>
-                      {e.who}
-                    </span>
-                    {e.note && <> · {e.note}</>}
-                  </p>
+                  {(e.who || e.note) && (
+                    <p className="truncate text-[11.5px] text-mute">
+                      {/* "by" is read out but not shown: the line under the action is always who did it first. */}
+                      {e.who && (
+                        <span>
+                          <span className="sr-only">by </span>
+                          {e.who}
+                        </span>
+                      )}
+                      {e.who && e.note && " · "}
+                      {e.note}
+                    </p>
+                  )}
                   {e.quote && <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap rounded-[11px] border border-line bg-well px-2.5 py-1.5 text-[12px] leading-[1.45] text-bone">{e.quote}</p>}
                 </div>
                 <time dateTime={new Date(e.at).toISOString()} className="shrink-0 pt-0.5 text-[11px] text-faint tnum">
