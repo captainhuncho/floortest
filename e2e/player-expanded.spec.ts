@@ -106,3 +106,18 @@ test("phone: Not for me and Keep work from the full player, each with Undo", asy
   await expect(full).toBeHidden();
   await expect(mini.locator("[data-open-player]")).toBeFocused();
 });
+
+test("started from a callout, the full player names the callout, whatever each track's answer", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/collections/2");
+  const name = (await page.getByRole("heading", { level: 1 }).innerText()).trim();
+  const play = page.getByRole("button", { name: `Play ${name}`, exact: true });
+  await hydrated(play);
+  await play.click();
+  await page.locator("[data-open-player]").locator("visible=true").click();
+  const full = player(page);
+  await expect(full.getByText(`Playing from ${name}`)).toBeVisible();
+  await full.getByRole("button", { name: "Up next" }).click();
+  await page.getByRole("dialog", { name: "Up next" }).getByRole("button", { name: /^Play / }).first().click();
+  await expect(full.getByText(`Playing from ${name}`)).toBeVisible();
+});

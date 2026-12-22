@@ -17,9 +17,9 @@ const close = () => setPlayerExpanded(false);
 /** A track that has waited this long for audio gets a line about the connection. */
 const SLOW_MS = 8000;
 
-/** What the top label says: where the loaded track sits. */
+/** What the top label says: the callout it was started from (its list mixes every answer), else where the track sits. */
 const sourceLabel = (t: PlayerTrack) =>
-  t.src ? "Playing from Projects" : t.decision === "kept" ? "Playing from Kept" : t.decision === "passed" ? "Playing from Not for me" : t.decision === null ? "Playing from Queue" : "Now playing";
+  t.src ? "Playing from Projects" : t.from ? `Playing from ${t.from}` : t.decision === "kept" ? "Playing from Kept" : t.decision === "passed" ? "Playing from Not for me" : t.decision === null ? "Playing from Queue" : "Now playing";
 
 const SIDE = "relative grid size-14 shrink-0 place-items-center rounded-full text-bone transition-colors hover:bg-ink-4 disabled:opacity-35 disabled:hover:bg-transparent";
 

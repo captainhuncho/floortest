@@ -29,6 +29,8 @@ export type PlayerTrack = {
   decision?: "kept" | "passed" | null;
   /** The cover the players show: a link the server picked (lib/covers.ts playerCover). Absent or null: the placeholder. */
   cover?: string | null;
+  /** The callout whose page it was started from: the full player says "Playing from" it. Absent anywhere else. */
+  from?: string;
 };
 
 const audioUrl = (t: Pick<PlayerTrack, "id" | "src">) => t.src ?? `/api/tracks/${t.id}/audio`;
