@@ -171,6 +171,12 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await page.goto("/dashboard/settings/team");
   await expect(page.getByRole("heading", { name: "Your replies waiting for approval" })).toBeVisible();
   await expect(page.getByText(reply)).toBeVisible();
+  // Who is on the team shows by name; other people's emails and the waiting invite aren't in the page at all.
+  await expect(page.getByText("Tia Teams", { exact: true }).first()).toBeVisible();
+  const html = await (await page.request.get("/dashboard/settings/team")).text();
+  expect(html).toContain("listener@floortest.test");
+  expect(html).not.toContain("teams@floortest.test");
+  expect(html).not.toContain("newperson@example.test");
 
   // The desk's log shows what was done on it, but never the owner's own sign-ins or security settings.
   await page.goto("/dashboard/activity");
