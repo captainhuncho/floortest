@@ -170,10 +170,11 @@ function StatusTag({ playedOut, downloaded }: { playedOut: boolean; downloaded: 
   return <span className="text-[12px] text-mute">Kept</span>;
 }
 
-/** Played it out is for DJ desks, on tracks the sender cleared for sets; evaluation-only tracks say to ask first. */
+/** Played it out is for DJ desks, on tracks the sender cleared for sets; evaluation-only tracks say to ask first. A copy
+ *  added from Projects has no sender to name. */
 function menuFor(r: Row, { status, playedOut, canMark, canReply, pending, onMark, onDownload, onView }: { status: PlayedOutStatus | undefined; playedOut: boolean; canMark: boolean; canReply: boolean; pending: boolean; onMark: () => void; onDownload: () => void; onView: (view: "details" | "reply") => void }): MenuEntry[] {
   const entries: (MenuEntry | false)[] = [
-    canMark && !!status && !playedOut && (status.setsOk ? { label: "Played it out", icon: "check", disabled: pending, run: onMark } : { words: `Evaluation only: ask ${r.sender} before playing it out.`, tone: "amber" }),
+    canMark && !!status && !playedOut && (status.setsOk ? { label: "Played it out", icon: "check", disabled: pending, run: onMark } : { words: canReply ? `Evaluation only: ask ${r.sender} before playing it out.` : "Evaluation only: ask before playing it out.", tone: "amber" }),
     { label: "Download this track", icon: "dl", href: `/api/tracks/${r.id}/download`, download: true, run: onDownload },
     "-",
     { label: "Open in the Queue", icon: "queue", href: `/dashboard/review?view=queue&s=all&t=${r.id}` },

@@ -156,8 +156,8 @@ export async function ownedTrack(desk: DeskActor, trackId: number) {
 
 /**
  * What the expanded player needs to offer Played out on one track: OK to play in sets, already played out, kept, and the
- * sender's first name for the toast (never the full name, email or id), or "From your projects" for a copy added from
- * Projects. Undefined for a track not live on this desk.
+ * sender's first name for the toast (never the full name, email or id). A copy added from Projects has no sender: an
+ * empty name, and `fromProjects` says why. Undefined for a track not live on this desk.
  */
 export async function playerTrackState(desk: DeskActor, trackId: number) {
   if (!Number.isSafeInteger(trackId) || trackId <= 0) return undefined;
@@ -169,8 +169,9 @@ export async function playerTrackState(desk: DeskActor, trackId: number) {
     ),
   );
   if (!r) return undefined;
-  const sender = r.project_track_id === null ? ((r.sender ?? "").trim().split(/\s+/)[0] ?? "") : "From your projects";
-  return { setsOk: Boolean(r.sets_ok), playedOutAt: r.played_out_at === null ? null : Number(r.played_out_at), kept: r.decision === "kept", sender };
+  const fromProjects = r.project_track_id !== null;
+  const sender = fromProjects ? "" : ((r.sender ?? "").trim().split(/\s+/)[0] ?? "");
+  return { setsOk: Boolean(r.sets_ok), playedOutAt: r.played_out_at === null ? null : Number(r.played_out_at), kept: r.decision === "kept", sender, fromProjects };
 }
 
 /** A sender on this desk, checked the same two ways. */

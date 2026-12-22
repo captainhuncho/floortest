@@ -187,7 +187,10 @@ test("a Projects copy reads From your projects in the queue and Prepare, never t
   assert.notEqual(p.sender, owner.name);
 
   const { playerTrackState } = await import("../src/lib/desk");
-  for (const { trackId } of [inQueue, inPrepare]) assert.equal((await playerTrackState({ id: a, actor_id: a }, trackId))?.sender, "From your projects", "the player too");
+  for (const { trackId } of [inQueue, inPrepare]) {
+    const state = await playerTrackState({ id: a, actor_id: a }, trackId);
+    assert.deepEqual([state?.sender, state?.fromProjects], ["", true], "the player gets no name to put in a sentence");
+  }
 });
 
 test("nothing emails anyone about a Projects copy: listened, downloaded, played out, or a reply", async () => {
@@ -241,6 +244,7 @@ test("a Projects copy offers no Reply: Prepare, the app, the List and the review
   const fs = await import("node:fs");
   const read = (f: string) => fs.readFileSync(f, "utf8");
   for (const page of ["list/SubmissionsList.tsx", "collections/[id]/page.tsx"]) assert.match(read(`src/app/dashboard/${page}`), /\.\.\.senderShown\(t\)/, `${page}: what a row says about a sender comes from one place (its own test: queue-refusals)`);
+  assert.match(read("src/app/dashboard/prepare/KeptCardsList.tsx"), /canReply \? `Evaluation only: ask \$\{r\.sender\} before playing it out\.` : "Evaluation only: ask before playing it out\."/, "Prepare never says to ask From your projects");
   const list = read("src/app/dashboard/list/ListRows.tsx");
   assert.match(list, /if \(k === "r" && r\.canReply === false\) return;/, "R does nothing");
   assert.match(list, /r\.canReply === false \? \[\] : \[\{ label: `Reply to/, "the row's menu leaves Reply out");
