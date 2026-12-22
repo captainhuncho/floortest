@@ -153,7 +153,8 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
       : [];
 
   // Notices, one at a time: an unconfirmed email first, then the link not taking tracks, then a desk filling up.
-  const verify = !view && !user.email_verified_at;
+  // Only on their own desk: on a team's desk this address is the owner's.
+  const verify = !view && !user.email_verified_at && user.actor_id === user.id;
   const openAlternative = collections.find((c) => !isClosed(c) && c.id !== active?.id);
   // Buttons that change the desk are the owner's and admins', and never shown in an admin's read-only view.
   const canFix = !member && !view;
