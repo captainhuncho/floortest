@@ -151,8 +151,8 @@ test("a Member's read has the same fields, with names and roles only for other p
   for (const p of [owner, withStep, noStep]) assert.ok(!raw.includes(await email(p)), "no one else's address");
   assert.ok(!raw.includes("waiting@example.test"));
   assert.deepEqual(t.invites, []);
-  assert.equal(t.used, 4);
-  assert.equal(full.used, 5);
+  assert.equal(t.used, 1 + t.members.length, "the people on the list and the owner");
+  assert.equal(full.used, 1 + full.members.length + 1, "and the waiting invite");
 
   // An A&R / Admin reads everything the owner does.
   const asAdmin = await (await read(withStep, owner.id)).json();

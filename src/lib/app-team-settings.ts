@@ -92,7 +92,8 @@ export async function readTeam(u: User): Promise<Response> {
     twoStep: !!me?.totp_enabled_at,
     canManage: mayManage(u),
     seats: team.seats,
-    used: team.used - (team.invites.length - invites.length),
+    // A Member's is the people they can see. `team.used` is counted apart from the lists and has waiting invites in it.
+    used: runsDesk ? team.used : 1 + team.members.length,
     owner: { name: team.owner.name, email: runsDesk ? team.owner.email : "" },
     members: team.members.map((m) => member(m, u.actor_id, runsDesk)),
     invites: invites.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: Number(i.expires_at) })),
