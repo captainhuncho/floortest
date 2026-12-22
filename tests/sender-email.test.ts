@@ -41,6 +41,7 @@ type Person = Awaited<ReturnType<typeof person>>;
 /**
  * A desk with a Member, an A&R / Admin with two-step and one without, and three sender entries with a track each: the
  * owner's by account (kept from an earlier address), the owner's by address, and a real sender.
+ * Their names are nothing like the addresses: the top search also finds names that are close to the words.
  */
 async function world() {
   const { q } = await import("../src/lib/db");
@@ -64,7 +65,7 @@ async function world() {
   };
   return {
     owner, member, admin, plainAdmin, collection,
-    own: [await entry(EARLIER, "Olive Before", owner.id), await entry(OWNER, "Olive Now", null)],
+    own: [await entry(EARLIER, "Monday Crates", owner.id), await entry(OWNER, "Friday Crates", null)],
     sent: await entry(SENDER, "Sam Sender", null),
   };
 }
@@ -119,7 +120,7 @@ test("a Member's pages show the desk's own entry by name; the owner and an A&R /
   });
   for (const who of [w.member, w.plainAdmin])
     for (const [where, text] of Object.entries(await seen(who))) {
-      assert.ok(text.includes("Olive Before") || text.includes("Olive Now"), `${where}: the entry is there`);
+      assert.ok(text.includes("Monday Crates") || text.includes("Friday Crates"), `${where}: the entry is there`);
       assert.ok(!text.includes(OWNER) && !text.includes(EARLIER), `${where}: without its email`);
     }
   for (const who of [w.owner, w.admin])
@@ -142,14 +143,14 @@ test("searching by the owner's email finds the entry for the people who run the 
     const user = await userOf(who);
     const runsDesk = who === w.owner || who === w.admin;
     // The whole address, and a part of it that isn't in the name.
-    for (const [address, name] of [[EARLIER, "Olive Before"], ["earlier@example", "Olive Before"], [OWNER, "Olive Now"], ["olive@exam", "Olive Now"]]) {
+    for (const [address, name] of [[EARLIER, "Monday Crates"], ["earlier@example", "Monday Crates"], [OWNER, "Friday Crates"], ["olive@exam", "Friday Crates"]]) {
       const people = (await searchDesk(user, address)).filter((h) => h.kind === "contact" && h.title === name);
       assert.equal(people.length, runsDesk ? 1 : 0, `top search, ${user.role}`);
       const rows = await contactRows(user, { search: address, limit: 50 });
       assert.deepEqual(rows.map((r) => r.name), runsDesk ? [name] : [], `Contacts, ${user.role}`);
       assert.equal((await pages.queue(who, { q: address })).includes(`${name} groove`), runsDesk, `Queue, ${user.role}`);
     }
-    const byName = (await searchDesk(user, "Olive Now")).find((h) => h.kind === "contact" && h.title === "Olive Now");
+    const byName = (await searchDesk(user, "Friday Crates")).find((h) => h.kind === "contact" && h.title === "Friday Crates");
     assert.equal(byName?.detail, runsDesk ? OWNER : "", "by name it is found, with the email only for them");
     assert.equal((await contactRows(user, { search: SENDER, limit: 50 })).length, 1, "a sender is found by email");
   }
@@ -176,15 +177,15 @@ test("the app's Contacts and search routes give a Member the desk's own entry wi
     await run(async () => terms.POST(req("/api/v1/terms", { tick: true, hash })));
     const { people } = (await (await run(async () => list.GET(req("/api/v1/contacts")))).json()) as { people: { name: string; email: string }[] };
     assert.deepEqual(Object.fromEntries(people.map((p) => [p.name, p.email])), {
-      "Olive Before": runsDesk ? EARLIER : "", "Olive Now": runsDesk ? OWNER : "", "Sam Sender": SENDER,
+      "Monday Crates": runsDesk ? EARLIER : "", "Friday Crates": runsDesk ? OWNER : "", "Sam Sender": SENDER,
     });
     const found = (await (await run(async () => list.POST(req("/api/v1/contacts", { q: OWNER })))).json()) as { people: unknown[] };
     assert.equal(found.people.length, runsDesk ? 1 : 0);
     const inSearch = async (words: string) => {
       const { results } = await (await run(async () => search.GET(req(`/api/v1/search?q=${encodeURIComponent(words)}`)))).json();
-      return (results as { kind: string; title: string; detail: string }[]).filter((r) => r.kind === "contact" && r.title === "Olive Now").map((r) => r.detail);
+      return (results as { kind: string; title: string; detail: string }[]).filter((r) => r.kind === "contact" && r.title === "Friday Crates").map((r) => r.detail);
     };
-    assert.deepEqual(await inSearch("Olive Now"), [runsDesk ? OWNER : ""]);
+    assert.deepEqual(await inSearch("Friday Crates"), [runsDesk ? OWNER : ""]);
     assert.deepEqual(await inSearch("olive@exam"), runsDesk ? [OWNER] : []);
     for (const [i, address] of [EARLIER, OWNER].entries()) {
       const id = String(w.own[i].sender);
