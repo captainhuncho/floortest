@@ -18,7 +18,7 @@ export default async function Plan() {
   return (
     <>
       <PageTitle title="Plan" sub="How much of your desk is in use, and room to grow." />
-      <Section id="plan-h" icon="card" title={`${plan.name} plan`}>
+      <Section id="plan-h" title={`${plan.name} plan`}>
         <div className="flex items-baseline justify-between gap-2 text-[12px] text-mute tnum">
           <span>
             <strong className="text-[15px] font-semibold text-bone">{cap.used}</strong> of {cap.limit.toLocaleString()} active tracks

@@ -110,7 +110,7 @@ export default async function Collections({ searchParams }: { searchParams: Prom
         {viaLinks.length > 0 && (
           <section aria-labelledby="links-shared-h" className="flex flex-col gap-3">
             <div>
-              <SectionHead id="links-shared-h" icon="head" title="Shared with you to listen" />
+              <SectionHead id="links-shared-h" title="Shared with you to listen" />
               <p className="mt-1.5 text-[12px] text-mute">Private collections other people opened to you. Your access is personal: please don&apos;t share the music.</p>
             </div>
             <ul className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">

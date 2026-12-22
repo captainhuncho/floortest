@@ -1,7 +1,7 @@
 /**
  * The desk's shared building blocks (owner, 30 Oct: every page matches the redesign mocks, the Floor first): one card
- * surface, an icon box beside section titles, small chips, spec-sheet rows and a page head with a small label over the
- * title. Small type, small boxes. Server-safe: no hooks, so client and server components can both use them.
+ * surface, plain section titles, small chips, spec-sheet rows and a page head with a quiet line under the title
+ * (22 Dec: flat cards and larger type, as the new design). Server-safe: no hooks, so client and server components can both use them.
  */
 
 const ICONS = {
@@ -57,7 +57,7 @@ export function Icon({ name, className = "size-[18px]" }: { name: IconName; clas
 }
 
 /** The one card surface every section sits on. */
-export const CARD = "rounded-[18px] border border-line bg-card shadow-[0_10px_28px_-18px_rgba(0,0,0,0.6)]";
+export const CARD = "rounded-[14px] border border-line bg-card";
 
 /** A small rounded label: the word in its colour with a thin edge, no tint. Amber needs attention, lime is good news or ours, red is a problem, flat (grey) is context. */
 export function Chip({ tone = "flat", children }: { tone?: "warn" | "up" | "flat" | "acc" | "down"; children: React.ReactNode }) {
@@ -80,28 +80,25 @@ export function IconBox({ name, small }: { name: IconName; small?: boolean }) {
   );
 }
 
-/** A page's head: a small label (what's going on) over the title, with optional actions on the right. */
+/** A page's head: the title with a quiet line under it (what's going on), with optional actions on the right. */
 export function PageHead({ label, title, children, center = false }: { label?: React.ReactNode; title: React.ReactNode; children?: React.ReactNode; /** Centred over a centred switch (Collections), so the header reads as one block. */ center?: boolean }) {
   return (
     <header className={`flex flex-wrap items-end gap-3 ${center ? "justify-center text-center" : "justify-between"}`}>
       <div className="min-w-0">
-        {label && <p className="text-[11.5px] text-mute">{label}</p>}
-        <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">{title}</h1>
+        <h1 className="text-[26px] font-bold leading-tight tracking-[-0.03em] text-bone lg:text-[34px]">{title}</h1>
+        {label && <p className="mt-1 text-[14px] leading-snug text-mute lg:text-[15px]">{label}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </header>
   );
 }
 
-/** A section title with its icon box, and an optional note or action on the right. */
-export function SectionHead({ id, icon, title, aside }: { id?: string; icon?: IconName; title: React.ReactNode; aside?: React.ReactNode }) {
+/** A section title, with an optional note or action on the right. */
+export function SectionHead({ id, title, aside }: { id?: string; title: React.ReactNode; aside?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2">
-        {icon && <IconBox name={icon} small />}
-        <h2 id={id} className="truncate text-[15px] font-semibold tracking-[-0.015em] text-bone">{title}</h2>
-      </div>
-      {aside && <div className="shrink-0 text-[11.5px] text-mute">{aside}</div>}
+      <h2 id={id} className="min-w-0 text-[18px] font-semibold tracking-[-0.015em] text-bone [overflow-wrap:anywhere]">{title}</h2>
+      {aside && <div className="shrink-0 text-[13px] text-mute">{aside}</div>}
     </div>
   );
 }
@@ -109,7 +106,7 @@ export function SectionHead({ id, icon, title, aside }: { id?: string; icon?: Ic
 /** One number with its label: the label says what it counts, the chip its scope or change. */
 export function StatTile({ icon, label, value, chip }: { icon: IconName; label: string; value: string; chip?: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-line bg-card p-2.5 shadow-[0_10px_28px_-18px_rgba(0,0,0,0.6)]">
+    <div className="flex min-w-0 items-center gap-2.5 rounded-[14px] border border-line bg-card p-4">
       <IconBox name={icon} />
       <dl className="min-w-0">
         <dt className="truncate text-[11.5px] text-mute">{label}</dt>

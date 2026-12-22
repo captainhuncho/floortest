@@ -50,7 +50,6 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
 
       <Section
         id="people-h"
-        icon="contacts"
         title={`People (${team.used - team.invites.length} of ${team.seats} seats)`}
         sub={
           pausedCount
@@ -159,7 +158,6 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
 
       <Section
         id="approval-h"
-        icon="reply"
         title="Replies from members"
         sub={approval.on ? `Members' replies to senders wait for ${approver ?? "the approver"} before they're sent.` : "Members' replies go to senders straight away."}
       >
@@ -167,7 +165,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
       </Section>
 
       {(held.length > 0 || approves) && (
-        <Section id="held-h" icon="clock" title={approves ? `Waiting for approval (${held.length})` : "Your replies waiting for approval"} sub={held.length ? undefined : "Nothing waiting. Members' replies show here when approval is on."}>
+        <Section id="held-h" title={approves ? `Waiting for approval (${held.length})` : "Your replies waiting for approval"} sub={held.length ? undefined : "Nothing waiting. Members' replies show here when approval is on."}>
           <ul className="flex flex-col gap-3">
             {held.map((h) => (
               <li key={h.id} className={`${WELL} p-3.5`}>

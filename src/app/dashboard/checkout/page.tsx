@@ -37,14 +37,14 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
   return (
     <div className="page-gutter py-4 text-bone sm:py-7">
       <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-4 sm:gap-5">
-      <Link href="/dashboard/plans" className="tap-text -my-2 w-fit text-[11.5px] font-medium text-faint hover:text-bone">
+      <Link href="/dashboard/plans" className="tap-text -my-2 w-fit text-[14px] font-medium text-mute hover:text-bone">
         ← Plans
       </Link>
-      <PageHead label="Checkout" title={`Upgrade to ${p.name}`} />
+      <PageHead title={`Upgrade to ${p.name}`} />
 
       <div className="grid gap-4 sm:gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:items-start">
-        <section aria-labelledby="summary-h" className={`${CARD} p-3 sm:p-4`}>
-          <SectionHead id="summary-h" icon="card" title="Order summary" />
+        <section aria-labelledby="summary-h" className={`${CARD} p-4`}>
+          <SectionHead id="summary-h" title="Order summary" />
           <div className="mt-3 flex items-baseline justify-between gap-3">
             <p className="text-[14px] font-semibold">FloorTest {p.name}</p>
             <p className="tnum">
@@ -52,7 +52,7 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
               <span className="text-[12px] text-mute"> / month</span>
             </p>
           </div>
-          <ul className="mt-3 space-y-1.5 text-[13px] text-mute">
+          <ul className="mt-3 space-y-1.5 text-[14px] text-mute">
             {p.features.map((f) => (
               <li key={f} className="flex items-start gap-2">
                 <Icon name="check" className="mt-0.5 size-4 text-mute" />
@@ -60,7 +60,7 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
               </li>
             ))}
           </ul>
-          <dl className="mt-4 space-y-1.5 border-t border-dashed border-line-2 pt-3.5 text-[13px]">
+          <dl className="mt-4 space-y-1.5 border-t border-dashed border-line-2 pt-3.5 text-[14px]">
             <div className="flex justify-between">
               <dt className="text-mute">{p.name}, monthly</dt>
               <dd className="tnum">{price}</dd>
@@ -84,14 +84,14 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
               <dd className="tnum">{usd(due)}</dd>
             </div>
           </dl>
-          <p className="mt-2 text-[11.5px] text-faint">{billing ? "Prices in US dollars. Any tax due where you live is shown before you pay." : "The beta discount applied automatically. No card needed."}</p>
+          <p className="mt-2 text-[13px] text-mute">{billing ? "Prices in US dollars. Any tax due where you live is shown before you pay." : "The beta discount applied automatically. No card needed."}</p>
         </section>
 
-        <section aria-labelledby="pay-h" className={`${CARD} p-3 sm:p-4`}>
-          <SectionHead id="pay-h" icon="lock" title={billing ? "Payment" : "Confirm"} />
+        <section aria-labelledby="pay-h" className={`${CARD} p-4`}>
+          <SectionHead id="pay-h" title={billing ? "Payment" : "Confirm"} />
 
-          <div className="mt-3 space-y-2 text-[12px] text-mute">
-            <h3 className="text-[12.5px] font-semibold text-bone">How renewal works</h3>
+          <div className="mt-3 space-y-2 text-[14px] text-mute">
+            <h3 className="text-[14px] font-semibold text-bone">How renewal works</h3>
             {billing ? (
               <ul className="list-disc space-y-1 pl-4">
                 <li>
@@ -123,7 +123,7 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
             </>
           ) : (
             <form action={confirmBetaUpgrade.bind(null, id)} className="mt-4 space-y-4">
-              <label className="flex min-h-11 items-start gap-2.5 rounded-[11px] border border-line bg-well px-3 py-2.5 text-[12px]">
+              <label className="flex min-h-11 items-start gap-2.5 rounded-[11px] border border-line bg-well px-3 py-2.5 text-[14px]">
                 <input type="checkbox" name="agree" required className="mt-0.5 size-4 accent-lime" />
                 <span>
                   I agree to the{" "}

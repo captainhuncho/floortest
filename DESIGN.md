@@ -241,7 +241,7 @@ Tactile and plain: they say what you get ("Download kept", "Clear kept").
 - **Labels and help:** labels above in 11px caps; help text 11px Faint below; field borders use Field; required fields marked "Req". On touch screens inputs are 16px text so phones don't zoom.
 
 ### Navigation
-- **Laptop (1024px up):** a menu that is always open, 248px wide, on the panel colour, in Night and Day. Five places (Floor, Collections, Queue, Prepare, Send), then the five newest callouts and projects with their covers. The current place is lime on a raised row; the Queue count is a quiet mono figure.
+- **Laptop (1024px up):** a menu that is always open, 248px wide, on the panel colour, in Night and Day. Five places (Floor, Collections, Queue, Prepare, Send), a divider, then Contacts, Activity, Analytics (owner and A&R / Admins) and How it works, then the five newest callouts and projects with their covers. The current place is lime on a raised row; the Queue count is a quiet mono figure.
 - **Tablet (600 to 1023px):** the same menu, 272px, sliding in from the Menu button over a dimmed page.
 - **Phones:** a flat bar across the bottom with the same five places, and the small player above it. The current place is lime.
 - **Every width:** Search, Notifications and Settings are three round buttons at the top right.

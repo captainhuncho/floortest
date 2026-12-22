@@ -55,7 +55,7 @@ export function DropOutline({ show, label }: { show: boolean; label: string }) {
   if (!show) return null;
   return (
     <div aria-hidden className="pointer-events-none fixed inset-2 z-40 flex items-center justify-center rounded-[18px] border-2 border-dashed border-lime bg-ink/70">
-      <p className="rounded-full bg-ink px-4 py-2 text-[14px] font-semibold text-bone">{label}</p>
+      <p className="rounded-[14px] bg-ink px-4 py-2 text-[14px] font-semibold text-bone">{label}</p>
     </div>
   );
 }

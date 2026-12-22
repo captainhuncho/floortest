@@ -461,7 +461,7 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
           }}
         />
         <div className="mt-2 flex items-center gap-2">
-          <button className="btn-lime min-h-9 rounded-[10px]" disabled={pending}>
+          <button className="btn-lime min-h-11 rounded-[10px]" disabled={pending}>
             {pending ? "Sending…" : "Send reply"}
           </button>
           <ReplyTemplates

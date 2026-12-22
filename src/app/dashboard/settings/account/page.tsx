@@ -14,10 +14,10 @@ export default async function AccountSettings() {
   return (
     <>
       <PageTitle title="Account" sub="This browser's shortcuts, leaving this device, and removing your account." />
-      <Section id="shortcuts-h" icon="grid" title="Keyboard" sub="For this browser only.">
+      <Section id="shortcuts-h" title="Keyboard" sub="For this browser only.">
         <ShortcutsSwitch />
       </Section>
-      <Section id="logout-h" icon="user" title="Log out">
+      <Section id="logout-h" title="Log out">
         <SettingLine title="Sign out on this device" sub="Your desk stays as it is. Sign back in any time.">
           <form action={logout} className="w-full sm:w-auto">
             <button className={`${BTN_GHOST} w-full sm:w-auto`}>Log out</button>

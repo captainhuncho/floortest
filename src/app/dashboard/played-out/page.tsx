@@ -33,12 +33,12 @@ export default async function PlayedOutPick() {
         {picks.tracks.length ? (
           <PickForm tracks={picks.tracks} promptOpen={!!prompt} />
         ) : (
-          <p className={`${CARD} p-3 text-[12px] leading-[1.45] text-mute`}>
+          <p className={`${CARD} p-4 text-[15px] leading-[1.45] text-mute`}>
             Nothing to mark. Tracks you keep show here for {PICK_DAYS} days, so you can tell their senders when you play them out.
           </p>
         )}
         {picks.heldBack.length > 0 && (
-          <p className="rounded-[13px] border border-dashed border-line-2 px-3 py-2.5 text-[11.5px] leading-[1.45] text-mute">
+          <p className="text-[13px] leading-[1.45] text-mute">
             Not listed: {picks.heldBack.join(", ")}. {picks.heldBack.length === 1 ? "Its sender" : "Their senders"} asked for evaluation only, so ask before playing{" "}
             {picks.heldBack.length === 1 ? "it" : "them"} out.
           </p>

@@ -124,7 +124,7 @@ export async function ReviewPanel({
         <ol className="text-[13px]">
           {releaseTracks.map((r, i) => (
             <li key={r.id} className={r.id === t.id ? "font-semibold text-bone" : "text-mute"}>
-              <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className="flex min-h-9 items-center hover:text-bone">
+              <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className="flex min-h-11 items-center hover:text-bone">
                 <span className="mr-2 tnum">{r.track_no ?? i + 1}.</span>
                 {r.title}
                 {r.decision && <span className="ml-2 text-[11px]">{r.decision === "kept" ? "✓ kept" : "passed"}</span>}
@@ -251,7 +251,7 @@ export async function ReviewPanel({
             <Chip tone="warn">Unverified email</Chip>
           )}
           {!fromProjects && facts.length > 0 && (
-            <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-mute underline decoration-line-2 underline-offset-4 hover:text-bone">
+            <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-11 items-center px-1 text-[12px] text-mute underline decoration-line-2 underline-offset-4 hover:text-bone">
               {facts.join(" · ")}
             </Link>
           )}
@@ -304,7 +304,7 @@ export async function ReviewPanel({
               <h3 id={`sender-h-${t.id}`} className="truncate text-[13px] font-semibold text-bone">
                 {sender.name}
               </h3>
-              <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-9 shrink-0 items-center text-[12px] text-mute underline-offset-4 hover:text-bone hover:underline">
+              <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-11 shrink-0 items-center text-[12px] text-mute underline-offset-4 hover:text-bone hover:underline">
                 Full history →
               </Link>
             </div>
