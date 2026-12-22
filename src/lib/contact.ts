@@ -25,6 +25,7 @@ export const tracksShown = (n: unknown) => Math.min(MAX_TRACKS, Math.max(TRACK_P
  * For a single submission, filter both lists before limiting them. Counts remain contact-wide.
  * The sender must already be checked as this desk's (ownedSender). The numbers count every track they sent, the list is
  * the newest `shown`, and the conversation the newest MAX_MESSAGES (oldest first), with `olderMessages` when there are more.
+ * `messagePage` counts back from the newest, for one submission only; anything but a whole number from 0 is the first page.
  * Read as `actor`, the signed-in person (per-person rules, B8), so the database itself shows nothing from a desk they
  * don't work, whatever sender id reaches it; every read also names `desk`, the desk being worked.
  */
@@ -47,19 +48,19 @@ export async function contactHistory(actor: number, desk: number, senderId: numb
     ),
     q.all<{ id: string; kind: ContactMessage["kind"]; at: number; text: string; track: string | null; track_id: number | null }>(
       `SELECT id, kind, at, text, track, track_id FROM (
-         SELECT 't' || t.id AS id, 'message' AS kind, t.created_at AS at, t.message AS text, t.title AS track, t.id AS track_id FROM tracks t
+         SELECT 't' || t.id AS id, t.id AS n, 'message' AS kind, t.created_at AS at, t.message AS text, t.title AS track, t.id AS track_id FROM tracks t
            WHERE t.sender_id = ? AND t.user_id = ? AND t.message != '' AND t.project_track_id IS NULL
          UNION ALL
-         SELECT 'e' || e.id, e.type, e.created_at, e.detail, t.title, CASE WHEN t.sender_id = e.sender_id THEN t.id END FROM events e LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
+         SELECT 'e' || e.id, e.id, e.type, e.created_at, e.detail, CASE WHEN t.sender_id = e.sender_id THEN t.title END, CASE WHEN t.sender_id = e.sender_id THEN t.id END FROM events e LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id
            WHERE e.sender_id = ? AND e.user_id = ? AND e.type IN ('reply', 'note') AND t.project_track_id IS NULL
-       ) m ${conversationTrack ? "WHERE track_id = ? AND kind IN ('message', 'reply')" : ""} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,
+       ) m ${conversationTrack ? "WHERE track_id = ? AND kind IN ('message', 'reply')" : ""} ORDER BY at DESC, kind DESC, n DESC LIMIT ? OFFSET ?`,
       senderId,
       desk,
       senderId,
       desk,
       ...(conversationTrack ? [conversationTrack] : []),
       MAX_MESSAGES + 1,
-      conversationTrack ? messagePage * MAX_MESSAGES : 0,
+      conversationTrack && Number.isSafeInteger(messagePage) ? Math.max(0, messagePage) * MAX_MESSAGES : 0,
     ),
   ]));
   const thread = latest

@@ -18,7 +18,8 @@ export function ContactMenu({ id, name, email }: { id: number; name: string; ema
           label={name}
           head={{ title: name }}
           entries={[
-            { label: `Email ${name}`, icon: "mail", detail: email, href: mailtoHref(email) },
+            // Empty when this person isn't shown the address (src/lib/sender-email.ts).
+            ...(email ? [{ label: `Email ${name}`, icon: "mail" as const, detail: email, href: mailtoHref(email) }] : []),
             { label: "Open contact", icon: "people", href: `/dashboard/contacts/${id}` },
           ]}
           anchor={anchor}

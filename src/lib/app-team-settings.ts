@@ -61,34 +61,41 @@ const id = (raw: string) => (/^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : null);
 const mayManage = (u: User) => atLeast(u.role, "admin") && !ownerNeedsTwoStep(u);
 
 type Row = { id: number; user_id: number; name: string; email: string; role: "admin" | "member"; callouts: boolean; twofa: number | null; created_at: number; paused: boolean };
-const member = (m: Row, actor: number) => ({
+/** `runsDesk`: the owner or an A&R / Admin is asking. A Member gets an email and two-step only on their own row. */
+const member = (m: Row, actor: number, runsDesk: boolean) => ({
   id: m.id,
   name: m.name,
-  email: m.email,
+  email: runsDesk || m.user_id === actor ? m.email : "",
   role: m.role,
   joinedAt: Number(m.created_at),
   paused: m.paused,
   runsCallouts: m.role === "member" && !!m.callouts,
   // Shown only for an A&R / Admin, the one role it changes (works as a Member until it's on), as the website does.
-  twoStep: m.role === "admin" ? !!m.twofa : null,
+  twoStep: m.role === "admin" && (runsDesk || m.user_id === actor) ? !!m.twofa : null,
   you: m.user_id === actor,
 });
 
-/** GET /api/v1/team: what the website's Team page shows, for the desk the request works on. */
+/**
+ * GET /api/v1/team: what the website's Team page shows this person, for the desk the request works on. A Member gets
+ * people by name and role: no other email (an empty string), no invites (an empty list), and seats counted for people only.
+ */
 export async function readTeam(u: User): Promise<Response> {
   if (!(await teamsOn(u.id))) return fail(NOT_FOUND, 404);
   if (!(await allow("app_team_read", rateKey(u), 600, HOUR))) return tooMany();
   const team = await teamOf(u.id);
+  // Not `canManage`: an owner without two-step sign-in can't change the team yet, but it is still theirs to see.
+  const runsDesk = atLeast(u.role, "admin");
+  const invites = runsDesk ? team.invites : [];
   const me = await q.get<{ totp_enabled_at: number | null }>("SELECT totp_enabled_at FROM users WHERE id = ?", u.actor_id);
   return json({
     role: u.role,
     twoStep: !!me?.totp_enabled_at,
     canManage: mayManage(u),
     seats: team.seats,
-    used: team.used,
-    owner: { name: team.owner.name, email: team.owner.email },
-    members: team.members.map((m) => member(m, u.actor_id)),
-    invites: team.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: Number(i.expires_at) })),
+    used: team.used - (team.invites.length - invites.length),
+    owner: { name: team.owner.name, email: runsDesk ? team.owner.email : "" },
+    members: team.members.map((m) => member(m, u.actor_id, runsDesk)),
+    invites: invites.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: Number(i.expires_at) })),
   });
 }
 
@@ -169,7 +176,7 @@ export async function changeMember(u: User, raw: string, b: Record<string, unkno
     return refused(e);
   }
   const after = await memberRow(u, m.id);
-  return after ? json({ member: member(after, u.actor_id) }) : fail(NOT_FOUND, 404);
+  return after ? json({ member: member(after, u.actor_id, atLeast(u.role, "admin")) }) : fail(NOT_FOUND, 404);
 }
 
 /** DELETE /api/v1/team/members/:id: removing someone else steps up; your own membership is leaving, no step-up. */

@@ -308,7 +308,7 @@ export async function ReviewPanel({
                 Full history →
               </Link>
             </div>
-            <p className="break-all text-mute">{sender.email}</p>
+            {sender.email && <p className="break-all text-mute">{sender.email}</p>}
             {readLinks(sender.links).length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <ProfileLinks links={readLinks(sender.links)} size={18} />

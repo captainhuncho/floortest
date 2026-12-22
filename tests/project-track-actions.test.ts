@@ -318,7 +318,7 @@ test("a Projects copy is never counted or named as the owner's send: bell, searc
   const bell = await notificationsFor(me);
   const ring = bell.items.find((n) => String(n.title).includes("Zanzibar Copy"))!;
   assert.equal(ring.detail, "from your projects");
-  const hits = await searchDesk({ id: a, actor_id: a }, "Zanzibar");
+  const hits = await searchDesk({ id: a, actor_id: a, role: "owner" }, "Zanzibar");
   assert.equal(hits.find((h) => h.kind === "track" && h.id === trackId)!.detail, "from your projects");
 
   const day = 86_400_000;

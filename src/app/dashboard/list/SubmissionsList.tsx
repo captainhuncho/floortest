@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { canMarkPlayedOut } from "@/lib/played-out-prompt";
 import { collectionsFor } from "@/lib/desk";
+import { senderEmailSql } from "@/lib/sender-email";
 import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
 import { parseCues } from "@/lib/cues";
 import { viewingAs } from "@/lib/auth";
@@ -103,7 +104,8 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
 
   // The list, sender and genre reads run under the per-person rules (B8) as well as the desk filter.
   const asMe = <T,>(fn: () => Promise<T>) => asPerson(user.actor_id, fn);
-  const tracks = (await asMe(() => q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; sender_email: string; sender_verified: number | null; collection_name: string | null; project_track_id: number | null } & Info>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, t.project_track_id, ${INFO_COLUMNS}
+  const email = senderEmailSql(user.role);
+  const tracks = (await asMe(() => q.all<ListTrack & Omit<CoverSource, "id"> & { sender_name: string; sender_email: string; sender_verified: number | null; collection_name: string | null; project_track_id: number | null } & Info>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE ${email} END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, t.project_track_id, ${INFO_COLUMNS}
        ${FROM}
        WHERE ${where.join(" AND ")} AND ${status[2]} ORDER BY ${ORDER[status[0] as keyof typeof ORDER]} LIMIT 500`, ...args)));
 
@@ -111,7 +113,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
   // filters or the 500 limit leave it out, it is read by itself, for this desk only, and leads the list.
   const openId = sp.t && Number.isSafeInteger(Number(sp.t)) ? Number(sp.t) : null;
   if (openId && !tracks.some((t) => t.id === openId)) {
-    const one = await asMe(() => q.get<(typeof tracks)[number]>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, t.project_track_id, ${INFO_COLUMNS}
+    const one = await asMe(() => q.get<(typeof tracks)[number]>(`SELECT ${LIST_COLUMNS}, ${COVER_COLUMNS}, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name, CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE ${email} END AS sender_email, s.verified_at AS sender_verified, c.name AS collection_name, t.project_track_id, ${INFO_COLUMNS}
        ${FROM}
        WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`, openId, user.id));
     if (one) tracks.unshift(one);

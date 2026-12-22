@@ -2,8 +2,9 @@ import { EmptyState } from "@/components/Feedback";
 import { trackUse } from "@/lib/usage";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { atLeast } from "@/lib/account-members";
 import { ACTIVITY_VIEWS, deskEvents, EVENT_LABELS, pickView, type ActivityView } from "@/lib/activity-log";
-import { AUDIT_LABELS, recentAudit } from "@/lib/audit";
+import { auditWhat, recentAudit } from "@/lib/audit";
 import { prefsForView } from "@/lib/notify";
 import { Icon } from "@/components/Kit";
 import { FilterMenu } from "@/app/dashboard/list/FilterMenu";
@@ -34,7 +35,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const holder = teammate ? user.name : "You";
   const [prefs, mine, events] = await Promise.all([
     prefsForView(user.id),
-    key === "you" ? recentAudit(user.id, 300, { teammate }) : [],
+    key === "you" ? recentAudit(user.id, 300, { teammate, runsDesk: atLeast(user.role, "admin") }) : [],
     key === "you"
       ? []
       : deskEvents(user.id, types, { limit: 200 }),
@@ -46,7 +47,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
       ? mine.map((r) => ({
           key: `a${r.id}`,
           at: Number(r.created_at),
-          what: AUDIT_LABELS[r.action] ?? r.action,
+          what: auditWhat(r),
           object: r.detail || null,
           href: r.detail ? trackHref(r.track_id) : null,
           who: r.actor_name ?? holder,

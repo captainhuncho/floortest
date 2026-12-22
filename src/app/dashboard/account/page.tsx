@@ -97,7 +97,7 @@ export default async function Account() {
             {/* FloorTest's own verified mark, the Cue Point tick (owner, 30 Oct: not a text chip). */}
             {user.identity_status === "verified" && <CuePoint size={16} label="Verified by FloorTest: this account controls the linked profile" />}
           </p>
-          <p className="truncate text-[11.5px] text-mute">{user.email}</p>
+          {user.role === "owner" && <p className="truncate text-[11.5px] text-mute">{user.email}</p>}
           <p className="text-[11px] text-faint">Member since {since}</p>
         </div>
       </div>

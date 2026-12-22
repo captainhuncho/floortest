@@ -390,7 +390,7 @@ function Expanded({ row: r, decision, focus, onClose }: { row: ListRow; decision
             <Link href={`/dashboard/contacts/${r.senderId}`} className="text-bone underline-offset-4 hover:underline">
               {r.sender}
             </Link>{" "}
-            · {r.senderEmail}{" "}
+            {r.senderEmail && `· ${r.senderEmail} `}
             <span className={`chip ${r.senderVerified ? "border-lime/50 text-lime" : "border-line text-mute"}`}>
               {r.senderVerified ? "Verified" : "Unverified"}
             </span>

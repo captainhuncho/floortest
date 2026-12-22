@@ -7,6 +7,7 @@ import { DetailPlayer } from "../../DetailPlayer";
 import { ownedSender, ownedTrack } from "@/lib/desk";
 import { contactHistory, MAX_MESSAGE_PAGE, MAX_MESSAGES, MAX_TRACKS, TRACK_PAGE, tracksShown } from "@/lib/contact";
 import { mailtoHref } from "@/lib/safe-links";
+import { senderEmailFor } from "@/lib/sender-email";
 import { ago, fmtDate, fmtDay, fmtTime } from "@/lib/format";
 import { addNote, blockSender, replyToSender } from "../../actions/review";
 import { Composer, ConfirmButton } from "../../ClientBits";
@@ -77,6 +78,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
       </div>
     );
   }
+  const email = await senderEmailFor(user, s.id);
   const tz = user.tz || undefined;
 
   return (
@@ -99,7 +101,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                     {s.name}
                   </h1>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-mute">
-                    <span className="break-all">{s.email}</span>
+                    {email && <span className="break-all">{email}</span>}
                     {s.verified_at ? (
                       <Chip tone="acc">
                         <Icon name="check" className="size-3" />
@@ -136,10 +138,12 @@ export default async function Contact({ params, searchParams }: { params: Promis
                 <a className="btn-ghost min-h-11 text-sm" href="#tracks-h">Tracks received</a>
                 <a className="btn-ghost min-h-11 text-sm" href="#conversation-h">Messages</a>
               </div>
-              <a href={mailtoHref(s.email)} className="btn-ghost min-h-11 gap-1.5 text-sm">
-                <Icon name="mail" className="size-4" />
-                Email
-              </a>
+              {email && (
+                <a href={mailtoHref(email)} className="btn-ghost min-h-11 gap-1.5 text-sm">
+                  <Icon name="mail" className="size-4" />
+                  Email
+                </a>
+              )}
             </section>
 
             <section aria-labelledby="conversation-h" className="flex flex-col gap-3">
@@ -248,8 +252,8 @@ export default async function Contact({ params, searchParams }: { params: Promis
                 <SectionHead id="intake-h" title="Intake" />
                 <p className="text-[14px] leading-[1.5] text-mute">
                   {s.blocked_at
-                    ? `Blocked on ${fmtDay(s.blocked_at)}. Uploads from ${s.email} are refused.`
-                    : `Blocking refuses future uploads from ${s.email}. Existing tracks stay.`}
+                    ? `Blocked on ${fmtDay(s.blocked_at)}. Uploads from ${email} are refused.`
+                    : `Blocking refuses future uploads from ${email}. Existing tracks stay.`}
                 </p>
                 <ConfirmButton
                   action={blockSender.bind(null, s.id, !s.blocked_at)}

@@ -11,6 +11,7 @@ export const runtime = "nodejs";
  * GET ?show=everyone|verified|messages|blocked&offset= lists without a search. A search is POST { show?, q?, offset? };
  * a GET that carries q is a 400. The website's own query (contacts-list.ts), read as the signed-in person on the desk
  * appDesk checked. The email is in each row for its ··· menu; everyone on the desk may see it (owner, 17 Nov).
+ * The desk's own entry comes with an empty email for a Member (sender-email.ts).
  */
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
