@@ -116,7 +116,7 @@ function Preview({ file, href, title, scope }: { file: File; href: string; title
         {state === "checking" ? "…" : <PlayIcon playing={playing} className="size-4" />}
       </button>
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold text-bone">Your original in this tab</p>
+        <p className="text-xs font-semibold text-bone">Your original, while this tab is open</p>
         {duration > 0 && Number.isFinite(duration) ? (
           <div className="flex items-center gap-2">
             <input aria-label={`Seek original of ${title}`} className="h-9 min-w-0 flex-1 accent-lime" type="range" min={0}
@@ -130,7 +130,7 @@ function Preview({ file, href, title, scope }: { file: File; href: string; title
           </div>
         ) : <p className="text-xs text-mute">Playing it won’t change your receipt.</p>}
       </div>
-      {state === "failed" && <p role="status" className="w-full text-xs text-mute">Original unavailable. Check your connection and try again.</p>}
+      {state === "failed" && <p role="status" className="w-full text-xs text-mute">Original unavailable. Try again.</p>}
     </div>
   );
 }

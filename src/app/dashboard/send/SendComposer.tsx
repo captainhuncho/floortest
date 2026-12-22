@@ -71,7 +71,7 @@ export function SendComposer({ account, initial, before }: {
     if (!draft.current) return true;
     const proceed = await ask({
       title: "Leave this draft?",
-      body: "You’ll need to choose your files again. Nothing else will be sent.",
+      body: "You’ll need to choose your files again. Tracks already sent stay sent.",
       confirmLabel: "Leave draft",
       danger: true,
     });
@@ -227,7 +227,7 @@ export function SendComposer({ account, initial, before }: {
               <h1 className="text-[26px] font-semibold tracking-[-0.035em] text-bone">
                 <label htmlFor="send-to">Send to</label>
               </h1>
-              <div className="flex min-h-[54px] items-center rounded-[14px] bg-card px-3.5 focus-within:bg-well">
+              <div className="flex min-h-[54px] items-center rounded-[14px] border border-line bg-card px-3.5 transition-colors focus-within:border-mute motion-reduce:transition-none forced-colors:focus-within:border-[Highlight]">
                 <label htmlFor="send-to" className="shrink-0 cursor-text text-base text-mute select-none">floortest.app/</label>
                 <input
                   id="send-to"
@@ -249,8 +249,7 @@ export function SendComposer({ account, initial, before }: {
                   enterKeyHint="go"
                   aria-invalid={!!error || undefined}
                   aria-describedby="send-to-status"
-                  style={{ outline: "none" }}
-                  className="min-w-0 flex-1 bg-transparent py-2 text-base text-bone outline-none placeholder:text-faint"
+                  className="min-w-0 flex-1 bg-transparent py-2 text-base text-bone focus-visible:outline-none! placeholder:text-faint"
                 />
               </div>
               <div id="send-to-status" className="px-1 text-[13px] empty:hidden" aria-live="polite">
@@ -304,7 +303,7 @@ export function SendComposer({ account, initial, before }: {
                       <button type="button" onClick={() => {
                           focusSlim.current = true;
                           setStep("form");
-                        }} className="btn-lime min-h-12 w-full rounded-full px-6 text-[15px] font-bold min-[1180px]:w-auto">
+                        }} className="btn-lime min-h-12 w-full rounded-[14px] px-6 text-[15px] font-bold min-[1180px]:w-auto">
                         Add tracks for {person.name}
                       </button>
                     </div>

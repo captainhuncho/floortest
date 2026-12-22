@@ -27,7 +27,7 @@ export function Recipients({ rows, handle, now }: { rows: Entry[]; handle?: stri
                 <h1 className="text-xl font-semibold wrap-anywhere text-bone">{person.name}</h1>
                 <p className="text-sm wrap-anywhere text-mute">/{person.handle}</p>
               </div>
-              <Link href={`/dashboard/send?to=${encodeURIComponent(person.handle)}`} className="btn-lime min-h-11 rounded-full px-4 text-sm">Send music</Link>
+              <Link href={`/dashboard/send?to=${encodeURIComponent(person.handle)}`} className="btn-lime min-h-11 rounded-[14px] px-4 text-sm">Send music</Link>
             </header>
             <section aria-label="Receipts">
               <h2 className="text-sm font-semibold text-bone">Receipts</h2>
@@ -53,7 +53,7 @@ export function Recipients({ rows, handle, now }: { rows: Entry[]; handle?: stri
                   </li>
                 ))}
               </ul>
-            ) : <p className="text-sm text-mute">When you send a track, the person you sent it to will appear here.</p>}
+            ) : <p className="text-sm text-mute">People you send music to will appear here.</p>}
             <Link href="/dashboard/send" className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-lime">Send music</Link>
           </>
         )}

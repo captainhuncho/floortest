@@ -434,7 +434,7 @@ export function SubmitForm({
           </p>
         )}
         {!many && firstToken && (
-          <Link href={`/receipt/${firstToken}`} className="btn-lime min-h-12 w-full rounded-full text-[15px] font-bold">
+          <Link href={`/receipt/${firstToken}`} className="btn-lime min-h-12 w-full rounded-[14px] text-[15px] font-bold">
             Open your receipt
           </Link>
         )}
@@ -500,11 +500,11 @@ export function SubmitForm({
       <section aria-label="Your track" className={`${box} gap-2.5`}>
         <div
           {...dropProps}
-          className={`flex flex-col items-center gap-2.5 rounded-[18px] border-[1.5px] border-dashed px-4 py-5 text-center transition-colors duration-150 ${drag ? "border-bone bg-well" : "border-line-2"}`}
+          className={`flex flex-col items-center gap-2.5 rounded-[18px] border-[1.5px] border-dashed px-4 py-5 text-center transition-colors duration-150 ${drag ? "border-bone bg-well" : "border-line-2"} ${account ? "has-[:focus-visible]:border-mute forced-colors:has-[:focus-visible]:border-[Highlight]" : ""}`}
         >
           {fileInput}
           <Icon name="up" className="size-6 text-mute" />
-          <button type="button" onClick={() => inputRef.current?.click()} className="btn-lime min-h-12 rounded-full px-6 text-[15px] font-bold">
+          <button type="button" onClick={() => inputRef.current?.click()} className={`btn-lime min-h-12 rounded-[14px] px-6 text-[15px] font-bold ${account ? "focus-visible:outline-none!" : ""}`}>
             Choose a track
           </button>
           <p className={`${HELP} text-mute`}>
@@ -733,7 +733,7 @@ export function SubmitForm({
                 Only {receiverName}’s desk hears it. You get a receipt.{retention && ` ${retention}`}
               </p>
             )}
-            <button className="btn-lime min-h-12 w-full rounded-full text-[15px] font-bold" disabled={busy || analyzing || checking || termsWaiting} aria-describedby={termsWaiting ? "terms-wait" : undefined}>
+            <button className="btn-lime min-h-12 w-full rounded-[14px] text-[15px] font-bold" disabled={busy || analyzing || checking || termsWaiting} aria-describedby={termsWaiting ? "terms-wait" : undefined}>
               {checking ? "Checking your email…" : analyzing ? "Reading audio…" : many ? `Send ${items.length} tracks to ${receiverName}` : `Send to ${receiverName}`}
             </button>
             {termsWaiting && (

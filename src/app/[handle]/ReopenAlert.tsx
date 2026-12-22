@@ -22,7 +22,7 @@ export function ReopenAlert({ handle, receiverName, botCheckKey }: { handle: str
       </label>
       <input id="reopen-email" name="email" type="email" required autoComplete="email" maxLength={200} placeholder="you@example.com" className="input w-full" />
       <Turnstile action="reopen" siteKey={botCheckKey} />
-      <button className="btn-lime min-h-12 w-full rounded-full text-[15px] font-bold" disabled={pending}>
+      <button className="btn-lime min-h-12 w-full rounded-[14px] text-[15px] font-bold" disabled={pending}>
         {pending ? "Sending…" : "Email me when it reopens"}
       </button>
       {state?.error && (
