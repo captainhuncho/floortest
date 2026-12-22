@@ -7,6 +7,8 @@ import { expect, logIn, test } from "./fixtures";
 test("the callout edit pop-up ends with Save and Cancel, after the artwork, and both close it", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/collections/2");
+  // Edit collection is inside "About this callout", which starts folded: open it as a person would.
+  await page.getByRole("button", { name: /to review · .* received/ }).click();
 
   await page.getByRole("button", { name: "Edit collection" }).first().click();
   const dialog = page.getByRole("dialog");
