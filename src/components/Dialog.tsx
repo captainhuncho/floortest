@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
+import { useToastHost } from "./Toast";
 
 /**
  * The one pop-up shell (owner, 31 Oct: every pop-up smooth and the same). A native modal `<dialog>`: the browser keeps
@@ -10,6 +11,7 @@ import { useCallback, useEffect, useId, useRef, useState, useTransition } from "
  *
  * Content: a title, an optional line under it, the body, and the actions in a footer. On phones the actions stack
  * full width with the main one on top; on wider screens they sit right-aligned in a row.
+ * Messages shown while it is open (Toast.tsx) are drawn inside it, at the top of the screen, clear of its buttons.
  */
 export function Dialog({
   open,
@@ -35,6 +37,7 @@ export function Dialog({
   closeLabel?: string;
 }) {
   const { modalProps } = useModalDialog(open, onClose, busy);
+  const toastHost = useToastHost();
   const titleId = useId();
   const descId = useId();
 
@@ -73,6 +76,8 @@ export function Dialog({
         {children && <div className="mt-4 text-[13px] leading-5 text-bone">{children}</div>}
         {actions && <footer className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">{actions}</footer>}
       </div>
+      {/* Last, so the window still starts on its own first control when a message is already up. */}
+      {open && <div ref={toastHost} />}
     </dialog>
   );
 }

@@ -234,7 +234,8 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   const dropped = (r: Route) => (r.request().method() === "POST" ? r.abort() : r.fallback());
   await page.route("**/dashboard/review**", dropped);
   await comments.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(page.getByText(/^That didn't go through, so nothing changed\./)).toBeVisible();
+  // The message is inside the open window: behind it, it would be dimmed and out of a screen reader's reach.
+  await expect(comments.locator("[data-toast]").filter({ hasText: "That didn't go through, so nothing changed." })).toBeVisible();
   await expect(box).toHaveValue(mine);
   await page.unroute("**/dashboard/review**", dropped);
   await comments.getByRole("button", { name: "Comment", exact: true }).click();
