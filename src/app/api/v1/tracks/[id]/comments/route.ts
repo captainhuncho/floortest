@@ -1,14 +1,11 @@
 import { appDesk, rateKey } from "@/lib/app-desk";
 import { body, fail, json, unauthorized } from "@/lib/api-v1";
-import { teamTrack } from "@/lib/app-team-track";
+import { teamComments, teamTrack } from "@/lib/app-team-track";
 import { asPerson } from "@/lib/db";
 import { allow } from "@/lib/ratelimit";
-import { addComment, commentsFor } from "@/lib/team";
+import { addComment } from "@/lib/team";
 
 export const runtime = "nodejs";
-
-/** The owner and admins may remove anyone's comment on their desk; everyone else only their own (removeComment). */
-const canDelete = (u: { role: string; actor_id: number }, authorId: number) => u.role === "owner" || u.role === "admin" || authorId === u.actor_id;
 
 /**
  * The team's comments on a track, oldest first: { comments: [{ id, body, author, createdAt, canDelete }] }. Team desks
@@ -19,10 +16,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/tracks/[id]/c
   if (u instanceof Response) return u;
   if (!u) return unauthorized();
   if (!(await allow("app_comments_read", rateKey(u), 600, 3_600_000))) return fail("Too many tries. Try again shortly.", 429);
-  const t = await teamTrack(u, (await ctx.params).id);
-  if (!t) return fail("Not found", 404);
-  const rows = await asPerson(u.actor_id, () => commentsFor(t.id));
-  return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, author: c.name, createdAt: c.created_at, canDelete: canDelete(u, c.user_id) })) });
+  const comments = await teamComments(u, (await ctx.params).id);
+  return comments ? json({ comments }) : fail("Not found", 404);
 }
 
 /**
