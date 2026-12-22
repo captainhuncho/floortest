@@ -76,7 +76,8 @@ export type AuditAction = keyof typeof AUDIT_LABELS;
 
 /** `actor_name`: on a team desk, the teammate who did it (null when it was the account holder). */
 /** `actor_id`: who did it (the account itself when null), for telling the viewer their own entries; never sent out. */
-export type AuditRow = { id: number; action: AuditAction; detail: string; track_id: number | null; created_at: number; actor_name: string | null; actor_id: number | null };
+/** `detail`: null when the entry shows a teammate only what was done (recentAudit). */
+export type AuditRow = { id: number; action: AuditAction; detail: string | null; track_id: number | null; created_at: number; actor_name: string | null; actor_id: number | null };
 
 /** Records one thing the account holder did. Never throws: the audit trail must not break the action. */
 export async function audit(userId: number, action: AuditAction, detail = "", trackId: number | null = null) {
@@ -98,12 +99,16 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
   "app_token_reused", "app_team_desk", "deletion_requested", "account_restored", "passkey_added", "passkey_removed",
 ];
 
+/** Entries whose detail is only a sender's display name. */
+const SENDER_NAME_DETAIL: ReadonlySet<AuditAction> = new Set(["blocked", "unblocked", "noted", "replied", "reply_held", "reply_limited"]);
+
 /**
  * The account's log, newest first, each teammate's actions with their name. `teammate`: someone on the team looking at
- * the desk, who sees what was done on it but not the holder's personal entries.
+ * the desk, who sees what was done on it but not the holder's personal entries. They get an entry's detail when it names
+ * a track or a sender; the rest (team, settings, callouts) shows as the action alone. The website and the app share this.
  */
-export const recentAudit = (userId: number, limit = 50, { teammate = false, offset = 0 } = {}) =>
-  q.all<AuditRow>(
+export async function recentAudit(userId: number, limit = 50, { teammate = false, offset = 0 } = {}): Promise<AuditRow[]> {
+  const rows = await q.all<AuditRow>(
     `SELECT l.id, l.action, l.detail, l.track_id, l.created_at, a.name AS actor_name, l.actor_id FROM account_log l LEFT JOIN users a ON a.id = l.actor_id AND l.actor_id <> l.user_id
      WHERE l.user_id = ? ${teammate ? `AND l.action NOT IN (${PERSONAL_ACTIONS.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
     userId,
@@ -111,6 +116,8 @@ export const recentAudit = (userId: number, limit = 50, { teammate = false, offs
     limit,
     offset,
   );
+  return teammate ? rows.map((r) => (r.track_id || SENDER_NAME_DETAIL.has(r.action) ? r : { ...r, detail: null })) : rows;
+}
 
 export const trackLabel = (t: { artist: string; title: string }) => `${t.artist} – ${t.title}`;
 

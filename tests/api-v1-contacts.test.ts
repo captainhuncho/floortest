@@ -316,7 +316,7 @@ test("a teammate's Activity hides every one of the holder's personal sign-in ent
   await audit(team, "kept", "desk-work", (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", sender))!.id);
   const site = await recentAudit(team, 500, { teammate: true });
   assert.ok(site.some((r) => r.detail === "desk-work"));
-  assert.deepEqual(site.filter((r) => r.detail.startsWith("personal-")), [], "the website's teammate view");
+  assert.deepEqual(site.filter((r) => r.detail?.startsWith("personal-")), [], "the website's teammate view");
   const mate = await signedIn(member);
   const seen: string[] = [];
   for (let offset = 0, more = true; more; offset += 50) {
@@ -326,8 +326,37 @@ test("a teammate's Activity hides every one of the holder's personal sign-in ent
   }
   assert.ok(seen.includes("desk-work"));
   assert.deepEqual(seen.filter((t) => t.startsWith("personal-")), [], "the app's teammate view");
-  const holder = (await recentAudit(team, 500)).filter((r) => r.detail.startsWith("personal-")).length;
+  const holder = (await recentAudit(team, 500)).filter((r) => r.detail?.startsWith("personal-")).length;
   assert.equal(holder, PERSONAL_ACTIONS.length, "the holder still sees all of them");
+});
+
+test("a teammate's Activity gives a detail only for tracks and senders, the same on the app and the website", async () => {
+  await teamsOn();
+  const { q } = await import("../src/lib/db");
+  const { audit, recentAudit } = await import("../src/lib/audit");
+  const team = await account("team");
+  const [member, admin] = [await account(), await account()];
+  await join(team, member);
+  await join(team, admin, "admin");
+  const sender = await contact(team, "Log Sender");
+  const trackId = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", sender))!.id;
+  for (const action of ["team_invited", "team_joined", "team_left", "team_removed"] as const) await audit(team, action, `${action}@example.test`);
+  await audit(team, "team_role", "member 12 → admin");
+  await audit(team, "team_callouts_on", "Lena (user 12)");
+  await audit(team, "settings_updated", "link is now /elsewhere");
+  await audit(team, "noted", "Log Sender");
+  await audit(team, "kept", "A – Log Sender Track", trackId);
+
+  const site = await recentAudit(team, 500, { teammate: true });
+  assert.equal(site.length, 9, "every entry still shows");
+  assert.deepEqual(site.filter((r) => r.detail).map((r) => [r.action, r.detail]), [["kept", "A – Log Sender Track"], ["noted", "Log Sender"]]);
+  for (const who of [member, admin]) {
+    const { entries } = await (await routes.activity(await signedIn(who), "?view=mine", team)).json();
+    const titles = (entries as { title: string | null }[]).map((e) => e.title).filter(Boolean);
+    assert.deepEqual(titles, ["A – Log Sender Track", "Log Sender"]);
+  }
+  const holder = await recentAudit(team, 500);
+  assert.equal(holder.filter((r) => r.detail).length, 9, "the holder still sees every detail");
 });
 
 test("the website's Contacts and Activity reads keep their columns and stay on the desk", async () => {
