@@ -10,7 +10,8 @@ export const runtime = "nodejs";
 const LINE_KIND = { message: "them", reply: "you", note: "note" } as const;
 
 /**
- * One contact (board #560): ?tracksOffset= → { contact, readout, conversation, tracks, moreTracks, canBlock }.
+ * One contact (board #560): ?tracksOffset= → { contact, readout, conversation, olderMessages, tracks, moreTracks, canBlock }.
+ * ?conversationTrack= narrows the tracks and the conversation to one submission of theirs.
  * Another desk's contact and an id that doesn't exist get the same 404. No report notes, addresses or devices.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]">) {
@@ -49,6 +50,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/contacts/[id]
         ? only(FIELDS.messageTrack, { id: m.trackId, title: m.track })
         : null,
     })),
+    olderMessages: h.olderMessages,
     tracks: page.map((t) => only(FIELDS.contactTrack, {
       id: t.id,
       title: t.title,

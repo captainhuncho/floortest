@@ -42,7 +42,7 @@ export const FIELDS = {
   messages: ["messages"],
   message: ["id", "contactId", "name", "text", "at", "mine", "track"],
   messageTrack: ["id", "title"],
-  contactPage: ["contact", "readout", "conversation", "tracks", "moreTracks", "canBlock"],
+  contactPage: ["contact", "readout", "conversation", "olderMessages", "tracks", "moreTracks", "canBlock"],
   contact: ["id", "name", "email", "verified", "blocked", "blockedAt", "since", "firstSent", "lastSent"],
   contactReadout: ["sent", "kept", "downloaded"],
   line: ["id", "kind", "text", "at", "track"],

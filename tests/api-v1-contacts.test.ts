@@ -490,3 +490,67 @@ test("a track conversation joins only the sender's original message and shared r
   assert.equal((await read(other, String(track.id))).status, 404);
   assert.equal((await read(sender, "01")).status, 404);
 });
+
+test("a conversation is found only for this contact's own submission on this desk, a deleted one included", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const owner = await account();
+  const elsewhere = await account();
+  const sender = await contact(owner, "Birch");
+  const neighbour = await contact(owner, "Neighbour");
+  const foreign = await contact(elsewhere, "Foreign");
+  const token = await signedIn(owner);
+  const trackOf = async (s: number) => (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ? AND project_track_id IS NULL", s))!.id;
+  const read = (value: string | number, more = "") => routes.one(token, String(sender), undefined, `?conversationTrack=${value}${more}`);
+
+  const source = (await q.get<{ id: number }>(
+    "INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, created_at) VALUES (?, 'P', 'A', '', ?, 'p.wav', 'audio/wav', 1, ?) RETURNING id", owner, `audio/p-${owner}`, now(),
+  ))!.id;
+  const copy = (await q.get<{ id: number }>(
+    "INSERT INTO tracks (user_id, sender_id, project_track_id, token, title, artist, original_name, mime, size, created_at, file_key) VALUES (?, ?, ?, ?, 'P', 'A', 'p.wav', 'audio/wav', 1, ?, ?) RETURNING id",
+    owner, sender, source, `copy-${owner}`, now(), `audio/copy-${owner}`,
+  ))!.id;
+
+  const missing = await answer(await read(99999999));
+  assert.equal(missing.status, 404);
+  for (const value of [await trackOf(foreign), await trackOf(neighbour), copy, "", "0", "-1", "1.5", "abc", "1234567890123"]) assert.deepEqual(await answer(await read(value)), missing, `conversationTrack=${value}`);
+  const own = await trackOf(sender);
+  assert.deepEqual(await answer(await read(own, "&tracksOffset=50")), missing);
+
+  await q.run("UPDATE tracks SET deleted_at = ? WHERE id = ?", now(), own);
+  const page = await (await read(own)).json();
+  assert.deepEqual([page.tracks.map((t: { id: number; deleted: boolean }) => [t.id, t.deleted]), page.conversation.length, page.olderMessages], [[[own, true]], 1, false]);
+});
+
+test("a reply filed against another sender's track names no track, on the page or in either conversation", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const { contactHistory } = await import("../src/lib/contact");
+  const owner = await account();
+  const sender = await contact(owner, "Cedar");
+  const neighbour = await contact(owner, "Hazel");
+  const token = await signedIn(owner);
+  const theirs = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", neighbour))!.id;
+  const own = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", sender))!.id;
+  await q.run("INSERT INTO events (user_id, sender_id, track_id, type, detail, created_at) VALUES (?, ?, ?, 'reply', 'Crossed', ?)", owner, sender, theirs, now() + 10);
+  const page = await (await routes.one(token, String(sender))).json();
+  assert.equal(page.conversation.find((l: { text: string }) => l.text === "Crossed").track, null);
+  const line = (await contactHistory(owner, owner, sender, 50)).thread.find((m) => m.text === "Crossed")!;
+  assert.deepEqual([line.track, line.trackId], [null, null]);
+  for (const [who, on] of [[sender, own], [neighbour, theirs]]) assert.ok(!(await (await routes.one(token, String(who), undefined, `?conversationTrack=${on}`)).text()).includes("Crossed"));
+});
+
+test("a teammate reads a conversation while on the team, and not once removed", async () => {
+  await teamsOn();
+  const { q } = await import("../src/lib/db");
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  const sender = await contact(team, "Rowan", "For the team");
+  const track = (await q.get<{ id: number }>("SELECT id FROM tracks WHERE sender_id = ?", sender))!.id;
+  const token = await signedIn(member);
+  const read = () => routes.one(token, String(sender), team, `?conversationTrack=${track}`);
+  assert.equal((await read()).status, 200);
+  await q.run("DELETE FROM account_members WHERE account_id = ? AND user_id = ?", team, member);
+  const after = await read();
+  assert.equal(after.status, 409);
+  assert.ok(!(await after.text()).includes("For the team"));
+});

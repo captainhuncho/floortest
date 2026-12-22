@@ -61,6 +61,14 @@ test("a contact's page counts every track but lists the latest 50 tracks and 200
   const earlier = await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id, 1);
   assert.deepEqual(earlier.thread.map((m) => m.text), ["m0", "feedback"]);
   assert.equal(earlier.olderMessages, false);
+  const newest = await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id);
+  for (const page of [-1, 0.5, NaN, Infinity]) assert.deepEqual((await contactHistory(desk, desk, sam, TRACK_PAGE, oldest.id, page)).thread, newest.thread, `page ${page} is the first`);
+
+  // Messages from the same moment keep the order they were written in, past ten as well.
+  const same = await contactHistory(desk, desk, other, TRACK_PAGE);
+  await q.run("INSERT INTO events (user_id, sender_id, type, detail, created_at) SELECT ?, ?, 'note', 'n' || i, ? FROM generate_series(1, 120) AS i ORDER BY i", desk, other, t0 + 9000);
+  assert.deepEqual((await contactHistory(desk, desk, other, TRACK_PAGE)).thread.map((m) => m.text), [...same.thread.map((m) => m.text), ...Array.from({ length: 120 }, (_, i) => `n${i + 1}`)]);
+  await q.run("DELETE FROM events WHERE sender_id = ? AND type = 'note'", other);
 
   assert.equal(tracksShown("-5"), TRACK_PAGE);
   assert.equal(tracksShown("999999"), 1000);
