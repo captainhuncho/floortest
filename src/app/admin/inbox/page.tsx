@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/admin";
 import Link from "next/link";
 import { now as clock, q } from "@/lib/db";
+import { mailtoHref } from "@/lib/safe-links";
 import { setContactHandled } from "../actions";
 import { OpsForm } from "../OpsForm";
 
@@ -120,7 +121,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                   </div>
                   <div className="mt-4 flex flex-wrap items-center gap-2">
                     <a
-                      href={`mailto:${m.email}?subject=${encodeURIComponent("Re: your FloorTest message")}`}
+                      href={`${mailtoHref(m.email)}?subject=${encodeURIComponent("Re: your FloorTest message")}`}
                       className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri) hover:opacity-90"
                     >
                       Reply by email
