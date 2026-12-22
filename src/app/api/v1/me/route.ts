@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 
 /**
  * Who's signed in, their link, plan (id and display name), when they joined (ms), how full their desk is, and whether
- * they can send music: always the person's own. On a team desk, `desk` adds that desk's name and first name (null when
+ * they can send music: always the person's own. On a team desk, `desk` adds that desk's name and first name (empty when
  * it has none), link, the person's role there, its plan name and how full it is, and nothing else about its owner (no
  * email, billing or security). `teams` says
  * whether teams are on for the person's own account, so the app shows or hides the Team row (board #534).
