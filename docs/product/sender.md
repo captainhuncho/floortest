@@ -8,7 +8,7 @@ Verified senders on their own desk can open People you’ve sent to from Contact
 
 ## Original playback in dashboard Send (website branch, 21 Dec)
 
-After a verified personal account sends a track, the confirmation links to Sent. The latest sends and full history can play, pause and seek the selected original in the same browser tab. This lasts while navigating within Send. A reload or leaving Send discards the file references. The browser holds the original File in memory, with no additional upload or persistent copy. Older sends, folder sends, held uploads, public receipts, team desks and admin viewing sessions have no local playback.
+After a verified personal account sends a track, the result card links to Sent. The full history can play, pause and seek the selected original in the same browser tab. This lasts while navigating within Send. A reload or leaving Send discards the file references. The browser holds the original File in memory, with no additional upload or persistent copy. Older sends, folder sends, held uploads, public receipts, team desks and admin viewing sessions have no local playback.
 
 On each play or resume, the server checks the personal session, email verification, Send switch and membership in the latest 200 sends. The original plays from a browser blob URL, without a receiver stream, listening event, download event or email. A hidden page pauses playback.
 

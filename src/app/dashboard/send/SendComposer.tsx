@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/Dialog";
 import { fmtBytes } from "@/lib/format";
 import { clearShared, sharedFiles, type SharedFile } from "@/lib/native-share";
-import { SubmitForm } from "../../[handle]/SubmitForm";
+import { SubmitForm, type SentTrack } from "../../[handle]/SubmitForm";
 import { useOriginals } from "./OriginalFiles";
+import { SendResult, type Result } from "./SendResult";
 import { FolderSend } from "./FolderSend";
 import { SendModeTabs } from "../../[handle]/SendModes";
 import { CuePoint } from "@/components/CuePoint";
@@ -85,6 +86,8 @@ export function SendComposer({ account, initial, before }: {
   // Recent, Return and direct links open the upload form only after the recipient accepts submissions.
   const [step, setStep] = useState<"pick" | "form">(initial ? "form" : "pick");
   const [mode, setMode] = useState<"tracks" | "folder">("tracks");
+  // What the last send ended as. Kept only here: it goes when they leave, send another or pick someone else.
+  const [result, setResult] = useState<Result | null>(null);
   // The lookup's answer, kept with the link name it was for: a newer name shows nothing until its own answer arrives.
   const [lookup, setLookup] = useState<{ handle: string; found: ReceiverLookup } | null>(null);
   const found = lookup && lookup.handle === handle ? lookup.found : null;
@@ -138,7 +141,7 @@ export function SendComposer({ account, initial, before }: {
       focusSlim.current = false;
       slim.current?.focus();
     }
-  }, [step, sending]);
+  }, [step, sending, result]);
 
   // A selection still needs a positive, accepting lookup for that exact handle.
   const pick = (h: string) => {
@@ -156,6 +159,15 @@ export function SendComposer({ account, initial, before }: {
     if (!(await replaceDraft())) return;
     setMode("tracks");
     focusField.current = true;
+    setQuery("");
+    setLookup(null);
+    setStep("pick");
+  };
+
+  const sent = (receiver: string, tracks: SentTrack[], artFailed: boolean) => {
+    originals?.remember(tracks.flatMap(({ href, file }) => (href ? [{ href, file }] : [])));
+    if (shared.length) dropShared();
+    setResult({ receiver, artFailed, tracks: tracks.map(({ id, title, href }) => ({ id, title, href })) });
     setQuery("");
     setLookup(null);
     setStep("pick");
@@ -188,7 +200,12 @@ export function SendComposer({ account, initial, before }: {
           </div>
         )}
 
-        {sending ? (
+        {result ? (
+          <SendResult result={result} inSent={!!originals} onAnother={() => {
+            focusField.current = true;
+            setResult(null);
+          }} />
+        ) : sending ? (
           <>
             <h1 className="sr-only">Send music to {sending.name}</h1>
             {/* Who it's going to, slim, with the way back to the field. */}
@@ -214,10 +231,7 @@ export function SendComposer({ account, initial, before }: {
               {sending.folderBytes > 0 && mode === "folder" ? (
                 <FolderSend onDraft={reportDraft} handle={sending.handle} receiverName={sending.name} genres={sending.genres} folderBytes={sending.folderBytes} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} />
               ) : (
-                <SubmitForm onDraft={reportDraft} handle={sending.handle} receiverName={sending.name} genres={sending.genres} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} initialFiles={sharedReady} showSentLink={!!originals} onSent={(items) => {
-                  originals?.remember(items);
-                  if (shared.length) dropShared();
-                }} />
+                <SubmitForm onDraft={reportDraft} handle={sending.handle} receiverName={sending.name} genres={sending.genres} account={account} trackArt={sending.trackArt} receiverAsksPlay={sending.asksPlay} initialFiles={sharedReady} onSent={(tracks, artFailed) => sent(sending.name, tracks, artFailed)} />
               )}
             </section>
           </>

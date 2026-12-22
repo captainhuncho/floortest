@@ -27,6 +27,6 @@ test("a track bigger than 10 MB whose first attempt drops is tried again and arr
   let puts = 0;
   await page.route(/\/api\/storage\/upload/, (route) => (route.request().method() === "PUT" && ++puts === 1 ? route.abort("failed") : route.continue()));
   await page.getByRole("button", { name: /^Send to / }).click();
-  await expect(page.getByText(/Your receipt is on its way to/)).toBeVisible({ timeout: 80_000 });
+  await expect(page.getByRole("link", { name: "Open your receipt" })).toBeVisible({ timeout: 80_000 });
   expect(puts).toBe(2);
 });

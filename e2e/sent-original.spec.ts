@@ -20,8 +20,7 @@ test("a personal preview uses only the local file and Contacts keeps the reply w
   await page.getByLabel(/Message for/).fill(message);
   await page.getByRole("button", { name: /^Send to / }).click();
   // Generous: on a cold dev build the first upload compiles the whole send path.
-  await expect(page.getByText(/Your receipt is on its way to/)).toBeVisible({ timeout: 180_000 });
-  await expect(page.getByRole("button", { name: `Play original of ${title}` })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open your receipt" })).toBeVisible({ timeout: 180_000 });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("link", { name: "Play your original in Sent" }).click();
   await expect(page.getByRole("heading", { name: "Everything you've sent" })).toBeVisible();

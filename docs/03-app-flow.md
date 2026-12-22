@@ -93,8 +93,8 @@ Floor ─► Collections (two tabs, Callouts / Projects, in `?tab=`; `/dashboard
    Projects, nothing yet ─► one sentence ─► Upload audio (lime) · New folder (Members: the sentence only)
 Nightly, only if Settings → Receiving → "When a callout closes" is on ─► a link on a collection past its close date ─► moves to the newest open collection ─► email to the receiver · bell: "Your link now goes to …" · activity: "Link moved on its own to"
 Floor ─► Send (option 58 A) ─► Who's it for? (type a link name, or tap someone in Sent to before) ─► who it is (card, "Add tracks for <name>")
-   ─► slim header (Change ─► back to the field) + the link page's form ─► upload ─► Sent to <name> ─► Open your receipt → /receipt/<token>
-   Your latest sends (3) ─► a row → /receipt/<token> · All N ─► /dashboard/send?all=1 (grouped This week, then by month)
+   ─► slim header (Change ─► back to the field) + the link page's form ─► upload ─► the form closes: Sent, <name> has it (each track: Open your receipt → /receipt/<token>, or "We'll email you a receipt." while held)
+   ─► Send another track (back to the empty field) · Play your original in Sent ─► /dashboard/send?all=1 (grouped This week, then by month)
    /dashboard/send?to=<handle> ─► straight to the form once the lookup says yes · wrong name ─► reason under the field · paused ─► their note, no form
    /receipt/<token> and /sent/<link> show the sender's email masked (m•••@g•••.com); End this link now still works
    /receipt/<token> ─┬─ sent from this browser (ft_receipt) or signed in as the sending account ─► the whole receipt

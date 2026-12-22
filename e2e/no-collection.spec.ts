@@ -63,7 +63,7 @@ test("a track sent to it lands in the Review Queue, unsorted", async ({ page }) 
   await expect(page.getByLabel("Artist")).toHaveValue("E2E Artist");
   await page.getByRole("button", { name: /^Send to / }).click();
   // The receipt shows only once the track is saved on the desk (a held upload says "is received" instead).
-  await expect(page.getByText(/Your receipt is on its way to/)).toBeVisible({ timeout: 80_000 });
+  await expect(page.getByRole("link", { name: "Open your receipt" })).toBeVisible({ timeout: 80_000 });
 
   await page.context().clearCookies();
   await page.goto("/login");

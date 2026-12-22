@@ -26,17 +26,20 @@ async function scannerMode(page: Page, mode: { asleepMs?: number; down?: boolean
 const seen = async (page: Page) => (await (await page.request.get(`${SCANNER}/__seen`)).json()) as string[];
 const runBatch = async (page: Page) => (await (await page.request.get("/api/cron/scan-held", { headers: CRON })).json()) as Record<string, number>;
 
-async function send(page: Page, title: string) {
+async function send(page: Page, ...titles: string[]) {
   await page.goto("/dashboard/send?to=maxwell");
-  await page.getByLabel("Choose WAV or MP3 files").setInputFiles({ name: `Scanner - ${title}.wav`, mimeType: "audio/wav", buffer: wav(4) });
-  await expect(page.getByRole("button", { name: /^Send to / })).toBeEnabled({ timeout: 30_000 });
-  await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
-  await page.getByRole("textbox", { name: "Artist", exact: true }).fill("Scanner");
+  await page.getByLabel("Choose WAV or MP3 files").setInputFiles(titles.map((title) => ({ name: `Scanner - ${title}.wav`, mimeType: "audio/wav", buffer: wav(4) })));
+  const go = page.getByRole("button", { name: /^Send (\d+ tracks )?to / });
+  await expect(go).toBeEnabled({ timeout: 30_000 });
+  for (const [i, title] of titles.entries()) {
+    await page.getByRole("textbox", { name: "Title", exact: true }).nth(i).fill(title);
+    await page.getByRole("textbox", { name: "Artist", exact: true }).nth(i).fill("Scanner");
+  }
   await page.getByRole("group", { name: /^Genre/ }).getByRole("button").first().click();
   await page.getByRole("group", { name: /^Mix/ }).getByRole("button", { name: "Mixed, not mastered" }).click();
   await page.getByRole("group", { name: /^Release/ }).getByRole("button", { name: "Unreleased" }).click();
   await page.getByRole("group", { name: /^AI use/ }).getByRole("button", { name: "None", exact: true }).click();
-  await page.getByRole("button", { name: /^Send to / }).click();
+  await go.click();
 }
 
 test.afterEach(async ({ page }) => scannerMode(page, {}));
@@ -46,7 +49,7 @@ test("a sleeping scanner: the track is received and held without waking it, then
   await scannerMode(page, { asleepMs: 600_000 });
   await send(page, "Night Bus");
   await expect(page.getByRole("heading", { name: /“Night Bus” is received\./ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/Preparing… It reaches .+ desk once it.s added/)).toBeVisible();
+  await expect(page.getByText("We'll email you a receipt.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open your receipt" })).toHaveCount(0);
   expect(await seen(page)).not.toContain("POST /wake");
   expect(await seen(page)).not.toContain("POST /scan");
@@ -83,4 +86,24 @@ test("Ops sees why a track is held, retries it and confirms that it arrived at t
   expect(r.status()).toBe(200);
   const queue = await request.get("/api/v1/queue", { headers: { Authorization: `Bearer ${(await r.json()).accessToken}` } });
   expect(((await queue.json()).tracks as { title: string }[]).some((t) => t.title === "Held Over")).toBe(true);
+});
+
+test("a held first track doesn't hide the second one or its receipt", async ({ page }) => {
+  test.slow();
+  await logIn(page, "scan6@floortest.test");
+  await scannerMode(page, { down: true });
+  // The first track is held; the scanner is back before the second one finishes.
+  await page.route("**/api/submit/maxwell/complete", async (route) => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(202);
+    await scannerMode(page, {});
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await send(page, "First Held", "Second Arrived");
+  const result = page.getByRole("region", { name: /^Sent to / });
+  const first = result.getByRole("listitem").filter({ hasText: "First Held" });
+  await expect(first.getByText("We'll email you a receipt.")).toBeVisible({ timeout: 60_000 });
+  await expect(first.getByRole("link")).toHaveCount(0);
+  await expect(result.getByText(/ has it\.$/)).toHaveCount(0);
+  await expect(result.getByRole("link", { name: "Open your receipt for Second Arrived" })).toHaveAttribute("href", /^\/receipt\//);
 });
