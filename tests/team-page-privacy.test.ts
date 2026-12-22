@@ -93,12 +93,16 @@ test("a Member's seat line stays the people on the list while an invite runs out
     "INSERT INTO account_invites (account_id, email, role, token_hash, invited_by, created_at, expires_at) VALUES (?, 'late@example.test', 'member', 'hash-team-late', ?, ?, ?)",
     owner.id, owner.id, T, expires,
   );
-  // The clock moves on a millisecond each time it's read, so across these starts the invite runs out at every point
-  // while the page is being made, between its two counts included.
-  for (let before = 60; before > 0; before--) {
-    let at = expires - before;
-    const clock = t.mock.method(Date, "now", () => at++);
+  /** The page made with a clock that moves on a millisecond each time it's read, and how often it was read. */
+  const startedAt = async (at: number) => {
+    let reads = 0;
+    const clock = t.mock.method(Date, "now", () => at + reads++);
     const text = await page(member.jar).finally(() => clock.mock.restore());
-    assert.ok(text.includes("People (2 of 5 seats)"), `started ${before} ms before it runs out`);
-  }
+    return { text, reads };
+  };
+  // Across these starts the invite runs out at every point while the page is being made, between its two counts included.
+  // The test database reads the clock too, so the reads are counted first.
+  const { reads } = await startedAt(expires - 30_000);
+  for (let before = reads + 10; before > 0; before--)
+    assert.ok((await startedAt(expires - before)).text.includes("People (2 of 5 seats)"), `started ${before} ms before it runs out`);
 });
