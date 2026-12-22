@@ -30,3 +30,14 @@ test("the callout edit pop-up ends with Save and Cancel, after the artwork, and 
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("deleting a callout says callout, and needs its name typed first", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/collections/2");
+  const zone = page.getByRole("region", { name: "Delete this callout" });
+  await zone.getByRole("button", { name: "Delete…" }).click();
+  await expect(zone.getByRole("button", { name: "Delete callout" })).toBeDisabled();
+  // Nothing is typed, so nothing is deleted: other specs use this callout.
+  await zone.getByRole("button", { name: "Cancel" }).click();
+  await expect(zone.getByRole("button", { name: "Delete callout" })).toHaveCount(0);
+});

@@ -437,8 +437,8 @@ export function DeleteCollection({ c, canDelete }: { c: { id: number; name: stri
     <section aria-labelledby={`del-${c.id}`} className="rounded-[18px] border border-danger/30 p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id={`del-${c.id}`} className="text-[13px] font-semibold text-bone">Delete this collection</h2>
-          <p className="text-[11.5px] text-mute">{canDelete ? "Its tracks stay in your Queue, unsorted. This can't be undone." : "You need at least one collection, so this one can't be deleted. Make another first."}</p>
+          <h2 id={`del-${c.id}`} className="text-[13px] font-semibold text-bone">Delete this callout</h2>
+          <p className="text-[11.5px] text-mute">{canDelete ? "Its tracks stay in your Queue, unsorted. This can't be undone." : "You need at least one callout, so this one can't be deleted. Make another first."}</p>
         </div>
         {canDelete && !open && (
           <button type="button" onClick={() => setOpen(true)} className={DANGER}>
@@ -462,7 +462,7 @@ export function DeleteCollection({ c, canDelete }: { c: { id: number; name: stri
           </label>
           <div className="flex flex-wrap gap-2">
             <button disabled={!match || pending} className="inline-flex min-h-11 items-center justify-center rounded-[13px] bg-danger px-4 text-[13px] font-semibold text-on-danger transition disabled:cursor-not-allowed disabled:opacity-40">
-              {pending ? "Deleting…" : "Delete collection"}
+              {pending ? "Deleting…" : "Delete callout"}
             </button>
             <button type="button" onClick={() => { setOpen(false); setTyped(""); }} className={GHOST_TALL}>
               Cancel
