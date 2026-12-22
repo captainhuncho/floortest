@@ -249,7 +249,11 @@ test("raising a role and removing someone need the password and code; a wrong on
   assert.equal((await (await read(owner)).json()).members.find((m: { id: number }) => m.id === memId).role, "member");
   const up = await patch(owner, memId, { role: "admin", password: PASSWORD, code: await code(owner) });
   assert.equal(up.status, 200);
-  assert.equal((await up.json()).member.role, "admin");
+  // The answer is the owner's own view of the person: their email and two-step too.
+  const { q } = await import("../src/lib/db");
+  const memEmail = (await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", mem.id))!.email;
+  const raised = (await up.json()).member;
+  assert.deepEqual([raised.role, raised.email, raised.twoStep], ["admin", memEmail, true]);
   // Lowering takes no step-up.
   assert.equal((await patch(owner, memId, { role: "member" })).status, 200);
 
