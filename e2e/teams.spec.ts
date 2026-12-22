@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Page, Route } from "@playwright/test";
 import { currentStep, totpCode } from "../src/lib/totp";
 import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD } from "./fixtures";
+import { opsLogIn } from "./ops-login";
 
 /**
  * Account teams, end to end (switched on only in the test copy: SEED_TEAMS). Its own owner, Tia (teams@), has 3 seats
@@ -148,6 +149,16 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await together.getByRole("button", { name: "Comment" }).click();
   await expect(together.getByText("Strong groove, check the mixdown").first()).toBeVisible();
   await page.setViewportSize(DESKTOP_SIZE);
+  // The Queue's window shows a member the same comment, with Delete because it is their own.
+  await page.goto("/dashboard/review?view=list");
+  const rowMenu = page.locator("[data-row]").first().getByRole("button", { name: /^More for / });
+  await hydrated(rowMenu);
+  await rowMenu.click();
+  await page.getByRole("menuitem", { name: "Comment for the team" }).click();
+  const shared = page.getByRole("dialog", { name: "Comment for the team" }).getByRole("listitem").filter({ hasText: "Strong groove, check the mixdown" }).first();
+  await expect(shared).toContainText("Lena Listener");
+  await expect(shared.getByRole("button", { name: /^Delete/ })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // The team's contacts are here; a reply from a member is held. Each go sends its own words: the same reply to the same
   // person within 10 minutes is refused as already sent.
@@ -269,4 +280,22 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
   const saved = page.waitForResponse((r) => r.request().method() === "POST");
   await untick.uncheck();
   await saved;
+});
+
+test("staff viewing the team's desk are not offered the comments or stems windows", async ({ page }) => {
+  await opsLogIn(page);
+  await page.goto("/admin/accounts?q=teams@floortest.test");
+  await page.getByRole("link", { name: /Tia Teams/ }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "View their desk (read-only)" }).click();
+  await page.waitForURL(/\/dashboard\/floor/);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page.getByRole("link", { name: "Exit view" })).toBeVisible();
+  const more = page.locator("[data-row]").first().getByRole("button", { name: /^More for / });
+  await hydrated(more);
+  await more.click();
+  // The menu itself opens, and a team desk's own item is there: only the two windows are left out.
+  await expect(page.getByRole("menuitem", { name: "Details" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /shortlist/i })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Comment for the team" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Stems" })).toHaveCount(0);
 });
