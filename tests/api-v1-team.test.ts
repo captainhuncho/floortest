@@ -162,6 +162,18 @@ test("a Member's read has the same fields, with names and roles only for other p
   assert.equal(asAdmin.invites.length, 1);
   assert.equal(asAdmin.used, 5);
 
+  // One without two-step sign-in works as a Member, and reads what a Member does: their own email and two-step only.
+  const rawPlain = await (await read(noStep, owner.id)).text();
+  const asPlain = JSON.parse(rawPlain);
+  assert.equal(asPlain.role, "member");
+  assert.equal(asPlain.canManage, false);
+  assert.equal(asPlain.owner.email, "");
+  assert.deepEqual(asPlain.members.map((m: { email: string; twoStep: boolean | null }) => [m.email, m.twoStep]), [["", null], [await email(noStep), false], ["", null]]);
+  for (const p of [owner, withStep, mem]) assert.ok(!rawPlain.includes(await email(p)), "no one else's address");
+  assert.ok(!rawPlain.includes("waiting@example.test"));
+  assert.deepEqual(asPlain.invites, []);
+  assert.equal(asPlain.used, 1 + asPlain.members.length);
+
   // An owner without two-step sign-in can't change the team, and still sees all of it.
   await q.run("UPDATE users SET totp_enabled_at = NULL, totp_secret = NULL WHERE id = ?", owner.id);
   const later = await (await read(owner)).json();

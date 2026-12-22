@@ -135,6 +135,35 @@ test("a Member still reads a sender's email", async () => {
   ]) assert.ok(text.includes(SENDER));
 });
 
+test("a track the list opens by its link carries the same email as the list", async () => {
+  const w = await desk();
+  // The list is narrowed to another sender, so the track named by the link is read by itself.
+  for (const [i, address] of [EARLIER, OWNER].entries()) {
+    const narrowed = { sender: String(w.sent.sender) };
+    const opened = { ...narrowed, t: String(w.own[i].track) };
+    const title = ["Monday Crates groove", "Friday Crates groove"][i];
+    for (const who of [w.owner, w.admin, w.member, w.plainAdmin]) {
+      assert.ok(!(await pages.list(who, narrowed)).includes(title), "the narrowed list leaves it out");
+      const text = await pages.list(who, opened);
+      assert.ok(text.includes(title), "the link opens it");
+      assert.equal(text.includes(address), who === w.owner || who === w.admin);
+    }
+  }
+});
+
+test("the website's top search gives a Member the desk's own entry with an empty email", async () => {
+  const w = await desk();
+  const { quickSearch } = await import("../src/app/dashboard/actions/desk");
+  for (const who of [w.owner, w.admin, w.member, w.plainAdmin]) {
+    const runsDesk = who === w.owner || who === w.admin;
+    const found = async (words: string) =>
+      ((await answerOf(who, () => quickSearch(words))) as Awaited<ReturnType<typeof quickSearch>>).filter((h) => h.kind === "contact").map((h) => [h.title, h.detail]);
+    assert.deepEqual(await found("Friday Crates"), [["Friday Crates", runsDesk ? OWNER : ""]]);
+    assert.deepEqual(await found("olive@exam"), runsDesk ? [["Friday Crates", OWNER]] : []);
+    assert.deepEqual(await found("sam@send"), [["Sam Sender", SENDER]], "a sender's email is found and shown");
+  }
+});
+
 test("searching by the owner's email finds the entry for the people who run the desk only", async () => {
   const w = await desk();
   const { searchDesk } = await import("../src/lib/search");
