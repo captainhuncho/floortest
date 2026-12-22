@@ -7,15 +7,16 @@ import { BTN, BTN_GHOST, FIELD, HELP, Notice } from "../ui";
 export function InviteForm({ canInviteAdmins, full }: { canInviteAdmins: boolean; full: boolean }) {
   const [state, act, pending] = useActionState<TeamState, FormData>(inviteTeammate, null);
   return (
-    <form action={act} className="mt-4 flex flex-col gap-2">
+    <form action={act} className="@container mt-4 flex flex-col gap-2">
       <span className={FIELD}>Invite someone</span>
-      <div className="flex flex-col gap-2 sm:flex-row">
+      {/* One line only when this card has the room, whatever the window: the menu and the settings rail take a share. */}
+      <div className="flex flex-col gap-2 @lg:flex-row">
         <label htmlFor="team-email" className="sr-only">
           Email to invite
         </label>
-        <input id="team-email" name="email" type="email" required disabled={full} placeholder="name@label.com" className="input min-w-0 flex-1" />
+        <input id="team-email" name="email" type="email" required disabled={full} placeholder="name@label.com" className="input min-w-0 @lg:flex-1" />
         {canInviteAdmins && (
-          <select name="role" defaultValue="member" aria-label="Role" className="input sm:w-40">
+          <select name="role" defaultValue="member" aria-label="Role" className="input @lg:w-40 @lg:shrink-0">
             <option value="member">Member</option>
             <option value="admin">A&amp;R / Admin</option>
           </select>

@@ -94,6 +94,20 @@ test("the owner sees the team, turns on reply approval and invites someone", asy
   await page.getByRole("button", { name: "Invite" }).click();
   await expect(page.getByText("Invite sent to newperson@example.test.")).toBeVisible();
   await expect(page.getByText(/newperson@example.test · invited as member/)).toBeVisible();
+  // Every width: the email field keeps room to type, and no name, picker or button is cut off by the list's edge.
+  for (const width of [320, 375, 768, 828, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(async () => (await page.getByLabel("Email to invite").boundingBox())!.width, { message: `email field at ${width}` }).toBeGreaterThan(200);
+    const list = page.getByRole("region", { name: /^People \(/ }).getByRole("list");
+    const edge = await list.evaluate((el) => el.getBoundingClientRect().right);
+    for (const control of [list.getByLabel("Role for Lena Listener"), list.getByText("Runs callouts"), list.getByRole("button", { name: "Remove" }), list.getByRole("button", { name: "Cancel invite" })]) {
+      const box = (await control.boundingBox())!;
+      expect(box.x + box.width, `${control} at ${width}`).toBeLessThanOrEqual(edge);
+    }
+    const name = await list.getByText("Lena Listener", { exact: true }).evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    expect(name[0], `the name at ${width}`).toBeLessThanOrEqual(name[1]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}`).toBe(true);
+  }
 });
 
 test("a member switches to the team's desk, can't open owner settings, and their reply waits for approval", async ({ page }) => {

@@ -99,7 +99,8 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
                     )}
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2">
+                {/* Under the name when there is no room beside it, and on two lines on a narrow phone: never cut off. */}
+                <span className="flex flex-wrap items-center gap-2">
                   {user.role === "owner" ? <RoleSelect memberId={m.id} name={m.name} role={m.role} /> : <Chip>{ROLE_LABEL[m.role]}</Chip>}
                   {/* Owner, 16 Nov: A&R / Admins run callouts by role; a Member only once an owner or admin ticks them. */}
                   {m.role === "member" && (manage && !self ? <CalloutsTick memberId={m.id} name={m.name} on={!!m.callouts} /> : m.callouts ? <Chip>Runs callouts</Chip> : null)}
@@ -118,7 +119,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
           })}
           {invites.map((i) => (
             <li key={i.id} className={ROW}>
-              <span className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="flex min-w-0 flex-1 basis-56 items-center gap-2.5">
                 <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] border border-dashed border-line-2 text-faint">
                   @
                 </span>
@@ -148,7 +149,9 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
           </Notice>
         )}
         {manage && <InviteForm canInviteAdmins={user.role === "owner"} full={team.used >= team.seats} />}
-        <dl className="mt-5 grid gap-2 border-t border-line pt-4 text-[12px] leading-snug sm:grid-cols-3">
+        {/* Side by side only when this card has the room: the menu and the settings rail take a share of the window. */}
+        <div className="@container mt-5 border-t border-line pt-4">
+        <dl className="grid gap-2 text-[12px] leading-snug @xl:grid-cols-3">
           {(
             [
               ["Owner", "Everything."],
@@ -162,6 +165,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
             </div>
           ))}
         </dl>
+        </div>
       </Section>
 
       <Section
