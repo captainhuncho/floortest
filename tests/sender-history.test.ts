@@ -33,3 +33,24 @@ test("a sender's history never says when a track left the desk", async () => {
   const strip = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !["id", "token", "token_sealed", "title", "created_at"].includes(k)));
   assert.deepEqual(strip(rows[0]), strip(rows[1]));
 });
+
+test("a send linked to an account is in that account's history only; one with no account goes by its email", async () => {
+  const { q } = await import("../src/lib/db");
+  const { sentBy } = await import("../src/lib/sent");
+  const t = Date.now();
+  const user = async (handle: string) =>
+    (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES (?, 'h', ?, ?, 'pro', 'UTC', ?, ?) RETURNING id", `${handle}@y.io`, handle, handle, t, t))!.id;
+  const first = await user("first");
+  const second = await user("second");
+  const sent = async (title: string, email: string, account: number | null) => {
+    const desk = await user(`desk${title}`);
+    const sender = (await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, account_id, created_at) VALUES (?, ?, 'S', ?, ?) RETURNING id", desk, email, account, t))!.id;
+    await q.run("INSERT INTO tracks (user_id, sender_id, title, artist, token, file_key, original_name, mime, size, created_at) VALUES (?,?,?,'A',?,'k','x.wav','audio/wav',1,?)", desk, sender, title, `tok-y-${title}`, t);
+  };
+  await sent("linked", "shared@y.io", first);
+  await sent("unlinked", "Shared@y.io", null);
+  await sent("own", "elsewhere@y.io", second);
+  const titles = async (id: number, email: string) => (await sentBy({ id, email, email_verified_at: t })).map((r) => r.title).sort();
+  assert.deepEqual(await titles(first, "first@y.io"), ["linked"], "a linked send stays with its account after its address changes");
+  assert.deepEqual(await titles(second, "shared@y.io"), ["own", "unlinked"]);
+});
