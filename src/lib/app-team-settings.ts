@@ -176,7 +176,7 @@ export async function changeMember(u: User, raw: string, b: Record<string, unkno
     return refused(e);
   }
   const after = await memberRow(u, m.id);
-  return after ? json({ member: member(after, u.actor_id) }) : fail(NOT_FOUND, 404);
+  return after ? json({ member: member(after, u.actor_id, atLeast(u.role, "admin")) }) : fail(NOT_FOUND, 404);
 }
 
 /** DELETE /api/v1/team/members/:id: removing someone else steps up; your own membership is leaving, no step-up. */
