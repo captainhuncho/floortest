@@ -262,6 +262,10 @@ async function waysToApprove(d: Awaited<ReturnType<typeof approvalDesk>>) {
   return {
     website: async (id: number, body = "") => void (await inRequest(jar, "203.0.113.73", () => answerHeldReply(id, true, form({ body })), { dropAfter: true })),
     app: async (id: number) => void (await run(async () => r.send.POST(req(token, `/api/v1/replies/${id}/send`, { desk: d.owner, body: {} }), params(id) as never))),
+    down: {
+      website: async (id: number) => void (await inRequest(jar, "203.0.113.73", () => answerHeldReply(id, false, form({})), { dropAfter: true })),
+      app: async (id: number) => void (await run(async () => r.down.POST(req(token, `/api/v1/replies/${id}/turn-down`, { desk: d.owner, body: {} }), params(id) as never))),
+    },
   };
 }
 
@@ -287,7 +291,34 @@ for (const way of ["website", "app"] as const) {
       "INSERT INTO held_replies (account_id, author_id, sender_id, track_id, body, status, created_at) VALUES (?,?,?,?,'As written','waiting',?) RETURNING id",
       d.owner, d.writer, d.sender, d.track, now(),
     ))!.id;
-    return { q, now, d, id, approve: (await waysToApprove(d))[way] };
+    const ways = await waysToApprove(d);
+    return { q, now, d, id, approve: ways[way], turnDown: ways.down[way] };
+  };
+  /** Approves with `change` made after the first checks, just before the decision's own transaction. */
+  const approveAfter = async (approve: (id: number) => Promise<void>, id: number, change: () => Promise<unknown>) => {
+    const { q } = await import("../src/lib/db");
+    const tx = q.tx;
+    let made = false;
+    q.tx = (async (fn: never) => {
+      q.tx = tx;
+      made = true;
+      await change();
+      return tx(fn);
+    }) as typeof q.tx;
+    try {
+      await approve(id);
+    } finally {
+      q.tx = tx;
+    }
+    assert.ok(made, "the change was made");
+  };
+  /** The track as a copy added from Projects. */
+  const asProjectCopy = async (d: { owner: number; track: number }) => {
+    const { q, now } = await import("../src/lib/db");
+    const source = (await q.get<{ id: number }>(
+      "INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, created_at) VALUES (?, 'P', 'A', '', ?, 'p.wav', 'audio/wav', 1, ?) RETURNING id", d.owner, `audio/p-${d.owner}`, now(),
+    ))!.id;
+    await q.run("UPDATE tracks SET project_track_id = ? WHERE id = ?", source, d.track);
   };
 
   test(`${way}: approving sends once and marks everything together`, async () => {
@@ -320,12 +351,55 @@ for (const way of ["website", "app"] as const) {
   });
 
   test(`${way}: nothing goes out about a copy from Projects, and the reply waits`, async () => {
-    const { q, now, d, id, approve } = await waiting();
-    const source = (await q.get<{ id: number }>(
-      "INSERT INTO library_tracks (user_id, title, artist, genre, file_key, original_name, mime, size, created_at) VALUES (?, 'P', 'A', '', ?, 'p.wav', 'audio/wav', 1, ?) RETURNING id", d.owner, `audio/p-${d.owner}`, now(),
-    ))!.id;
-    await q.run("UPDATE tracks SET project_track_id = ? WHERE id = ?", source, d.track);
+    const { d, id, approve } = await waiting();
+    await asProjectCopy(d);
     await approve(id);
     assert.deepEqual(await traces(d, id), UNTOUCHED);
   });
+
+  test(`${way}: a block or a move to Projects made while approving still stops the email, and the reply waits`, async () => {
+    const blocked = await waiting();
+    await approveAfter(blocked.approve, blocked.id, () => blocked.q.run("UPDATE senders SET blocked_at = ? WHERE id = ?", blocked.now(), blocked.d.sender));
+    assert.deepEqual(await traces(blocked.d, blocked.id), UNTOUCHED);
+    const copy = await waiting();
+    await approveAfter(copy.approve, copy.id, () => asProjectCopy(copy.d));
+    assert.deepEqual(await traces(copy.d, copy.id), UNTOUCHED);
+  });
+
+  test(`${way}: a reply about a track no longer on the desk isn't sent, and can be turned down`, async () => {
+    const { q, now, d, id, approve, turnDown } = await waiting();
+    await q.run("UPDATE tracks SET deleted_at = ? WHERE id = ?", now(), d.track);
+    await approve(id);
+    assert.deepEqual(await traces(d, id), UNTOUCHED);
+    await turnDown(id);
+    assert.deepEqual(await traces(d, id), { ...UNTOUCHED, status: "rejected" });
+  });
+
+  test(`${way}: turning a reply down sends nothing`, async () => {
+    const { d, id, turnDown } = await waiting();
+    await turnDown(id);
+    assert.deepEqual(await traces(d, id), { ...UNTOUCHED, status: "rejected" });
+  });
+
+  test(`${way}: another desk's reply stays as it is`, async () => {
+    const [mine, theirs] = [await waiting(), await waiting()];
+    await mine.approve(theirs.id);
+    await mine.turnDown(theirs.id);
+    assert.deepEqual(await traces(theirs.d, theirs.id), UNTOUCHED);
+    assert.deepEqual(await traces(mine.d, mine.id), UNTOUCHED);
+  });
 }
+
+test("website: the approver's own wording is what goes out", async () => {
+  const { q, now } = await import("../src/lib/db");
+  const d = await approvalDesk();
+  const id = (await q.get<{ id: number }>(
+    "INSERT INTO held_replies (account_id, author_id, sender_id, track_id, body, status, created_at) VALUES (?,?,?,?,'As written','waiting',?) RETURNING id",
+    d.owner, d.writer, d.sender, d.track, now(),
+  ))!.id;
+  await (await waysToApprove(d)).website(id, "As edited");
+  assert.deepEqual(await traces(d, id), SENT);
+  const mail = (await q.get<{ body: string }>("SELECT body FROM outbox WHERE user_id = ?", d.owner))!.body;
+  assert.ok(mail.startsWith("> As edited\n"), mail);
+  assert.ok(!mail.includes("As written"));
+});

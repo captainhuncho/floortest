@@ -7,7 +7,8 @@ import { allow } from "@/lib/ratelimit";
 
 /**
  * Send or turn down one waiting reply, for a desk appDesk already checked → { status, message }. 403 for someone who
- * isn't an approver; the same 404 for a reply that is missing, already decided, on another desk, or the person's own.
+ * isn't an approver; the same 404 for a reply that is missing, already decided, on another desk, or the person's own, and
+ * for sending one about a track no longer on the desk.
  * A refusal (blocked sender, a copy from Projects) answers 200 with status "refused" and leaves the reply waiting.
  */
 export async function decide(u: User, rawId: string, send: boolean) {

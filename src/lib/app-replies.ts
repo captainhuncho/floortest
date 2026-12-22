@@ -87,9 +87,10 @@ class ReplyRefused extends Error {}
 
 /**
  * An approver sends a waiting reply or turns it down, on the website and in the app: never the person's own reply, never
- * to a blocked sender, never about a copy from Projects. Marking it sent, the track's replied mark, the log entry and the
- * queued email are one transaction, so a refusal or a failure leaves the reply waiting. `edited` is the website
- * approver's wording; the app sends the reply exactly as written (it never edits another person's words).
+ * to a blocked sender, never about a copy from Projects or a track no longer on the desk ("not found"; it can still be
+ * turned down). Marking it sent, the track's replied mark, the log entry and the queued email are one transaction, so a
+ * refusal or a failure leaves the reply waiting. `edited` is the website approver's wording; the app sends the reply
+ * exactly as written (it never edits another person's words).
  */
 export async function decideReply(u: User, heldId: number, send: boolean, edited = ""): Promise<Decision> {
   if (!(await canApprove(u))) return "not allowed";
@@ -104,16 +105,15 @@ export async function decideReply(u: User, heldId: number, send: boolean, edited
   const s = await ownedSender(u, h.sender_id);
   if (!s) return "not found";
   const t = h.track_id ? await ownedTrack(u, Number(h.track_id)) : undefined;
+  if (send && h.track_id && !t) return "not found";
   let mail = 0;
   try {
     // The reply, sender and track were found as the person. The desk's approval setting, the mail queue and the track's
     // replied mark are the app's own, so the decision itself runs as the app (as sendReply).
     const d = await asSystem(() =>
-      decideHeld(u, heldId, send ? "sent" : "rejected", async (db, held) => {
+      decideHeld(u, heldId, send ? "sent" : "rejected", async (db, held, blocked) => {
         if (!send) return;
-        // Read here, and held until the end, so a block made at the same moment is either seen or waits its turn.
-        const sender = await db.get<{ blocked_at: number | null }>("SELECT blocked_at FROM senders WHERE id = ? FOR SHARE", s.id);
-        if (!sender || sender.blocked_at) throw new ReplyRefused(`Not sent: you blocked ${s.name}.`);
+        if (blocked) throw new ReplyRefused(`Not sent: you blocked ${s.name}.`);
         mail = await writeReply(db, u, s, t, edited || held.body);
         if (!mail) throw new ReplyRefused(NO_REPLY_FROM_PROJECTS);
       }),
