@@ -7,7 +7,7 @@ import { collectionsFor } from "@/lib/desk";
 import { asPerson, q, likeContains, type Sender, type Track } from "@/lib/db";
 import { senderEmailSql } from "@/lib/sender-email";
 import { ReviewPanel } from "../ReviewPanel";
-import { LIST_COLUMNS, QUEUE_SEARCH, type ListTrack } from "../rows";
+import { LIST_COLUMNS, queueSearch, type ListTrack } from "../rows";
 import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
 import { toPlayer } from "@/lib/player-track";
 import { SubmissionsList } from "../list/SubmissionsList";
@@ -68,7 +68,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
   }
   const email = senderEmailSql(user.role);
   if (search) {
-    base.push(QUEUE_SEARCH);
+    base.push(queueSearch(user.role));
     args.push(...Array(5).fill(likeContains(search)));
   }
   const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";

@@ -21,7 +21,7 @@ import type { QueueRow } from "../review/queueRow";
 import { DecidedLinks, ShareLink } from "../review/QueueCard";
 import { QueueTable } from "../review/QueueTable";
 import { QueueTools } from "../review/QueueTools";
-import { LIST_COLUMNS, QUEUE_SEARCH, QUEUE_SENDER, QUEUE_SENDERS, QUEUE_VERIFIED, senderLinksShown, senderShown, type ListTrack } from "../rows";
+import { LIST_COLUMNS, QUEUE_SENDER, QUEUE_SENDERS, QUEUE_VERIFIED, queueSearch, senderLinksShown, senderShown, type ListTrack } from "../rows";
 import { ViewToggle } from "../ViewToggle";
 
 type Search = { c?: string; s?: string; t?: string; q?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string; old?: string };
@@ -98,7 +98,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
   }
   if (verifiedOnly) where.push(QUEUE_VERIFIED);
   if (search) {
-    where.push(QUEUE_SEARCH);
+    where.push(queueSearch(user.role));
     args.push(...Array(5).fill(likeContains(search)));
   }
 

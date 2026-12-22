@@ -1,5 +1,7 @@
 import "server-only";
+import type { TeamRole } from "@/lib/account-members";
 import { asPerson, q, type Track } from "@/lib/db";
+import { senderEmailSql } from "@/lib/sender-email";
 import type { Row } from "./TrackList";
 import { parseCues } from "@/lib/cues";
 import { readLinks } from "@/lib/socials";
@@ -20,8 +22,12 @@ export const QUEUE_SENDERS = `SELECT s.id, s.name FROM senders s JOIN tracks t O
        WHERE s.user_id = ? GROUP BY s.id ORDER BY lower(s.name)`;
 /** "Verified only" is about who sent it, so a copy added from Projects isn't in it. */
 export const QUEUE_VERIFIED = "(s.verified_at IS NOT NULL AND t.project_track_id IS NULL)";
-/** What the Review Queue's search looks in (five values). A copy added from Projects never matches on the name or address behind it. */
-export const QUEUE_SEARCH = "(t.title ILIKE ? OR t.artist ILIKE ? OR ((s.name ILIKE ? OR s.email ILIKE ?) AND t.project_track_id IS NULL) OR t.genre ILIKE ?)";
+/**
+ * What the Review Queue's search looks in (five values), with a sender's email as this person reads it. A copy added from
+ * Projects never matches on the name or address behind it.
+ */
+export const queueSearch = (role: TeamRole) =>
+  `(t.title ILIKE ? OR t.artist ILIKE ? OR ((s.name ILIKE ? OR ${senderEmailSql(role)} ILIKE ?) AND t.project_track_id IS NULL) OR t.genre ILIKE ?)`;
 
 /**
  * What a list row says about who sent the track. A copy added from Projects (board #406) has no sender: no name, address,

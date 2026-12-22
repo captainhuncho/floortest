@@ -178,14 +178,30 @@ async function withCopy(email: string, name: string) {
 }
 
 test("search finds a sent track by its sender's name or email, never a copy from Projects", async () => {
-  const { QUEUE_SEARCH } = await import("../src/app/dashboard/rows");
+  const { queueSearch } = await import("../src/app/dashboard/rows");
   const { likeContains, q } = await import("../src/lib/db");
   const { desk, sent, copy } = await withCopy("hidden-address@example.test", "Hidden Name");
   const find = async (text: string) =>
-    (await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${QUEUE_SEARCH} ORDER BY t.id`, desk, ...Array(5).fill(likeContains(text)))).map((r) => Number(r.id));
+    (await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${queueSearch("owner")} ORDER BY t.id`, desk, ...Array(5).fill(likeContains(text)))).map((r) => Number(r.id));
   assert.deepEqual(await find("hidden-address"), [sent]);
   assert.deepEqual(await find("hidden name"), [sent]);
   assert.deepEqual(await find("copy"), [copy], "its title still finds it");
+});
+
+test("a Member's search reads the desk's own entry by name only; an A&R / Admin and the owner find it by email", async () => {
+  const { queueSearch } = await import("../src/app/dashboard/rows");
+  const { likeContains, q } = await import("../src/lib/db");
+  const desk = await person();
+  const { email } = (await q.get<{ email: string }>("SELECT email FROM users WHERE id = ?", desk))!;
+  const own = await track(desk, await senderOf(desk, email, "Desk Holder"), "Added here");
+  const sent = await track(desk, await senderOf(desk, "someone-else@example.test", "Kojo"), "Sent in");
+  const find = async (role: "owner" | "admin" | "member", text: string) =>
+    (await q.all<{ id: number }>(`SELECT t.id FROM tracks t JOIN senders s ON s.id = t.sender_id WHERE t.user_id = ? AND ${queueSearch(role)} ORDER BY t.id`, desk, ...Array(5).fill(likeContains(text)))).map((r) => Number(r.id));
+  for (const role of ["owner", "admin"] as const) assert.deepEqual(await find(role, email), [own], role);
+  assert.deepEqual(await find("member", email), [], "the address finds nothing");
+  assert.deepEqual(await find("member", email.slice(0, 5)), [], "nor does part of it");
+  assert.deepEqual(await find("member", "desk holder"), [own], "the name still does");
+  assert.deepEqual(await find("member", "someone-else"), [sent], "and so does another sender's address");
 });
 
 test("the Sender filter never names or finds a copy from Projects", async () => {
