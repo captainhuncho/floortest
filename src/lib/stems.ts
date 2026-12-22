@@ -29,6 +29,9 @@ export async function stemsFor(trackId: number) {
   return q.all<Stem>("SELECT * FROM stems WHERE track_id = ? ORDER BY name", trackId);
 }
 
+/** A track's stems by name and size only: no link and no storage key. */
+export const stemNames = (trackId: number) => q.all<Pick<Stem, "name" | "size">>("SELECT name, size FROM stems WHERE track_id = ? ORDER BY name, id", trackId);
+
 /** Whether a stored stems list is a JSON array (what the database's count needs). */
 const isNameList = (raw: string | null) => {
   if (raw == null) return true;

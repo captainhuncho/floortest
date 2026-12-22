@@ -49,6 +49,8 @@ Where: `/<handle>` → Send folders
 
 On a desk with a team, every track's review panel has **Review together**: **comments** signed by the person (members delete their own; owners and admins any) and **one shared shortlist** (★ Shortlisted by …). Internal to the team; senders only see "heard by <account>'s team" on the send page. The 11 Oct per-collection guest list (Teammates box, guest votes, "Shared with you" for guests, "teammates can Keep / Not for me") is retired; roles decide who can make the call
 
+For the Review Queue's small windows, `trackComments` and `trackStems` (`src/app/dashboard/actions/track-windows.ts`) read one track's comments, and its stems by name and size, with the review page's own checks; the windows themselves aren't built yet
+
 Where: review panel
 
 ## Collection share links (held: switch `sharing` off)
