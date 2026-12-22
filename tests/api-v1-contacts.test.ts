@@ -363,6 +363,14 @@ test("a teammate's Activity gives a detail only for tracks and senders, the same
   assert.equal(holder.filter((r) => r.detail).length, 9, "the holder still sees every detail");
 });
 
+test("an Activity label keeps its colon only when a detail follows it", async () => {
+  const { AUDIT_LABELS, auditWhat } = await import("../src/lib/audit");
+  assert.equal(auditWhat({ action: "team_invited", detail: "ama@example.test (member)" }), "Invited to the team:");
+  for (const detail of [null, ""]) assert.equal(auditWhat({ action: "team_invited", detail }), "Invited to the team");
+  assert.equal(auditWhat({ action: "settings_updated", detail: null }), "Changed name or link");
+  for (const action of Object.keys(AUDIT_LABELS) as (keyof typeof AUDIT_LABELS)[]) assert.doesNotMatch(auditWhat({ action, detail: null }), /:\s*$/, action);
+});
+
 test("the website's Contacts and Activity reads keep their columns and stay on the desk", async () => {
   const mine = await account();
   const other = await account();

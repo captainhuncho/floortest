@@ -74,6 +74,12 @@ export const AUDIT_LABELS = {
 } as const;
 export type AuditAction = keyof typeof AUDIT_LABELS;
 
+/** What an entry says happened, as the Activity page shows it: a label ending in a colon loses it when no detail follows. */
+export function auditWhat({ action, detail }: { action: AuditAction; detail: string | null }) {
+  const label: string = AUDIT_LABELS[action] ?? action;
+  return detail ? label : label.replace(/:$/, "");
+}
+
 /** `actor_name`: on a team desk, the teammate who did it (null when it was the account holder). */
 /** `actor_id`: who did it (the account itself when null), for telling the viewer their own entries; never sent out. */
 /** `detail`: null when the entry shows a teammate only what was done (recentAudit). */
