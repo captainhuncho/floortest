@@ -15,7 +15,7 @@ export async function teamTrack(u: User, rawId: string) {
 }
 
 /**
- * The team's comments on such a track, oldest first, or undefined where teamTrack finds none. Only what a screen shows:
+ * The team's newest 200 comments on such a track, oldest first, or undefined where teamTrack finds none. Only what a screen shows:
  * no email or account id. The owner and admins may remove anyone's comment on their desk; everyone else only their own
  * (removeComment).
  */

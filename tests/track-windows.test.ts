@@ -83,6 +83,15 @@ test("the owner and a Member read a track's comments and stems, with only the fi
   assert.deepEqual(await stems(member.jar, t), STEMS);
 });
 
+test("a track with 201 comments shows the newest 200, oldest first", async () => {
+  const { owner, t } = await teamDesk();
+  const q = await db();
+  // Two are there already; all of these share one time, so their ids set the order.
+  for (let i = 1; i <= 199; i++) await q.run("INSERT INTO track_comments (track_id, user_id, body, created_at) VALUES (?,?,?,?)", t, owner.id, `More ${i}`, T + 3);
+  const seen = ((await comments(owner.jar, t)) as { body: string }[]).map((c) => c.body);
+  assert.deepEqual(seen, ["Second", ...Array.from({ length: 199 }, (_, i) => `More ${i + 1}`)]);
+});
+
 test("another desk, a removed teammate, a signed-out visitor, a removed track and a bad id get nothing", async () => {
   const { owner, member, t } = await teamDesk();
   const other = await teamDesk();
