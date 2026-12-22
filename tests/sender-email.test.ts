@@ -58,7 +58,7 @@ async function world() {
     ))!.id);
     const track = Number((await q.get<{ id: number }>(
       "INSERT INTO tracks (user_id, sender_id, collection_id, token, title, artist, original_name, mime, size, created_at, file_key, message) VALUES (?, ?, ?, ?, ?, 'Artist', 't.wav', 'audio/wav', 1, ?, ?, '') RETURNING id",
-      owner.id, sender, collection, `tok-${email}`, `${name} groove`, T, `audio/${email}.wav`,
+      owner.id, sender, collection, `tok-${sender}`, `${name} groove`, T, `audio/${sender}.wav`,
     ))!.id);
     return { sender, track };
   };

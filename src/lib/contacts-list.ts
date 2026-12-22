@@ -58,7 +58,7 @@ export async function contactRows(user: Desk & { role: TeamRole }, opts: { show?
        -- Copies added from Projects (board #406) aren't sends from anyone.
        LEFT JOIN tracks t ON t.sender_id = s.id AND t.user_id = s.user_id AND t.deleted_at IS NULL AND t.project_track_id IS NULL
        LEFT JOIN lm ON lm.sender_id = s.id AND lm.rn = 1
-       WHERE s.user_id = ? AND ${show[2]} ${search ? "AND (s.name ILIKE ? OR ${email} ILIKE ?)" : ""}
+       WHERE s.user_id = ? AND ${show[2]} ${search ? `AND (s.name ILIKE ? OR ${email} ILIKE ?)` : ""}
        GROUP BY s.id, lm.text, lm.kind ORDER BY ${sort[2]}, s.id LIMIT ? OFFSET ?`,
     user.id, user.id, user.id, ...(search ? [likeContains(search), likeContains(search)] : []), opts.limit, opts.offset ?? 0));
 }
