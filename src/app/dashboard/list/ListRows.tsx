@@ -44,7 +44,6 @@ export type ListRow = {
   decision: Decision | null;
   played: boolean;
   downloaded: boolean;
-  replied: boolean;
   /** False for a copy added from Projects (board #406): no sender, so no Reply. Missing means true. */
   canReply?: boolean;
   createdAt: number;

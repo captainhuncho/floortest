@@ -81,7 +81,6 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     decision: t.decision,
     played: !!t.played_at,
     downloaded: !!t.downloaded_at,
-    replied: !!t.replied_at,
     // Every track here came in on this callout, so its cover is already in hand.
     cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: c.id, callout_art_key: c.art_key }),
     createdAt: t.created_at,

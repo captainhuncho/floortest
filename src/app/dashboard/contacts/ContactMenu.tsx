@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ActionMenu } from "../ActionMenu";
+import { mailtoHref } from "@/lib/safe-links";
 import { DESK_ICON_BUTTON, DeskIcon } from "../DeskLook";
 
 /** A contact row's ··· menu: email them, or open their page (notes, replies, block). */
@@ -17,7 +18,7 @@ export function ContactMenu({ id, name, email }: { id: number; name: string; ema
           label={name}
           head={{ title: name }}
           entries={[
-            { label: `Email ${name}`, icon: "mail", detail: email, href: `mailto:${email}` },
+            { label: `Email ${name}`, icon: "mail", detail: email, href: mailtoHref(email) },
             { label: "Open contact", icon: "people", href: `/dashboard/contacts/${id}` },
           ]}
           anchor={anchor}

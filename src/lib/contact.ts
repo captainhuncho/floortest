@@ -7,6 +7,8 @@ export const TRACK_PAGE = 50;
 export const MAX_TRACKS = 1000;
 /** The conversation shows this person's latest messages, replies and notes. */
 export const MAX_MESSAGES = 200;
+/** The furthest "Earlier messages" page an address may ask for. */
+export const MAX_MESSAGE_PAGE = 1000;
 
 /** `id` names one message for the app to jump to: "t" and the track's id for a sender's message, "e" and the event's for a reply or note. */
 export type ContactMessage =

@@ -5,7 +5,8 @@ import { requireUser } from "@/lib/auth";
 import { toPlayer } from "@/lib/player-track";
 import { DetailPlayer } from "../../DetailPlayer";
 import { ownedSender, ownedTrack } from "@/lib/desk";
-import { contactHistory, MAX_MESSAGES, MAX_TRACKS, TRACK_PAGE, tracksShown } from "@/lib/contact";
+import { contactHistory, MAX_MESSAGE_PAGE, MAX_MESSAGES, MAX_TRACKS, TRACK_PAGE, tracksShown } from "@/lib/contact";
+import { mailtoHref } from "@/lib/safe-links";
 import { ago, fmtDate, fmtDay, fmtTime } from "@/lib/format";
 import { addNote, blockSender, replyToSender } from "../../actions/review";
 import { Composer, ConfirmButton } from "../../ClientBits";
@@ -38,7 +39,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
   const trackId = track === undefined ? undefined : Number(track);
   if (trackId !== undefined && (!Number.isSafeInteger(trackId) || trackId <= 0 || trackId > 2147483647)) notFound();
   const page = Number(view.page ?? 0);
-  if (!Number.isSafeInteger(page) || page < 0 || page > 2147483647) notFound();
+  if (!Number.isSafeInteger(page) || page < 0 || page > MAX_MESSAGE_PAGE) notFound();
   const { sent, kept, downloaded, firstSent, lastSent, tracks, thread, olderMessages } = await contactHistory(user.actor_id, user.id, s.id, shown, trackId, page);
   const contact = links.contact(s.id, undefined, undefined, n ? shown : undefined);
   if (trackId) {
@@ -135,7 +136,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                 <a className="btn-ghost min-h-11 text-sm" href="#tracks-h">Tracks received</a>
                 <a className="btn-ghost min-h-11 text-sm" href="#conversation-h">Messages</a>
               </div>
-              <a href={`mailto:${s.email}`} className="btn-ghost min-h-11 gap-1.5 text-sm">
+              <a href={mailtoHref(s.email)} className="btn-ghost min-h-11 gap-1.5 text-sm">
                 <Icon name="mail" className="size-4" />
                 Email
               </a>

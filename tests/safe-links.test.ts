@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { httpsLink, localPath } from "../src/lib/safe-links";
+import { httpsLink, localPath, mailtoHref } from "../src/lib/safe-links";
 import { parseLink, parseLinks, readLinks, slotLink } from "../src/lib/socials";
 
 // Rule 4 (audit 27 Oct): links people type never become javascript: or data: addresses on our pages.
@@ -44,4 +44,10 @@ test("admin links (waitlist, plan requests) are https only", () => {
   assert.equal(httpsLink("label.co"), "https://label.co/");
   assert.equal(httpsLink("instagram.com/maxwell"), "https://instagram.com/maxwell");
   assert.equal(httpsLink("label.co:8443/x"), "https://label.co:8443/x");
+});
+
+test("an email link holds one address and nothing else", () => {
+  assert.equal(mailtoHref("ama+demo@example.test"), "mailto:ama%2Bdemo@example.test");
+  assert.equal(mailtoHref("a?bcc=b@example.test"), "mailto:a%3Fbcc%3Db@example.test");
+  assert.equal(mailtoHref("a&body=x,b@example.test"), "mailto:a%26body%3Dx%2Cb@example.test");
 });

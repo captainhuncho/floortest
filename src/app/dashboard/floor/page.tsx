@@ -112,7 +112,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
           </DeskNote>
         </div>
       )}
-      {!view && !user.email_verified_at && <VerifyLine email={user.email} />}
+      {!view && !user.email_verified_at && user.actor_id === user.id && <VerifyLine email={user.email} />}
       <header>
         <p className={DESK_EYE}>
           {weekday(t, tz)} {dayMonth(t, tz)}

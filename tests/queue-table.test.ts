@@ -6,7 +6,7 @@ import { trackItems } from "../src/app/dashboard/review/trackItems";
 
 const row = (id: number, over: Partial<QueueRow> = {}): QueueRow => ({
   id, title: `Track ${id}`, artist: "A", sender: "Sam", senderId: 1, senderEmail: "s@send.io", senderVerified: true, meta: [], mixLabel: null,
-  duplicateOf: null, message: "", duration: 200, peaks: null, decision: null, played: false, downloaded: false, replied: false, canReply: true,
+  duplicateOf: null, message: "", duration: 200, peaks: null, decision: null, played: false, downloaded: false, canReply: true,
   createdAt: 0, genre: "House", bpm: 120, key: null, callout: { id: 1, name: "One" }, folder: null, okToPlay: true, daysLeft: 12, mine: false,
   playedOut: false, shortlisted: false, energy: null, cues: [], history: [], ...over,
 });

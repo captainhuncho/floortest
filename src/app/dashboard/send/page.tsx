@@ -55,7 +55,8 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
       ({ id, handle, receiver, created_at, receipt: sends[i] }))} />;
   }
 
-  const banner = !view && !user.email_verified_at && <VerifyBanner email={user.email} />;
+  // Only on their own desk: on a team's desk this address is the owner's.
+  const banner = !view && !user.email_verified_at && user.actor_id === user.id && <VerifyBanner email={user.email} />;
 
   if (params.all === "1") {
     // The full list, as the Sent history shows it (option 50): grouped by when it was sent, each row opens its receipt.

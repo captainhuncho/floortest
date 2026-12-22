@@ -11,7 +11,7 @@ import { fmtBytes, fmtDay, fmtTime } from "@/lib/format";
 import { AI_USE, deletesAt, MIX_STATUS, RELEASE_STATUS } from "@/lib/plans";
 import { APP_URL } from "@/lib/mail";
 import { TRACK_STATUSES } from "@/lib/statuses";
-import { teamMarks, teamSize } from "@/lib/team";
+import { shortlistMarks, teamSize } from "@/lib/team";
 import { trackCount } from "../collections/FolderRow";
 import { DESK_COLUMN, DESK_PRIMARY } from "../DeskLook";
 import { QueueFilters, type FilterField } from "../review/QueueFilters";
@@ -126,7 +126,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     q.get<Record<string, number>>(`SELECT ${STATUS.map(([k, , cond]) => `COUNT(*) FILTER (WHERE ${cond}) AS "${k}"`).join(", ")} ${FROM} WHERE ${where.join(" AND ")}`, ...args),
   ))!;
   const team = await teamSize(user.id);
-  const marks = team ? await asMe(() => teamMarks(tracks.map((t) => t.id))) : null;
+  const shortlisted = team ? await asMe(() => shortlistMarks(tracks.map((t) => t.id))) : null;
   const stems = await featureOn("stems", { id: user.id, plan: user.plan });
 
   const daysLeft = (t: Info & ListTrack) => {
@@ -147,7 +147,6 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     decision: t.decision,
     played: !!t.played_at,
     downloaded: !!t.downloaded_at,
-    replied: !!t.replied_at,
     cover: playerCover(t),
     createdAt: t.created_at,
     genre: t.genre || null,
@@ -159,7 +158,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     daysLeft: daysLeft(t),
     mine: t.decided_by === user.actor_id,
     playedOut: !!t.played_out_at,
-    shortlisted: !!marks?.shortlistedBy.has(t.id),
+    shortlisted: !!shortlisted?.has(t.id),
     stemsAsked: t.stems_requested_at ? fmtDay(t.stems_requested_at) : null,
     energy: t.energy,
     cues: parseCues(t.cues, t.duration),

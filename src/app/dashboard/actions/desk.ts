@@ -20,6 +20,9 @@ import { noteLinkShared } from "@/lib/getting-started";
 import { searchDesk, type SearchHit } from "@/lib/search";
 import { allow } from "@/lib/ratelimit";
 
+const PREVIEWS_AN_HOUR = 600;
+const HOUR = 3_600_000;
+
 /** A receipt alone never enables playback. No receiver audio, events or decision fields. */
 export async function canPreviewOriginal(scope: string, href: string): Promise<boolean> {
   const user = await requireRole("owner");
@@ -27,6 +30,7 @@ export async function canPreviewOriginal(scope: string, href: string): Promise<b
   if (!session || scope !== hashToken(`sent-original:${session}`) || user.id !== user.actor_id ||
       !user.email_verified_at || await viewingAs() || !(await switchOn("send_music", user))) return false;
   if (typeof href !== "string" || !href.startsWith("/receipt/") || href.length > 110) return false;
+  if (!(await allow("sent_original_preview", String(user.id), PREVIEWS_AN_HOUR, HOUR))) return false;
   return (await sentBy(user)).some((row) => receiptPath(row) === href);
 }
 
