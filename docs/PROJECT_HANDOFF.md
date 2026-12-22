@@ -1,5 +1,6 @@
 # FloorTest project handoff
 
+**Preview sidebar follow-up, 22 December.** The sample desk moves Contacts, Activity, Analytics and How it works into its sidebar from 600px. Floor keeps the card on phones. The Member sample omits Analytics in both places and in collection menus. Direct links return Members to Floor. See [the preview notes](design-preview.md) for the editable design patch and regeneration steps. Design rechecked the local candidate at 390, 599, 600, 834, 1024 and 1440px for owner and Member states; the patch reproduces the committed snapshot. Independent Safety review is next, before any preview push.
 **Full design preview, 21 December.** Preview only. Desk and Safety review required before the mobile-next test. The sample desk opens on Floor at the protected test root. Other routes still serve the test app. Do not ship this preview to main. See docs/design-preview.md.
 
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.

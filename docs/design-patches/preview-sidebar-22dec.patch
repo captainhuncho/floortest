@@ -1,0 +1,54 @@
+--- a/specs/design/web/src/ui.js
++++ b/specs/design/web/src/ui.js
+@@ -39 +39,2 @@
+-function nav(p,back){ if(p===S.path&&!back){$('#main').scrollTo(0,0);closeAll();return}
++function nav(p,back){ if(mem()&&(p==='analytics'||p.startsWith('analytics/')))p='floor';
++ if(p===S.path&&!back){$('#main').scrollTo(0,0);closeAll();return}
+@@ -44,0 +46,6 @@
++const deskLinks=()=>[
++ ['contacts','Contacts','people'],
++ ['activity','Activity','activity'],
++ ...(!mem()?[['analytics','Analytics','bars']]:[]),
++ ['how','How it works','help']
++];
+@@ -55 +62 @@
+- return logo()+SIDE.filter(x=>!(x[0]=='send'&&mem())).map(([k,l])=>`<button class="nav" ${cur==k?'aria-current="page"':''} ${go(k)}>${ic(k)}${l}${k=='queue'&&waiting().length?`<span class="n">${waiting().length}</span>`:''}</button>`).join('')+g('callout','Callouts')+g('project','Projects')}
++ return logo()+[...SIDE,...(cls!=='s'?deskLinks():[])].filter(x=>!(x[0]=='send'&&mem())).map(([k,l,icon=k])=>`<button class="nav" ${cur==k?'aria-current="page"':''} ${go(k)}>${ic(icon)}${l}${k=='queue'&&waiting().length?`<span class="n">${waiting().length}</span>`:''}</button>`).join('')+g('callout','Callouts')+g('project','Projects')}
+@@ -58 +65,2 @@
+-function render(){const[k,a]=route(),bare=BARE.includes(k),A=$('#app');
++function render(){if(mem()&&route()[0]==='analytics'){S.path='floor';try{history.replaceState(null,'','#p-floor')}catch(e){}}
++ const[k,a]=route(),bare=BARE.includes(k),A=$('#app');
+--- a/specs/design/web/src/pages1.js
++++ b/specs/design/web/src/pages1.js
+@@ -10 +10 @@
+- <div class="card">${[['people','Contacts','contacts'],['activity','Activity','activity'],['bars','Analytics','analytics'],['help','How it works','how']].map(x=>row({a:go(x[2]),l:ic(x[0],22),t:x[1]})).join('')}</div></div></div></div>`};
++ ${cls==='s'?`<div class="card">${deskLinks().map(([path,label,icon])=>row({a:go(path),l:ic(icon,22),t:label})).join('')}</div>`:''}</div></div></div>`};
+--- a/specs/design/web/src/actions.js
++++ b/specs/design/web/src/actions.js
+@@ -27 +27 @@
+-cmenu(v,el){const c=co(v),p=S.pin.has(v);menu(el,[['pin',p?'Unpin':'Pin',act('pin',v)],['bars','Analytics',go('analytics/'+v)],['img','Change cover',act('cover',v)],['note','Rename',act('rename',v)],c.k=='project'?['folder','Move to folder',act('say','Moved to Gigs')]:['share','Share',act('share')],c.k=='callout'&&c.s=='Receiving'&&['pause','Close callout',act('closec',v)]])},
++cmenu(v,el){const c=co(v),p=S.pin.has(v);menu(el,[['pin',p?'Unpin':'Pin',act('pin',v)],!mem()&&['bars','Analytics',go('analytics/'+v)],['img','Change cover',act('cover',v)],['note','Rename',act('rename',v)],c.k=='project'?['folder','Move to folder',act('say','Moved to Gigs')]:['share','Share',act('share')],c.k=='callout'&&c.s=='Receiving'&&['pause','Close callout',act('closec',v)]])},
+--- a/specs/design/web/src/pages4.js
++++ b/specs/design/web/src/pages4.js
+@@ -34 +34 @@
+- cmenu(v,el){if(co(v)?.access)return participantMenu(co(v),el);const c=co(v),p=S.pin.has(v),m=mem(),pr=c.k=='project',has=inC(v).length;menu(el,[['pin',p?'Unpin':'Pin',act('pin',v)],pr&&!m&&['linkk','Share project',act('sharec',v)],has&&['shuffle','Shuffle',act('cshuf',v)],!pr&&c.nw&&['queue',`Review ${c.nw} new`,act('goq','w')],['note','Notes',act('cnotes',v)],['bars','Analytics',go('analytics/'+v)],!m&&['img','Change cover',act('cover',v)],!m&&(pr?['note','Rename',act('rename',v)]:['sort','Edit callout',act('editc',v)]),!m&&['folder','Move to folder',act('cfold',v)],has&&['dl','Download',act('cdl',v)],!pr&&['share','Share',act('share')],!pr&&!m&&['people','Share links',go('sharelinks/'+v)],!pr&&!m&&c.s!='Receiving'&&['linkk','Send new tracks here',act('recv',v)],!pr&&!m&&c.s=='Receiving'&&['pause','Close callout',act('closec',v)],!m&&['trash',pr?'Delete project':'Delete callout',act('cdel',v),null,1]])},
++ cmenu(v,el){if(co(v)?.access)return participantMenu(co(v),el);const c=co(v),p=S.pin.has(v),m=mem(),pr=c.k=='project',has=inC(v).length;menu(el,[['pin',p?'Unpin':'Pin',act('pin',v)],pr&&!m&&['linkk','Share project',act('sharec',v)],has&&['shuffle','Shuffle',act('cshuf',v)],!pr&&c.nw&&['queue',`Review ${c.nw} new`,act('goq','w')],['note','Notes',act('cnotes',v)],!m&&!m&&['bars','Analytics',go('analytics/'+v)],!m&&['img','Change cover',act('cover',v)],!m&&(pr?['note','Rename',act('rename',v)]:['sort','Edit callout',act('editc',v)]),!m&&['folder','Move to folder',act('cfold',v)],has&&['dl','Download',act('cdl',v)],!pr&&['share','Share',act('share')],!pr&&!m&&['people','Share links',go('sharelinks/'+v)],!pr&&!m&&c.s!='Receiving'&&['linkk','Send new tracks here',act('recv',v)],!pr&&!m&&c.s=='Receiving'&&['pause','Close callout',act('closec',v)],!m&&['trash',pr?'Delete project':'Delete callout',act('cdel',v),null,1]])},
+@@ -115 +115 @@
+-const _an=R.analytics;R.analytics=a=>{let h=_an(a);if(a||empty())return empty()&&!a?h.replace('Share your link</button></div>',`Share your link</button><button class="link" ${go('activity')}>See everything in Activity</button></div>`):h;return h.replace(/<\/div>$/,`<div class="two" style="margin-top:28px"><div><h2 style="font-size:17px">Links you sent out</h2>${[['Harmattan Callout','3 tracks sent in · 3 senders','collection/harmattan'],['Villagers callout','6 tracks sent in · 6 senders','collection/villagers'],['Label friends','opened 17 times · played 22 · downloaded 4','sharelinks/villagers']].map(x=>`<button class="r g12" style="width:100%;min-height:56px;border-bottom:1px solid var(--line)" ${go(x[2])}><span class="f1"><b style="font-weight:600">${x[0]}</b><br><span class="mute sm">${x[1]}</span></span>${ic('chev',18)}</button>`).join('')}</div></div></div>`)};
++const _an=R.analytics;R.analytics=a=>{if(mem())return `<div class="page">${top("Analytics",{back:["Floor","floor"]})}<p class="mute">Analytics is available to desk owners and admins.</p></div>`;let h=_an(a);if(a||empty())return empty()&&!a?h.replace('Share your link</button></div>',`Share your link</button><button class="link" ${go('activity')}>See everything in Activity</button></div>`):h;return h.replace(/<\/div>$/,`<div class="two" style="margin-top:28px"><div><h2 style="font-size:17px">Links you sent out</h2>${[['Harmattan Callout','3 tracks sent in · 3 senders','collection/harmattan'],['Villagers callout','6 tracks sent in · 6 senders','collection/villagers'],['Label friends','opened 17 times · played 22 · downloaded 4','sharelinks/villagers']].map(x=>`<button class="r g12" style="width:100%;min-height:56px;border-bottom:1px solid var(--line)" ${go(x[2])}><span class="f1"><b style="font-weight:600">${x[0]}</b><br><span class="mute sm">${x[1]}</span></span>${ic('chev',18)}</button>`).join('')}</div></div></div>`)};
+--- a/specs/design/web/src/guide.js
++++ b/specs/design/web/src/guide.js
+@@ -10 +10 @@
+- <h2>Rows I added so nothing is lost</h2><p class="mute" style="max-width:70ch">Analytics on the Floor. Team, Plan, Emails to senders, Invite a DJ, Feedback, Keyboard shortcuts and Cookie settings in Settings. The iPad and Mac drawings did not show these.</p>
++ <h2>Rows I added so nothing is lost</h2><p class="mute" style="max-width:70ch">Analytics in the sidebar from 600px and on the Floor below 600px, for owners and admins. Team, Plan, Emails to senders, Invite a DJ, Feedback, Keyboard shortcuts and Cookie settings in Settings. The iPad and Mac drawings did not show these.</p>
+--- a/specs/design/web/web-spec.md
++++ b/specs/design/web/web-spec.md
+@@ -52 +52 @@
+-| 2 | How it works, at the foot of the menu | A row on the Floor. | Moved |
++| 2 | How it works, at the foot of the menu | Sidebar from 600px. A row on Floor below 600px. | Moved |
+@@ -57 +57 @@
+-| 7 | Your week, on the Floor | The Analytics row on the Floor. | Moved |
++| 7 | Your week, on the Floor | Analytics in the sidebar from 600px or on Floor below 600px, for owners and admins. | Moved |
+@@ -60 +60 @@
+-| 10 | Contacts and Analytics in Settings | Rows on the Floor. | Moved |
++| 10 | Contacts, Activity and Analytics | Sidebar from 600px, alongside How it works. Floor rows below 600px. Analytics is available to owners and admins. Members cannot open the sample Analytics screens from collection menus or direct links. | Moved |
