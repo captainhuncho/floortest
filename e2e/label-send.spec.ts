@@ -43,7 +43,7 @@ async function send(page: import("@playwright/test").Page, title: string, play: 
   // The form closes and the result takes its place, with the page and the cursor on its heading.
   const result = page.getByRole("region", { name: "Sent", exact: true });
   await expect(result.getByText(title)).toBeVisible({ timeout: 180_000 });
-  await expect(result.getByText(/ has it\.$/)).toBeVisible();
+  await expect(result.getByText(/ has it\. Your receipt shows when it's played, downloaded or replied to\.$/)).toBeVisible();
   const heading = result.getByRole("heading", { name: "Sent", exact: true });
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport();
@@ -58,8 +58,8 @@ test("a signed-in sender picks Evaluation only or OK to play when sending to a l
   await page.setViewportSize({ width: 390, height: 844 });
   await send(page, EVAL(), "Evaluation only", true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  // Send another track starts again with an empty field, and the finished send is gone from the page.
-  await page.getByRole("button", { name: "Send another track" }).click();
+  // Send another starts again with an empty field, and the finished send is gone from the page.
+  await page.getByRole("button", { name: "Send another", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Send to" })).toBeFocused();
   await expect(page.getByRole("textbox", { name: "Send to" })).toHaveValue("");
   await expect(page.getByRole("link", { name: "Open your receipt" })).toHaveCount(0);

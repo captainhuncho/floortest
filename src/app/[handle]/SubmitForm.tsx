@@ -402,7 +402,7 @@ export function SubmitForm({
             <li key={it.id}>
               <FileRow
                 title={it.tags.title || it.file.name}
-                meta={`${fileKind(it)}${it.analysis ? ` · ${fmtTime(it.analysis.duration)}` : ""}${it.held ? " · being checked" : ""}`}
+                meta={`${fileKind(it)}${it.analysis ? ` · ${fmtTime(it.analysis.duration)}` : ""}${it.held ? " · Preparing…" : ""}`}
                 right={
                   many && it.token ? (
                     <Link href={`/receipt/${it.token}`} aria-label={`Receipt for “${it.tags.title || it.file.name}”`} className="inline-flex min-h-11 shrink-0 items-center text-[13px] text-bone underline underline-offset-4">
@@ -438,7 +438,7 @@ export function SubmitForm({
         </ol>
         {artFailed && (
           <p className="text-[13px] text-mute">
-            {heldCount > 0 ? "Artwork can't be added while a track is being checked, so it goes without it." : <>The artwork didn&apos;t upload. {many ? "The tracks were" : "The track was"} sent without it.</>}
+            {heldCount > 0 ? "Artwork can't be added while a track is preparing, so it goes without it." : <>The artwork didn&apos;t upload. {many ? "The tracks were" : "The track was"} sent without it.</>}
           </p>
         )}
         {!many && firstToken && (

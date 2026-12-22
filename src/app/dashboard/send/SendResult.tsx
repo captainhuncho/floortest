@@ -21,29 +21,33 @@ export function SendResult({ result: { receiver, artFailed, tracks }, inSent, on
   const many = tracks.length > 1;
   const arrived = tracks.filter((t) => t.href).length;
   const title =
-    arrived === tracks.length ? "Sent" : arrived ? `Sent to ${receiver}` : many ? `${tracks.length} tracks are received.` : `“${tracks[0]?.title}” is received.`;
+    !arrived ? (many ? `${tracks.length} tracks are received.` : `“${tracks[0]?.title}” is received.`) : !many ? "Sent" : arrived > 1 ? `${arrived} tracks sent to ${receiver}` : `Sent to ${receiver}`;
   return (
     <section aria-labelledby="send-result" className={`${CARD} flex min-w-0 flex-col gap-3 p-4 sm:p-5`}>
       <Icon name="check" className="size-11 text-bone" />
       <h1 id="send-result" ref={heading} tabIndex={-1} className="scroll-mt-20 text-[26px] font-bold leading-tight tracking-[-0.02em] text-bone wrap-anywhere focus-visible:outline-none!">
         {title}
       </h1>
-      {arrived === tracks.length && <p className="text-[15px] text-mute wrap-anywhere">{receiver} has it.</p>}
+      {!many && arrived === 1 && <p className="text-[15px] text-mute wrap-anywhere">{receiver} has it. Your receipt shows when it&apos;s played, downloaded or replied to.</p>}
       <ul className="divide-y divide-line border-y border-line">
         {tracks.map((t) => (
           <li key={t.id} className="py-3">
             <p className="text-[15px] font-semibold text-bone wrap-anywhere">{t.title}</p>
             {t.href ? (
-              <Link href={t.href} aria-label={many ? `Open your receipt for ${t.title}` : undefined} className={LINK}>
-                Open your receipt
+              <Link href={t.href} aria-label={many ? `Receipt for “${t.title}”` : undefined} className={LINK}>
+                {many ? "Receipt" : "Open your receipt"}
               </Link>
             ) : (
-              <p className="mt-1 text-[14px] text-mute">We&apos;ll email you a receipt.</p>
+              <p className="mt-1 text-[14px] text-mute">Preparing… We&apos;ll email you a receipt.</p>
             )}
           </li>
         ))}
       </ul>
-      {artFailed && <p className="text-[14px] text-mute">The artwork didn&apos;t upload. {many ? "The tracks were" : "The track was"} sent without it.</p>}
+      {artFailed && (
+        <p className="text-[14px] text-mute">
+          {arrived < tracks.length ? "Artwork can't be added while a track is preparing, so it goes without it." : <>The artwork didn&apos;t upload. {many ? "The tracks were" : "The track was"} sent without it.</>}
+        </p>
+      )}
       <div className="flex flex-wrap gap-x-5">
         {inSent && arrived > 0 && (
           <Link href="/dashboard/send?all=1" className={LINK}>
@@ -51,7 +55,7 @@ export function SendResult({ result: { receiver, artFailed, tracks }, inSent, on
           </Link>
         )}
         <button type="button" onClick={onAnother} className={LINK}>
-          Send another track
+          Send another
         </button>
       </div>
     </section>

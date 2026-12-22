@@ -49,7 +49,7 @@ test("a sleeping scanner: the track is received and held without waking it, then
   await scannerMode(page, { asleepMs: 600_000 });
   await send(page, "Night Bus");
   await expect(page.getByRole("heading", { name: /“Night Bus” is received\./ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("We'll email you a receipt.")).toBeVisible();
+  await expect(page.getByText("Preparing… We'll email you a receipt.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open your receipt" })).toHaveCount(0);
   expect(await seen(page)).not.toContain("POST /wake");
   expect(await seen(page)).not.toContain("POST /scan");
@@ -102,8 +102,25 @@ test("a held first track doesn't hide the second one or its receipt", async ({ p
   await send(page, "First Held", "Second Arrived");
   const result = page.getByRole("region", { name: /^Sent to / });
   const first = result.getByRole("listitem").filter({ hasText: "First Held" });
-  await expect(first.getByText("We'll email you a receipt.")).toBeVisible({ timeout: 60_000 });
+  await expect(first.getByText("Preparing… We'll email you a receipt.")).toBeVisible({ timeout: 60_000 });
   await expect(first.getByRole("link")).toHaveCount(0);
-  await expect(result.getByText(/ has it\.$/)).toHaveCount(0);
-  await expect(result.getByRole("link", { name: "Open your receipt for Second Arrived" })).toHaveAttribute("href", /^\/receipt\//);
+  await expect(result.getByText(/ has it\./)).toHaveCount(0);
+  await expect(result.getByRole("link", { name: "Receipt for “Second Arrived”" })).toHaveAttribute("href", /^\/receipt\//);
+});
+
+test("several tracks: all waiting say so, and all arrived are counted", async ({ page }) => {
+  test.slow();
+  await logIn(page, "scan5@floortest.test");
+  await scannerMode(page, { down: true });
+  await send(page, "Waiting One", "Waiting Two");
+  const waiting = page.getByRole("region", { name: "2 tracks are received." });
+  await expect(waiting.getByText("Preparing… We'll email you a receipt.")).toHaveCount(2, { timeout: 60_000 });
+  await expect(waiting.getByText(/ has it\./)).toHaveCount(0);
+  await scannerMode(page, {});
+  await send(page, "Arrived One", "Arrived Two");
+  const arrived = page.getByRole("region", { name: /^2 tracks sent to / });
+  await expect(arrived.getByRole("link", { name: /^Receipt for “Arrived (One|Two)”$/ })).toHaveCount(2, { timeout: 120_000 });
+  await expect(arrived.getByText(/ has it\.|Preparing…/)).toHaveCount(0);
+  // Leave nothing waiting for the next test.
+  await runBatch(page);
 });
