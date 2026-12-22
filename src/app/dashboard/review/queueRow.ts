@@ -17,6 +17,8 @@ export type QueueRow = ListRow & {
   playedOut: boolean;
   /** Anyone on the team put it on the shortlist. */
   shortlisted: boolean;
+  /** The day the desk asked its sender for stems. */
+  stemsAsked?: string | null;
   energy: number | null;
   cues: Cue[];
   /** Sent, listened and decided, each with its day. */
@@ -32,6 +34,8 @@ export type QueueCan = {
   /** The account has a team: comments and the shortlist. */
   team: boolean;
   stems: boolean;
+  /** The comments and stems windows, which read through actions: off while staff view someone's desk, where every action is refused. */
+  windows: boolean;
 };
 
 /** Columns that sort. Pressing one goes up, then down, then back to the list's own order. */

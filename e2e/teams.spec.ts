@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { currentStep, totpCode } from "../src/lib/totp";
 import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD } from "./fixtures";
 
@@ -184,6 +184,32 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   await expect(page.getByRole("region", { name: "Review together" }).first().getByText("Lena Listener").first()).toBeVisible();
   await page.setViewportSize(DESKTOP_SIZE);
+  // The same comment opens in the Queue's own window, where the owner adds one and takes it away again. Needs review
+  // starts with the oldest track on both pages.
+  await page.goto("/dashboard/review?view=list");
+  const more = page.locator("[data-row]").first().getByRole("button", { name: /^More for / });
+  await hydrated(more);
+  await more.click();
+  await page.getByRole("menuitem", { name: "Comment for the team" }).click();
+  const comments = page.getByRole("dialog", { name: "Comment for the team" });
+  await expect(comments.getByText("Strong groove, check the mixdown").first()).toBeVisible();
+  const mine = `Agreed (${Date.now().toString(36)})`;
+  const box = comments.getByRole("textbox", { name: "Comment for the team" });
+  await box.fill(mine);
+  // A comment that never arrives keeps its words.
+  const dropped = (r: Route) => (r.request().method() === "POST" ? r.abort() : r.fallback());
+  await page.route("**/dashboard/review**", dropped);
+  await comments.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByText(/^That didn't go through, so nothing changed\./)).toBeVisible();
+  await expect(box).toHaveValue(mine);
+  await page.unroute("**/dashboard/review**", dropped);
+  await comments.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(comments.getByRole("listitem").filter({ hasText: mine })).toBeVisible();
+  await expect(box).toHaveValue("");
+  await comments.getByRole("listitem").filter({ hasText: mine }).getByRole("button", { name: /^Delete/ }).click();
+  await expect(comments.getByText(mine)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
   // The account log names who did each thing: the held reply was the member's.
   await page.goto("/dashboard/activity");
   await expect(page.getByText("by Lena Listener").first()).toBeVisible();

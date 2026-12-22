@@ -16,8 +16,9 @@ import { ReportForm } from "../ReportTrack";
 import { ReplyPanel } from "./ReplyCard";
 import { keepsWords, type QueueCan, type QueueRow } from "./queueRow";
 import { fullReview, type TrackAction } from "./trackItems";
+import { CommentsWindow, StemsWindow } from "./TrackWindows";
 
-export type SheetKind = Extract<TrackAction, "note" | "reply" | "playedOut" | "prep" | "move" | "details" | "report" | "delete">;
+export type SheetKind = Extract<TrackAction, "note" | "reply" | "playedOut" | "prep" | "move" | "details" | "report" | "delete" | "comments" | "stems">;
 export type CalloutChoice = { id: number; name: string; cover: string | null; line: string };
 
 type Props = {
@@ -43,6 +44,8 @@ export function TrackSheets({ row: r, open, onClose, can, callouts }: Props) {
       <Dialog open={open === "report"} onClose={onClose} title="Report this track" description={r.title}>
         {open === "report" && <ReportForm action={reportTrack.bind(null, r.id)} senderName={r.sender} canBlock={can.manage && r.canReply !== false} />}
       </Dialog>
+      {can.team && can.windows && <CommentsWindow row={r} open={open === "comments"} onClose={onClose} />}
+      {can.stems && can.windows && <StemsWindow row={r} open={open === "stems"} onClose={onClose} />}
       <DetailsSheet row={r} open={open === "details"} onClose={onClose} />
       <ConfirmDialog
         open={open === "playedOut"}

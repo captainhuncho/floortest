@@ -3,6 +3,7 @@ import { canMarkPlayedOut } from "@/lib/played-out-prompt";
 import { collectionsFor } from "@/lib/desk";
 import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
 import { parseCues } from "@/lib/cues";
+import { viewingAs } from "@/lib/auth";
 import { asPerson, likeContains, now, q, type Track, type User } from "@/lib/db";
 import { featureOn } from "@/lib/features";
 import { STALE_DAYS } from "@/lib/floor-week";
@@ -44,8 +45,8 @@ const ORDER = { review: "t.created_at ASC", kept: "t.decided_at DESC", passed: "
 
 /** What the Queue adds to the list's columns: the rest of what its sender filled in, and what the decision needs. */
 const INFO_COLUMNS =
-  "t.ai_use, t.musical_key, t.isrc, t.original_name, t.mime, t.size, t.sets_ok, t.played_out_at, t.decided_at, t.decided_by, r.title AS release_title, s.links AS sender_links";
-type Info = Pick<Track, "ai_use" | "musical_key" | "isrc" | "original_name" | "mime" | "size" | "sets_ok" | "played_out_at" | "decided_at" | "decided_by"> & {
+  "t.ai_use, t.musical_key, t.isrc, t.original_name, t.mime, t.size, t.sets_ok, t.played_out_at, t.decided_at, t.decided_by, t.stems_requested_at, r.title AS release_title, s.links AS sender_links";
+type Info = Pick<Track, "ai_use" | "musical_key" | "isrc" | "original_name" | "mime" | "size" | "sets_ok" | "played_out_at" | "decided_at" | "decided_by" | "stems_requested_at"> & {
   release_title: string | null;
   sender_links: string | null;
 };
@@ -159,6 +160,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
     mine: t.decided_by === user.actor_id,
     playedOut: !!t.played_out_at,
     shortlisted: !!marks?.shortlistedBy.has(t.id),
+    stemsAsked: t.stems_requested_at ? fmtDay(t.stems_requested_at) : null,
     energy: t.energy,
     cues: parseCues(t.cues, t.duration),
     facts: (
@@ -219,7 +221,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
         rows={rows}
         status={status[0] as "review" | "kept" | "passed" | "all"}
         tabs={STATUS.map(([key, label]) => ({ key, label, count: Number(counts[key]), href: queueHref(params, { s: key === "review" ? "" : key, old: "" }) }))}
-        can={{ manage: user.role !== "member", playOut: canMarkPlayedOut(user), team: team > 0, stems }}
+        can={{ manage: user.role !== "member", playOut: canMarkPlayedOut(user), team: team > 0, stems, windows: !(await viewingAs()) }}
         callouts={collections.map((c) => ({ id: c.id, name: c.name, cover: playerCover({ id: 0, art_key: null, collection_id: c.id, callout_art_key: c.art_key }) ?? null, line: `Callout · ${trackCount(c.count)}` }))}
         linked={openId}
         showAll={stale ? queueHref(params, { old: "" }) : null}

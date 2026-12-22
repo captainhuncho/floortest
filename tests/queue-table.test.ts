@@ -11,7 +11,7 @@ const row = (id: number, over: Partial<QueueRow> = {}): QueueRow => ({
   playedOut: false, shortlisted: false, energy: null, cues: [], history: [], ...over,
 });
 const ids = (rows: QueueRow[]) => rows.map((r) => r.id);
-const all: QueueCan = { manage: true, playOut: true, team: true, stems: true };
+const all: QueueCan = { manage: true, playOut: true, team: true, stems: true, windows: true };
 const labels = (r: QueueRow, can = all, callouts = 2) => trackItems(r, can, callouts).filter((i) => i !== "-").map((i) => (typeof i === "string" ? i : i.label));
 
 test("a column sorts up, then down, then back to the list's own order", () => {
@@ -48,13 +48,16 @@ test("the menu offers each person only what they may do", () => {
     "Keep", "Not for me", "Later", "Keep all undecided in Dust EP", "Not for me: all undecided", "Add a note", "Team note", "Shortlist", "Comment for the team", "Reply to Sam",
     "Stems", "Download", "Copy link", "Move to callout", "Details", "Report", "Delete",
   ]);
-  const member = labels(row(1, { decision: "kept" }), { manage: false, playOut: false, team: true, stems: true });
+  const member = labels(row(1, { decision: "kept" }), { manage: false, playOut: false, team: true, stems: true, windows: true });
   assert.ok(!member.includes("Delete") && !member.includes("Played it out"), "a member neither deletes nor marks played out");
   assert.ok(member.includes("Back to Needs review") && !member.includes("Later"));
   assert.ok(member.includes("Not for me") && !member.includes("Keep"), "the answer it already has is left out");
   assert.deepEqual(labels(row(1, { decision: "passed" })).slice(0, 2), ["Keep", "Back to Needs review"]);
   assert.ok(!labels(row(1), { ...all, team: false }).includes("Team note"), "a desk of one has no team notes");
   assert.ok(!labels(row(1), all, 1).includes("Move to callout"), "nowhere else to move it");
+  const staff = labels(row(1), { ...all, windows: false });
+  assert.ok(!staff.includes("Comment for the team") && !staff.includes("Stems"), "staff viewing a desk get no window that would be refused");
+  assert.ok(staff.includes("Details"), "the rest of the menu stays");
 });
 
 test("evaluation-only tracks are asked about, never marked played out; a Projects copy has no one to write to", () => {

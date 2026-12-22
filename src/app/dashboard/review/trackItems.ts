@@ -4,11 +4,11 @@ import type { QueueCan, QueueRow } from "./queueRow";
 /** What a menu item does: the list acts on it at once, or a small window opens for it (TrackSheets.tsx). */
 export type TrackAction =
   | "keep" | "pass" | "later" | "back" | "folderKeep" | "folderPass" | "shortlist" | "copy"
-  | "note" | "reply" | "playedOut" | "prep" | "move" | "details" | "report" | "delete";
+  | "note" | "reply" | "playedOut" | "prep" | "move" | "details" | "report" | "delete" | "comments" | "stems";
 
 export type TrackItem = { label: string; icon: DeskIconName; danger?: boolean } & ({ act: TrackAction } | { href: string; download?: boolean });
 
-/** The track's own review page: the team's comments, its stems and its history. */
+/** The track's own review page. */
 export const fullReview = (id: number) => `/dashboard/review?view=queue&s=all&t=${id}&full=1`;
 
 /** The menu's items for one track, in the drawn order; "-" is a line between groups, any other string a small heading. */
@@ -27,13 +27,13 @@ export function trackItems(r: QueueRow, can: QueueCan, callouts: number): (Track
     sent && { label: "Add a note", icon: "note", act: "note" },
     can.team && "Team note",
     can.team && { label: r.shortlisted ? "Remove from shortlist" : "Shortlist", icon: "star", act: "shortlist" },
-    can.team && { label: "Comment for the team", icon: "chat", href: fullReview(r.id) },
+    can.team && can.windows && { label: "Comment for the team", icon: "chat", act: "comments" },
     "-",
     sent && { label: `Reply to ${r.sender}`, icon: "reply", act: "reply" },
     kept && !r.playedOut && can.playOut && sent &&
       (r.okToPlay ? { label: "Played it out", icon: "check", act: "playedOut" } : { label: "Evaluation only: ask before playing it out", icon: "info", act: "reply" }),
     kept && { label: "Energy and cues", icon: "bars", act: "prep" },
-    can.stems && sent && { label: "Stems", icon: "wave", href: fullReview(r.id) },
+    can.stems && can.windows && sent && { label: "Stems", icon: "wave", act: "stems" },
     "-",
     { label: "Download", icon: "dl", href: `/api/tracks/${r.id}/download`, download: true },
     { label: "Copy link", icon: "link", act: "copy" },
