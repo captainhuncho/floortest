@@ -26,8 +26,8 @@ export const QUEUE_VERIFIED = "(s.verified_at IS NOT NULL AND t.project_track_id
  * What the Review Queue's search looks in (five values), with a sender's email as this person reads it. A copy added from
  * Projects never matches on the name or address behind it.
  */
-export const queueSearch = (role: TeamRole) =>
-  `(t.title ILIKE ? OR t.artist ILIKE ? OR ((s.name ILIKE ? OR ${senderEmailSql(role)} ILIKE ?) AND t.project_track_id IS NULL) OR t.genre ILIKE ?)`;
+export const queueSearch = (user: { role: TeamRole }) =>
+  `(t.title ILIKE ? OR t.artist ILIKE ? OR ((s.name ILIKE ? OR ${senderEmailSql(user.role)} ILIKE ?) AND t.project_track_id IS NULL) OR t.genre ILIKE ?)`;
 
 /**
  * What a list row says about who sent the track. A copy added from Projects (board #406) has no sender: no name, address,

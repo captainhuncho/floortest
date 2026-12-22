@@ -98,7 +98,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
   }
   if (verifiedOnly) where.push(QUEUE_VERIFIED);
   if (search) {
-    where.push(queueSearch(user.role));
+    where.push(queueSearch(user));
     args.push(...Array(5).fill(likeContains(search)));
   }
 
