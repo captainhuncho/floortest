@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { agreeTerms } from "./agree-terms";
+import { termsCopies } from "./terms-copies";
 import { testDataDir } from "./test-db";
 import { form, inRequest } from "./request-scope";
 
@@ -175,6 +176,7 @@ test("emails to an address nobody has confirmed: no web address or bare domain i
   const { mailPasswordChanged, mailResetLink } = await import("../src/lib/password-reset");
   const { termsPdfMail } = await import("../src/lib/terms-mail");
   const { recordAcceptance } = await import("../src/lib/terms-record");
+  await termsCopies(true); // the Terms copy is one of the emails read here
   const mailed = async (to: string, subject: RegExp) => {
     for (let i = 0; i < 100; i++) {
       const rows = await q.all<{ subject: string; body: string }>("SELECT subject, body FROM outbox WHERE to_email = ?", to);

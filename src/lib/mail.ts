@@ -436,7 +436,8 @@ export async function drainOutbox(limit = 50, { until = Infinity } = {}) {
 
 /**
  * The stamped Terms PDF as a Resend attachment, or none: if the acceptance or its archived text is gone, if its copy has
- * already gone out, if another email holds it, or if the acceptance isn't this recipient's (Safety S5). The copy is
+ * already gone out, if another email holds it, if the acceptance isn't this recipient's (Safety S5), or while "Email
+ * Terms copies" is off (an email queued before that goes without it, and the copy stays marked as not sent). The copy is
  * claimed for this one outbox email in a single UPDATE (Safety, 15 Nov), so two emails sent at once can't both carry it;
  * this email's retries keep the claim and carry it again. The PDF is the same bytes each time, so a retry's body matches
  * the first try's for Resend's idempotency key. It is marked sent once the email is accepted (deliver) and let go if the
@@ -445,6 +446,7 @@ export async function drainOutbox(limit = 50, { until = Infinity } = {}) {
 export async function termsAttachment(t: TermsPdf, to: string, outboxId: number) {
   try {
     const { acceptedTermsPdf } = await import("./terms-pdf");
+    const { termsCopyDue } = await import("./terms-record");
     const a = await q.get<{ id: number; email: string; version: string; hash: string; name: string; accepted_at: number; pdf_sent_at: number | null }>(
       `UPDATE terms_acceptances SET pdf_outbox_id = ?
        WHERE id = ? AND pdf_sent_at IS NULL AND (pdf_outbox_id IS NULL OR pdf_outbox_id = ?) AND lower(email) = lower(?)
@@ -455,7 +457,7 @@ export async function termsAttachment(t: TermsPdf, to: string, outboxId: number)
       to,
     );
     if (!a) return [];
-    const pdf = await acceptedTermsPdf(a, a.email);
+    const pdf = (await termsCopyDue(a.accepted_at)) ? await acceptedTermsPdf(a, a.email) : null;
     if (!pdf) {
       await releaseTermsCopy(outboxId);
       return [];

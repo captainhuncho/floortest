@@ -60,6 +60,8 @@ test("the listener on the list accepts the notice and hears the music", async ({
   await page.getByRole("checkbox", { name: "I understand and agree." }).check();
   await page.getByRole("button", { name: "Open the collection" }).click();
   await expect(page.getByText(/opened as listener@floortest.test/)).toBeVisible();
+  // The open collection has its own layout, so its foot is checked here (the other pages: cookie-settings.spec.ts).
+  await expect(page.getByRole("link", { name: "Cookie settings", exact: true })).toBeVisible();
   const src = await page.locator("audio").first().getAttribute("src");
   expect(src).toBeTruthy();
   expect((await page.request.get(src!)).status()).toBe(200);

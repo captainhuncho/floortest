@@ -14,8 +14,9 @@ import { GHOST, LIME } from "../kitButtons";
 
 // held: stored and waiting for the next virus-check batch while the scanner sleeps; it's added within about 20 minutes.
 // uploadId: sent without a clear answer, so it may be added already. folderId: the new project it was first sent to, or
-// null for none; a try again goes to the same place.
-type Item = { file: File; title: string; artist: string; status: "ready" | "uploading" | "done" | "error"; progress: number; error?: string; held?: boolean; uploadId?: string; folderId?: number | null };
+// null for none; a try again goes to the same place. startedAs: its last upload, named when the file is sent again so
+// that one gives its place back.
+type Item = { file: File; title: string; artist: string; status: "ready" | "uploading" | "done" | "error"; progress: number; error?: string; held?: boolean; uploadId?: string; startedAs?: string; folderId?: number | null };
 
 // The same line as PROJECT_SAVE_RETRY (src/lib/library.ts, server only): every upload here lands in Projects.
 const SAVE_UNKNOWN = "We couldn't check whether your track was added. Try again. It won't be added twice.";
@@ -178,12 +179,13 @@ export function OwnerUpload({
       if (status !== 410) return status;
       patch(i, { status: "uploading", error: undefined });
     }
-    const start = await post(api, { ...fields, ...(folderId ? { folderId } : {}), fileName: it.file.name, size: it.file.size, title: it.title, artist: it.artist, rights });
+    const start = await post(api, { ...fields, ...(folderId ? { folderId } : {}), fileName: it.file.name, size: it.file.size, title: it.title, artist: it.artist, rights, replaces: it.startedAs });
     const { target: to, uploadId } = start.data;
     if (!start.ok || !to || typeof uploadId !== "string") {
       patch(i, { status: "error", error: said(start.data) || "Couldn't start the upload." });
       return !start.ok && said(start.data) ? start.status : 0;
     }
+    patch(i, { startedAs: uploadId });
     const target = to as { url: string; headers: Record<string, string> };
     const status = await new Promise<number>((resolve) => {
       const xhr = new XMLHttpRequest();

@@ -70,6 +70,7 @@ async function signedIn(id: number) {
 
 const routes = {
   list: async (token: string, query = "", desk?: number) => run(async () => (await import("../src/app/api/v1/contacts/route")).GET(req(token, `/api/v1/contacts${query}`, { desk }))),
+  search: async (token: string, input: unknown, desk?: number) => run(async () => (await import("../src/app/api/v1/contacts/route")).POST(req(token, "/api/v1/contacts", { desk, body: input }))),
   messages: async (token: string, query = "", desk?: number) =>
     run(async () => (await import("../src/app/api/v1/contacts/messages/route")).GET(req(token, `/api/v1/contacts/messages${query}`, { desk }))),
   one: async (token: string, id: string, desk?: number, query = "") =>
@@ -198,13 +199,39 @@ test("input is read strictly: unknown filters and bad pages are 400, a long sear
   assert.equal((await routes.list(token, "?offset=-1")).status, 400);
   assert.equal((await routes.list(token, "?offset=abc")).status, 400);
   assert.equal((await routes.list(token, "?offset=999999")).status, 400);
-  assert.equal((await routes.list(token, `?q=${"x".repeat(500)}`)).status, 200);
-  assert.equal((await routes.list(token, `?q=${encodeURIComponent("' OR 1=1 --")}`)).status, 200);
-  assert.equal((await (await routes.list(token, `?q=${encodeURIComponent("' OR 1=1 --")}`)).json()).people.length, 0, "nothing extra");
+  assert.equal((await routes.search(token, { q: "x".repeat(500) })).status, 200);
+  assert.equal((await routes.search(token, { q: "' OR 1=1 --" })).status, 200);
+  assert.equal((await (await routes.search(token, { q: "' OR 1=1 --" })).json()).people.length, 0, "nothing extra");
+  assert.equal((await routes.search(token, { show: "all" })).status, 400, "the app's names only, in a search too");
+  assert.equal((await routes.search(token, { offset: 999999 })).status, 400);
+  for (const bad of [{ q: ["a"] }, { q: { a: 1 } }, { q: 1 }, { show: 1 }, { q: true }, { offset: [0] }, { offset: "5" }, [], "body", null]) {
+    assert.equal((await routes.search(token, bad)).status, 400, JSON.stringify(bad));
+  }
+  const raw = (text: string, auth = token) =>
+    run(async () => (await import("../src/app/api/v1/contacts/route")).POST(new Request("http://localhost/api/v1/contacts", { method: "POST", headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" }, body: text })));
+  assert.equal((await raw("{not json")).status, 400, "bad JSON is not the everyone list");
+  assert.equal((await raw(JSON.stringify({ q: "x".repeat(40 * 1024) }))).status, 400, "over the body limit");
+  assert.equal((await raw("")).status, 200, "an empty body is the whole list");
+  assert.equal((await raw("{not json", "not-a-token")).status, 401, "signed out with a bad body: 401, not 400");
   assert.equal((await routes.messages(token, "?from=everyone")).status, 400);
   assert.equal((await routes.activity(token, "?view=you")).status, 400);
   assert.equal((await routes.activity(token, "?offset=5000")).status, 400);
   assert.equal((await routes.one(token, "01")).status, 404);
+});
+
+test("a search is a POST: it finds by name, an empty body lists everyone, a GET with q is refused", async () => {
+  const owner = await account();
+  await contact(owner, "Body Search Person");
+  await contact(owner, "Someone Else");
+  const token = await signedIn(owner);
+  const found = await (await routes.search(token, { q: "body search", show: "everyone", offset: 0 })).json();
+  assert.deepEqual(found.people.map((p: { name: string }) => p.name), ["Body Search Person"]);
+  assert.equal((await (await routes.search(token, {})).json()).people.length, 2, "an empty body is the whole list");
+  const refused = await routes.list(token, "?q=body");
+  assert.equal(refused.status, 400);
+  assert.deepEqual(await refused.json(), { error: "Search with POST." });
+  assert.equal((await routes.search("not-a-token", { q: "body" })).status, 401, "signed out: the same 401, before the input is judged");
+  assert.equal((await routes.list("not-a-token", "?q=body")).status, 401);
 });
 
 test("a message preview is cut to 280 characters between whole characters, never inside an emoji", async () => {
@@ -381,6 +408,35 @@ test("Activity says You for the viewer's own entries, names teammates, and names
   assert.deepEqual(mine.who, { kind: "you", name: "You" });
 });
 
+test("Activity names who a reply went to, only on the desk that replied, never by address", async () => {
+  await teamsOn();
+  const { q, logEvent } = await import("../src/lib/db");
+  const team = await account("team");
+  const member = await account();
+  await join(team, member);
+  const outsider = await account("team");
+  const reply = (desk: number, sender: number, text: string) => logEvent({ user_id: desk, actor_id: desk, sender_id: sender, track_id: null, type: "reply", detail: text });
+  await reply(team, await contact(team, "Esi Quaye"), "private words");
+  for (const name of ["", "esi@quaye.test"]) {
+    const s = await contact(team, "x");
+    await q.run("UPDATE senders SET name = ? WHERE id = ?", name, s);
+    await reply(team, s, "private words");
+  }
+  await reply(outsider, await contact(outsider, "Someone Else"), "private words");
+
+  const replies = async (token: string, desk?: number) => {
+    const body = await (await routes.activity(token, "?view=all", desk)).json();
+    assert.ok(!JSON.stringify(body).includes("@"), "no address");
+    assert.ok(!JSON.stringify(body).includes("private words"), "never the reply's text");
+    return (body.entries as { what: string; title: string | null }[]).filter((e) => e.what === "Replied").map((e) => e.title);
+  };
+  const { EVENT_LABELS } = await import("../src/lib/activity-log");
+  assert.equal(EVENT_LABELS.reply, "Replied");
+  assert.deepEqual(await replies(await signedIn(team)), [null, null, "Esi Quaye"], "newest first");
+  assert.deepEqual(await replies(await signedIn(member), team), [null, null, "Esi Quaye"], "a teammate on that desk");
+  assert.deepEqual(await replies(await signedIn(outsider)), ["Someone Else"], "another desk sees only its own");
+});
+
 test("a teammate's Activity shows team and settings entries without their detail: no address ever reaches them", async () => {
   await teamsOn();
   const team = await account("team");
@@ -422,7 +478,7 @@ test("a desk header naming a desk the person isn't on gets 409 or 400, never the
   const stranger = await account();
   await contact(stranger, "Own Desk Sender");
   const token = await signedIn(stranger);
-  for (const call of [() => routes.list(token, "", team), () => routes.messages(token, "", team), () => routes.activity(token, "", team)]) {
+  for (const call of [() => routes.list(token, "", team), () => routes.search(token, { q: "Own" }, team), () => routes.messages(token, "", team), () => routes.activity(token, "", team)]) {
     const r = await call();
     assert.equal(r.status, 409);
     assert.ok(!(await r.text()).includes("Own Desk Sender"));

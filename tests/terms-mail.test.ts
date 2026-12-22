@@ -1,5 +1,6 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { termsCopies } from "./terms-copies";
 import { testDataDir } from "./test-db";
 
 // The stamped Terms copy through the real send path (lib/mail.ts deliver), with the email provider stubbed.
@@ -16,6 +17,9 @@ globalThis.fetch = (async (_url: string, init?: RequestInit) => {
   tries.push(JSON.parse(String(init?.body)) as Sent);
   return new Response(JSON.stringify({ id: `em-${tries.length}` }), { status: answer });
 }) as typeof fetch;
+
+// Copies are off by default (tests/terms-copies-off.test.ts); these are about sending them.
+before(() => termsCopies(true));
 
 const pdfOf = (s: Sent) => s.attachments?.[0]?.content;
 
