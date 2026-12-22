@@ -96,9 +96,18 @@ const pages = {
     const { default: Page } = await import("../src/app/dashboard/collections/[id]/page");
     return JSON.stringify(await answerOf(who, () => Page({ params: Promise.resolve({ id: String(id) }) } as never)));
   },
+  // The Queue hands over to the list, a server part of its own, so the list is opened as well: its rows are what is sent.
   queue: async (who: Person, sp: Record<string, string>) => {
     const { default: Page } = await import("../src/app/dashboard/review/page");
-    return JSON.stringify(await answerOf(who, () => Page({ searchParams: Promise.resolve({ view: "queue", s: "all", ...sp }) } as never)));
+    const { SubmissionsList } = await import("../src/app/dashboard/list/SubmissionsList");
+    const page = (await answerOf(who, () => Page({ searchParams: Promise.resolve({ view: "queue", s: "all", ...sp }) } as never))) as { type: unknown; props: never };
+    assert.equal(page.type, SubmissionsList, "the Queue is the list");
+    return JSON.stringify(await answerOf(who, () => SubmissionsList(page.props)));
+  },
+  // One track's full review, with the tracks around it.
+  review: async (who: Person, sp: Record<string, string>) => {
+    const { default: Page } = await import("../src/app/dashboard/review/page");
+    return JSON.stringify(await answerOf(who, () => Page({ searchParams: Promise.resolve({ view: "queue", full: "1", s: "all", ...sp }) } as never)));
   },
   list: async (who: Person, sp: Record<string, string>) => {
     const { SubmissionsList } = await import("../src/app/dashboard/list/SubmissionsList");
@@ -117,6 +126,8 @@ test("a Member's pages show the desk's own entry by name; the owner and an A&R /
     "contact, by address": await pages.contact(who, w.own[1].sender),
     "queue, by account": await pages.queue(who, { t: String(w.own[0].track) }),
     "queue, by address": await pages.queue(who, { t: String(w.own[1].track) }),
+    "review, by account": await pages.review(who, { t: String(w.own[0].track) }),
+    "review, by address": await pages.review(who, { t: String(w.own[1].track) }),
   });
   for (const who of [w.member, w.plainAdmin])
     for (const [where, text] of Object.entries(await seen(who))) {
@@ -132,6 +143,7 @@ test("a Member still reads a sender's email", async () => {
   for (const text of [
     await pages.contacts(w.member), await pages.collection(w.member, w.collection), await pages.list(w.member, {}),
     await pages.contact(w.member, w.sent.sender), await pages.queue(w.member, { t: String(w.sent.track) }),
+    await pages.review(w.member, { t: String(w.sent.track) }),
   ]) assert.ok(text.includes(SENDER));
 });
 
@@ -149,6 +161,7 @@ test("searching by the owner's email finds the entry for the people who run the 
       const rows = await contactRows(user, { search: address, limit: 50 });
       assert.deepEqual(rows.map((r) => r.name), runsDesk ? [name] : [], `Contacts, ${user.role}`);
       assert.equal((await pages.queue(who, { q: address })).includes(`${name} groove`), runsDesk, `Queue, ${user.role}`);
+      assert.equal((await pages.review(who, { q: address })).includes(`${name} groove`), runsDesk, `full review, ${user.role}`);
     }
     const byName = (await searchDesk(user, "Friday Crates")).find((h) => h.kind === "contact" && h.title === "Friday Crates");
     assert.equal(byName?.detail, runsDesk ? OWNER : "", "by name it is found, with the email only for them");
@@ -162,11 +175,13 @@ test("a Member's search for the owner's email answers like a search for a made-u
   const { contactRows } = await import("../src/lib/contacts-list");
   for (const who of [w.member, w.plainAdmin]) {
     const user = await userOf(who);
+    // A page repeats the words searched for, and may carry the time: both are taken out before comparing.
+    const plain = (text: string, address: string) => text.replaceAll(address, "WORDS").replaceAll(encodeURIComponent(address), "WORDS").replace(/\d{13}/g, "TIME");
     const answers = async (address: string) => ({
       top: await searchDesk(user, address),
       contacts: await contactRows(user, { search: address, limit: 50 }),
-      // The page repeats the words searched for, and may carry the time: both are taken out before comparing.
-      queue: (await pages.queue(who, { q: address })).replaceAll(address, "WORDS").replaceAll(encodeURIComponent(address), "WORDS").replace(/\d{13}/g, "TIME"),
+      queue: plain(await pages.queue(who, { q: address }), address),
+      review: plain(await pages.review(who, { q: address }), address),
     });
     for (const [real, madeUp] of [[OWNER, "oscar@example.test"], [EARLIER, "oscar-earlier@example.test"], ["olive@exam", "oscar@exam"]])
       assert.deepEqual(await answers(real), await answers(madeUp), `${user.role}: ${real}`);
