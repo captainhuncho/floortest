@@ -67,8 +67,9 @@ async function teamDesk() {
   return { owner, member, t };
 }
 
-const comments = async (jar: Jar, id: unknown) => (await inRequest(jar, IP, async () => (await windows()).trackComments(id as number))).answer;
-const stems = async (jar: Jar, id: unknown) => (await inRequest(jar, IP, async () => (await windows()).trackStems(id as number))).answer;
+// Reading as a signed-in person also notes when they were last seen, after the answer: dropped here.
+const comments = async (jar: Jar, id: unknown) => (await inRequest(jar, IP, async () => (await windows()).trackComments(id as number), { dropAfter: true })).answer;
+const stems = async (jar: Jar, id: unknown) => (await inRequest(jar, IP, async () => (await windows()).trackStems(id as number), { dropAfter: true })).answer;
 const STEMS = [{ name: "bass.wav", size: 10 }, { name: "kick.wav", size: 20 }];
 
 test("the owner and a Member read a track's comments and stems, with only the fields the windows show", async () => {
