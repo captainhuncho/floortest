@@ -51,6 +51,8 @@ export type ListRow = {
   cover?: string | null;
   /** The callout whose page this list is on, for the full player's "Playing from". */
   from?: string;
+  /** The callout it came in on, for the full player. */
+  callout?: { name: string } | null;
   /** What the sender filled in, as label and value, for the Queue's Details (review/TrackSheets.tsx). */
   facts?: [string, string][];
   senderLinks?: ProfileLink[];

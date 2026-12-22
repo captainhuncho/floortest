@@ -45,7 +45,7 @@ export const LIST_COLUMNS = LIST_FIELDS.map((f) => `t.${f}`).join(", ");
  * Track rows for list views: every live track, optionally just one collection and/or just kept ones. The read runs as
  * `actor` (the signed-in person) under the per-person rules (B8) as well as the desk filter.
  */
-/** `covers`: also give each row the cover the web players show. Off for the app's API, which has no use for the link. */
+/** `covers`: also give each row the cover and the callout's name the web players show. Off for the app's API, which has no use for them. */
 export async function loadRows(userId: number, opts: { collectionId?: number; keptOnly?: boolean; inSet?: boolean; covers?: boolean; actor: number }): Promise<Row[]> {
   const where = ["t.user_id = ?", "t.deleted_at IS NULL"];
   const args: number[] = [userId];
@@ -80,6 +80,6 @@ export async function loadRows(userId: number, opts: { collectionId?: number; ke
     createdAt: t.created_at,
     energy: t.energy,
     cueCount: parseCues(t.cues, t.duration).length,
-    ...(opts.covers ? { cover: playerCover(t) } : {}),
+    ...(opts.covers ? { cover: playerCover(t), callout: t.collection_name ? { name: t.collection_name } : null } : {}),
   }));
 }

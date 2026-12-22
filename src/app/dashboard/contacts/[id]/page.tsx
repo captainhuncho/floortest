@@ -59,7 +59,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
           <section className={`${CARD} flex flex-col gap-4 p-4`}>
             <h1 className="text-[22px] font-semibold wrap-anywhere text-bone">{item.title}</h1>
             {audio ? (
-              <DetailPlayer track={toPlayer({ ...audio, peaks: audio.peaks ? JSON.parse(audio.peaks) : null, played: !!audio.played_at })} />
+              <DetailPlayer track={toPlayer({ ...audio, peaks: audio.peaks ? JSON.parse(audio.peaks) : null, played: !!audio.played_at, callout: item.collection_name ? { name: item.collection_name } : null })} />
             ) : <p className="text-sm text-mute">This track is no longer on your desk.</p>}
             {olderMessages && <Link className="tap-text" href={threadUrl + "&page=" + (page + 1)}>Earlier messages</Link>}
             <ol aria-label="Track conversation" className="flex flex-col gap-3">

@@ -175,7 +175,7 @@ export function PlayerExpanded() {
                   <h2 id={titleId} className="break-words text-[23px] font-bold leading-[1.2] tracking-[-0.02em]">
                     {current.title}
                   </h2>
-                  {current.artist && <span className="block truncate text-mute">{current.artist}</span>}
+                  {(current.artist || current.callout) && <span className="block truncate text-mute">{[current.artist, current.callout].filter(Boolean).join(" · ")}</span>}
                 </Link>
                 {!waiting && current.decision !== undefined && <KeepHeart track={current} />}
               </div>

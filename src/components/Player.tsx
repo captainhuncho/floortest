@@ -31,6 +31,8 @@ export type PlayerTrack = {
   cover?: string | null;
   /** The callout whose page it was started from: the full player says "Playing from" it. Absent anywhere else. */
   from?: string;
+  /** The callout it came in on, shown after the artist. Only from a desk list, whose reads stay on that desk. */
+  callout?: string | null;
 };
 
 const audioUrl = (t: Pick<PlayerTrack, "id" | "src">) => t.src ?? `/api/tracks/${t.id}/audio`;

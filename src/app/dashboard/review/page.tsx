@@ -128,6 +128,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     decision: t.decision,
     hasMessage: !!t.message,
     cover: playerCover(t),
+    callout: t.collection_name ? { name: t.collection_name } : null,
     createdAt: t.created_at,
     release: t.release_id ? { id: t.release_id, title: t.release_title ?? "Folder", count: tracks.filter((x) => x.release_id === t.release_id).length } : null,
   }));

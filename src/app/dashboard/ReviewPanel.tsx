@@ -89,6 +89,7 @@ export async function ReviewPanel({
         release.id, t.user_id,
       )
     : [];
+  const callout = collections.find((c) => c.id === t.collection_id);
   const player: PlayerTrack = {
     id: t.id,
     title: t.title,
@@ -99,7 +100,8 @@ export async function ReviewPanel({
     // So the floating player's heart shows for a track started from this card.
     decision: t.decision,
     // The track's own artwork or its release's (as this card shows), else the cover of the callout it came in on.
-    cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: t.collection_id, callout_art_key: collections.find((c) => c.id === t.collection_id)?.art_key ?? null }, artFrom),
+    cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: t.collection_id, callout_art_key: callout?.art_key ?? null }, artFrom),
+    callout: callout?.name ?? null,
   };
   const removal = deletesAt(t);
   // A track the desk added itself (sent from its own account) can move to Projects; a sender's never can (owner, 13 Nov).
@@ -107,7 +109,7 @@ export async function ReviewPanel({
   const fromProjects = await isProjectCopy(t.user_id, t.id);
   const ownUpload = !fromProjects && !!desk && desk.role !== "member" && sender.account_id === t.user_id && desk.id === t.user_id;
   const projects = ownUpload ? await listFolders(desk) : [];
-  const collectionName = collections.find((c) => c.id === t.collection_id)?.name ?? null;
+  const collectionName = callout?.name ?? null;
 
   const releaseBlock = release && (
     <details className="group/rel rounded-[11px] border border-line bg-well">

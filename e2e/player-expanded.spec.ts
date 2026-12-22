@@ -126,4 +126,12 @@ test("started from a callout, the full player names the callout, whatever each t
   await next.click();
   await expect(title).toHaveText(picked);
   await expect(full.getByText(`Playing from ${name}`)).toBeVisible();
+  await expect(full.locator("[data-open-track]")).toContainText(` · ${name}`);
+
+  // Started from the Queue, the top line stays the Queue's own, and the callout is still named after the artist.
+  await page.goto("/dashboard/review?view=queue&s=all&c=2");
+  await playFirst(page);
+  await page.locator("[data-open-player]").locator("visible=true").click();
+  await expect(full.locator("[data-open-track]")).toContainText(` · ${name}`);
+  await expect(full.getByText(`Playing from ${name}`)).toHaveCount(0);
 });
