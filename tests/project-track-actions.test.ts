@@ -185,6 +185,9 @@ test("a Projects copy reads From your projects in the queue and Prepare, never t
   assert.equal(p.sender, "From your projects");
   assert.ok(!JSON.stringify(prepare).includes(owner.email));
   assert.notEqual(p.sender, owner.name);
+
+  const { playerTrackState } = await import("../src/lib/desk");
+  for (const { trackId } of [inQueue, inPrepare]) assert.equal((await playerTrackState({ id: a, actor_id: a }, trackId))?.sender, "From your projects", "the player too");
 });
 
 test("nothing emails anyone about a Projects copy: listened, downloaded, played out, or a reply", async () => {
