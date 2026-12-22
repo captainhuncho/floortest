@@ -157,8 +157,6 @@ export function PlayerExpanded() {
   return (
     <div className="desk-look contents">
       <dialog aria-labelledby={titleId} data-player-expanded className="ft-player" {...modalProps}>
-        {/* Keep, Not for me and their Undo messages show here while the player is open: the page behind is covered and inert. */}
-        {open && <div ref={toastHost} />}
         {current && (
           <div className="h-full overflow-y-auto overscroll-contain">
             <div className="mx-auto flex min-h-full w-full max-w-[440px] flex-col justify-center gap-3.5 pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -168,6 +166,9 @@ export function PlayerExpanded() {
                 </button>
                 <p className={`${DESK_EYE} truncate text-center`}>{sourceLabel(current)}</p>
               </div>
+              {/* Keep, Not for me and their Undo messages show here while the player is open: the page behind is covered and
+                  inert. The negative margin takes back this row's gap. */}
+              {open && <div ref={toastHost} data-player-toasts className="-mb-3.5" />}
               <Cover src={current.cover} data-player-cover className="mx-auto aspect-square w-[min(100%,46dvh)] rounded-xl" />
               <div className="flex items-center gap-2">
                 {/* The title opens the track's page, whatever its state (Design, 18 Nov). */}

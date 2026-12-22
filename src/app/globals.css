@@ -188,9 +188,11 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
   html:has([data-batch-bar]) [data-toast-region] { bottom: 6.5rem; }
   html:has([data-batch-bar]):has([data-player-bar]) [data-toast-region] { bottom: 6.5rem; }
 }
-/* Inside the full player (Toast.tsx useToastHost), which covers the pieces the offsets above make room for: messages sit
-   at the top, clear of Keep and Not for me at the bottom. */
-dialog.ft-player[data-player-expanded] [data-toast-region] { bottom: auto; top: max(0.5rem, env(safe-area-inset-top)); }
+/* Inside the full player (Toast.tsx useToastHost), which covers the pieces the offsets above make room for: messages lie
+   over the cover, starting under the row that holds Close, and take no room, so Keep and Not for me don't move under a
+   finger. Scrolled down on a short screen, they stay at the top of the view. */
+[data-player-toasts] { position: sticky; top: max(0.5rem, env(safe-area-inset-top)); z-index: 1; height: 0; pointer-events: none; }
+[data-player-toasts] [data-toast-region] { position: static; padding: 0; }
 /* Inside a pop-up messages take their own room, under the title and above the content. They stay in view while the
    content scrolls and stop where it ends, so they never cover the title, the close button or the buttons at the end. */
 [data-dialog-toasts] { position: sticky; top: 0.5rem; z-index: 1; pointer-events: none; }

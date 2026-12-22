@@ -4,7 +4,8 @@ import { expect, hydrated, logIn, test } from "./fixtures";
 /**
  * A message shown while a pop-up is open is drawn inside it, in its own room under the title (globals.css
  * data-dialog-toasts): on a small phone, a phone held sideways or a low window, the title, the close button and the
- * buttons at the end stay clear, and the close button takes the tap while the message is still showing.
+ * buttons at the end stay clear, and the close button takes the tap while the message is still showing. The full player
+ * has its own place for them, over the cover and under Close (data-player-toasts).
  */
 const LAPTOP = { width: 1440, height: 900 };
 const SMALL = [
@@ -73,5 +74,30 @@ test("Share as a card says a link was copied, or wasn't, inside its own window a
     const message = dialog.locator("[data-toast]").filter({ hasText: works ? "Link copied." : "Couldn't copy. Try again." });
     await clearOf(message, [dialog.getByRole("heading", { name: /^Share / }), dialog.getByRole("button", { name: "Close", exact: true }), copy]);
     await closeUnder(dialog, message);
+  }
+});
+
+test("in the full player a message is in view and clear of Close on a phone, upright and sideways", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  // Keep never reaches the server, so the track is still waiting for the next size and for other specs.
+  await page.route(/\/dashboard\/review(\?|$)/, (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
+  const full = page.locator("dialog[data-player-expanded]");
+  const message = full.locator("[data-toast]").filter({ hasText: "Nothing changed. Try again." });
+  for (const size of SMALL.filter((s) => s.width < 768)) {
+    await page.setViewportSize(size);
+    await page.goto("/dashboard/review");
+    const play = page.locator('a[aria-label^="Play "], button[aria-label^="Play "]').locator("visible=true").first();
+    await hydrated(play);
+    await play.click();
+    await page.locator("[data-mini-player] [data-open-player]").click();
+    const keep = full.getByRole("button", { name: "Keep", exact: true });
+    await keep.click();
+    const shut = full.getByRole("button", { name: "Close player" });
+    await clearOf(message, [shut, keep]);
+    // Sideways, Close is scrolled away: it comes back into view, still clear, and takes the tap.
+    await shut.scrollIntoViewIfNeeded();
+    await clearOf(message, [shut]);
+    await shut.click();
+    await expect(full).toBeHidden();
   }
 });
