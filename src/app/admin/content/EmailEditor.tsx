@@ -23,7 +23,7 @@ export async function EmailEditor({ want }: { want?: string }) {
     <div className="space-y-6">
       <nav aria-label="Emails" className="flex flex-wrap gap-2">
         {IDS.map((e) => (
-          <Link key={e} href={`/admin/content?page=emails&email=${e}`} aria-current={e === id ? "page" : undefined} className={`chip ${e === id ? "border-lime/50 text-lime" : "border-line text-mute hover:text-bone"}`}>
+          <Link key={e} href={`/admin/content?page=emails&email=${e}`} aria-current={e === id ? "page" : undefined} className={`chip ${e === id ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : "border-line text-mute hover:text-bone"}`}>
             {EMAILS[e].label}
           </Link>
         ))}

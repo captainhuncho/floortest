@@ -42,7 +42,7 @@ export function SettingsNav({ role, teams }: { role: keyof typeof RANK; teams: b
                 <Link
                   href={`/dashboard/settings/${s.slug}`}
                   aria-current={on ? "page" : undefined}
-                  className={`flex min-h-11 items-center gap-2.5 rounded-[11px] px-2.5 text-[13px] transition-colors motion-reduce:transition-none ${on ? "bg-lime/12 font-semibold text-lime" : "text-mute hover:bg-well hover:text-bone"}`}
+                  className={`flex min-h-11 items-center gap-2.5 rounded-[11px] px-2.5 text-[13px] transition-colors motion-reduce:transition-none ${on ? "bg-well font-semibold text-lime" : "text-mute hover:bg-well hover:text-bone"}`}
                 >
                   <Icon name={s.icon} className="size-[17px]" />
                   {s.title}

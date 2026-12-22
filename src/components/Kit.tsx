@@ -135,15 +135,15 @@ export function InfoRow({ icon, label, children }: { icon: IconName; label: stri
   );
 }
 
-/** Segmented tabs' track and each tab: the current one is lime on a soft lime fill. */
-export const SEG = "inline-flex gap-[3px] rounded-xl border border-line bg-well p-[3px]";
+/** Segmented tabs' track and each tab: the current one is raised grey with normal text, as the Callouts and Projects switch. */
+export const SEG = "inline-flex gap-[3px] rounded-xl border border-line bg-card p-[3px]";
 export const segTab = (on: boolean) =>
-  `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-[9px] px-2.5 text-[12px] ${on ? "bg-lime/12 font-semibold text-lime" : "text-mute hover:text-bone"}`;
+  `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-[9px] px-2.5 text-[12px] ${on ? "bg-well font-semibold text-bone" : "text-mute hover:text-bone"}`;
 
 /** A cover square with the track's initials, for lists without artwork. */
 export function Cover({ text, size = "size-[38px]" }: { text: string; size?: string }) {
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-[10px] bg-[linear-gradient(135deg,#3a4224,#1a1d14)] text-[12px] font-bold text-[#d5ff48] ${size}`}>
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-[10px] bg-well text-[12px] font-bold text-bone ${size}`}>
       {text}
     </span>
   );

@@ -109,7 +109,6 @@ test("small labels: the word is readable on every surface, night and day, with n
     "src/app/dashboard/kitButtons.ts",
     "src/app/dashboard/list/BatchBar.tsx",
     "src/app/dashboard/plans/PlanCards.tsx",
-    "src/app/dashboard/settings/SettingsNav.tsx",
     "src/components/Toast.tsx",
   ];
   const own = (s: string) =>
@@ -120,8 +119,11 @@ test("small labels: the word is readable on every surface, night and day, with n
   const tinted = walk("src", /\.tsx?$/)
     .filter((f) => !TINTED.includes(f))
     .flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/["'`][^"'`\n]*["'`]/g)].map((m) => m[0]).filter(own).map((s) => `${f}: ${s}`));
-  // Kit.tsx: the chosen tab of a small switch, not a label.
-  assert.deepEqual(tinted.filter((s) => !s.includes("min-h-9")), []);
+  assert.deepEqual(tinted, []);
+});
+
+test("Admin's pages take their amber from the set, not the old fixed orange, which can't be read by day", () => {
+  assert.deepEqual(walk("src/app/admin", /\.tsx?$/).filter((f) => /#ffb648/i.test(fs.readFileSync(f, "utf8"))), []);
 });
 
 test("every copy of the set has the same values", () => {
