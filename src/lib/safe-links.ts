@@ -42,5 +42,6 @@ export function localPath(raw: string): string | null {
   }
 }
 
-/** A link that writes to one address. Encoded, so an address holding "?" or "&" can't add a subject or another person. */
-export const mailtoHref = (email: string) => `mailto:${encodeURIComponent(email).replace("%40", "@")}`;
+/** A link that writes to one address. Encoded, so an address holding "?" or "&" can't add a subject or another person;
+ *  only the last "@", the one before the domain, is put back. */
+export const mailtoHref = (email: string) => `mailto:${encodeURIComponent(email).replace(/%40(?!.*%40)/, "@")}`;

@@ -50,4 +50,8 @@ test("an email link holds one address and nothing else", () => {
   assert.equal(mailtoHref("ama+demo@example.test"), "mailto:ama%2Bdemo@example.test");
   assert.equal(mailtoHref("a?bcc=b@example.test"), "mailto:a%3Fbcc%3Db@example.test");
   assert.equal(mailtoHref("a&body=x,b@example.test"), "mailto:a%26body%3Dx%2Cb@example.test");
+  assert.equal(mailtoHref('"a@b"@example.test'), "mailto:%22a%40b%22@example.test", "only the last @ is put back");
+  assert.equal(mailtoHref("a%40b@example.test"), "mailto:a%2540b@example.test", "a typed %40 stays typed");
+  assert.equal(mailtoHref('"ama k"@example.test'), "mailto:%22ama%20k%22@example.test");
+  assert.equal(mailtoHref("zoë@exämple.test"), "mailto:zo%C3%AB@ex%C3%A4mple.test");
 });
