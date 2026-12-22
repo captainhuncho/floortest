@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { VerifyBanner } from "../VerifyBanner";
 import { Recipients } from "./Recipients";
 import { personalHistory } from "@/lib/sent-people";
-import { sentBy } from "@/lib/sent";
+import { ownSends } from "@/lib/sent";
 import { RETAIN_UNREVIEWED_DAYS, unheardAfterWindow } from "@/lib/plans";
 import { ago } from "@/lib/format";
 import { countsLine, isListened, isWaiting, sendStep } from "@/lib/sent-groups";
@@ -26,11 +26,11 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
   await trackUse(user.id, "send");
   const params = await searchParams;
   const to = (params.to || "").trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop()!.replace(/^@/, "").toLowerCase().replace(/[^a-z0-9-_]/g, "").slice(0, 30);
-  // Only this account's own sends (lib/sent: scoped on the server, named columns).
+  // Only this person's own sends, on their own desk (lib/sent: scoped on the server, named columns).
   const view = await viewingAs();
   const personal = personalHistory(user, !!view);
   if (params.people === "1" && !personal) redirect("/dashboard/contacts");
-  const sent = await sentBy(user);
+  const sent = await ownSends(user, !!view);
   const t = now();
 
   // What the browser gets for each send: the words a row prints, never the track id, token or the receiver's timestamps.
@@ -74,7 +74,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
     );
   }
 
-  // sentBy is newest first. The picker needs only the name and handle.
+  // ownSends is newest first. The picker needs only the name and handle.
   const before: SentBefore[] = [];
   for (const r of sent) {
     if (!before.some((b) => b.handle === r.handle)) before.push({ handle: r.handle, name: r.receiver });
