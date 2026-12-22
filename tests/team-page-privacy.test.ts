@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { agreeTerms } from "./agree-terms";
+import { stubBrowserParts } from "./browser-parts";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
 
@@ -14,9 +14,7 @@ delete process.env.RESEND_API_KEY;
 delete process.env.VERCEL_ENV;
 delete process.env.ADMIN_EMAILS;
 
-// The confirm button's file needs the browser's React build; the page only passes it props.
-const stub = "data:text/javascript,export const ConfirmButton = () => null;";
-registerHooks({ resolve: (specifier, context, next) => (specifier.endsWith("/ClientBits") ? { url: stub, shortCircuit: true } : next(specifier, context)) });
+stubBrowserParts();
 
 const IP = "203.0.113.94";
 const T = Date.now();

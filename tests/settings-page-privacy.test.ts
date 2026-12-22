@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { agreeTerms } from "./agree-terms";
+import { stubBrowserParts } from "./browser-parts";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
 
@@ -13,11 +13,7 @@ delete process.env.RESEND_API_KEY;
 delete process.env.VERCEL_ENV;
 delete process.env.ADMIN_EMAILS;
 
-// These files need the browser's React build; the page only passes them props.
-const BROWSER_FILES = ["/SettingsMenu", "/PauseRow", "/PlanRow", "/HelpRows", "/ThemeSwitch"];
-const NAMES = ["SettingsMenu", "PauseRow", "PlanRow", "SwitchDeskRow", "FeedbackRow", "ShortcutsRow", "ThemeSwitch"];
-const stub = `data:text/javascript,${NAMES.map((n) => `export const ${n} = () => null;`).join("")}`;
-registerHooks({ resolve: (specifier, context, next) => (BROWSER_FILES.some((f) => specifier.endsWith(f)) ? { url: stub, shortCircuit: true } : next(specifier, context)) });
+stubBrowserParts();
 
 const IP = "203.0.113.95";
 const T = Date.now();
