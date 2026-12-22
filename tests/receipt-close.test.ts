@@ -371,7 +371,7 @@ test("sender history still lists a track whose receipt has closed", async () => 
   const { receiptLifeByToken } = await import("../src/lib/receipt");
   const old = await track("rchist", 400, { deleted_at: Date.now() - 300 * DAY, stems_sent: SENT });
   assert.equal((await receiptLifeByToken(old.token))?.life, "closed");
-  const t = Date.now();
+  const t = Date.now() - 500 * DAY;
   const me = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES ('rchist-s@x.io', 'h', 'S', 'rchists', 'free', 'UTC', ?, ?) RETURNING id", t, t))!;
   const rows = await sentBy({ id: me.id, email: "rchist-s@x.io", email_verified_at: t });
   assert.ok(rows.some((r) => r.id === old.id));
