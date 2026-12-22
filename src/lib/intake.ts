@@ -244,6 +244,8 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
   await clearReplaced(await endReplaced(q, owner.id, d.replaces, "collection"));
   if (await slotsTaken(owner)) throw new IntakeError("Your desk is full. Clear some tracks or upgrade to add more.", 409);
   if (!(await allow("owner_upload", String(owner.id), OWNER_UPLOADS_PER_HOUR, HOUR))) throw new IntakeError("Too many uploads. Try again in an hour.", 429);
+  // The desk's own sender entry, linked and marked verified once the owner's email is confirmed (as project-track-actions.ts).
+  const confirmed = owner.email_verified_at != null;
   const meta: SubmissionMeta = {
     name: owner.name,
     email: owner.email.toLowerCase(),
@@ -255,8 +257,8 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
     mixStatus: "",
     genre: cleanText(d.genre, 60),
     originalName: cleanText(d.fileName, 255),
-    accountId: owner.id,
-    emailConfirmed: true,
+    ...(confirmed ? { accountId: owner.id } : {}),
+    emailConfirmed: confirmed,
     ownerCollectionId: c.id,
   };
   const id = crypto.randomBytes(24).toString("base64url");
