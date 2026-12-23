@@ -159,7 +159,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
         }
       });
     },
-    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack],
+    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack, selfHref],
   );
   const swipe = useCardSwipe(decide);
   const isCurrent = player.current?.id === track.id;

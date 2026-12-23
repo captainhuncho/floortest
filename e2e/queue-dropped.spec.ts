@@ -243,6 +243,8 @@ test("laptop, Undo doesn't wait for another track's answer that is still being s
   await toasts(page, ": Kept").getByRole("button", { name: /^Undo/ }).click();
   await playing(page, first);
   await expect(row(second)).toHaveCount(0);
+  // The first one's message has gone, so the next to show is the second one's.
+  await expect(toasts(page, ": Kept")).toHaveCount(0);
   release();
   await expect(toasts(page, ": Kept")).toBeVisible();
   await expect(row(second)).toHaveCount(0);
