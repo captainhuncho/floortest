@@ -480,9 +480,13 @@ test("a callout's page still plays on to a track that has been answered", async 
   await expect(toasts(page, "Undone")).toBeVisible();
 });
 
-test("two messages at once on the smallest phone: only the newest shows, and the title and the artwork stay free", async ({ page }) => {
+/** Under a newer message on the card: out of sight, still there. */
+const covered = (page: Page, text: string) => expect(toasts(page, text)).toHaveCSS("clip-path", "inset(50%)");
+const shown = (page: Page, text: string) => expect(toasts(page, text)).toHaveCSS("clip-path", "none");
+
+for (const [width, height] of [[320, 568], [390, 844], [600, 900]]) test(`two messages at once at ${width}: only the newest shows, and the title and the artwork stay free`, async ({ page }) => {
   await openQueue(page);
-  await page.setViewportSize({ width: 320, height: 568 });
+  await page.setViewportSize({ width, height });
   await page.goto("/dashboard/review?view=queue");
   const card = page.locator("[data-hero-card]");
   const title = card.getByRole("heading", { level: 2 });
@@ -494,15 +498,42 @@ test("two messages at once on the smallest phone: only the newest shows, and the
   const two = await title.innerText();
   await expect(toasts(page, `${one}: Kept`)).toBeVisible();
   await keep.click();
-  await expect(toasts(page, `${two}: Kept`)).toBeVisible();
-  await expect(toasts(page, `${one}: Kept`)).toBeHidden();
+  await shown(page, `${two}: Kept`);
+  await covered(page, `${one}: Kept`);
   const [message, artwork, words] = [(await toasts(page, `${two}: Kept`).boundingBox())!, (await card.locator("[data-card-play]").boundingBox())!, (await title.boundingBox())!];
   expect(message.y + message.height).toBeLessThan(words.y);
   expect(artwork.y + artwork.height - (message.y + message.height), "room left to tap the artwork").toBeGreaterThanOrEqual(44);
   // The older one shows again when the newest goes, with its Undo.
   await takeOne(page);
-  await expect(toasts(page, `${one}: Kept`)).toBeVisible();
   await takeOne(page);
+  await expect(title).toHaveText(one);
+});
+
+test("on the card a failure under newer messages waits, and comes back when they go", async ({ page }) => {
+  test.setTimeout(90_000);
+  await openQueue(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/review?view=queue");
+  const card = page.locator("[data-hero-card]");
+  const title = card.getByRole("heading", { level: 2 });
+  const keep = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: "Keep", exact: true });
+  await hydrated(card.locator("[data-card-play]"));
+  const one = await title.innerText();
+  const failed = "Nothing changed. Try again.";
+  await drop(page);
+  await keep.click();
+  await shown(page, failed);
+  await expect(title).toHaveText(one);
+  await page.unroute(PRESSES);
+  await keep.click();
+  await shown(page, `${one}: Kept`);
+  await covered(page, failed);
+  // Longer than a failure stays by itself: the newer one has gone, and it shows again.
+  await expect(toasts(page, `${one}: Kept`)).toHaveCount(0, { timeout: 15_000 });
+  await shown(page, failed);
+  await expect(toasts(page, failed)).toHaveCount(0, { timeout: 15_000 });
+  await page.keyboard.press("u");
+  await expect(toasts(page, "Undone")).toBeVisible();
   await expect(title).toHaveText(one);
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -10,6 +10,8 @@ import { createPortal } from "react-dom";
  * - `tone`: "done" (default) for something that worked, "error" for something that didn't. An error stays longer.
  * - `action`: one button, usually Undo. Undoable by default (U runs the latest one); `undoable: false` for one that isn't.
  * - Up to three stack, newest at the bottom; the same message again refreshes the one on screen instead of adding another.
+ * - On the phone Queue's card only the newest shows (Design, 23 Dec; globals.css hides the rest from sight). A failure
+ *   under it waits with its clock stopped and comes back for the time it had left.
  * - A polite live region: screen readers hear each message once, without interrupting.
  * - Auto-dismiss pauses while the pointer, a finger or keyboard focus is on a message, and picks up where it left off.
  */
@@ -84,42 +86,52 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const hold = useRef<Hold>({ hover: false, focus: false, touch: false });
   const held = () => hold.current.hover || hold.current.focus || hold.current.touch;
 
-  const remove = useCallback((id: number) => {
-    const c = clocks.current.get(id);
-    if (c?.timer) clearTimeout(c.timer);
-    clocks.current.delete(id);
-    if (!list.current.some((t) => t.id === id && !t.leaving)) return;
-    commit(list.current.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
-    setTimeout(() => commit(list.current.filter((t) => t.id !== id)), EXIT_MS);
-  }, [commit]);
+  /** The messages lie on the Queue's card, which has room for one. */
+  const single = useRef(false);
 
-  const runClock = useCallback(
-    (id: number, ms: number) => {
-      const old = clocks.current.get(id);
-      if (old?.timer) clearTimeout(old.timer);
-      clocks.current.set(id, { timer: setTimeout(() => remove(id), ms), remaining: ms, deadline: Date.now() + ms });
-    },
-    [remove],
-  );
+  const { remove, setClocks } = useMemo(() => {
+    const remove = (id: number) => {
+      const c = clocks.current.get(id);
+      if (c?.timer) clearTimeout(c.timer);
+      clocks.current.delete(id);
+      if (!list.current.some((t) => t.id === id && !t.leaving)) return;
+      commit(list.current.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
+      setTimeout(() => commit(list.current.filter((t) => t.id !== id)), EXIT_MS);
+      setClocks();
+    };
+    /** Stops the clock of each message that has to wait, and lets the others run on from where they stopped. */
+    const setClocks = () => {
+      const live = list.current.filter((t) => !t.leaving);
+      const newest = live.at(-1)?.id;
+      for (const t of live) {
+        const c = clocks.current.get(t.id);
+        if (!c) continue;
+        const waits = held() || (single.current && t.tone === "error" && t.id !== newest);
+        if (waits && c.timer) {
+          clearTimeout(c.timer);
+          clocks.current.set(t.id, { timer: null, remaining: Math.max(0, c.deadline - Date.now()), deadline: 0 });
+        } else if (!waits && !c.timer) {
+          const ms = Math.max(1500, c.remaining);
+          clocks.current.set(t.id, { timer: setTimeout(() => remove(t.id), ms), remaining: ms, deadline: Date.now() + ms });
+        }
+      }
+    };
+    return { remove, setClocks };
+  }, [commit]);
 
   const pause = (why: keyof Hold) => {
     hold.current[why] = true;
-    for (const c of clocks.current.values()) {
-      if (!c.timer) continue;
-      clearTimeout(c.timer);
-      c.timer = null;
-      c.remaining = Math.max(0, c.deadline - Date.now());
-    }
+    setClocks();
   };
   const resume = (why: keyof Hold) => {
     hold.current[why] = false;
-    if (held()) return;
-    for (const [id, c] of clocks.current) if (!c.timer) runClock(id, Math.max(1500, c.remaining));
+    setClocks();
   };
 
   // The messages moved into or out of a modal: the region was mounted again, so a hover, focus or touch that was
   // holding the clocks will never report its end. Let them run.
   useEffect(() => {
+    single.current = !!host?.closest("[data-card-messages]");
     resume("hover");
     resume("focus");
     resume("touch");
@@ -133,19 +145,22 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const live = list.current.filter((t) => !t.leaving);
       const same = live.find((t) => t.message === message && t.tone === tone);
       const id = same?.id ?? ++seq.current;
-      if (same) commit(list.current.map((t) => (t.id === id ? { ...t, action } : t)));
+      // Where only the newest shows, one said again becomes the newest.
+      if (same && single.current) commit([...list.current.filter((t) => t.id !== id), { ...same, action }]);
+      else if (same) commit(list.current.map((t) => (t.id === id ? { ...t, action } : t)));
       else {
-        for (const t of live.slice(0, Math.max(0, live.length + 1 - MAX))) remove(t.id);
+        // A failure waiting under a newer message isn't pushed out by it.
+        const out = live.filter((t) => !single.current || t.tone !== "error");
+        for (const t of out.slice(0, Math.max(0, live.length + 1 - MAX))) remove(t.id);
         commit([...list.current, { id, message, tone, action }]);
       }
-      // Already under the pointer or focus: stay paused, with the full time left once it's let go.
-      if (held()) {
-        const old = clocks.current.get(id);
-        if (old?.timer) clearTimeout(old.timer);
-        clocks.current.set(id, { timer: null, remaining: ttl, deadline: 0 });
-      } else runClock(id, ttl);
+      const old = clocks.current.get(id);
+      if (old?.timer) clearTimeout(old.timer);
+      // Under the pointer or focus it stays stopped, with the full time left once it's let go.
+      clocks.current.set(id, { timer: null, remaining: ttl, deadline: 0 });
+      setClocks();
     },
-    [runClock, remove, commit],
+    [setClocks, remove, commit],
   );
 
   const undoLatest = useCallback(() => {
