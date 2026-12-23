@@ -543,6 +543,15 @@ test("staff viewing the team's desk see its Queue number, and an answer from the
   await expect(page.locator(`[data-row="${track}"]`)).toBeVisible();
   expect(await waitingOnPage(page)).toBe(waiting);
   await expect(queueNumber(page)).toHaveText(`${waiting} need review`);
+
+  // The phone's tabs say the same. "Exit view" goes back to Ops and takes the desk's number with it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(queueNumber(page)).toHaveText(`, ${waiting} need review`);
+  await page.getByRole("link", { name: "Exit view" }).click();
+  await page.waitForURL(/\/admin\/accounts\/\d+/);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page.getByText("Admin view")).toHaveCount(0);
+  await expect(queueNumber(page)).toHaveCount(0);
 });
 
 test("staff viewing the team's desk are not offered the comments or stems windows", async ({ page }) => {

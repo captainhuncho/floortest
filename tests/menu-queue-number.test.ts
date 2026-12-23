@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import type { NextResponse } from "next/server";
 import { agreeTerms } from "./agree-terms";
 import { stubBrowserParts } from "./browser-parts";
 import { inRequest } from "./request-scope";
@@ -96,6 +97,7 @@ test("staff viewing a customer's desk see that desk's Queue number, and an answe
   const { q } = await import("../src/lib/db");
   const { signViewAs, VIEW_AS_COOKIE } = await import("../src/lib/auth");
   const { clearDecision, decideTrack } = await import("../src/app/dashboard/actions/review");
+  const { readMarker, READ_HEADER } = await import("../src/lib/read-marker");
   const d = await theDesks();
   const t = Date.now();
   assert.deepEqual((await menu(d.staff.jar)).numbers, [4, 4], "their own desk before the view");
@@ -113,4 +115,12 @@ test("staff viewing a customer's desk see that desk's Queue number, and an answe
     assert.equal((await inRequest(jar, IP, change, { dropAfter: true })).redirect, "/dashboard/floor?readonly=1");
   assert.equal((await q.get<{ decision: string | null }>("SELECT decision FROM tracks WHERE id = ?", d.track))!.decision, null, "still waiting");
   assert.deepEqual((await menu(jar)).numbers, [3, 3], "the number stays");
+
+  // "Exit view" ends the view in the browser, and the menu is back on their own number.
+  const { GET: exitView } = await import("../src/app/dashboard/exit-view/route");
+  const left = (await inRequest(jar, IP, () => exitView(), { dropAfter: true, sent: { [READ_HEADER]: readMarker() } })).answer as NextResponse;
+  assert.match(left.headers.get("location")!, new RegExp(`/admin/accounts/${d.owner.id}$`));
+  assert.equal(left.cookies.get(VIEW_AS_COOKIE)?.value, "");
+  jar.delete(VIEW_AS_COOKIE);
+  assert.deepEqual((await menu(jar)).numbers, [4, 4], "their own again");
 });
