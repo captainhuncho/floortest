@@ -212,7 +212,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     a.src = audioUrl(t);
     // A new source always has to load first; "playing" clears this once sound actually starts.
     setBuffering(true);
+    const started = listened.current;
     void a.play().catch((e) => {
+      // Another track took its place while it was starting: that one is playing.
+      if (listened.current !== started) return;
       setPlaying(false);
       setBuffering(false);
       refused(e);
