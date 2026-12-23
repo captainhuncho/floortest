@@ -118,7 +118,7 @@ test("Send and its full list show your own sends, on your own desk", async () =>
   }
   const plain = await page(view, {});
   assert.ok(plain.includes("olive@example.test"), "it is the owner's desk that is open");
-  assert.ok(plain.includes('"before":[],"ownDesk":false'), "with nobody under Recent");
+  assert.ok(plain.includes('"before":[],"ownDesk":true'), "with nobody under Recent, and the line their own desk shows");
   assert.deepEqual(await open(view, { people: "1" }), { redirect: "/dashboard/contacts" });
 
   // Nothing sent yet, on your own desk.
