@@ -90,7 +90,7 @@ export async function signOutOneDevice(u: Pick<User, "id">, id: string, current:
   if (!(await allow(DEVICE_SIGNOUT_BUCKET, String(u.id), DEVICE_SIGNOUTS_PER_HOUR, 3_600_000))) return tooMany();
   if (!/^[a-f0-9]{32}$/.test(id)) return fail(DEVICE_NOT_FOUND, 404);
   if (current && id === deviceId(u.id, current)) return fail(USE_SIGN_OUT, 400);
-  if (!(await endSession(u.id, id))) return fail(DEVICE_NOT_FOUND, 404);
+  if (!(await endSession(u.id, id, current))) return fail(DEVICE_NOT_FOUND, 404);
   await audit(u.id, "signed_out", "one device, from the app");
   return json({ ok: true });
 }

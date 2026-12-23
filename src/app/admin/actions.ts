@@ -47,7 +47,7 @@ import { knownEmail, newEmail, normalEmail } from "@/lib/email-normal";
 import { addPersonalInvite, deleteRevokedInvite, inviteKeys, inviteLabel, matchInviteCode, newInviteCode, restoreRevokedInvite, swapPersonalInvite, TYPED_CODE_MIN_LENGTH } from "@/lib/invites";
 import { receiptWhere } from "@/lib/receipt-token";
 import { safeFailure } from "@/lib/safe-failure";
-import { revokeAllSessions } from "@/lib/sessions";
+import { endSessions, revokeAllSessions } from "@/lib/sessions";
 
 const refresh = () => revalidatePath("/admin", "layout");
 const done = (m: string) => flash(m);
@@ -208,9 +208,9 @@ export async function signOutEverywhere(userId: number) {
   const a = await requireAdminAction("super");
   const u = await target(userId);
   if (!u) return fail("Account not found");
-  const r = await q.run("DELETE FROM sessions WHERE user_id = ?", u.id);
-  await logAdmin(a.id, "signed out everywhere", `@${u.handle}`, `${r.changes} sessions`);
-  await done(`Signed @${u.handle} out of ${r.changes} session${r.changes === 1 ? "" : "s"}`);
+  const n = await endSessions(u.id);
+  await logAdmin(a.id, "signed out everywhere", `@${u.handle}`, `${n} sessions`);
+  await done(`Signed @${u.handle} out of ${n} session${n === 1 ? "" : "s"}`);
   refresh();
 }
 
@@ -222,8 +222,10 @@ export async function resetTwoFactor(userId: number, form: FormData) {
   // Step-up: type their handle and how you confirmed it's them.
   const how = String(form.get("how") || "").trim().slice(0, 200);
   if (String(form.get("handle") || "").trim().replace(/^@/, "").toLowerCase() !== u.handle.toLowerCase() || how.length < 5) return fail("Nothing changed: the handle didn't match, or the note is too short");
-  await q.run("UPDATE users SET totp_enabled_at = NULL, totp_secret = NULL, totp_last_step = NULL, recovery_codes = '[]' WHERE id = ?", u.id);
-  await q.run("DELETE FROM sessions WHERE user_id = ?", u.id);
+  await q.tx(async (db) => {
+    await db.run("UPDATE users SET totp_enabled_at = NULL, totp_secret = NULL, totp_last_step = NULL, recovery_codes = '[]' WHERE id = ?", u.id);
+    await endSessions(u.id, { db });
+  });
   await logAdmin(a.id, "reset two-factor", `@${u.handle}`, how);
   await done(`Two-factor reset for @${u.handle}; they're signed out`);
   refresh();

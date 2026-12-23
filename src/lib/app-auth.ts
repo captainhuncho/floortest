@@ -2,6 +2,7 @@ import "server-only";
 import { cleanText } from "./clean-text";
 import crypto from "node:crypto";
 import { audit } from "./audit";
+import { lockAccount } from "./sessions";
 import { hashToken } from "./token-hash";
 import { now, q, USER_COLUMNS, type Queryable, type User } from "./db";
 import { env } from "./env";
@@ -83,7 +84,7 @@ async function lockAccountOf(db: Queryable, hash: string) {
     hash, hash,
   );
   // Only says whose row to lock: what the token is worth is read again once the lock is held.
-  return !!found && !!(await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", found.user_id));
+  return !!found && lockAccount(db, found.user_id);
 }
 
 /** Removes the live app session this token belongs to and hands it back. */
@@ -139,14 +140,20 @@ function lapse(ms: number) {
 
 /**
  * Sign out on this phone: ends the session the Bearer token belongs to (`session`), even when no refresh token is sent,
- * and the refresh token's session if it is the same account's. Another account's token is left alone.
+ * and the refresh token's session if it is the same account's, renewed since or not. Another account's token is left alone.
  */
 export async function endAppSession(refresh: string, userId: number, session: string) {
-  const r = await q.run(
-    "DELETE FROM sessions WHERE user_id = ? AND kind = 'app' AND token_hash IN (?, ?)",
-    userId, session, hashToken(String(refresh).slice(0, 200)),
-  );
-  if (r.changes) await audit(userId, "signed_out", "app");
+  const sent = hashToken(String(refresh).slice(0, 200));
+  const ended = await q.tx(async (db) => {
+    await lockAccount(db, userId);
+    const r = await db.run(
+      `DELETE FROM sessions WHERE user_id = ? AND kind = 'app' AND (token_hash IN (?, ?)
+       OR created_at IN (SELECT signed_in_at FROM app_refresh_spent WHERE user_id = ? AND token_hash IN (?, ?)))`,
+      userId, session, sent, userId, session, sent,
+    );
+    return r.changes;
+  });
+  if (ended) await audit(userId, "signed_out", "app");
 }
 
 /** Reads `token` without touching the database: who and which session, if genuine and unexpired. */
