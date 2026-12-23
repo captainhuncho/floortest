@@ -156,6 +156,26 @@ test("change password: every other device is signed out, this phone's old tokens
   assert.ok(await b.live(b.web));
 });
 
+test("change password is all or nothing: if its last step fails, the old password and this phone's tokens still work", async () => {
+  const { q } = await import("../src/lib/db");
+  const { refreshAppSession } = await import("../src/lib/app-auth");
+  const a = await person();
+  const before = await a.hash();
+  // The very last step can't be written: a pending email change is there, and may not be cleared.
+  await q.run("UPDATE users SET pending_email = 'new@example.test', pending_email_token = 'waiting', pending_email_at = 1 WHERE id = ?", a.id);
+  await q.run("ALTER TABLE users ADD CONSTRAINT still_pending CHECK (pending_email_token IS NOT NULL) NOT VALID");
+  try {
+    await assert.rejects(change(a.phone.accessToken, { current: PASSWORD, password: NEXT, confirm: NEXT }));
+  } finally {
+    await q.run("ALTER TABLE users DROP CONSTRAINT still_pending");
+  }
+  assert.equal(await a.hash(), before);
+  assert.ok(await a.live(a.web), "nothing else ended");
+  assert.equal((await overview(a.phone.accessToken)).status, 200);
+  assert.deepEqual(await a.mail(), []);
+  assert.ok(await refreshAppSession(a.phone.refreshToken), "and it can still renew");
+});
+
 test("change password: wrong tries on the website count in the same step-up limit as the app's", async () => {
   const { stepUp } = await import("../src/lib/step-up");
   const a = await person();

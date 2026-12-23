@@ -3,17 +3,18 @@ import { issueAppSession, readAccessToken } from "./app-auth";
 import { fail, json } from "./api-v1";
 import { audit } from "./audit";
 import { recordIncidentOnce } from "./incidents";
-import { now, q, type User } from "./db";
+import { now, q, type Queryable, type User } from "./db";
 import { breachedError } from "./breached";
 import { EMAIL_HARD } from "./email-request-limits";
-import { changePasswordTo, mailPasswordChanged } from "./password-reset";
+import { hashPassword } from "./password-hash";
+import { mailPasswordChanged, savePassword } from "./password-reset";
 import { liveSignInCode, spendSignInCodeTelling, storeSignInCode } from "./sign-in-code";
 import { accountEmailAllowed } from "./email-budget";
 import { afterResponse, greetName, sendMail } from "./mail";
 import { passwordStrength } from "./password-strength";
 import { allow, recentCount, record } from "./ratelimit";
 import { listPasskeys, MAX_PASSKEYS } from "./passkeys";
-import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, endSession, listSessions, revokeAllSessions, deviceId } from "./sessions";
+import { DEVICE_SIGNOUT_BUCKET, DEVICE_SIGNOUTS_PER_HOUR, endSession, listSessions, lockAccount, revokeAllSessions, deviceId, sessionTx } from "./sessions";
 import { stepUp } from "./step-up";
 
 /**
@@ -97,19 +98,16 @@ export async function signOutOneDevice(u: Pick<User, "id">, id: string, current:
 
 /**
  * Ends every other session (browsers, other phones, the ops area) and gives this phone new tokens, so a copy of its old
- * ones stops working too. The new session keeps the first sign-in time, so the 90-day limit still counts from it.
+ * ones stops working too. The new session keeps the first sign-in time, so the 90-day limit still counts from it. All of
+ * it or none: if a step fails, this phone's old tokens still work.
  */
 export async function signOutOtherDevices(u: Pick<User, "id">, current: string) {
-  // Claimed the way a refresh claims it, so two taps at once can't each sign out the other's new session.
-  const row = await q.get<{ label: string; created_at: number }>(
-    "DELETE FROM sessions WHERE token_hash = ? AND user_id = ? AND kind = 'app' RETURNING label, created_at",
-    current,
-    u.id,
-  );
-  if (!row) return fail("Sign in again.", 401);
-  const tokens = await issueAppSession(u.id, row.label, Number(row.created_at));
-  const fresh = readAccessToken(tokens.accessToken)!.session;
-  const ended = await revokeAllSessions(u.id, { keep: fresh });
+  const done = await sessionTx(async (db) => {
+    const phone = await rotateThisPhone(db, u.id, current);
+    return phone && { tokens: phone.tokens, ended: await revokeAllSessions(u.id, { keep: phone.fresh, db }) };
+  });
+  if (!done) return fail("Sign in again.", 401);
+  const { ended, tokens } = done;
   await audit(u.id, "signed_out_others", `${ended} device${ended === 1 ? "" : "s"}, from the app`);
   return json({ ended, ...tokens });
 }
@@ -121,12 +119,17 @@ export async function setAppSigninAlerts(u: Pick<User, "id">, on: boolean) {
   return json({ ok: true, on });
 }
 
-/** Ends this phone's session and starts a new one with the same label and first sign-in time. Null if it already ended. */
-async function rotateThisPhone(userId: number, current: string) {
-  const row = await q.get<{ label: string; created_at: number }>(
+/**
+ * Ends this phone's session and starts a new one with the same label and first sign-in time, in the caller's
+ * transaction. Null if it already ended. The account is locked first and the session claimed the way a refresh claims
+ * it, so two taps at once can't each sign out the other's new session.
+ */
+async function rotateThisPhone(db: Queryable, userId: number, current: string) {
+  await lockAccount(db, userId);
+  const row = await db.get<{ label: string; created_at: number }>(
     "DELETE FROM sessions WHERE token_hash = ? AND user_id = ? AND kind = 'app' RETURNING label, created_at", current, userId);
   if (!row) return null;
-  const tokens = await issueAppSession(userId, row.label, Number(row.created_at));
+  const tokens = await issueAppSession(userId, row.label, Number(row.created_at), db);
   return { tokens, fresh: readAccessToken(tokens.accessToken)!.session };
 }
 
@@ -145,13 +148,18 @@ async function newPasswordProblem(u: Pick<User, "name" | "email" | "handle">, ne
 }
 
 /**
- * The new password goes in, every other device is signed out and this phone gets new tokens. A failing notice or log
- * line afterwards is logged and raised, never turned into an error, so this phone always gets its new tokens.
+ * The new password goes in, every other device is signed out and this phone gets new tokens: all of it or none, so if a
+ * step fails the old password and this phone's old tokens still work. A failing notice or log line afterwards is logged
+ * and raised, never turned into an error, so this phone always gets its new tokens.
  */
 async function setPasswordAndRotate(u: Pick<User, "id" | "name" | "email" | "email_verified_at">, current: string, next: string, action: "password_changed" | "password_reset", detail: string) {
-  const phone = await rotateThisPhone(u.id, current);
+  const newHash = await hashPassword(next); // before the transaction, so the slow hash doesn't hold it open
+  const phone = await sessionTx(async (db) => {
+    const rotated = await rotateThisPhone(db, u.id, current);
+    if (rotated) await savePassword(db, u.id, newHash, rotated.fresh);
+    return rotated;
+  });
   if (!phone) return fail("Sign in again.", 401);
-  await changePasswordTo(u.id, next, phone.fresh);
   try {
     await audit(u.id, action, detail);
     await mailPasswordChanged(u);

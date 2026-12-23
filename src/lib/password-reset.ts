@@ -1,12 +1,12 @@
 import "server-only";
 import crypto from "node:crypto";
-import { now, q } from "./db";
+import { now, q, type Queryable } from "./db";
 import { accountEmailAllowed } from "./email-budget";
 import { APP_URL, greetName, sendMail } from "./mail";
 import { breachedError } from "./breached";
 import { hashPassword } from "./password-hash";
 import { allow } from "./ratelimit";
-import { revokeAllSessions } from "./sessions";
+import { lockAccount, revokeAllSessions } from "./sessions";
 import { hashToken } from "./token-hash";
 
 /**
@@ -54,6 +54,9 @@ export async function resetWithLink(token: string, newPassword: string, ip: stri
 export async function consumePasswordReset(token: string, newPassword: string) {
   const newHash = await hashPassword(newPassword); // before the transaction, so the slow hash doesn't hold it open
   return q.tx(async (db) => {
+    // Only says whose row to lock: whether the link is still good is decided below, once the lock is held.
+    const link = await db.get<{ user_id: number }>("SELECT user_id FROM password_resets WHERE token_hash = ?", hashToken(token));
+    if (!link || !(await lockAccount(db, link.user_id))) return null;
     const r = await db.get<{ user_id: number }>(
       "UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING user_id",
       now(),
@@ -76,10 +79,13 @@ export async function consumePasswordReset(token: string, newPassword: string) {
 /** A password change from the Security page: the new password, and every session but `keep` (this browser) ends. */
 export async function changePasswordTo(userId: number, newPassword: string, keep: string | null) {
   const newHash = await hashPassword(newPassword);
-  return q.tx(async (db) => {
-    await db.run("UPDATE users SET password_hash = ? WHERE id = ?", newHash, userId);
-    return revokeAllSessions(userId, { keep, db });
-  });
+  return q.tx((db) => savePassword(db, userId, newHash, keep));
+}
+
+/** The writing half of `changePasswordTo`, for a caller with its own transaction. `newHash` is made before that opens. */
+export async function savePassword(db: Queryable, userId: number, newHash: string, keep: string | null) {
+  await db.run("UPDATE users SET password_hash = ? WHERE id = ?", newHash, userId);
+  return revokeAllSessions(userId, { keep, db });
 }
 
 /** The reset email: a one-hour, single-use link, for "Forgot your password?". */

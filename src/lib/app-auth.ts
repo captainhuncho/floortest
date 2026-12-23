@@ -2,7 +2,7 @@ import "server-only";
 import { cleanText } from "./clean-text";
 import crypto from "node:crypto";
 import { audit } from "./audit";
-import { lockAccount } from "./sessions";
+import { lockAccount, sessionTx } from "./sessions";
 import { hashToken } from "./token-hash";
 import { now, q, USER_COLUMNS, type Queryable, type User } from "./db";
 import { env } from "./env";
@@ -55,14 +55,12 @@ export async function issueAppSession(userId: number, rawLabel: string, signedIn
  * confirms it.
  *
  * One transaction: if a step fails nothing has changed and the old token still works, while a refusal is an answer, so
- * what it removed stays removed. The account's row is locked before any session is touched, the order every transaction
- * that ends sessions uses, so the same token sent twice, or a password change at the same moment, takes its turn.
- * It waits LOCK_WAIT_MS at most for that, then fails with nothing changed.
+ * what it removed stays removed. The account's row is locked before any session is touched (`lockAccount`), so the same
+ * token sent twice, or a password change at the same moment, takes its turn.
  */
 export async function refreshAppSession(refresh: string) {
   const hash = hashToken(String(refresh).slice(0, 200));
-  const { answer, ended } = await q.tx(async (db) => {
-    await db.get("SELECT set_config('lock_timeout', ?, true)", String(LOCK_WAIT_MS));
+  const { answer, ended } = await sessionTx(async (db) => {
     if (!(await lockAccountOf(db, hash))) return { answer: null, ended: null };
     const old = await takeAppSession(db, hash);
     return old ? { answer: await swapFor(db, hash, old), ended: null } : { answer: null, ended: await endSpentChain(db, hash) };
@@ -71,9 +69,6 @@ export async function refreshAppSession(refresh: string) {
   if (ended) await audit(ended.userId, "app_token_reused", ended.detail);
   return answer;
 }
-
-/** Well inside the app's own 30 s limit on a request. It bounds each wait for a lock, not the wait for a connection. */
-const LOCK_WAIT_MS = 5_000;
 
 type OldSession = { user_id: number; label: string; created_at: number; expires_at: number };
 
@@ -144,7 +139,7 @@ function lapse(ms: number) {
  */
 export async function endAppSession(refresh: string, userId: number, session: string) {
   const sent = hashToken(String(refresh).slice(0, 200));
-  const ended = await q.tx(async (db) => {
+  const ended = await sessionTx(async (db) => {
     await lockAccount(db, userId);
     const r = await db.run(
       `DELETE FROM sessions WHERE user_id = ? AND kind = 'app' AND (token_hash IN (?, ?)

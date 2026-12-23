@@ -21,24 +21,30 @@ export function readSessionToken(jar: { get(name: string): { value: string } | u
   return jar.get(sessionCookie(prod))?.value;
 }
 
+/** Well inside the app's own 30 s limit on a request. It bounds each wait for a lock, not the wait for a connection. */
+const LOCK_WAIT_MS = 5_000;
+
+/** One transaction that waits LOCK_WAIT_MS at most for each lock, then fails with nothing changed. */
+export const sessionTx = <T>(work: (db: Queryable) => Promise<T>) =>
+  q.tx(async (db) => {
+    await db.get("SELECT set_config('lock_timeout', ?, true)", String(LOCK_WAIT_MS));
+    return work(db);
+  });
+
 /**
- * Locks the account's row until the transaction ends. Everything that ends or renews a session takes it first, before
- * any session row, so they take turns. False when there is no such account.
+ * Locks the account's row until the transaction ends. An app refresh, a password reset and the sign-outs in this file,
+ * app-auth.ts and app-security.ts take it before any session row, so they take turns. The website's own sign-out and
+ * the nightly clean-up don't need it. False when there is no such account.
  */
 export const lockAccount = async (db: Queryable, userId: number) =>
   !!(await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", userId));
 
-/**
- * Ends the account's browser and app sessions, except `keep`; returns how many. With none kept, the app's swapped tokens
- * are forgotten too: there is no sign-in left for them to belong to. Pass `db` to run inside the caller's transaction.
- */
+/** Ends the account's browser and app sessions, except `keep`; returns how many. Pass `db` to run inside the caller's transaction. */
 export async function endSessions(userId: number, o: { keep?: string | null; db?: Queryable } = {}): Promise<number> {
   const { db, keep } = o;
-  if (!db) return q.tx((t) => endSessions(userId, { keep, db: t }));
+  if (!db) return sessionTx((t) => endSessions(userId, { keep, db: t }));
   await lockAccount(db, userId);
-  const { changes } = await db.run("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, keep ?? "");
-  if (!keep) await db.run("DELETE FROM app_refresh_spent WHERE user_id = ?", userId);
-  return changes;
+  return (await db.run("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, keep ?? "")).changes;
 }
 
 /**
@@ -51,7 +57,7 @@ export async function endSessions(userId: number, o: { keep?: string | null; db?
  */
 export async function revokeAllSessions(userId: number, o: { keep?: string | null; db?: Queryable } = {}): Promise<number> {
   const { db, keep } = o;
-  if (!db) return q.tx((t) => revokeAllSessions(userId, { keep, db: t }));
+  if (!db) return sessionTx((t) => revokeAllSessions(userId, { keep, db: t }));
   const ended = await endSessions(userId, { keep, db });
   const ops = await db.run("DELETE FROM admin_sessions WHERE user_id = ?", userId);
   await db.run("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL", now(), userId);
@@ -104,11 +110,11 @@ export async function listSessions(userId: number, currentHash: string | null, a
 
 /**
  * Ends one of the account's own sessions, by its id on the devices list (`deviceId`). True if it was live. A phone gets
- * a new id each time it renews, so an id from before that still ends the same sign-in; `current` (the asking session) is
- * never ended this way.
+ * a new id each time it renews, so an id from before that still ends the same sign-in; the sign-in `current` (the asking
+ * session) belongs to is never ended this way, even if it renewed a moment ago.
  */
 export async function endSession(userId: number, id: string, current: string | null = null) {
-  return q.tx(async (db) => {
+  return sessionTx(async (db) => {
     await lockAccount(db, userId);
     const rows = await db.all<{ token_hash: string }>("SELECT token_hash FROM sessions WHERE user_id = ?", userId);
     const live = rows.find((r) => deviceId(userId, r.token_hash) === id);
@@ -118,8 +124,9 @@ export async function endSession(userId: number, id: string, current: string | n
     if (!before) return false;
     const { changes } = await db.run(
       `DELETE FROM sessions WHERE user_id = ? AND kind = 'app' AND created_at = ?
-       AND NOT EXISTS (SELECT 1 FROM sessions c WHERE c.token_hash = ? AND c.user_id = sessions.user_id AND c.kind = 'app' AND c.created_at = sessions.created_at)`,
-      userId, before.signed_in_at, current ?? "",
+       AND NOT EXISTS (SELECT 1 FROM sessions c WHERE c.token_hash = ? AND c.user_id = sessions.user_id AND c.kind = 'app' AND c.created_at = sessions.created_at)
+       AND NOT EXISTS (SELECT 1 FROM app_refresh_spent c WHERE c.token_hash = ? AND c.user_id = sessions.user_id AND c.signed_in_at = sessions.created_at)`,
+      userId, before.signed_in_at, current ?? "", current ?? "",
     );
     return changes > 0;
   });
