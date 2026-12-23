@@ -270,6 +270,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
         saved(save);
         toast.show({
           message: `${r.title}: ${d === "kept" ? "Kept" : "Not for me"}`,
+          line: { as: d, title: r.title },
           action: {
             label: "Undo",
             run: async () => {

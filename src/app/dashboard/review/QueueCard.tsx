@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { usePlayer, usePlayerTime } from "@/components/Player";
-import { PAGE_HOST, useToast, useToastHost } from "@/components/Toast";
+import { useToast, useToastLine } from "@/components/Toast";
 import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
 import { DESK_EYE, DESK_ICON_BUTTON, DESK_PRIMARY, DESK_SECONDARY, DeskCover, deskInitials, DeskIcon } from "../DeskLook";
@@ -48,10 +48,10 @@ export function QueueCard({ row, next, later, playing, listHref, onToggle, onDec
     top.current?.scrollIntoView({ block: "start" });
   };
   return (
-    <div ref={top} className="mx-auto w-full max-w-[520px] scroll-mt-20 min-[664px]:pb-40 lg:hidden">
-      <div className="flex min-h-11 items-center justify-between text-[14px] text-mute">
-        <p className="tnum">{waiting > 0 && `${waiting} waiting · ${Math.max(1, Math.round(seconds / 60))} min`}</p>
-        <Link href={listHref} onClick={() => rememberView("list")} className="inline-flex min-h-11 items-center gap-2 font-semibold text-bone">
+    <div ref={top} data-queue-card className="mx-auto w-full max-w-[520px] scroll-mt-20 min-[664px]:pb-40 lg:hidden">
+      <div className="flex min-h-11 items-center gap-3 text-[14px] text-mute">
+        <WaitingLine>{waiting > 0 && `${waiting} waiting · ${Math.max(1, Math.round(seconds / 60))} min`}</WaitingLine>
+        <Link href={listHref} onClick={() => rememberView("list")} className="inline-flex min-h-11 shrink-0 items-center gap-2 font-semibold text-bone">
           <DeskIcon name="list" className="size-[18px]" />
           List
         </Link>
@@ -140,34 +140,45 @@ function Card({ row: r, playing, onToggle, onDecide, onDetails, onMenu }: Pick<P
           <DeskIcon name="x" className="size-5 min-[664px]:size-6" />
         </button>
       </div>
-      <CardMessages />
     </div>
   );
 }
 
 /**
- * Under 664px the messages lie over the artwork, 12px under Keep and Not for me (owner, 23 Dec), and take no room. They
- * are beside the card, not in it, so a press on one never plays the track. This is one message tall: once that place is
- * scrolled away or behind the small player and the tabs, and from 664px, where it is hidden, messages show at the
- * bottom of the screen as on every other page.
+ * The line over the card: how many wait and for how long, or, under 664px, the answer just given with its Undo in its
+ * place (owner, 23 Dec). It keeps its height, so the card never moves. While it isn't fully in view its messages show at
+ * the bottom of the screen, where every other message is (Toast.tsx).
  */
-function CardMessages() {
-  const host = useToastHost(PAGE_HOST);
+function WaitingLine({ children }: { children: React.ReactNode }) {
+  const setLine = useToastLine();
   const place = useRef<HTMLDivElement>(null);
-  const [inView, setInView] = useState(false);
   useEffect(() => {
     const el = place.current;
     if (!el) return;
-    const watch = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { rootMargin: "0px 0px -140px 0px", threshold: 0.9 });
+    // The answered track's card, or what is left on the page after the last one.
+    const focus = () => {
+      const card = el.closest("[data-queue-card]");
+      return card?.querySelector<HTMLElement>("[data-card-play]") ?? card?.querySelector<HTMLElement>("a") ?? null;
+    };
+    const watch = new IntersectionObserver(
+      ([entry]) => setLine(entry.boundingClientRect.height ? { el, inView: entry.intersectionRatio >= WHOLE, focus } : null),
+      { threshold: [0, WHOLE] },
+    );
     watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
+    return () => {
+      watch.disconnect();
+      setLine(null);
+    };
+  }, [setLine]);
   return (
-    <div ref={place} data-card-messages className="pointer-events-none absolute inset-x-[13px] top-[69px] z-1 h-[54px] min-[664px]:hidden">
-      {inView && <div ref={host} />}
+    <div data-waiting-line className="relative flex min-h-11 min-w-0 flex-1 items-center">
+      <p className="truncate tnum">{children}</p>
+      <div ref={place} className="pointer-events-none absolute inset-0 min-[664px]:hidden" />
     </div>
   );
 }
+/** All of it in view, less a rounded pixel. */
+const WHOLE = 0.98;
 
 function Clock() {
   return <span className="font-mono tnum">{fmtTime(usePlayerTime())}</span>;
