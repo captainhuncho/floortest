@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { agreeTerms } from "./agree-terms";
 import { stubBrowserParts } from "./browser-parts";
 import { testDataDir } from "./test-db";
@@ -11,7 +12,7 @@ process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
 delete process.env.RESEND_API_KEY;
 delete process.env.VERCEL_ENV;
-delete process.env.ADMIN_EMAILS;
+process.env.ADMIN_EMAILS = "ops@example.test";
 
 stubBrowserParts();
 
@@ -55,7 +56,13 @@ test("Send and its full list show your own sends, on your own desk", async () =>
   const adminToken = await send({ id: admin.id, email: "ada@example.test" }, receiver.id, "Ada track");
   const { setDesk } = await import("../src/lib/auth");
   const { default: Send } = await import("../src/app/dashboard/send/page");
-  const open = (jar: Jar, params: { all?: string }) => inRequest(jar, IP, () => Send({ searchParams: Promise.resolve(params) }), { dropAfter: true });
+  const { headers } = await import("next/headers");
+  const { readMarker, READ_HEADER } = await import("../src/lib/read-marker");
+  /** Opens the page as a browser does: a GET, with the proxy's read mark. */
+  const open = (jar: Jar, params: { all?: string }) => inRequest(jar, IP, async () => {
+    ((await headers()) as Headers).set(READ_HEADER, readMarker());
+    return Send({ searchParams: Promise.resolve(params) });
+  }, { dropAfter: true });
   /** Everything the page sends, as text: what shows and what it hands to its client parts. */
   const page = async (jar: Jar, params: { all?: string }) => {
     const { answer } = await open(jar, params);
@@ -68,6 +75,8 @@ test("Send and its full list show your own sends, on your own desk", async () =>
     for (const [who, title, token, other] of [[owner, "Olive track", ownerToken, "Ada track"], [admin, "Ada track", adminToken, "Olive track"]] as const) {
       const html = await page(who.jar, params);
       assert.ok(html.includes(title) && html.includes(token), "their own send, with its receipt");
+      assert.ok(html.includes('"receiver":"rex"'), "and who it went to");
+      assert.equal(html.includes("owndeskrex"), !params.all, "Sent to before has their link name; the full list doesn't use it");
       assert.ok(!html.includes(other));
     }
   }
@@ -79,11 +88,23 @@ test("Send and its full list show your own sends, on your own desk", async () =>
   }
   for (const params of [{}, { all: "1" }]) {
     const html = await page(admin.jar, params);
-    for (const word of ["Olive track", ownerToken, "Ada track", adminToken, "owndeskrex", "Nothing sent yet", "0 tracks sent"]) assert.ok(!html.includes(word), word);
+    for (const word of ["Olive track", ownerToken, "Ada track", adminToken, "owndeskrex", '"receiver":"rex"', "Nothing sent yet", "0 tracks sent"]) assert.ok(!html.includes(word), word);
     assert.deepEqual(await open(member.jar, params), { redirect: "/dashboard/settings/team?denied=1" }, "Send is for the owner and A&R / Admins");
   }
   const composer = await page(admin.jar, {});
   for (const part of ['"before":[]', '"latest":[]', '"total":0', '"ownDesk":false']) assert.ok(composer.includes(part), part);
+
+  // In a staff view the page opens and lists no sends.
+  const { signViewAs, VIEW_AS_COOKIE } = await import("../src/lib/auth");
+  const staff = await person("ops");
+  const session = crypto.randomBytes(32).toString("hex");
+  await q.run("INSERT INTO admin_sessions (token_hash, user_id, expires_at, created_at, last_seen_at) VALUES (?,?,?,?,?)", session, staff.id, Date.now() + 3_600_000, T, Date.now());
+  const view: Jar = new Map([[VIEW_AS_COOKIE, signViewAs(staff.id, owner.id, session, process.env.APP_SECRET!)]]);
+  for (const params of [{}, { all: "1" }]) {
+    const html = await page(view, params);
+    for (const word of ["Olive track", ownerToken, "owndeskrex", '"receiver":"rex"', "Nothing sent yet", "0 tracks sent"]) assert.ok(!html.includes(word), `staff view: ${word}`);
+  }
+  assert.ok((await page(view, {})).includes("olive@example.test"), "it is the owner's desk that is open");
 
   // Nothing sent yet, on your own desk.
   assert.ok((await page(receiver.jar, { all: "1" })).includes("0 tracks sent"));
