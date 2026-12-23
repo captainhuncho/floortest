@@ -41,13 +41,13 @@ test("one device, the app's sign-outs and ending every session take the account'
   const { signOutOtherDevices } = await import("../src/lib/app-security");
   const usual = (await q.get<{ wait: string }>("SELECT current_setting('lock_timeout') AS wait"))!.wait;
   assert.notEqual(usual, "5s");
-  await q.run("CREATE TABLE held_at_removal (held boolean, wait text)");
-  await q.run(`CREATE FUNCTION note_held() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-    INSERT INTO held_at_removal SELECT xmax::text::bigint = txid_current(), current_setting('lock_timeout') FROM users WHERE id = OLD.user_id;
-    RETURN OLD;
-  END $$`);
-  await q.run("CREATE TRIGGER note_held BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION note_held()");
   try {
+    await q.run("CREATE TABLE held_at_removal (held boolean, wait text)");
+    await q.run(`CREATE FUNCTION note_held() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      INSERT INTO held_at_removal SELECT xmax::text::bigint = txid_current(), current_setting('lock_timeout') FROM users WHERE id = OLD.user_id;
+      RETURN OLD;
+    END $$`);
+    await q.run("CREATE TRIGGER note_held BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION note_held()");
     const ways: [string, (p: { refreshToken: string; hash: string }) => Promise<unknown>, string?][] = [
       ["one device", (p) => endSession(me, deviceId(me, p.hash))],
       ["the app's sign-out", (p) => endAppSession(p.refreshToken, me, p.hash)],
@@ -63,9 +63,9 @@ test("one device, the app's sign-outs and ending every session take the account'
       assert.deepEqual(atRemoval.map((r) => ({ ...r })), [{ held: true, wait }], name);
     }
   } finally {
-    await q.run("DROP TRIGGER note_held ON sessions");
-    await q.run("DROP FUNCTION note_held()");
-    await q.run("DROP TABLE held_at_removal");
+    await q.run("DROP TRIGGER IF EXISTS note_held ON sessions");
+    await q.run("DROP FUNCTION IF EXISTS note_held()");
+    await q.run("DROP TABLE IF EXISTS held_at_removal");
   }
 });
 
@@ -164,6 +164,38 @@ test("a reset link: the account is locked before the link is used up, and only a
   assert.match(said[2], /^UPDATE password_resets SET used_at/);
   assert.deepEqual(await live(), []);
   assert.equal(await consumePasswordReset(link, "another brand new password"), null, "it works once");
+});
+
+test("turning on two-step, or confirming a new email, happens with the sign-out or not at all", async () => {
+  const { q, me, phone, live } = await setup("together");
+  const { turnOnTwoFactor } = await import("../src/lib/two-factor");
+  const { confirmEmailChange } = await import("../src/lib/accounts");
+  const { currentStep, newTotpSecret, sealSecret, totpCode } = await import("../src/lib/totp");
+  const { hashToken } = await import("../src/lib/token-hash");
+  const secret = newTotpSecret();
+  const link = "a-link-sent-to-the-new-address";
+  await q.run(
+    "UPDATE users SET totp_secret = ?, pending_email = 'together-new@x.io', pending_email_token = ?, pending_email_at = ? WHERE id = ?",
+    sealSecret(secret, process.env.APP_SECRET!), hashToken(link), Date.now(), me,
+  );
+  const here = await phone(1_000);
+  const account = () => q.get("SELECT email, totp_enabled_at, totp_last_step, recovery_codes, pending_email, pending_email_token, pending_email_at FROM users WHERE id = ?", me);
+  const before = await account();
+  // The sign-out's later steps can't be written.
+  await q.run("ALTER TABLE rate_events ADD CONSTRAINT no_new_rows CHECK (false) NOT VALID");
+  try {
+    await assert.rejects(turnOnTwoFactor(me, totpCode(secret, currentStep())));
+    await assert.rejects(confirmEmailChange(link, me));
+  } finally {
+    await q.run("ALTER TABLE rate_events DROP CONSTRAINT no_new_rows");
+  }
+  assert.deepEqual(await account(), before);
+  assert.deepEqual(await live(), [here.hash]);
+
+  assert.deepEqual(await confirmEmailChange(link, me), { id: me, from: "together@x.io", to: "together-new@x.io" }, "the same link still works");
+  assert.equal(await confirmEmailChange(link, me), null, "once");
+  assert.ok("codes" in (await turnOnTwoFactor(me, totpCode(secret, currentStep()))));
+  assert.deepEqual(await live(), []);
 });
 
 test("the app's sign-out ends its sign-in even when it renewed just before", async () => {

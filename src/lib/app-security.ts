@@ -150,7 +150,8 @@ async function newPasswordProblem(u: Pick<User, "name" | "email" | "handle">, ne
 /**
  * The new password goes in, every other device is signed out and this phone gets new tokens: all of it or none, so if a
  * step fails the old password and this phone's old tokens still work. A failing notice or log line afterwards is logged
- * and raised, never turned into an error, so this phone always gets its new tokens.
+ * and raised, never turned into an error, so this phone always gets its new tokens. An emailed code is used up before
+ * this step, so if it fails the person asks for a new code.
  */
 async function setPasswordAndRotate(u: Pick<User, "id" | "name" | "email" | "email_verified_at">, current: string, next: string, action: "password_changed" | "password_reset", detail: string) {
   const newHash = await hashPassword(next); // before the transaction, so the slow hash doesn't hold it open
