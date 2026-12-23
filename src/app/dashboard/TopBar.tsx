@@ -7,6 +7,7 @@ import { Logo } from "@/components/Logo";
 import { useNavPath } from "@/components/useNavPath";
 import type { Notice } from "@/lib/notifications";
 import { DESK_COLUMN, DESK_ICON_BUTTON, DeskIcon } from "./DeskLook";
+import { linkName, type TeamDesk } from "./linkWords";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "./deskMenuStore";
 import { Notifications } from "./Notifications";
 import { QUEUE } from "./review/queueAddress";
@@ -16,11 +17,11 @@ import { useDeskKeys } from "./useDeskKeys";
 
 /** Why the link isn't taking tracks: said by a mark on the closed Menu button, as the open menu says it in words. */
 const LINK_OFF = {
-  full: { icon: "info", tone: "text-danger", label: "Open menu, your desk is full" },
-  paused: { icon: "pause", tone: "", label: "Open menu, your link is paused" },
+  full: { icon: "info", tone: "text-danger", label: () => "Open menu, your desk is full" },
+  paused: { icon: "pause", tone: "", label: (desk: TeamDesk) => `Open menu, ${desk ? linkName(desk) : "your link"} is paused` },
 } as const;
 
-type Props = { notices: { items: Notice[]; unread: number }; canSend: boolean; linkOff: keyof typeof LINK_OFF | null };
+type Props = { notices: { items: Notice[]; unread: number }; canSend: boolean; linkOff: keyof typeof LINK_OFF | null; /** The desk's name when it is a team's, null on your own. */ desk: TeamDesk };
 
 /**
  * The row at the top of every desk page (new design, 19 Dec): the Menu button on tablets, the logo where the menu is
@@ -28,7 +29,7 @@ type Props = { notices: { items: Notice[]; unread: number }; canSend: boolean; l
  * has its title here, and its list's search and Filters in place of the Search icon. Search has its own field in its
  * place, so the row isn't there.
  */
-export function TopBar({ notices, canSend, linkOff }: Props) {
+export function TopBar({ notices, canSend, linkOff, desk }: Props) {
   const path = useNavPath();
   const [bell, setBell] = useState(false);
   const menuOpen = useSyncExternalStore(subscribeDeskMenu, deskMenuPath, () => null) === path;
@@ -46,7 +47,7 @@ export function TopBar({ notices, canSend, linkOff }: Props) {
   return (
     <header className={`desk-look relative z-40 ${DESK_COLUMN} pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] tab:pt-[max(0.875rem,env(safe-area-inset-top))] lg:pt-5`}>
       <div className="flex min-h-12 items-center gap-1">
-        <button type="button" onClick={() => setDeskMenu(path)} aria-label={mark?.label ?? "Open menu"} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="desk-menu" className={`${DESK_ICON_BUTTON} group -ml-2.5 max-tab:hidden lg:hidden`}>
+        <button type="button" onClick={() => setDeskMenu(path)} aria-label={mark?.label(desk) ?? "Open menu"} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="desk-menu" className={`${DESK_ICON_BUTTON} group -ml-2.5 max-tab:hidden lg:hidden`}>
           <DeskIcon name="side" className="size-[22px]" />
           {mark && (
             <span aria-hidden className={`absolute bottom-[5px] right-[3px] grid size-[18px] place-items-center rounded-full bg-ink transition-colors group-hover:bg-ink-4 ${mark.tone}`}>

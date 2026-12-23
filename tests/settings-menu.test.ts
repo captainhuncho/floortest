@@ -109,7 +109,7 @@ test("the closed Menu button says why the link is off, and a full desk comes bef
   assert.match(read("app/dashboard/layout.tsx"), /linkOff=\{cap\.full \? "full" : isPaused\(user\) \? "paused" : null\}/);
   const bar = read("app/dashboard/TopBar.tsx");
   assert.ok(bar.includes("Open menu, your desk is full"));
-  assert.ok(bar.includes("Open menu, your link is paused"));
+  assert.ok(bar.includes('`Open menu, ${desk ? linkName(desk) : "your link"} is paused`'));
   assert.match(bar, /linkOff && !menuOpen \? LINK_OFF\[linkOff\] : null/);
 });
 

@@ -9,6 +9,7 @@ import { prefsForView } from "@/lib/notify";
 import { teamSize } from "@/lib/team";
 import { Icon } from "@/components/Kit";
 import { FilterMenu } from "@/app/dashboard/list/FilterMenu";
+import { teamDesk, theLink, type TeamDesk } from "../linkWords";
 import { SetLog, type LogEntry } from "./SetLog";
 
 export const metadata = { title: "Activity — FloorTest" };
@@ -16,13 +17,13 @@ export const metadata = { title: "Activity — FloorTest" };
 type Key = ActivityView;
 
 /** Empty: one sentence on what will appear, and the one thing that makes it appear. */
-const EMPTY: Record<Key, { text: string; action: string; href: string }> = {
+const emptyOf = (desk: TeamDesk): Record<Key, { text: string; action: string; href: string }> => ({
   you: { text: "What's done on your desk shows up here, newest first: keeps, replies, settings.", action: "Start reviewing", href: "/dashboard/review?view=queue" },
-  all: { text: "Everything that happens on your desk shows up here, starting with the first track someone sends to your link.", action: "Share your link", href: "/dashboard/floor" },
+  all: { text: `Everything that happens on your desk shows up here, starting with the first track someone sends to ${theLink(desk)}.`, action: `Share ${theLink(desk)}`, href: "/dashboard/floor" },
   decisions: { text: "Every Keep and Not for me shows up here as you review.", action: "Start reviewing", href: "/dashboard/review?view=queue" },
   signals: { text: "What senders see from you shows up here: listens, downloads and replies.", action: "Start reviewing", href: "/dashboard/review?view=queue" },
-  intake: { text: "Tracks show up here as they arrive through your link.", action: "Share your link", href: "/dashboard/floor" },
-};
+  intake: { text: `Tracks show up here as they arrive through ${theLink(desk)}.`, action: `Share ${theLink(desk)}`, href: "/dashboard/floor" },
+});
 
 export default async function Activity({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const user = await requireUser();
@@ -65,7 +66,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
           // Arrivals are the sender's doing, auto-deletes the desk's own rules; the rest someone on the desk did.
           who: e.type === "submitted" ? e.sender_name : e.type === "expired" ? "Automatic" : (e.actor_name ?? holder),
         }));
-  const empty = EMPTY[key];
+  const empty = emptyOf(teamDesk(user))[key];
 
   return (
     <div className="page-gutter py-4 sm:py-7">

@@ -12,7 +12,7 @@ import { canMoveFolder, type FolderChoice } from "./add-items";
 import { GenresField } from "./GenresField";
 import { CARD, Chip, Icon, IconBox } from "@/components/Kit";
 import { LinkRow } from "../floor/FloorClient";
-import type { TeamDesk } from "../linkWords";
+import { theLink, type TeamDesk } from "../linkWords";
 import { MoveToFolder } from "./Folders";
 import { CalloutState, FolderRow, MoreDots, ROUND, trackCount } from "./FolderRow";
 import type { ShareCardTarget } from "./callout-card";
@@ -71,7 +71,7 @@ function StateChip({ live, closed, full, closesLabel, idle }: { live: boolean; c
   return <Chip>{closed ? (full ? "Full" : `Closed${closesLabel ? ` ${closesLabel}` : ""}`) : idle}</Chip>;
 }
 
-function CollectionCard({ c, receiving, closed, onDone }: { c: C; receiving: boolean; closed: boolean; /** Called after Save or Cancel: closes the window the form sits in. */ onDone: () => void }) {
+function CollectionCard({ c, receiving, closed, desk, onDone }: { c: C; receiving: boolean; closed: boolean; desk: TeamDesk; /** Called after Save or Cancel: closes the window the form sits in. */ onDone: () => void }) {
   const [pending, start] = useTransition();
   const formId = useId();
 
@@ -142,7 +142,7 @@ function CollectionCard({ c, receiving, closed, onDone }: { c: C; receiving: boo
             </label>
           )}
           <p className="text-[12px] text-mute sm:col-span-3">
-            After the closing date your link shows “callout closed” and stops taking uploads. Clear the date to reopen.
+            After the closing date {theLink(desk)} shows “callout closed” and stops taking uploads. Clear the date to reopen.
             {c.canCap && " With a track limit, it shows “callout full” once that many have arrived. Raise or clear the limit to reopen."}
           </p>
           <fieldset className="grid gap-3.5 border-t border-dashed border-line-2 pt-4 sm:col-span-3 sm:grid-cols-[1fr_auto]">
@@ -182,7 +182,7 @@ function CollectionCard({ c, receiving, closed, onDone }: { c: C; receiving: boo
             )}
           </fieldset>
         </form>
-      <ArtUpload id={c.id} name={c.name} art={c.art} />
+      <ArtUpload id={c.id} name={c.name} art={c.art} desk={desk} />
       {/* Save comes last, after the brief and the artwork, so the whole form is filled in first (owner, 16 Nov). The artwork saves on its own as soon as it's chosen. */}
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" className={DIALOG_QUIET} onClick={onDone} disabled={pending}>
@@ -325,7 +325,7 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, desk, car
       {menu && <ActionMenu label={c.name} head={{ title: c.name, line: `Callout · ${trackCount(c.count)}`, cover: c.covers[0] ?? null }} entries={entries.filter((e) => !!e)} anchor={menu} onClose={() => setMenu(null)} />}
       {window === "link" && link && <LinkDialog link={link} desk={desk} card={card} onClose={shut} />}
       {window === "notes" && notes && <NotesSheet target={notes.target} name={c.name} onClose={shut} />}
-      {window === "edit" && <EditDialog c={c} receiving={receiving} closed={closed} onClose={shut} />}
+      {window === "edit" && <EditDialog c={c} receiving={receiving} closed={closed} desk={desk} onClose={shut} />}
       {window === "move" && folders && <MoveToFolder kind="callout" itemId={c.id} itemName={c.name} current={folderId} folders={folders} onClose={shut} />}
       {window === "download" && <ExportDialog collectionId={c.id} count={c.count} crateName={c.name} onClose={shut} />}
     </>
@@ -334,7 +334,7 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, desk, car
 
 function LinkDialog({ link, desk, card, onClose }: { link: string; desk: TeamDesk; card?: ShareCardTarget; onClose: () => void }) {
   return (
-    <Dialog open onClose={onClose} title="Your link sends here">
+    <Dialog open onClose={onClose} title={`${desk ? "The" : "Your"} link sends here`}>
       <LinkRow link={link} card={card} desk={desk} />
     </Dialog>
   );
@@ -357,29 +357,29 @@ export function CalloutTools({ c, receiving, closed, canManage = true, canEdit =
 }
 
 /** The edit form in a window over the page. */
-function EditDialog({ c, receiving, closed, onClose }: { c: C; receiving: boolean; closed: boolean; onClose: () => void }) {
+function EditDialog({ c, receiving, closed, desk, onClose }: { c: C; receiving: boolean; closed: boolean; desk: TeamDesk; onClose: () => void }) {
   return (
     <Dialog open wide onClose={onClose} title="Edit callout">
-      <CollectionCard c={c} receiving={receiving} closed={closed} onDone={onClose} />
+      <CollectionCard c={c} receiving={receiving} closed={closed} desk={desk} onDone={onClose} />
     </Dialog>
   );
 }
 
 /** "Edit callout" as a button that opens the edit form in a pop-up. */
-export function EditCollectionInfo({ c, receiving, closed, className = GHOST }: { c: C; receiving: boolean; closed: boolean; className?: string }) {
+export function EditCollectionInfo({ c, receiving, closed, desk, className = GHOST }: { c: C; receiving: boolean; closed: boolean; desk: TeamDesk; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button onClick={() => setOpen(true)} className={className}>
         Edit callout
       </button>
-      {open && <EditDialog c={c} receiving={receiving} closed={closed} onClose={() => setOpen(false)} />}
+      {open && <EditDialog c={c} receiving={receiving} closed={closed} desk={desk} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 /** The collection's artwork: shown on its tile and, while it's receiving, on the public link page. */
-function ArtUpload({ id, name, art }: { id: number; name: string; art: string | null }) {
+function ArtUpload({ id, name, art, desk }: { id: number; name: string; art: string | null; desk: TeamDesk }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -406,7 +406,7 @@ function ArtUpload({ id, name, art }: { id: number; name: string; art: string | 
       </div>
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-bone">Artwork (optional)</p>
-        <p className="mt-1 text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 4 MB. Shown on your link while this collection is receiving.</p>
+        <p className="mt-1 text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 4 MB. Shown on {theLink(desk)} while this collection is receiving.</p>
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Choose artwork for ${name}`} tabIndex={-1} className="sr-only" onChange={(e) => e.target.files?.[0] && send("POST", e.target.files[0])} />
         <div className="mt-2 flex gap-2">
           <button type="button" disabled={busy} onClick={() => input.current?.click()} className={GHOST_TALL}>

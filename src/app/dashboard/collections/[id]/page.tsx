@@ -148,7 +148,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
       </dl>
       {live && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-[11.5px] text-mute">Your link sends here</p>
+          <p className="text-[11.5px] text-mute">{teamDesk(user) ? "The" : "Your"} link sends here</p>
           <LinkRow link={`${APP_URL}/${user.handle}`} card={card} desk={teamDesk(user)} />
         </div>
       )}
@@ -157,7 +157,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
         <DownloadActions collectionId={c.id} crateName={c.name} count={c.count} quiet />
       </div>
       <div className="flex flex-wrap gap-2 [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:flex-1">
-        {callouts && <EditCollectionInfo c={editable} receiving={receiving} closed={closed} />}
+        {callouts && <EditCollectionInfo c={editable} receiving={receiving} closed={closed} desk={teamDesk(user)} />}
         {/* No Add tracks on a callout (owner, 16 Nov: "keep it for Projects only"): senders send through the link, and
             your own tracks are added on a project's page. */}
       </div>

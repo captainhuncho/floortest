@@ -13,7 +13,7 @@ import { fmtDay } from "@/lib/format";
 import { genresFor } from "@/lib/plans";
 import { briefItems } from "@/lib/brief";
 import { APP_URL } from "@/lib/mail";
-import { teamDesk } from "../linkWords";
+import { linkName, teamDesk } from "../linkWords";
 import { CollectionTile } from "./CollectionForms";
 import { FolderArea, FolderCrumb, FolderTile } from "./Folders";
 import { CalloutList } from "./CalloutList";
@@ -106,8 +106,8 @@ export default async function Collections({ searchParams }: { searchParams: Prom
             label={folder ? folder.name : "Callouts"}
             empty={folder ? (canAdd ? "Nothing in this folder yet. Make a callout with + Add, or move one here from its ··· menu." : "Nothing in this folder yet. Move a callout here from its ··· menu.") : canAdd ? "No callouts yet. Use + Add to make one." : "No callouts yet."}
           />
-          <p className="text-[12px] leading-snug text-mute">
-            Your link <span className="break-all font-mono text-bone">{host}/{user.handle}</span>{" "}
+          <p className="text-[12px] leading-snug text-mute wrap-anywhere">
+            {linkName(teamDesk(user))} <span className="break-all font-mono text-bone">{host}/{user.handle}</span>{" "}
             {user.active_collection_id ? "sends new tracks to the callout that's receiving." : "sends tracks straight to your Review Queue until you make a callout."}
           </p>
         </FolderArea>

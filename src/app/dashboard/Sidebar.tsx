@@ -8,7 +8,7 @@ import { useNavPath } from "@/components/useNavPath";
 import type { MenuGroups, MenuItem } from "@/lib/desk-menu";
 import { DeskCover, DeskIcon, type DeskIconName } from "./DeskLook";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "./deskMenuStore";
-import { linkPausedNotice, type TeamDesk } from "./linkWords";
+import { linkPausedNotice, theLink, type TeamDesk } from "./linkWords";
 import { morePlacesFor, placesFor } from "./places";
 
 const close = () => setDeskMenu(null);
@@ -38,7 +38,7 @@ export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, p
   useFocusTrap(panel, open);
   // On every page, so nobody forgets a link that isn't taking tracks (19 Dec). Full comes first: turning the link on won't help then.
   const notice = cap.full
-    ? { href: "/dashboard/plans", icon: "info" as const, tone: "text-danger", text: `Your desk is full (${cap.used}/${cap.limit.toLocaleString("en-US")}), so your link has stopped taking new tracks. Delete tracks you're done with, or see plans` }
+    ? { href: "/dashboard/plans", icon: "info" as const, tone: "text-danger", text: `Your desk is full (${cap.used}/${cap.limit.toLocaleString("en-US")}), so ${theLink(desk)} has stopped taking new tracks. Delete tracks you're done with, or see plans` }
     : paused
       ? { href: "/dashboard/settings", icon: "pause" as const, tone: "", text: linkPausedNotice(desk) }
       : null;

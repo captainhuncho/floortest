@@ -17,7 +17,7 @@ import { shareCardTarget } from "../collections/callout-card";
 import { DESK_CARD, DESK_COLUMN, DESK_EYE, DESK_LINK, DeskCount, DeskCover, DeskIcon, DeskLinkRow, DeskNote } from "../DeskLook";
 import { morePlacesFor } from "../places";
 import { VerifyLine } from "../VerifyBanner";
-import { teamDesk } from "../linkWords";
+import { linkName, teamDesk, theLink } from "../linkWords";
 import { LinkCard } from "./LinkCard";
 import { Onboarding, OnboardingSkeleton } from "./Onboarding";
 import { PlayedOutCard } from "./PlayedOutCard";
@@ -121,7 +121,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
         <h1 className="my-1 break-words text-[34px] font-bold leading-[1.1] tracking-[-0.02em]">{newDesk ? `Welcome, ${first}` : `${greetingFor(localHour(tz))}, ${first}`}</h1>
         <p className="text-mute">
           {newDesk ? (
-            "Your first track arrives when someone has your link."
+            `Your first track arrives when someone has ${theLink(teamDesk(user))}.`
           ) : rows.length === 0 ? (
             "Nothing waiting. You're caught up."
           ) : (
@@ -141,7 +141,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
       <div className="mt-[18px] grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-5">
         <div className="flex min-w-0 flex-col gap-4">
           {paused ? (
-            <DeskNote icon="pause">Your link is paused{user.pause_until ? ` until ${fmtDay(user.pause_until, tz)}` : ""}.</DeskNote>
+            <DeskNote icon="pause"><span className="wrap-anywhere">{linkName(teamDesk(user))} is paused{user.pause_until ? ` until ${fmtDay(user.pause_until, tz)}` : ""}.</span></DeskNote>
           ) : active && closed ? (
             <DeskNote icon="info" tone="text-danger">
               <p className="break-words">
@@ -162,7 +162,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
             <DeskNote icon="info" tone="text-danger">
               {/* Every track that isn't deleted counts toward the limit, so room comes from clearing tracks you're done with. */}
               <p>
-                Your desk is full: {cap.used.toLocaleString("en-GB")} of {cap.limit.toLocaleString("en-GB")} tracks, so your link has stopped taking new ones. Download your kept tracks, then clear them.
+                Your desk is full: {cap.used.toLocaleString("en-GB")} of {cap.limit.toLocaleString("en-GB")} tracks, so {theLink(teamDesk(user))} has stopped taking new ones. Download your kept tracks, then clear them.
               </p>
               <Link href="/dashboard/prepare" className={DESK_LINK}>
                 Open Prepare

@@ -3,7 +3,7 @@
 import { useToast } from "@/components/Toast";
 import { PlayIcon, usePlayer, type PlayerTrack } from "@/components/Player";
 import { linkShared } from "../link-shared";
-import { linkCopied, linkNotCopied, type TeamDesk } from "../linkWords";
+import { linkCopied, linkName, linkNotCopied, theLink, type TeamDesk } from "../linkWords";
 import { CalloutShare } from "../collections/CalloutShare";
 import type { ShareCardTarget } from "../collections/callout-card";
 import { QUIET } from "./Crates";
@@ -49,16 +49,17 @@ export function LinkRow({ link, card, desk }: { link: string; card?: ShareCardTa
     }
   }
   return (
-    <div className="flex min-h-12 items-center gap-2.5 rounded-[14px] border border-dashed border-field py-0.5 pl-3.5 pr-1 text-[13px]">
-      <span className="shrink-0 text-bone">Your link</span>
+    <div className="flex min-h-12 flex-wrap items-center gap-x-2.5 rounded-[14px] border border-dashed border-field py-0.5 pl-3.5 pr-1 text-[13px]">
+      {/* A team desk's name can be long: it has a line of its own, so the address keeps its room. */}
+      <span className={desk ? "basis-full pr-2.5 pt-2 text-bone wrap-anywhere" : "shrink-0 text-bone"}>{linkName(desk)}</span>
       <span className="min-w-0 flex-1 truncate text-mute">{pretty}</span>
-      <button type="button" onClick={copy} aria-label={`Copy your link, ${pretty}`} className={QUIET}>
+      <button type="button" onClick={copy} aria-label={`Copy ${theLink(desk)}, ${pretty}`} className={QUIET}>
         Copy
       </button>
       {card ? (
-        <CalloutShare collectionId={card.collectionId} collectionName={card.collectionName} link={link} trigger={{ label: "Share your link or a card", className: QUIET, content: SHARE_CONTENT }} />
+        <CalloutShare collectionId={card.collectionId} collectionName={card.collectionName} link={link} trigger={{ label: `Share ${theLink(desk)} or a card`, className: QUIET, content: SHARE_CONTENT }} />
       ) : (
-        <button type="button" onClick={share} aria-label="Share your link" className={QUIET}>
+        <button type="button" onClick={share} aria-label={`Share ${theLink(desk)}`} className={QUIET}>
           {SHARE_CONTENT}
         </button>
       )}

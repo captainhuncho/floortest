@@ -11,6 +11,7 @@ import { senderEmailFor } from "@/lib/sender-email";
 import { ago, fmtDate, fmtDay, fmtTime } from "@/lib/format";
 import { addNote, blockSender, replyToSender } from "../../actions/review";
 import { Composer, ConfirmButton } from "../../ClientBits";
+import { teamDesk, theLink } from "../../linkWords";
 import { CARD, Chip, Cover, Icon, SectionHead, initials } from "@/components/Kit";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -257,7 +258,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                 </p>
                 <ConfirmButton
                   action={blockSender.bind(null, s.id, !s.blocked_at)}
-                  message={s.blocked_at ? `Unblock ${s.name}? They can send to your link again.` : `Block ${s.name}? They can't send to your link any more, and they won't be told. You can unblock them here.`}
+                  message={s.blocked_at ? `Unblock ${s.name}? They can send to ${theLink(teamDesk(user))} again.` : `Block ${s.name}? They can't send to ${theLink(teamDesk(user))} any more, and they won't be told. You can unblock them here.`}
                   confirmLabel={s.blocked_at ? "Unblock" : "Block sender"}
                   danger={!s.blocked_at}
                   className={`btn min-h-11 gap-1.5 border bg-well text-sm ${s.blocked_at ? "border-line text-bone hover:border-mute" : "border-line text-danger hover:border-danger/50 hover:bg-danger/10"}`}

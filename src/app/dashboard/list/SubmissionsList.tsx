@@ -15,7 +15,7 @@ import { TRACK_STATUSES } from "@/lib/statuses";
 import { shortlistMarks, teamSize } from "@/lib/team";
 import { trackCount } from "../collections/FolderRow";
 import { DESK_COLUMN, DESK_PRIMARY } from "../DeskLook";
-import { teamDesk } from "../linkWords";
+import { teamDesk, theLink } from "../linkWords";
 import { QueueFilters, type FilterField } from "../review/QueueFilters";
 import { narrowedBy, queueHref, queueParams } from "../review/queueAddress";
 import type { QueueRow } from "../review/queueRow";
@@ -232,7 +232,7 @@ export async function SubmissionsList({ user, sp, card = false }: { user: User; 
       >
         {!hasTracks ? (
           <div className="flex flex-col items-center gap-3 px-4 py-14 text-center text-mute">
-            <p>No tracks yet. Share your link to start receiving.</p>
+            <p>No tracks yet. Share {theLink(teamDesk(user))} to start receiving.</p>
             <ShareLink link={`${APP_URL}/${user.handle}`} desk={teamDesk(user)} />
           </div>
         ) : (

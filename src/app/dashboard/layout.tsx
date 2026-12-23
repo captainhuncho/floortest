@@ -57,7 +57,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           {/* The page column. From 768px the player floats inside it, so it never runs under the menu. */}
           <div className="relative min-w-0 md:h-dvh">
           <main id="main" className="min-w-0 pb-48 md:h-full md:overflow-y-auto md:pb-28">
-            <TopBar notices={notices} canSend={canSend} linkOff={cap.full ? "full" : isPaused(user) ? "paused" : null} />
+            <TopBar notices={notices} canSend={canSend} linkOff={cap.full ? "full" : isPaused(user) ? "paused" : null} desk={teamDesk(user)} />
             {/* Ops → Notices: a live notice, times in the signed-in person's own zone. Plain text. */}
             {!view && siteNotice && (
               <NoticeStrip id={siteNotice.id} title={siteNotice.title} detail={siteNotice.detail} href={siteNotice.href} when={noticeWindow(siteNotice, (me ?? user).tz)} />

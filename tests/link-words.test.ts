@@ -5,7 +5,7 @@ import { agreeTerms } from "./agree-terms";
 import { stubBrowserParts } from "./browser-parts";
 import { inRequest } from "./request-scope";
 import { testDataDir } from "./test-db";
-import { linkCopied, linkNotCopied, linkPausedNotice, linkState, linkUnchanged, pauseWords, teamDesk } from "../src/app/dashboard/linkWords";
+import { linkCopied, linkName, linkNotCopied, linkPausedNotice, linkState, linkUnchanged, pauseWords, teamDesk, theLink } from "../src/app/dashboard/linkWords";
 
 // A team desk's link is named by the desk; your own stays "your link" (owner, 23 Dec).
 process.env.DATA_DIR = testDataDir("ft-link-words-");
@@ -21,6 +21,7 @@ const source = (file: string) => readFileSync(new URL(`../src/app/dashboard/${fi
 
 test("on your own desk every line stays as it was", () => {
   assert.equal(teamDesk({ id: 1, actor_id: 1, name: AMA }), null);
+  assert.deepEqual([linkName(null), theLink(null)], ["Your link", "your link"]);
   assert.equal(linkCopied(null), "Your link is copied. Paste it anywhere.");
   assert.equal(linkNotCopied(null, "floortest.app/ama"), "Couldn't copy. Your link is floortest.app/ama");
   assert.equal(linkUnchanged(null), "Your link didn't change. Check your connection and try again.");
@@ -37,6 +38,7 @@ test("on your own desk every line stays as it was", () => {
 test("on a team's desk the link is named by the desk, in full", () => {
   const desk = teamDesk({ id: 1, actor_id: 2, name: AMA });
   assert.equal(desk, AMA, "the whole name, not its first word");
+  assert.deepEqual([linkName(desk), theLink(desk)], ["Ama Serwaa's link", "the link"]);
   assert.equal(linkCopied(desk), "The link is copied. Paste it anywhere.");
   assert.equal(linkNotCopied(desk, "floortest.app/ama-serwaa"), "Couldn't copy. The link is floortest.app/ama-serwaa");
   assert.equal(linkUnchanged(desk), "The link didn't change. Check your connection and try again.");
@@ -50,10 +52,11 @@ test("on a team's desk the link is named by the desk, in full", () => {
   assert.equal(pauseWords(desk, { paused: true, until: "14 Jan" }).status, "Back on 14 Jan · senders see Ama Serwaa is away");
 });
 
-test("switching desk changes the pause row's name and address together", async () => {
+test("switching desk changes the pause row's name and address together, and what an empty Activity says", async () => {
   const { q } = await import("../src/lib/db");
   const { createSession, setDesk } = await import("../src/lib/auth");
   const { default: Settings } = await import("../src/app/dashboard/settings/(index)/page");
+  const { default: Activity } = await import("../src/app/dashboard/activity/page");
   const T = Date.now() - 1_000_000;
   await q.run("INSERT INTO switches (key, on_, updated_at) VALUES ('teams', 1, ?) ON CONFLICT (key) DO UPDATE SET on_ = 1", T);
   const person = async (name: string, handle: string) => {
@@ -74,9 +77,20 @@ test("switching desk changes the pause row's name and address together", async (
     assert.ok(found, "the page has its pause row");
     return [JSON.parse(found[1]), found[2]];
   };
+  const activity = async () => JSON.stringify((await inRequest(jar, IP, () => Activity({ searchParams: Promise.resolve({ f: "intake" }) }), { dropAfter: true })).answer);
   assert.deepEqual(await row(), [null, "linkwordskofi"]);
+  const own = await activity();
+  assert.ok(own.includes("arrive through your link.") && own.includes('"label":"Share your link"'));
   await inRequest(jar, IP, () => setDesk(ama));
   assert.deepEqual(await row(), [AMA, "linkwordsama"]);
+  const team = await activity();
+  assert.ok(team.includes("arrive through the link.") && team.includes('"label":"Share the link"') && !team.includes("your link"));
+});
+
+test("no page a team's desk shares says your link, except the tour, tips and your own account", () => {
+  // Comments aside, these files take their words from linkWords, so a team's desk never reads "your link".
+  const files = ["Sidebar.tsx", "floor/page.tsx", "floor/FloorClient.tsx", "floor/LinkCard.tsx", "list/SubmissionsList.tsx", "activity/page.tsx", "analytics/page.tsx", "contacts/[id]/page.tsx", "collections/page.tsx", "collections/[id]/page.tsx", "collections/CollectionForms.tsx", "settings/receiving/page.tsx"];
+  for (const file of files) assert.doesNotMatch(source(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/ .*$/gm, "").replace('desk ? `${desk}’s link` : "Your link"', ""), /\byour link\b/i, file);
 });
 
 test("the switch says the address too, and a long name wraps", () => {
@@ -92,4 +106,6 @@ test("the security page has one name on the website: Sign-in and security", () =
   assert.ok(source("settings/SettingsNav.tsx").includes('title: "Sign-in and security"'));
   assert.ok(source("settings/(index)/page.tsx").includes('title="Sign-in and security"'));
   assert.ok(source("settings/team/page.tsx").includes("Turn it on under Sign-in and security"));
+  assert.ok(source("../../lib/tour.ts").includes('link: "Open Sign-in and security"'));
+  assert.ok(source("../(auth)/login/google/page.tsx").includes("Settings → Sign-in and security"));
 });

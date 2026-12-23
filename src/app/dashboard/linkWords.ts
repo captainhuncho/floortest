@@ -8,10 +8,15 @@ export type TeamDesk = string | null;
 /** The open desk's name when it isn't this person's own; null when it is. */
 export const teamDesk = (user: { id: number; actor_id: number; name: string }): TeamDesk => (user.actor_id === user.id ? null : user.name);
 
+/** Names the link: "Your link", or "Ama Serwaa's link". For a line that says it is paused, or which link it is. */
+export const linkName = (desk: TeamDesk) => (desk ? `${desk}'s link` : "Your link");
+/** Any other line about it, mid-sentence: "your link", or "the link". */
+export const theLink = (desk: TeamDesk) => (desk ? "the link" : "your link");
+
 export const linkCopied = (desk: TeamDesk) => `${desk ? "The" : "Your"} link is copied. Paste it anywhere.`;
 export const linkNotCopied = (desk: TeamDesk, address: string) => `Couldn't copy. ${desk ? "The" : "Your"} link is ${address}`;
 export const linkUnchanged = (desk: TeamDesk) => `${desk ? "The" : "Your"} link didn't change. Check your connection and try again.`;
-export const linkPausedNotice = (desk: TeamDesk) => `${desk ? `${desk}'s` : "Your"} link is paused. Turn it back on in Settings`;
+export const linkPausedNotice = (desk: TeamDesk) => `${linkName(desk)} is paused. Turn it back on in Settings`;
 
 /** The line under the Floor's switch. */
 export const linkState = (desk: TeamDesk, paused: boolean) =>
@@ -27,7 +32,7 @@ export const pauseWords = (desk: TeamDesk, { paused, until }: { paused: boolean;
   return {
     title: `Pause ${desk ? `${desk}'s` : "your"} link`,
     status: !paused ? `Senders see ${who} on a break` : until ? `Back on ${until} · senders see ${who} away` : `Senders see ${who} away`,
-    field: `Message on ${desk ? "the" : "your"} link`,
+    field: `Message on ${theLink(desk)}`,
     saved: desk ? "Saved. The link shows the message." : "Saved. Your link shows your message.",
   };
 };

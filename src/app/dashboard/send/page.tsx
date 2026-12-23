@@ -92,6 +92,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
           account={{ name: user.name, email: user.email }}
           initial={to}
           before={before}
+          ownDesk={ownDesk}
         />
       </div>
     </>
