@@ -100,7 +100,7 @@ test("Settings keeps the way to your public page", () => {
 
 test("the desk menu says on every page when the link is paused or the desk is full", () => {
   const menu = read("app/dashboard/Sidebar.tsx");
-  assert.ok(menu.includes("so your link has stopped taking new tracks. Delete tracks you're done with, or see plans"));
+  assert.ok(menu.includes("so ${theLink(desk)} has stopped taking new tracks. Delete tracks you're done with, or see plans"));
   assert.ok(menu.includes("text: linkPausedNotice(desk)"), "its words: tests/link-words.test.ts");
   assert.match(read("app/dashboard/layout.tsx"), /cap=\{cap\} paused=\{isPaused\(user\)\} desk=\{teamDesk\(user\)\}/);
 });
