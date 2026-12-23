@@ -181,6 +181,8 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   const first = await heading.innerText();
   await more.click();
   await expect(sheet.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+  // The box around the menu slides up; measured on its way, a 44px row can read a hair less.
+  await sheet.evaluate((el) => Promise.all(el.closest(".desk-menu")!.getAnimations().map((a) => a.finished)).then(() => undefined));
   for (const b of await sheet.getByRole("menuitem").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await sheet.getByRole("menuitem", { name: "Next track" }).click();
   await expect(heading).not.toHaveText(first);
