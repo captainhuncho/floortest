@@ -3,12 +3,13 @@
 import { useState, useTransition } from "react";
 import { useToast } from "@/components/Toast";
 import { pauseLink, resumeLink } from "./actions/desk";
+import { linkUnchanged, type TeamDesk } from "./linkWords";
 
 /**
  * Pausing the desk's link and opening it again, for the switch in Settings and the one on the Floor. It flips at once
  * and undoes itself, with a message, if the server says no. `message` is the note senders see while it is paused.
  */
-export function useLinkPause(server: boolean, message: string) {
+export function useLinkPause(server: boolean, message: string, desk: TeamDesk) {
   const [paused, setPaused] = useState(server);
   const [busy, start] = useTransition();
   const toast = useToast();
@@ -34,7 +35,7 @@ export function useLinkPause(server: boolean, message: string) {
         }
       } catch {
         setPaused(!next);
-        toast.show({ message: "Your link didn't change. Check your connection and try again.", tone: "error" });
+        toast.show({ message: linkUnchanged(desk), tone: "error" });
       }
     });
   };

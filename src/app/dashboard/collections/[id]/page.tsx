@@ -13,6 +13,7 @@ import { briefItems } from "@/lib/brief";
 import { calloutCovers, collectionArtUrl, playerCover } from "@/lib/covers";
 import { DownloadActions } from "../../DownloadActions";
 import { LinkRow } from "../../floor/FloorClient";
+import { teamDesk } from "../../linkWords";
 import { APP_URL } from "@/lib/mail";
 import Link from "next/link";
 import { Icon, InfoRow } from "@/components/Kit";
@@ -148,7 +149,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
       {live && (
         <div className="flex flex-col gap-1.5">
           <p className="text-[11.5px] text-mute">Your link sends here</p>
-          <LinkRow link={`${APP_URL}/${user.handle}`} card={card} />
+          <LinkRow link={`${APP_URL}/${user.handle}`} card={card} desk={teamDesk(user)} />
         </div>
       )}
       {/* The shared download pair, laid out side by side and full width in this card. */}
@@ -170,7 +171,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
   return (
     <FolderPage
       back={{ href: "/dashboard/collections", label: "Collections" }}
-      tools={<CalloutTools c={editable} receiving={receiving} closed={closed} canManage={admin} canEdit={callouts} link={live ? `${APP_URL}/${user.handle}` : undefined} card={card} notes={{ target: noteTarget, count: noteCount }} />}
+      tools={<CalloutTools c={editable} receiving={receiving} closed={closed} canManage={admin} canEdit={callouts} link={live ? `${APP_URL}/${user.handle}` : undefined} desk={teamDesk(user)} card={card} notes={{ target: noteTarget, count: noteCount }} />}
       covers={editable.covers}
       empty={c.count === 0 && editable.covers.length === 0}
       name={c.name}

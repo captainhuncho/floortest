@@ -15,6 +15,7 @@ import Link from "next/link";
 import { ThemeSwitch } from "../../account/ThemeSwitch";
 import { DESK_CARD } from "../../DeskLook";
 import { FeedbackRow, ShortcutsRow } from "./HelpRows";
+import { teamDesk } from "../../linkWords";
 import { PauseRow } from "./PauseRow";
 import { PlanRow, SwitchDeskRow } from "./PlanRow";
 import { SettingsMenu } from "./SettingsMenu";
@@ -98,7 +99,7 @@ export default async function Settings() {
             {team && <Row href="/dashboard/settings/team" icon="people" title="Team" sub={`${team.used - team.invites.length} of ${team.seats} seats`} />}
             {show.teamView && <Row href="/dashboard/settings/team" icon="people" title="Team" sub="Who is on this desk" />}
             {show.playedOut && <Row href="/dashboard/played-out" icon="check" title="Played out" sub="Tell senders what you played" />}
-            {show.pause && <PauseRow pause={{ on: paused, until, untilTs: user.pause_until, message: user.pause_message }} />}
+            {show.pause && <PauseRow pause={{ on: paused, until, untilTs: user.pause_until, message: user.pause_message }} desk={teamDesk(user)} address={`${APP_URL.replace(/^https?:\/\//, "")}/${user.handle}`} />}
             {show.plan && <PlanRow used={cap.used} limit={cap.limit} since={fmtDay(user.created_at, tz)} />}
             {show.receiving && <Row href="/dashboard/emails" icon="mail" title="Emails to senders" sub="What FloorTest told senders for you" />}
             {show.inviteDj && <Row href="/dashboard/referrals" icon="share" title="Invite a DJ" />}

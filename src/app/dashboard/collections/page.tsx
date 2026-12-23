@@ -13,6 +13,7 @@ import { fmtDay } from "@/lib/format";
 import { genresFor } from "@/lib/plans";
 import { briefItems } from "@/lib/brief";
 import { APP_URL } from "@/lib/mail";
+import { teamDesk } from "../linkWords";
 import { CollectionTile } from "./CollectionForms";
 import { FolderArea, FolderCrumb, FolderTile } from "./Folders";
 import { CalloutList } from "./CalloutList";
@@ -72,6 +73,7 @@ export default async function Collections({ searchParams }: { searchParams: Prom
               canManage={canManage}
               canEdit={callouts}
               link={`${APP_URL}/${user.handle}`}
+              desk={teamDesk(user)}
               card={c.id === receiving?.id ? card : undefined}
               folders={calloutFolders}
               folderId={inFolder(c)}

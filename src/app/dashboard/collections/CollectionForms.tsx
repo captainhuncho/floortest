@@ -12,6 +12,7 @@ import { canMoveFolder, type FolderChoice } from "./add-items";
 import { GenresField } from "./GenresField";
 import { CARD, Chip, Icon, IconBox } from "@/components/Kit";
 import { LinkRow } from "../floor/FloorClient";
+import type { TeamDesk } from "../linkWords";
 import { MoveToFolder } from "./Folders";
 import { CalloutState, FolderRow, MoreDots, ROUND, trackCount } from "./FolderRow";
 import type { ShareCardTarget } from "./callout-card";
@@ -271,7 +272,7 @@ export function Folder({ tab, hatched = false, children }: { tab: React.ReactNod
  * One callout as a tile in the list (owner, 17 Nov: option 43; 21 Dec): its cover, where it stands with what is new, its
  * name, then its closing day or its counts. The whole tile opens it; ··· has every option.
  */
-export function CollectionTile({ c, fresh, receiving, closed, canManage = true, canEdit = true, link, card, folders, folderId = null }: { c: C; /** Its new tracks: waiting and not played yet (lib/desk-menu), as on the Floor and in the menu. */ fresh: number; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, shared from the receiving callout's ··· menu. */ link?: string; /** The callout the link's Share offers as a card. */ card?: ShareCardTarget; /** The desk's callout folders, for Move to folder (owners and admins). */ folders?: FolderChoice[]; /** The folder it's filed in. */ folderId?: number | null }) {
+export function CollectionTile({ c, fresh, receiving, closed, canManage = true, canEdit = true, link, desk, card, folders, folderId = null }: { c: C; /** Its new tracks: waiting and not played yet (lib/desk-menu), as on the Floor and in the menu. */ fresh: number; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, shared from the receiving callout's ··· menu. */ link?: string; /** The desk's name when it is a team's, null on your own. */ desk: TeamDesk; /** The callout the link's Share offers as a card. */ card?: ShareCardTarget; /** The desk's callout folders, for Move to folder (owners and admins). */ folders?: FolderChoice[]; /** The folder it's filed in. */ folderId?: number | null }) {
   const live = receiving && !closed;
   const state = live ? "receiving" : closed ? (c.full ? "full" : "closed") : "open";
   return (
@@ -291,14 +292,14 @@ export function CollectionTile({ c, fresh, receiving, closed, canManage = true, 
       }
       line={!closed && c.closesLabel ? <span className="text-(--desk-amber)">Closes {c.closesLabel}</span> : c.count ? `${trackCount(c.count)} · ${c.needsReview} waiting · ${c.kept} kept` : "No tracks yet"}
       menu={
-        <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={live ? link : undefined} card={card} folders={folders} folderId={folderId} label={`More for ${c.name}`} showOpen />
+        <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={live ? link : undefined} desk={desk} card={card} folders={folders} folderId={folderId} label={`More for ${c.name}`} showOpen />
       }
     />
   );
 }
 
 /** Everything one callout's ··· button opens: the menu, then the link, its notes, the edit form, Move to folder or the download. */
-function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, folders, folderId = null, notes, label, showOpen }: { c: C; receiving: boolean; closed: boolean; canManage: boolean; /** May run callouts: shows Edit callout. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; card?: ShareCardTarget; /** Move to folder, where the list offers folders. */ folders?: FolderChoice[]; folderId?: number | null; /** The callout's Notes (its page only). */ notes?: NotesData; /** The button's spoken name. */ label: string; showOpen: boolean }) {
+function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, desk, card, folders, folderId = null, notes, label, showOpen }: { c: C; receiving: boolean; closed: boolean; canManage: boolean; /** May run callouts: shows Edit callout. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; desk: TeamDesk; card?: ShareCardTarget; /** Move to folder, where the list offers folders. */ folders?: FolderChoice[]; folderId?: number | null; /** The callout's Notes (its page only). */ notes?: NotesData; /** The button's spoken name. */ label: string; showOpen: boolean }) {
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [window, setWindow] = useState<"link" | "notes" | "edit" | "move" | "download" | null>(null);
   const [pending, start] = useTransition();
@@ -322,7 +323,7 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, fol
         <MoreDots />
       </button>
       {menu && <ActionMenu label={c.name} head={{ title: c.name, line: `Callout · ${trackCount(c.count)}`, cover: c.covers[0] ?? null }} entries={entries.filter((e) => !!e)} anchor={menu} onClose={() => setMenu(null)} />}
-      {window === "link" && link && <LinkDialog link={link} card={card} onClose={shut} />}
+      {window === "link" && link && <LinkDialog link={link} desk={desk} card={card} onClose={shut} />}
       {window === "notes" && notes && <NotesSheet target={notes.target} name={c.name} onClose={shut} />}
       {window === "edit" && <EditDialog c={c} receiving={receiving} closed={closed} onClose={shut} />}
       {window === "move" && folders && <MoveToFolder kind="callout" itemId={c.id} itemName={c.name} current={folderId} folders={folders} onClose={shut} />}
@@ -331,16 +332,16 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, fol
   );
 }
 
-function LinkDialog({ link, card, onClose }: { link: string; card?: ShareCardTarget; onClose: () => void }) {
+function LinkDialog({ link, desk, card, onClose }: { link: string; desk: TeamDesk; card?: ShareCardTarget; onClose: () => void }) {
   return (
     <Dialog open onClose={onClose} title="Your link sends here">
-      <LinkRow link={link} card={card} />
+      <LinkRow link={link} card={card} desk={desk} />
     </Dialog>
   );
 }
 
 /** The tools on a callout's page: its link while it's receiving, and ··· with every option. */
-export function CalloutTools({ c, receiving, closed, canManage = true, canEdit = true, link, card, notes }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, while it sends tracks here. */ link?: string; card?: ShareCardTarget; notes?: NotesData }) {
+export function CalloutTools({ c, receiving, closed, canManage = true, canEdit = true, link, desk, card, notes }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, while it sends tracks here. */ link?: string; /** The desk's name when it is a team's, null on your own. */ desk: TeamDesk; card?: ShareCardTarget; notes?: NotesData }) {
   const [sharing, setSharing] = useState(false);
   return (
     <>
@@ -349,8 +350,8 @@ export function CalloutTools({ c, receiving, closed, canManage = true, canEdit =
           <Icon name="link" className="size-[18px]" />
         </button>
       )}
-      <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={link} card={card} notes={notes} label={`Options for ${c.name}`} showOpen={false} />
-      {sharing && link && <LinkDialog link={link} card={card} onClose={() => setSharing(false)} />}
+      <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={link} desk={desk} card={card} notes={notes} label={`Options for ${c.name}`} showOpen={false} />
+      {sharing && link && <LinkDialog link={link} desk={desk} card={card} onClose={() => setSharing(false)} />}
     </>
   );
 }

@@ -17,6 +17,7 @@ import { shareCardTarget } from "../collections/callout-card";
 import { DESK_CARD, DESK_COLUMN, DESK_EYE, DESK_LINK, DeskCount, DeskCover, DeskIcon, DeskLinkRow, DeskNote } from "../DeskLook";
 import { morePlacesFor } from "../places";
 import { VerifyLine } from "../VerifyBanner";
+import { teamDesk } from "../linkWords";
 import { LinkCard } from "./LinkCard";
 import { Onboarding, OnboardingSkeleton } from "./Onboarding";
 import { PlayedOutCard } from "./PlayedOutCard";
@@ -192,7 +193,7 @@ export default async function TheFloor({ searchParams }: { searchParams: Promise
             link={`${APP_URL}/${user.handle}`}
             line={calloutLine(active ?? undefined, t, tz)}
             card={shareCardTarget({ isOwner: user.role === "owner", viewingAs: !!view, active, blocked: !!calloutBlock(user, active ?? undefined, cap.full) })}
-            owner={guest ? deskFirst : undefined}
+            desk={teamDesk(user)}
             paused={paused}
             pauseMessage={user.pause_message}
             blocked={cap.full || closed}

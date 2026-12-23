@@ -140,7 +140,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
             next={
               <>
                 <Link href="/dashboard/settings/security" className="inline-flex min-h-11 items-center text-bone underline underline-offset-4 hover:text-lime">
-                  Turn it on under Security
+                  Turn it on under Sign-in and security
                 </Link>{" "}
                 to invite people, change roles or reply approval.
               </>

@@ -8,6 +8,7 @@ import { useNavPath } from "@/components/useNavPath";
 import type { MenuGroups, MenuItem } from "@/lib/desk-menu";
 import { DeskCover, DeskIcon, type DeskIconName } from "./DeskLook";
 import { deskMenuPath, setDeskMenu, subscribeDeskMenu } from "./deskMenuStore";
+import { linkPausedNotice, type TeamDesk } from "./linkWords";
 import { morePlacesFor, placesFor } from "./places";
 
 const close = () => setDeskMenu(null);
@@ -21,6 +22,8 @@ type Props = {
   groups: Promise<MenuGroups>;
   cap: { used: number; limit: number; full: boolean };
   paused: boolean;
+  /** The desk's name when it is a team's, null on your own: the paused notice says whose link it is. */
+  desk: TeamDesk;
 };
 
 /**
@@ -28,7 +31,7 @@ type Props = {
  * open beside the page; from 600px it slides in over the page from the Menu button (TopBar); phones have the tabs
  * instead (MobileTabBar).
  */
-export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, paused }: Props) {
+export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, paused, desk }: Props) {
   const path = useNavPath();
   const open = useSyncExternalStore(subscribeDeskMenu, deskMenuPath, () => null) === path;
   const panel = useRef<HTMLElement>(null);
@@ -37,7 +40,7 @@ export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, p
   const notice = cap.full
     ? { href: "/dashboard/plans", icon: "info" as const, tone: "text-danger", text: `Your desk is full (${cap.used}/${cap.limit.toLocaleString("en-US")}), so your link has stopped taking new tracks. Delete tracks you're done with, or see plans` }
     : paused
-      ? { href: "/dashboard/settings", icon: "pause" as const, tone: "", text: "Your link is paused. Turn it back on in Settings" }
+      ? { href: "/dashboard/settings", icon: "pause" as const, tone: "", text: linkPausedNotice(desk) }
       : null;
 
   useEffect(() => {
@@ -97,7 +100,7 @@ export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, p
         {notice && (
           <Link href={notice.href} onClick={close} className="mt-1.5 flex min-h-11 shrink-0 items-start gap-3 rounded-lg px-2.5 py-2.5 text-[13px] leading-snug text-mute transition-colors hover:bg-ink-4/55">
             <DeskIcon name={notice.icon} className={`size-5 ${notice.tone}`} />
-            <span className="min-w-0 flex-1">{notice.text}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{notice.text}</span>
           </Link>
         )}
         <Suspense>

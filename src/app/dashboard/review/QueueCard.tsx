@@ -8,6 +8,7 @@ import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
 import { DESK_EYE, DESK_ICON_BUTTON, DESK_PRIMARY, DESK_SECONDARY, DeskCover, deskInitials, DeskIcon } from "../DeskLook";
 import { linkShared } from "../link-shared";
+import { linkCopied, linkNotCopied, type TeamDesk } from "../linkWords";
 import { rememberView } from "../ViewToggle";
 import { bigCover, type QueueRow } from "./queueRow";
 import { useCardSwipe } from "./useCardSwipe";
@@ -167,19 +168,19 @@ export function DecidedLinks({ kept, passed }: { kept: string; passed: string })
 }
 
 /** A desk with no tracks: the same Share link as on the Floor. */
-export function ShareLink({ link }: { link: string }) {
+export function ShareLink({ link, desk }: { link: string; desk: TeamDesk }) {
   const toast = useToast();
   async function share() {
     try {
       if (navigator.share) await navigator.share({ title: "Send me your music", url: link });
       else {
         await navigator.clipboard.writeText(link);
-        toast.show({ message: "Your link is copied. Paste it anywhere." });
+        toast.show({ message: linkCopied(desk) });
       }
       linkShared();
     } catch (e) {
       // Closing the share sheet isn't an error worth saying anything about.
-      if (!(e instanceof DOMException && e.name === "AbortError")) toast.show({ message: `Couldn't copy. Your link is ${link.replace(/^https?:\/\//, "")}`, tone: "error" });
+      if (!(e instanceof DOMException && e.name === "AbortError")) toast.show({ message: linkNotCopied(desk, link.replace(/^https?:\/\//, "")), tone: "error" });
     }
   }
   return (
