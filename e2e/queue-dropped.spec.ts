@@ -146,15 +146,15 @@ for (const by of ["U", "the Undo button"] as const) {
       await onCard(two, "Pause");
       await expect(toasts(page, `${one}: Kept`)).toBeVisible();
 
-      // Paused, an Undo brings back the card and starts nothing.
-      await play.click();
+      // Paused, an Undo brings back the card and starts nothing. By key: the message lies over the artwork.
+      await play.press("Enter");
       await onCard(two, "Play");
       await takeBack(page, by);
       await onCard(one, "Play");
       await nothingPlays(page);
 
       // Refused: the card and the music are on the track that followed, as before the Undo.
-      await play.click();
+      await play.press("Enter");
       await onCard(one, "Pause");
       await keep.click();
       await onCard(two, "Pause");

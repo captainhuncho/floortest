@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePlayer, usePlayerTime } from "@/components/Player";
-import { useToast } from "@/components/Toast";
+import { PAGE_HOST, useToast, useToastHost } from "@/components/Toast";
 import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
 import { DESK_EYE, DESK_ICON_BUTTON, DESK_PRIMARY, DESK_SECONDARY, DeskCover, deskInitials, DeskIcon } from "../DeskLook";
@@ -140,6 +140,31 @@ function Card({ row: r, playing, onToggle, onDecide, onDetails, onMenu }: Pick<P
           <DeskIcon name="x" className="size-5 min-[664px]:size-6" />
         </button>
       </div>
+      <CardMessages />
+    </div>
+  );
+}
+
+/**
+ * Under 664px the messages lie over the artwork, 12px under Keep and Not for me (owner, 23 Dec), and take no room. They
+ * are beside the card, not in it, so a press on one never plays the track. This is one message tall: once that place is
+ * scrolled away or behind the small player and the tabs, and from 664px, where it is hidden, messages show at the
+ * bottom of the screen as on every other page.
+ */
+function CardMessages() {
+  const host = useToastHost(PAGE_HOST);
+  const place = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const el = place.current;
+    if (!el) return;
+    const watch = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { rootMargin: "0px 0px -140px 0px", threshold: 0.9 });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div ref={place} data-card-messages className="pointer-events-none absolute inset-x-[13px] top-[69px] z-1 h-[54px] min-[664px]:hidden">
+      {inView && <div ref={host} />}
     </div>
   );
 }

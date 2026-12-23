@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, hydrated, logIn, signUp, test } from "./fixtures";
 
 /** The Queue on a phone (new design, 19 Dec; review/QueueCard.tsx): tap to play, swipe or press a round button to decide. */
@@ -135,6 +136,90 @@ test("the round buttons: on the artwork up to 663px, beside the card and its lis
       await expect.poll(() => button.evaluate(edge), { message: `${name} at ${width}` }).toEqual({ outline: "none", edge: "2px", strong: true, round: true, size: [side, side] });
     }
   }
+});
+
+test("messages lie over the artwork, under the round buttons, take no room, and never play the track", async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=queue");
+  const card = page.locator("[data-hero-card]");
+  const title = card.getByRole("heading", { level: 2 });
+  const play = card.locator("[data-card-play]");
+  const round = page.getByRole("group", { name: "Decision" });
+  const message = page.locator("[data-toast]").filter({ hasText: ": Kept" });
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  /** Settled: the message has finished coming in. */
+  const still = (l: Locator) => l.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined));
+  const undo = () => message.getByRole("button", { name: /^Undo/ }).click();
+  await hydrated(play);
+  const first = await title.innerText();
+  for (const [width, height] of [[320, 568], [320, 640], [375, 667], [390, 664], [390, 844], [663, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => scrollTo(0, 0));
+    await round.getByRole("button", { name: "Keep", exact: true }).click();
+    await expect(message, `at ${width}x${height}`).toBeVisible();
+    await still(message);
+    const [m, r, art, t] = [await box(message), await box(round), await box(play), await box(title)];
+    expect(Math.round(m.y - r.y - r.height), `under the buttons at ${width}x${height}`).toBe(12);
+    expect(m.y + m.height, `clear of the title at ${width}x${height}`).toBeLessThanOrEqual(t.y);
+    expect(m.x).toBeGreaterThanOrEqual(art.x);
+    expect(m.x + m.width).toBeLessThanOrEqual(art.x + art.width);
+    // A press on its words does nothing to the track behind it.
+    await message.locator("p").click();
+    await expect(play).toHaveAccessibleName(/^Play /);
+    const [before, tall] = [(await box(round)).y, (await box(card)).height];
+    await message.getByRole("button", { name: "Dismiss" }).click();
+    await expect(message).toHaveCount(0);
+    expect([(await box(round)).y, (await box(card)).height], "nothing moves when it goes").toEqual([before, tall]);
+    await page.keyboard.press("u");
+    await expect(title).toHaveText(first);
+    await expect(page.locator("[data-toast]").filter({ hasText: "Undone" })).toBeVisible();
+    await page.locator("[data-toast]").getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.locator("[data-toast]")).toHaveCount(0);
+  }
+
+  // With the card scrolled away, and from 664px, they are at the bottom of the screen.
+  await page.setViewportSize({ width: 390, height: 664 });
+  await round.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(message).toBeVisible();
+  // Room to scroll: the test desk's list is short.
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = "1000px";
+    scrollTo(0, 400);
+  });
+  await expect(page.locator("[data-card-messages] [data-toast]")).toHaveCount(0);
+  await still(message);
+  expect((await box(message)).y).toBeGreaterThan(664 / 2);
+  await page.setViewportSize({ width: 664, height: 900 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(page.locator("[data-card-messages] [data-toast]")).toHaveCount(0);
+  await still(message);
+  expect((await box(message)).y).toBeGreaterThan(900 / 2);
+  await undo();
+  await expect(title).toHaveText(first);
+});
+
+test("a round button that is already the answer has a line inside its edge when reached by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=queue");
+  const keep = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: "Keep", exact: true });
+  await hydrated(keep);
+  await page.getByRole("button", { name: /^More for / }).filter({ visible: true }).first().focus();
+  await page.keyboard.press("Tab");
+  await expect(keep).toBeFocused();
+  const look = () => keep.evaluate((el) => {
+    const probe = el.appendChild(document.createElement("i"));
+    probe.style.color = "var(--color-ink)";
+    const page = getComputedStyle(probe).color;
+    probe.remove();
+    const s = getComputedStyle(el);
+    return { inside: s.boxShadow === `${page} 0px 0px 0px 2px inset`, edge: s.borderTopWidth, outline: s.outlineStyle };
+  });
+  await expect.poll(look).toEqual({ inside: false, edge: "2px", outline: "none" });
+  // The look alone: a press would answer the track and bring the next one.
+  await keep.evaluate((el) => el.setAttribute("aria-pressed", "true"));
+  await expect.poll(look).toEqual({ inside: true, edge: "2px", outline: "none" });
 });
 
 test("a new desk with no tracks: one line and Share link, phone and laptop", async ({ page }) => {

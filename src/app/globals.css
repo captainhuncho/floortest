@@ -697,6 +697,10 @@ html:has(.queue-swipe[data-swipe]), html:has(.queue-swipe[data-swipe]) body { ov
 /* Reached by keyboard (owner, 23 Dec): still round and the same size; the edge itself turns lime by night, black by day.
    The site's outline and 4px corners stay off these two only. */
 .queue-round :focus-visible { outline: none; border: 2px solid var(--desk-fill); border-radius: 9999px; }
+/* Already the track's answer, so filled: a line in the page's colour just inside that edge, which the fill would hide. */
+.queue-round [aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--color-ink); }
+/* Messages over the artwork (review/QueueCard.tsx CardMessages). */
+[data-card-messages] [data-toast-region] { position: static; padding: 0; }
 @media (forced-colors: active) { .queue-round :focus-visible { border-color: Highlight; } }
 
 /* Inside the FloorTest phone app only: no long-press callouts or accidental text selection, except where you type. */
