@@ -15,8 +15,8 @@ export const metadata = { title: "Receiving — FloorTest" };
 
 export default async function Receiving() {
   const user = await requireRole("admin");
-  const desk = teamDesk(user);
   const blocked = await q.all<Sender>("SELECT * FROM senders WHERE user_id = ? AND blocked_at IS NOT NULL ORDER BY blocked_at DESC", user.id);
+  const desk = teamDesk(user);
   const reroute = !!(await q.get<{ v: number }>("SELECT reroute_closed AS v FROM users WHERE id = ?", user.id))?.v;
   // What each sender hears about, and the two calls that stay private.
   const signals: [string, string, boolean][] = [
