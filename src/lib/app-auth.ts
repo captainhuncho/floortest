@@ -72,7 +72,7 @@ export async function refreshAppSession(refresh: string) {
   return answer;
 }
 
-/** Well inside the app's own 30 s limit on a request, so it never gives up on a refresh that then goes through. */
+/** Well inside the app's own 30 s limit on a request. It bounds each wait for a lock, not the wait for a connection. */
 const LOCK_WAIT_MS = 5_000;
 
 type OldSession = { user_id: number; label: string; created_at: number; expires_at: number };

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { Queryable } from "../src/lib/db";
 import { testDataDir } from "./test-db";
 
 // A throwaway local database for this test only, set before the app's modules load.
@@ -70,8 +71,7 @@ test("the same token sent twice at once: one gets new tokens, and that sign-in t
   assert.equal((await logged()).length, 1);
 });
 
-// Checks the order and the limit on waiting. That the lock is the kind that keeps others out can't be read here without
-// a database extension, and a real wait needs a second connection: neither is covered.
+// Checks the order and the limit on waiting. A real wait needs a second connection, so it isn't covered.
 test("the account's row is locked, with a limit on waiting, before a session is removed", async () => {
   const { q, me, issueAppSession, refreshAppSession } = await setup("order");
   // Notes, at each removal, whether this transaction already holds the account's row (its xmax is then our own number).
@@ -96,6 +96,31 @@ test("the account's row is locked, with a limit on waiting, before a session is 
     await q.run("DROP FUNCTION note_held()");
     await q.run("DROP TABLE held_at_removal");
   }
+});
+
+test("the limit on waiting is set first, then the account is locked, then a session is removed", async () => {
+  const { q, me, issueAppSession, refreshAppSession } = await setup("steps");
+  const first = await issueAppSession(me, "Phone");
+  const said: string[] = [];
+  const tx = q.tx;
+  q.tx = <T>(fn: (db: Queryable) => Promise<T>) =>
+    tx<T>((db) =>
+      fn({
+        all: <R>(sql: string, ...args: unknown[]) => (said.push(sql), db.all<R>(sql, ...args)),
+        get: <R>(sql: string, ...args: unknown[]) => (said.push(sql), db.get<R>(sql, ...args)),
+        run: (sql: string, ...args: unknown[]) => (said.push(sql), db.run(sql, ...args)),
+      }),
+    );
+  try {
+    assert.ok(await refreshAppSession(first.refreshToken));
+  } finally {
+    q.tx = tx;
+  }
+  const at = (what: RegExp) => said.findIndex((sql) => what.test(sql));
+  assert.equal(at(/set_config\('lock_timeout'/), 0);
+  const locked = at(/FROM users WHERE id = \? FOR NO KEY UPDATE$/);
+  assert.ok(locked > 0);
+  assert.ok(at(/^DELETE FROM sessions/) > locked);
 });
 
 test("the account log says how long before a returned token the newest one was made, and nothing more", async () => {
