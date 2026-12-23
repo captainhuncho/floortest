@@ -21,7 +21,8 @@ type Decision = "kept" | "passed";
 type Queue = {
   /** The track on screen ahead of the server, or null when the server's panel is current. */
   shown: Glimpse | null;
-  show: (t: Glimpse) => void;
+  /** Null goes back to the server's panel. */
+  show: (t: Glimpse | null) => void;
   /** Tracks just decided out of this tab, hidden from the list until the server has answered the decision. */
   gone: ReadonlySet<number>;
   leave: (id: number, decision: Decision) => void;
@@ -32,7 +33,7 @@ type Queue = {
   /** Goes up with every decision and Undo: only the latest one may move the page and the music. */
   acts: { current: number };
 };
-type Place = { open: number | null; player: ReturnType<typeof usePlayer> };
+type Place = { open: number | null; shown: Glimpse | null; player: ReturnType<typeof usePlayer> };
 
 const QueueCtx = createContext<Queue | null>(null);
 
@@ -78,7 +79,7 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
   const now = useRef<Place | null>(null);
   const acts = useRef(0);
   useEffect(() => {
-    now.current = { open: shown?.id ?? servedId, player };
+    now.current = { open: shown?.id ?? servedId, shown, player };
     return () => {
       now.current = null;
     };

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { usePlayer } from "@/components/Player";
+import { usePlayer, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
 import { BATCH_MAX } from "@/lib/batch";
 import type { Decision } from "@/lib/db";
@@ -13,7 +13,7 @@ import { clearDecision, decideFolder, decideTrack, undoDecision } from "../actio
 import { shortlistTrack } from "../actions/team";
 import { DESK_CARD, DESK_ICON_BUTTON, DESK_LINK, DeskBars, DeskCover, DeskIcon } from "../DeskLook";
 import { age } from "../list/ListRows";
-import { answered, droppedAnswers, onFreshList, savedAnswers, type Answers } from "./answers";
+import { answered, droppedAnswers, onFreshList, savedAnswers, withReturned, withReturnedCounts, type Answers, type Returned } from "./answers";
 import { PlayingPanel } from "./PlayingPanel";
 import { QUEUE } from "./queueAddress";
 import { QueueCard } from "./QueueCard";
@@ -53,6 +53,8 @@ const FAILED = "Nothing changed. Try again.";
 
 /** What was open and loaded when an answer was taken back or sent, to tell whether the listener has moved on since. */
 type Place = { on: number | null; loaded: number | null; playing: boolean };
+/** What an Undo moved away from, to go back to when it is refused: the track that was loaded and what followed it. */
+type Left = Place & { track: PlayerTrack | null; upNext: PlayerTrack[] };
 
 /**
  * The Review Queue's list (new design, 19 Dec): the tabs, then every track as a row you click to play. On a laptop it is
@@ -96,10 +98,14 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     if (linked) list.current?.querySelector(`[data-row="${linked}"]`)?.scrollIntoView({ block: "center" });
   }, [linked]);
 
-  // A track decided out of this tab leaves the list at once, before the server's own list arrives.
+  /** The address of the list on screen: its tab, callout and search. */
+  const listed = tabs.find((t) => t.key === status)?.href ?? status;
+  const withBack = withReturned(rows, answers, listed);
+  // A track decided out of this tab leaves the list at once, and one an Undo brings back is in it at once, both before
+  // the server's own list arrives.
   const shown = sortRows(
     laterLast(
-      rows
+      withBack
         .filter((r) => !(r.id in answers) || status === "all" || (answers[r.id].decision ?? "review") === status)
         .map((r) => (r.id in answers ? { ...r, decision: answers[r.id].decision, mine: true } : r)),
       later,
@@ -109,7 +115,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const fromQueue = (r: QueueRow) => ({ ...toPlayer(r), fromQueue: status });
   const queue = shown.map(fromQueue);
   /** What is open, loaded and listed right now, for an Undo pressed long after the render its message came from. */
-  const live = useRef({ on, loaded: playerId, playing: player.playing, rows });
+  const live = useRef({ on, loaded: playerId, playing: player.playing, track: player.current, upNext: player.upNext, rows });
   /**
    * Tracks taken out of what follows, by the tab they were answered on, and whether its list has let them go yet. Seen
    * there again, they go back. Another tab listing the track says nothing: Kept and All show it because it is answered.
@@ -120,10 +126,12 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     for (const id of ids) out.current.set(`${status} ${id}`, { id, tab: status, left: false });
     player.leaveOut(ids);
   };
+  /** An Undo that was refused, to put back what it moved. */
+  const refused = useRef<(Left & { id: number }) | null>(null);
   /** A track on its way back into the list, after an Undo or a refused answer. `rows` is the list it wasn't in yet. */
   const back = useRef<(Place & { id: number; save: number; rows: QueueRow[]; music: boolean }) | null>(null);
   useEffect(() => {
-    live.current = { on, loaded: playerId, playing: player.playing, rows };
+    live.current = { on, loaded: playerId, playing: player.playing, track: player.current, upNext: player.upNext, rows };
     for (const [key, gone] of out.current) {
       if (gone.tab !== status) continue;
       const r = shown.find((x) => x.id === gone.id);
@@ -133,6 +141,17 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
         out.current.delete(key);
         player.bringBack(fromQueue(r), shown.map((x) => x.id));
       }
+    }
+    const f = refused.current;
+    refused.current = null;
+    // Another track, or a press of Play since the Undo, stands.
+    if (f && on === f.id && f.on !== f.id && playerId === (f.playing ? f.id : f.loaded) && (f.playing || !player.playing)) {
+      // The track it left may have gone too, by an Undo of its own that was refused just before.
+      const to = f.on === null ? null : (shown.find((r) => r.id === f.on) ?? shown.find((r) => !r.decision) ?? null);
+      setOn(to?.id ?? null);
+      const gone = f.track?.fromQueue === status && !shown.some((r) => r.id === f.loaded);
+      const track = gone ? to && fromQueue(to) : f.track;
+      if (track && player.playing && track.id !== playerId) player.play(track, queue.some((t) => t.id === track.id) ? queue : [track, ...f.upNext]);
     }
     const b = back.current;
     if (!b) return;
@@ -179,9 +198,9 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     if (playing) player.play(fromQueue(r), list);
   };
   /** Shows an answer at once, here and on the player's heart. Returns the number its save goes by. */
-  const put = (ids: number[], d: Decision | null) => {
+  const put = (ids: number[], d: Decision | null, returned?: Returned) => {
     const save = ++lastSave.current;
-    setAnswers((all) => answered(all, ids, d, save));
+    setAnswers((all) => answered(all, ids, d, save, returned));
     for (const id of ids) {
       newest.current.set(id, save);
       player.markDecision(id, d);
@@ -232,6 +251,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     // After the last card the pile starts again at its first, so the music goes there too.
     const next = open ? ((r.decision ? null : after(r)) ?? (onCard && leaves ? pile.find((x) => x.id !== r.id) : null)) : null;
     const playing = isPlaying(r);
+    const returned: Returned = { row: r, order: withBack.map((x) => x.id), list: listed, from: d };
     const save = put([r.id], d);
     letGo(r);
     keepFocus(r, next);
@@ -253,15 +273,19 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
           action: {
             label: "Undo",
             run: async () => {
-              // Nothing moves until the track is back in the list, so a refusal has nothing to put back. Then the track
-              // brought back plays if music was on (owner, 23 Dec), whichever track that was.
-              const { on, loaded, playing } = live.current;
-              const undo = put([r.id], token.prev.decision);
+              // The track is back on the tap and plays if music was on, whichever track that was (owner, 23 Dec). The
+              // save runs behind it, and may have to wait for another answer's: the app sends one at a time.
+              const { on, loaded, playing, track, upNext } = live.current;
+              const undo = put([r.id], token.prev.decision, returned);
+              comeBack(r.id, undo, { on, loaded, playing }, playing);
               const undone = await undoDecision(token).catch(() => false);
-              if (undone) {
-                saved(undo);
-                comeBack(r.id, undo, { on, loaded, playing }, playing);
-              } else {
+              if (undone) saved(undo);
+              else {
+                // Decided again since: that answer stands, with the list and the music as it left them.
+                if (newest.current.get(r.id) === undo) {
+                  if (status !== "all") takeOut([r.id]);
+                  refused.current = { id: r.id, on, loaded, playing, track, upNext };
+                }
                 unput(undo, [{ id: r.id, decision: d }]);
                 notSaved(r);
               }
@@ -386,7 +410,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
       )}
       <div className={cardFor ? "max-lg:hidden" : ""}>
       <div className="mb-3 flex items-center gap-4 border-b border-line">
-        <StatusTabs active={status} tabs={tabs} />
+        <StatusTabs active={status} tabs={withReturnedCounts(tabs, rows, answers, listed)} />
         {selectable && (
           <button type="button" onClick={() => setPicked(picked ? null : new Set())} className="-mb-px inline-flex min-h-11 shrink-0 items-center text-[15px] font-semibold text-bone">
             {picked ? "Done" : "Select"}

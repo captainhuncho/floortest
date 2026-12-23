@@ -70,8 +70,8 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
   }, [nextHref, prevHref, router]);
 
   /**
-   * Goes back to this track after an Undo or a refused answer, the page and the music in one go. Not when the listener
-   * has decided again, opened or played another track since, or left the Queue; a pause stays a pause.
+   * Goes back to this track after a refused answer, the page and the music in one go. Not when the listener has decided
+   * again, opened or played another track since, or left the Queue; a pause stays a pause.
    */
   const comeBack = useCallback(
     (act: number, was: { open: number | null; loaded: number | null; playing: boolean }, music: boolean) => {
@@ -129,16 +129,30 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
             action: {
               label: "Undo",
               run: async () => {
-                // Nothing moves until the server has brought the track back, so a refusal has nothing to put back.
-                const place = queue?.now.current;
-                const undo = queue ? ++queue.acts.current : 0;
+                // The track and the music are back on the tap (owner, 23 Dec); its page follows once the server has it.
+                const was = queue?.now.current;
+                if (queue) queue.acts.current++;
                 player.markDecision(track.id, token.prev.decision);
+                if (queue && was) {
+                  if (was.open !== track.id) queue.show(track);
+                  if (was.player.playing && was.player.current?.id !== track.id) was.player.play(track);
+                }
                 const undone = await undoDecision(token).catch(() => false);
-                if (!undone) {
-                  player.markDecision(track.id, d);
-                  toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
-                } else if (place) comeBack(undo, { open: place.open, loaded: place.player.current?.id ?? null, playing: place.player.playing }, place.player.playing);
-                return undone;
+                // Null once the listener has left the Queue; another track open means they have moved on.
+                const now = queue?.now.current;
+                const here = !!now && now.open === track.id;
+                if (undone) {
+                  if (here) router.replace(selfHref, { scroll: false });
+                  return true;
+                }
+                player.markDecision(track.id, d);
+                toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
+                if (queue && was && here && was.open !== track.id) {
+                  queue.show(was.shown);
+                  const before = was.player.current;
+                  if (was.player.playing && before && before.id !== track.id && now.player.playing && now.player.current?.id === track.id) now.player.play(before);
+                }
+                return false;
               },
             },
           });
