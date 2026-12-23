@@ -29,7 +29,7 @@ export default async function ConnectGoogle() {
         <Link href="/login/code" className="text-bone underline underline-offset-4">
           Log in with an email code
         </Link>
-        , then connect Google in Settings → Security.
+        , then connect Google in Settings → Sign-in and security.
       </p>
     </AuthFrame>
   );

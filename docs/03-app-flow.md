@@ -63,8 +63,8 @@ Getting started (Desk, 13 Nov): on the Floor, the account owner on their own des
               ├─ unconfirmed account / different Google account / not Gmail-Workspace ──► /login?google=<reason>
               └─ no account ──► /signup/google
 A collection shared with your account (/c/a.<n>) remembers itself and is where sign-in lands.
-Passkeys: Settings → Security → Add a passkey ──► password (+ two-step code if on) ──► the browser saves it ──► email "A passkey was added". Remove… ──► "First, confirm it's you" (password + two-step code if on) ──► Remove ──► email. Website only; hidden in the apps.
-Settings → Security, "confirm it's you" form (opens under the button; Cancel closes it; a wrong password or code shows there):
+Passkeys: Settings → Sign-in and security → Add a passkey ──► password (+ two-step code if on) ──► the browser saves it ──► email "A passkey was added". Remove… ──► "First, confirm it's you" (password + two-step code if on) ──► Remove ──► email. Website only; hidden in the apps.
+Settings → Sign-in and security, "confirm it's you" form (opens under the button; Cancel closes it; a wrong password or code shows there):
    Remove a passkey · Sign out other devices (also ends ops sessions) · turn Sign-in alerts off ──► password (+ two-step code if on) ──► done
    Turning alerts on needs nothing. Turning two-step on, adding a passkey or changing the email waits for a confirmed email.
 The ticket between the password (or email code, reset link, Google) and /login/verify is one-time and lasts 5 minutes; after it, sign in again.

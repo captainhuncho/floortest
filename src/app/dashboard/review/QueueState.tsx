@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePlayer, type PlayerTrack } from "@/components/Player";
 import { fmtTime } from "@/lib/format";
 import { HeroFace, QueueToasts } from "./HeroCard";
@@ -27,7 +27,12 @@ type Queue = {
   leave: (id: number, decision: Decision) => void;
   /** The server answered the decision (saved, or failed): the list on screen is the truth again for this track. */
   settle: (id: number) => void;
+  /** What is open and loaded right now, for an Undo pressed long after its message appeared; null once the page is left. */
+  now: { current: Place | null };
+  /** Goes up with every decision and Undo: only the latest one may move the page and the music. */
+  acts: { current: number };
 };
+type Place = { open: number | null; player: ReturnType<typeof usePlayer> };
 
 const QueueCtx = createContext<Queue | null>(null);
 
@@ -69,6 +74,15 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
   // own track on screen until that one arrives.) A decided track stays hidden until its decision is answered: the
   // next track's page is often one loaded before the decision, whose list still has it.
   const [served, setServed] = useState(servedId);
+  const player = usePlayer();
+  const now = useRef<Place | null>(null);
+  const acts = useRef(0);
+  useEffect(() => {
+    now.current = { open: shown?.id ?? servedId, player };
+    return () => {
+      now.current = null;
+    };
+  }, [shown, servedId, player]);
   if (served !== servedId) {
     setServed(servedId);
     if (!shown || shown.id === servedId) setShown(null);
@@ -77,6 +91,8 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
     shown,
     show: setShown,
     gone,
+    now,
+    acts,
     leave: (id, d) => {
       if (leavesTab(status, d)) setGone((g) => new Set(g).add(id));
     },

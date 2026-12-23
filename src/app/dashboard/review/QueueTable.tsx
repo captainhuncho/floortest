@@ -51,6 +51,9 @@ const HEAD: Record<SortKey, string> = { title: "TITLE", genre: "GENRE", bpm: "BP
 const BELOW_LAPTOP = "(width < 64rem)";
 const FAILED = "Nothing changed. Try again.";
 
+/** What was open and loaded when an answer was taken back or sent, to tell whether the listener has moved on since. */
+type Place = { on: number | null; loaded: number | null; playing: boolean };
+
 /**
  * The Review Queue's list (new design, 19 Dec): the tabs, then every track as a row you click to play. On a laptop it is
  * a table whose heads sort, and the playing track opens beside it (PlayingPanel); below 1024px each row is the cover, the
@@ -77,15 +80,16 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   // The track the panel shows and the keys act on: the linked one, then whatever this list last played or moved to.
   const playerId = player.current?.id ?? null;
   const [on, setOn] = useState<number | null>(linked ?? playerId);
-  const [seen, setSeen] = useState({ rows, linked, playerId });
-  if (seen.rows !== rows || seen.linked !== linked || seen.playerId !== playerId) {
-    setSeen({ rows, linked, playerId });
+  const [seen, setSeen] = useState({ rows, linked, playerId, playing: player.playing });
+  if (seen.rows !== rows || seen.linked !== linked || seen.playerId !== playerId || seen.playing !== player.playing) {
+    setSeen({ rows, linked, playerId, playing: player.playing });
     if (seen.rows !== rows) {
       setAnswers(onFreshList);
       if (picked) setPicked(new Set(rows.filter((r) => picked.has(r.id)).map((r) => r.id)));
     }
     if (linked && seen.linked !== linked) setOn(linked);
-    else if (playerId && seen.playerId !== playerId) setOn(playerId);
+    // Also when the loaded track starts again from the player's own bar, with another one open here.
+    else if (playerId && (seen.playerId !== playerId || (player.playing && !seen.playing))) setOn(playerId);
   }
 
   useEffect(() => {
@@ -102,7 +106,53 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     ),
     sort,
   );
-  const queue = shown.map(toPlayer);
+  const fromQueue = (r: QueueRow) => ({ ...toPlayer(r), fromQueue: status });
+  const queue = shown.map(fromQueue);
+  /** What is open, loaded and listed right now, for an Undo pressed long after the render its message came from. */
+  const live = useRef({ on, loaded: playerId, playing: player.playing, rows });
+  /**
+   * Tracks taken out of what follows, by the tab they were answered on, and whether its list has let them go yet. Seen
+   * there again, they go back. Another tab listing the track says nothing: Kept and All show it because it is answered.
+   */
+  const out = useRef(new Map<string, { id: number; tab: Status; left: boolean }>());
+  /** Answered tracks leave what the player goes on to, at once, so the music never lands on one. */
+  const takeOut = (ids: number[]) => {
+    for (const id of ids) out.current.set(`${status} ${id}`, { id, tab: status, left: false });
+    player.leaveOut(ids);
+  };
+  /** A track on its way back into the list, after an Undo or a refused answer. `rows` is the list it wasn't in yet. */
+  const back = useRef<(Place & { id: number; save: number; rows: QueueRow[]; music: boolean }) | null>(null);
+  useEffect(() => {
+    live.current = { on, loaded: playerId, playing: player.playing, rows };
+    for (const [key, gone] of out.current) {
+      if (gone.tab !== status) continue;
+      const r = shown.find((x) => x.id === gone.id);
+      if (!r) out.current.set(key, { ...gone, left: true });
+      // An answered track opened by its link leads the list too: it isn't back on this tab.
+      else if (gone.left && (r.decision ?? "review") === status) {
+        out.current.delete(key);
+        player.bringBack(fromQueue(r), shown.map((x) => x.id));
+      }
+    }
+    const b = back.current;
+    if (!b) return;
+    const r = shown.find((x) => x.id === b.id);
+    if (!r) {
+      // The server's next list came without it (a search, someone else's answer): nothing to go back to.
+      if (rows !== b.rows) back.current = null;
+      return;
+    }
+    back.current = null;
+    // A later decision, another track or a press of Play since then stands.
+    if (lastSave.current !== b.save || on !== b.on || playerId !== b.loaded || (player.playing && !b.playing)) return;
+    // The panel, the keys, the card and the music move in one go. Paused since then stays paused.
+    setOn(r.id);
+    if (b.music && player.playing && playerId !== r.id) player.play(fromQueue(r), queue);
+  });
+  /** Goes back to a track once it is in the list again, unless the listener has moved on from `place` by then. */
+  const comeBack = (id: number, save: number, place: Place, music: boolean) => {
+    back.current = { ...place, id, save, music, rows: live.current.rows };
+  };
   const at = shown.findIndex((r) => r.id === on);
   const current = at >= 0 ? shown[at] : null;
   // The card's pile: what still waits, oldest first as in Needs review, with Later at the end.
@@ -121,12 +171,12 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const toggle = (r: QueueRow) => {
     setOn(r.id);
     if (playerId === r.id) player.toggle();
-    else player.play(toPlayer(r), queue);
+    else player.play(fromQueue(r), queue);
   };
   /** Moves on to another track, with the music if it was on. */
-  const goTo = (r: QueueRow, playing: boolean) => {
+  const goTo = (r: QueueRow, playing: boolean, list = queue) => {
     show(r.id);
-    if (playing) player.play(toPlayer(r), queue);
+    if (playing) player.play(fromQueue(r), list);
   };
   /** Shows an answer at once, here and on the player's heart. Returns the number its save goes by. */
   const put = (ids: number[], d: Decision | null) => {
@@ -136,6 +186,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
       newest.current.set(id, save);
       player.markDecision(id, d);
     }
+    if (status !== "all" && d !== (status === "review" ? null : status)) takeOut(ids);
     return save;
   };
   const saved = (save: number) => setAnswers((all) => savedAnswers(all, save));
@@ -174,19 +225,22 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
 
   const decide = (r: QueueRow, d: Decision) => {
     if (r.decision === d) return;
-    const next = r.decision ? null : after(r);
+    // Only the open track's answer moves on: one given from another row's menu leaves the panel and the music alone.
+    const open = acting()?.id === r.id;
+    const leaves = status !== "all";
+    const onCard = !!cardFor && window.matchMedia(BELOW_LAPTOP).matches;
+    // After the last card the pile starts again at its first, so the music goes there too.
+    const next = open ? ((r.decision ? null : after(r)) ?? (onCard && leaves ? pile.find((x) => x.id !== r.id) : null)) : null;
     const playing = isPlaying(r);
     const save = put([r.id], d);
     letGo(r);
     keepFocus(r, next);
-    if (next) goTo(next, playing);
+    if (next) goTo(next, playing, leaves ? queue.filter((t) => t.id !== r.id) : queue);
     const failed = () => {
       unput(save, [r]);
       notSaved(r);
       // A late refusal must not interrupt a later decision, a manual track change or a pause.
-      if (lastSave.current !== save) return;
-      setOn((id) => (id === next?.id ? r.id : id));
-      if (playing && next) player.play(toPlayer(r), queue, next.id);
+      if (next) comeBack(r.id, save, { on: next.id, loaded: playing ? next.id : playerId, playing: player.playing }, playing);
     };
     start(async () => {
       try {
@@ -199,11 +253,15 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
           action: {
             label: "Undo",
             run: async () => {
+              // Nothing moves until the track is back in the list, so a refusal has nothing to put back. Then the track
+              // brought back plays if music was on (owner, 23 Dec), whichever track that was.
+              const { on, loaded, playing } = live.current;
               const undo = put([r.id], token.prev.decision);
-              setOn(r.id);
               const undone = await undoDecision(token).catch(() => false);
-              if (undone) saved(undo);
-              else {
+              if (undone) {
+                saved(undo);
+                comeBack(r.id, undo, { on, loaded, playing }, playing);
+              } else {
                 unput(undo, [{ id: r.id, decision: d }]);
                 notSaved(r);
               }
@@ -233,7 +291,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     if (a === "keep" || a === "pass") decide(r, a === "keep" ? "kept" : "passed");
     else if (a === "later") {
       const next = after(r);
-      if (next && on === r.id) goTo(next, isPlaying(r));
+      if (next && acting()?.id === r.id) goTo(next, isPlaying(r));
       setLater((l) => [...l.filter((id) => id !== r.id), r.id]);
       toast.show({ message: `${r.title}: Later` });
     } else if (a === "back") {
@@ -247,6 +305,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
         start(async () => {
           const changed = await decideFolder(folder.id, d).catch(() => null);
           if (changed === null) return notSaved(r);
+          if (changed && status === "review") takeOut(rows.filter((x) => x.folder?.id === folder.id && !x.decision).map((x) => x.id));
           toast.show({ message: changed ? `${folder.title}: ${d === "kept" ? "Kept" : "Not for me"}` : NONE_CHANGED });
         });
     } else if (a === "shortlist") change(r, () => shortlistTrack(r.id), r.shortlisted ? "Removed from shortlist" : "Shortlisted");

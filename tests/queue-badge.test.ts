@@ -22,8 +22,9 @@ test("the number on Queue counts every waiting track, a track with no callout in
       "INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at, email_verified_at) VALUES (?, 'h', ?, ?, 'team', 'UTC', ?, ?) RETURNING id",
       `${name}@example.test`, name, `queuebadge${name}`, T, T,
     ))!.id);
-  const [desk, other, member, stranger] = [await user("olive"), await user("kofi"), await user("mina"), await user("sam")];
-  await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)", desk, member, T);
+  const [desk, other, admin, member, stranger] = [await user("olive"), await user("kofi"), await user("yaa"), await user("mina"), await user("sam")];
+  for (const [who, role] of [[admin, "admin"], [member, "member"]] as const)
+    await q.run("INSERT INTO account_members (account_id, user_id, role, created_at) VALUES (?, ?, ?, ?)", desk, who, role, T);
 
   let n = 0;
   const callout = async (owner: number) =>
@@ -55,13 +56,14 @@ test("the number on Queue counts every waiting track, a track with no callout in
     return Number(tab[1]);
   };
 
-  // The owner and a member see the same number in the menu as in the Queue.
-  for (const [actor, role] of [[desk, "owner"], [member, "member"]] as const) {
+  // The owner, an A&R / Admin and a member see the same number in the menu as in the Queue.
+  for (const [actor, role] of [[desk, "owner"], [admin, "admin"], [member, "member"]] as const) {
     assert.equal(await waitingCount({ id: desk, actor_id: actor }), 3, role);
     assert.equal(await queueSays(actor, role), 3, `${role}: the Queue`);
   }
   // Read as the person: someone who isn't on the desk counts nothing.
   assert.equal(await waitingCount({ id: desk, actor_id: stranger }), 0);
+  assert.equal(await waitingCount({ id: other, actor_id: admin }), 0);
   assert.equal(await waitingCount({ id: other, actor_id: member }), 0);
 });
 

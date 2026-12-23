@@ -20,6 +20,24 @@ const openQueue = async (page: Page) => {
   return { rows, row: (track: string) => page.locator(`[data-row="${track}"]`), first: await id(0), second: await id(1) };
 };
 
+/** A kept track goes back to Needs review, as the other tests expect it. */
+const putBack = async (page: Page, track: string) => {
+  await page.goto(`/dashboard/review?view=list&s=kept&t=${track}`);
+  const more = page.locator(`[data-row="${track}"]`).getByRole("button", { name: /^More for / });
+  await hydrated(more);
+  await more.click();
+  await page.getByRole("menuitem", { name: "Back to Needs review" }).click();
+  await expect(toasts(page, "is back in Needs review")).toBeVisible();
+};
+
+/** The one track the panel, its row and the player are all on. */
+const playing = async (page: Page, track: string) => {
+  const row = page.locator(`[data-row="${track}"]`);
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row.getByRole("button", { name: /^Pause / })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Playing" })).toContainText("Playing");
+};
+
 test("an answer that can't be saved brings its track back, with its panel", async ({ page }) => {
   const { row, first } = await openQueue(page);
   await row(first).getByRole("button", { name: /^Play / }).click();
@@ -34,25 +52,590 @@ test("an answer that can't be saved brings its track back, with its panel", asyn
   await expect(page.locator("[data-player-bar] [data-heart]")).toHaveAttribute("aria-pressed", "false");
 });
 
-test("an Undo that can't be saved puts the decision back and never says Undone", async ({ page }) => {
-  const { row, first } = await openQueue(page);
+/** Takes the last answer back, by its key or by the button on its message. The message goes either way. */
+const UNDO = {
+  U: (page: Page) => page.keyboard.press("u"),
+  "the Undo button": (page: Page) => toasts(page, ": Kept").last().getByRole("button", { name: /^Undo/ }).click(),
+};
+const takeBack = async (page: Page, by: keyof typeof UNDO) => {
+  await expect(toasts(page, ": Kept")).toBeVisible();
+  const press = page.waitForRequest((r) => r.method() === "POST" && PRESSES.test(r.url()));
+  await UNDO[by](page);
+  await expect(toasts(page, ": Kept")).toHaveCount(0);
+  // Answered, or dropped: a test never ends with its Undo still on the way.
+  await (await press).response();
+};
+const nothingPlays = (page: Page) => expect(page.getByRole("button", { name: /^Pause / }).filter({ visible: true })).toHaveCount(0);
+
+for (const by of ["U", "the Undo button"] as const) test(`${by}: an Undo that can't be saved puts the decision back and never says Undone`, async ({ page }) => {
+  const { row, first, second } = await openQueue(page);
   await row(first).getByRole("button", { name: /^Play / }).click();
   await page.keyboard.press("k");
   await expect(row(first)).toHaveCount(0);
   await expect(toasts(page, ": Kept")).toBeVisible();
   await drop(page);
-  await page.keyboard.press("u");
+  await takeBack(page, by);
   await expect(toasts(page, "Nothing changed. Try again.")).toBeVisible();
   await expect(toasts(page, "Undone")).toHaveCount(0);
   await expect(row(first)).toHaveCount(0);
+  // The panel and the music are on the track that followed, as before the Undo.
+  await expect(row(second)).toHaveAttribute("aria-current", "true");
+  await expect(row(second).getByRole("button", { name: /^Pause / })).toBeVisible();
 
   // Back as it was for the other tests.
   await page.unroute(PRESSES);
-  await page.goto(`/dashboard/review?view=list&s=kept&t=${first}`);
-  await hydrated(row(first).getByRole("button", { name: /^More for / }));
-  await row(first).getByRole("button", { name: /^More for / }).click();
-  await page.getByRole("menuitem", { name: "Back to Needs review" }).click();
-  await expect(toasts(page, "is back in Needs review")).toBeVisible();
+  await putBack(page, first);
+});
+
+for (const by of ["U", "the Undo button"] as const) {
+  test(`laptop, ${by}: the panel, the keys and the music come back together`, async ({ page }) => {
+    const { row, first, second } = await openQueue(page);
+    await row(first).getByRole("button", { name: /^Play / }).focus();
+    await page.keyboard.press("Enter");
+    await playing(page, first);
+    await page.keyboard.press("k");
+    await playing(page, second);
+    await takeBack(page, by);
+    await playing(page, first);
+
+    // K then answers the track that plays, not the one after it.
+    await page.keyboard.press("k");
+    await expect(row(first)).toHaveCount(0);
+    await playing(page, second);
+
+    // Paused, an Undo brings back the panel and starts nothing.
+    await expect(toasts(page, ": Kept")).toBeVisible();
+    await page.getByRole("region", { name: "Now playing" }).filter({ visible: true }).getByRole("button", { name: /^Pause / }).click();
+    await nothingPlays(page);
+    await takeBack(page, by);
+    await expect(row(first)).toHaveAttribute("aria-current", "true");
+    await nothingPlays(page);
+  });
+
+  for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    test(`phone ${size.width}, ${by}: the card, the round buttons and the music come back together, or stay when it can't be saved`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const { row, first } = await openQueue(page);
+      const listed = await row(first).innerText();
+      await page.setViewportSize(size);
+      await page.goto("/dashboard/review?view=queue");
+      const card = page.locator("[data-hero-card]");
+      const title = card.getByRole("heading", { level: 2 });
+      const play = card.locator("[data-card-play]");
+      const keep = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: "Keep", exact: true });
+      /** The card shows this track and its button says whether it is the one that plays. */
+      const onCard = async (track: string, press: "Pause" | "Play") => {
+        await expect(title).toHaveText(track);
+        await expect(play).toHaveAccessibleName(`${press} ${track}`);
+      };
+      await hydrated(play);
+      const one = await title.innerText();
+      expect(listed, "the card starts with the list's first track").toContain(one);
+
+      await play.click();
+      await onCard(one, "Pause");
+      await keep.click();
+      await expect(title).not.toHaveText(one);
+      const two = await title.innerText();
+      await onCard(two, "Pause");
+      await takeBack(page, by);
+      await onCard(one, "Pause");
+
+      // Keep then answers the track that plays, not the one after it.
+      await keep.click();
+      await onCard(two, "Pause");
+      await expect(toasts(page, `${one}: Kept`)).toBeVisible();
+
+      // Paused, an Undo brings back the card and starts nothing. By key: the message lies over the artwork.
+      await play.press("Enter");
+      await onCard(two, "Play");
+      await takeBack(page, by);
+      await onCard(one, "Play");
+      await nothingPlays(page);
+
+      // Refused: the card and the music are on the track that followed, as before the Undo.
+      await play.press("Enter");
+      await onCard(one, "Pause");
+      await keep.click();
+      await onCard(two, "Pause");
+      await expect(toasts(page, ": Kept")).toBeVisible();
+      await drop(page);
+      await takeBack(page, by);
+      await expect(toasts(page, "Nothing changed. Try again.")).toBeVisible();
+      await onCard(two, "Pause");
+
+      await page.unroute(PRESSES);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await putBack(page, first);
+    });
+  }
+}
+
+/** Keeps every press from reaching the server until `release` is called. */
+const hold = async (page: Page) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(PRESSES, async (r) => {
+    if (r.request().method() === "POST") await held;
+    await r.continue();
+  });
+  return () => release();
+};
+const sent = (page: Page) => page.waitForRequest((r) => r.method() === "POST" && PRESSES.test(r.url()));
+/** Presses U and waits until the server has been asked. */
+const undoAsked = async (page: Page) => {
+  await expect(toasts(page, ": Kept").first()).toBeVisible();
+  const press = sent(page);
+  await page.keyboard.press("u");
+  return press;
+};
+const keepFromMenu = async (page: Page, track: string) => {
+  await page.locator(`[data-row="${track}"]`).getByRole("button", { name: /^More for / }).click();
+  await page.getByRole("menuitem", { name: /^Keep/ }).click();
+  await expect(page.locator(`[data-row="${track}"]`)).toHaveCount(0);
+};
+
+test("laptop, a slow answer to Undo: the panel, the keys and the music stay together while it is on its way", async ({ page }) => {
+  const { row, first, second } = await openQueue(page);
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await page.keyboard.press("k");
+  await playing(page, second);
+  await expect(toasts(page, ": Kept")).toBeVisible();
+  const release = await hold(page);
+  await undoAsked(page);
+  // Longer than any fade: nothing has moved, and Space is still for the track that plays.
+  await page.waitForTimeout(500);
+  await playing(page, second);
+  await expect(row(first)).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Space");
+  await nothingPlays(page);
+  await expect(row(second)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Space");
+  await playing(page, second);
+  release();
+  await playing(page, first);
+  await expect(toasts(page, "Undone")).toBeVisible();
+});
+
+test("laptop, while Undo is on its way: a pause, another track or a new answer wins", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { rows, row, first, second } = await openQueue(page);
+  const third = (await rows.nth(2).getAttribute("data-row"))!;
+  const undoSlowly = async () => {
+    await row(first).getByRole("button", { name: /^(Play|Pause) / }).click();
+    await playing(page, first);
+    await page.keyboard.press("k");
+    await playing(page, second);
+    await expect(toasts(page, ": Kept")).toBeVisible();
+    const release = await hold(page);
+    await undoAsked(page);
+    return async () => {
+      release();
+      await expect(row(first)).toBeVisible();
+      await page.unroute(PRESSES);
+    };
+  };
+
+  // Paused: the track comes back and nothing starts.
+  let release = await undoSlowly();
+  await row(second).getByRole("button", { name: /^Pause / }).click();
+  await nothingPlays(page);
+  await release();
+  await expect(row(first)).toHaveAttribute("aria-current", "true");
+  await nothingPlays(page);
+
+  // Another track put on: it plays on, with its panel.
+  release = await undoSlowly();
+  await row(third).getByRole("button", { name: /^Play / }).click();
+  await playing(page, third);
+  await release();
+  await page.waitForTimeout(500);
+  await playing(page, third);
+
+  // Another answer: the panel and the music go on from that one.
+  release = await undoSlowly();
+  await page.keyboard.press("k");
+  await expect(row(second)).toHaveCount(0);
+  await playing(page, third);
+  await release();
+  await expect(toasts(page, ": Kept")).toBeVisible();
+  await page.waitForTimeout(500);
+  await playing(page, third);
+  await undoAsked(page);
+  await playing(page, second);
+});
+
+test("laptop, a slow answer that is then refused: the music is with the panel before and after", async ({ page }) => {
+  const { row, first, second } = await openQueue(page);
+  let refuse = () => {};
+  const held = new Promise<void>((done) => (refuse = done));
+  await page.route(PRESSES, async (r) => {
+    if (r.request().method() !== "POST") return r.continue();
+    await held;
+    await r.abort();
+  });
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await page.keyboard.press("k");
+  await playing(page, second);
+  await page.waitForTimeout(500);
+  await playing(page, second);
+  refuse();
+  await expect(toasts(page, "Nothing changed. Try again.")).toBeVisible();
+  await playing(page, first);
+});
+
+test("phone, a slow answer to Undo: the card, its buttons and the music stay together while it is on its way", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openQueue(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/review?view=queue");
+  const card = page.locator("[data-hero-card]");
+  const title = card.getByRole("heading", { level: 2 });
+  const play = card.locator("[data-card-play]");
+  const keep = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: "Keep", exact: true });
+  await hydrated(play);
+  const one = await title.innerText();
+  await play.click();
+  await expect(play).toHaveAccessibleName(`Pause ${one}`);
+  await keep.click();
+  await expect(title).not.toHaveText(one);
+  const two = await title.innerText();
+  await expect(play).toHaveAccessibleName(`Pause ${two}`);
+  await expect(toasts(page, ": Kept")).toBeVisible();
+  const release = await hold(page);
+  const press = sent(page);
+  await toasts(page, ": Kept").getByRole("button", { name: /^Undo/ }).click();
+  await press;
+  await page.waitForTimeout(500);
+  await expect(title).toHaveText(two);
+  await expect(play).toHaveAccessibleName(`Pause ${two}`);
+  release();
+  await expect(title).toHaveText(one);
+  await expect(play).toHaveAccessibleName(`Pause ${one}`);
+  await page.unroute(PRESSES);
+
+  // Keep on the last card of the pile: the first comes up again, with the music.
+  const last = page.getByRole("region", { name: "Up next" }).getByRole("button", { name: /^Play / }).last();
+  await last.click();
+  await expect(title).not.toHaveText(one);
+  const end = await title.innerText();
+  await expect(play).toHaveAccessibleName(`Pause ${end}`);
+  await keep.click();
+  await expect(title).toHaveText(one);
+  await expect(play).toHaveAccessibleName(`Pause ${one}`);
+  await takeBack(page, "the Undo button");
+  await expect(play).toHaveAccessibleName(`Pause ${end}`);
+});
+
+test("Keep from another row's menu leaves the panel and the music alone; its Undo plays the track brought back", async ({ page }) => {
+  const { row, first, second } = await openQueue(page);
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await keepFromMenu(page, second);
+  await playing(page, first);
+  await takeBack(page, "U");
+  await playing(page, second);
+
+  // K then answers the track that is open and plays, not the one answered from the menu.
+  await keepFromMenu(page, first);
+  await playing(page, second);
+  await expect(toasts(page, ": Kept")).toBeVisible();
+  await page.keyboard.press("k");
+  await expect(row(second)).toHaveCount(0);
+  await expect(toasts(page, ": Kept")).toHaveCount(2);
+  for (const track of [second, first]) {
+    await takeOne(page);
+    await expect(row(track)).toBeVisible();
+  }
+});
+
+/** Presses Undo on the newest message, twice as fast as a finger can: one Undo reaches the server. */
+const takeOne = async (page: Page) => {
+  let asked = 0;
+  const count = (r: { method: () => string; url: () => string }) => void (r.method() === "POST" && PRESSES.test(r.url()) && asked++);
+  page.on("request", count);
+  const before = await toasts(page, ": Kept").count();
+  const press = sent(page);
+  await toasts(page, ": Kept").last().getByRole("button", { name: /^Undo/ }).evaluate((b: HTMLButtonElement) => (b.click(), b.click()));
+  await (await press).response();
+  await expect(toasts(page, ": Kept")).toHaveCount(before - 1);
+  page.off("request", count);
+  expect(asked).toBe(1);
+};
+
+test("Undo with music on plays the track brought back, even after another one was put on", async ({ page }) => {
+  const { rows, row, first, second } = await openQueue(page);
+  const third = (await rows.nth(2).getAttribute("data-row"))!;
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await page.keyboard.press("k");
+  await playing(page, second);
+  await expect(toasts(page, ": Kept")).toBeVisible();
+  await row(third).getByRole("button", { name: /^Play / }).click();
+  await playing(page, third);
+  await takeBack(page, "U");
+  await playing(page, first);
+});
+
+test("two answers and two Undos with music on: each track comes back playing, and what follows is never a decided one", async ({ page }) => {
+  const { rows, row, first, second } = await openQueue(page);
+  const third = (await rows.nth(2).getAttribute("data-row"))!;
+  const following = page.locator("[data-player-bar]").getByRole("button", { name: "Next track" });
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await page.keyboard.press("k");
+  await playing(page, second);
+  await expect(toasts(page, ": Kept")).toHaveCount(1);
+  await page.keyboard.press("k");
+  await playing(page, third);
+  await expect(toasts(page, ": Kept")).toHaveCount(2);
+  await takeOne(page);
+  await playing(page, second);
+  await takeOne(page);
+  await playing(page, first);
+  // Next takes the same way through the list as the end of a track.
+  await following.click();
+  await playing(page, second);
+
+  // One still decided: the music goes past it.
+  await page.keyboard.press("k");
+  await playing(page, third);
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await following.click();
+  await playing(page, third);
+  await expect(toasts(page, ": Kept").last()).toBeVisible();
+  await takeOne(page);
+  await playing(page, second);
+});
+
+/** Lets a test bring the playing track to its end. */
+const holdSound = (page: Page) =>
+  page.addInitScript(() => {
+    const Sound = window.Audio;
+    window.Audio = function (src?: string) {
+      const a = new Sound(src);
+      (window as unknown as { sound: HTMLAudioElement }).sound = a;
+      return a;
+    } as unknown as typeof Audio;
+  });
+const endTrack = async (page: Page) => {
+  const sound = () => (window as unknown as { sound: HTMLAudioElement }).sound;
+  await page.waitForFunction(`(${sound})().readyState >= 1 && !(${sound})().paused`);
+  await page.evaluate(`(${sound})().currentTime = (${sound})().duration - 0.1`);
+};
+
+test("a track kept from its own menu is left out when the playing one ends, and Undo puts it back", async ({ page }) => {
+  await holdSound(page);
+  const { rows, row, first, second } = await openQueue(page);
+  const third = (await rows.nth(2).getAttribute("data-row"))!;
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  // The answer is still on its way: the music already goes past the track.
+  const release = await hold(page);
+  await keepFromMenu(page, second);
+  await endTrack(page);
+  await playing(page, third);
+  release();
+  await expect(toasts(page, ": Kept")).toBeVisible();
+  await page.unroute(PRESSES);
+  await takeBack(page, "U");
+  await playing(page, second);
+
+  // Undone while nothing plays: it only opens, and is back in its place after the first.
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await keepFromMenu(page, second);
+  await row(first).getByRole("button", { name: /^Pause / }).click();
+  await nothingPlays(page);
+  await takeBack(page, "U");
+  await expect(row(second)).toHaveAttribute("aria-current", "true");
+  await nothingPlays(page);
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  await page.locator("[data-player-bar]").getByRole("button", { name: "Next track" }).click();
+  await playing(page, second);
+});
+
+test("a track kept in Needs review stays out of the music after a look at Kept or All", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { rows, row, first, second } = await openQueue(page);
+  const tab = (name: string) => page.getByRole("navigation", { name: "Status" }).getByRole("link", { name: new RegExp(`^${name}`) });
+  const next = page.locator("[data-player-bar]").getByRole("button", { name: "Next track" });
+  const previous = page.locator("[data-player-bar]").getByRole("button", { name: "Previous track" });
+  const needsReview = async (waiting: boolean) => {
+    await tab("Needs review").click();
+    await expect(page).not.toHaveURL(/[?&]s=(kept|all)/);
+    await expect(row(first)).toBeVisible();
+    await expect(row(second)).toHaveCount(waiting ? 1 : 0);
+  };
+  for (const other of ["Kept", "All"]) {
+    await row(first).getByRole("button", { name: /^Play / }).click();
+    await playing(page, first);
+    const saved = sent(page);
+    await keepFromMenu(page, second);
+    await (await saved).response();
+    await tab(other).click();
+    await expect(row(second)).toBeVisible();
+    await needsReview(false);
+    // The whole list, to its end and back to its start: just the tracks still waiting, in their order. The kept one
+    // could be anywhere in it, before the first or after the last.
+    const waiting = await rows.evaluateAll((all) => all.map((r) => r.getAttribute("data-row")!));
+    expect(waiting[0]).toBe(first);
+    expect(waiting.length).toBeGreaterThan(1);
+    for (const track of waiting.slice(1)) {
+      await next.click();
+      await playing(page, track);
+    }
+    await expect(next).toBeDisabled();
+    for (const track of waiting.slice(0, -1).reverse()) {
+      await previous.click();
+      await playing(page, track);
+    }
+    await expect(previous).toBeDisabled();
+
+    // Put back from the other tab while the list from Needs review plays, it follows the first again.
+    await tab(other).click();
+    await row(second).getByRole("button", { name: /^More for / }).click();
+    await page.getByRole("menuitem", { name: "Back to Needs review" }).click();
+    await expect(toasts(page, "is back in Needs review").last()).toBeVisible();
+    await needsReview(true);
+    await next.click();
+    await playing(page, second);
+  }
+});
+
+test("a callout's page still plays on to a track that has been answered", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/collections/2");
+  const rows = page.getByRole("list", { name: "Review Queue" }).locator("[data-row]");
+  await hydrated(rows.first().getByRole("button", { name: /^Play / }));
+  await rows.first().getByRole("button", { name: /^Play / }).click();
+  await expect(rows.first().getByRole("button", { name: /^Pause / })).toBeVisible();
+  await rows.nth(1).getByRole("button", { name: /^More for / }).click();
+  await page.getByRole("menuitem", { name: /^Keep/ }).click();
+  const kept = toasts(page, "added to Prepare for set");
+  await expect(kept).toBeVisible();
+  await endTrack(page);
+  await expect(rows.nth(1).getByRole("button", { name: /^Pause / })).toBeVisible();
+  await expect(rows.nth(1)).toContainText("Kept");
+  // The button takes its message away and says nothing more; only the U key says Undone.
+  const press = page.waitForRequest((r) => r.method() === "POST" && PRESSES.test(r.url()));
+  await kept.getByRole("button", { name: /^Undo/ }).click();
+  await expect(kept).toHaveCount(0);
+  await (await press).response();
+  await expect(rows.nth(1).getByRole("button", { name: /^Pause .*, needs review$/ })).toBeVisible();
+  await expect(rows.nth(1)).not.toContainText("Kept");
+});
+
+/** Under a newer message on the card: out of sight, still there. */
+const covered = (page: Page, text: string) => expect(toasts(page, text)).toHaveCSS("clip-path", "inset(50%)");
+const shown = (page: Page, text: string) => expect(toasts(page, text)).toHaveCSS("clip-path", "none");
+
+for (const [width, height] of [[320, 568], [390, 844], [600, 900]]) test(`two messages at once at ${width}: only the newest shows, and the title and the artwork stay free`, async ({ page }) => {
+  await openQueue(page);
+  await page.setViewportSize({ width, height });
+  await page.goto("/dashboard/review?view=queue");
+  const card = page.locator("[data-hero-card]");
+  const title = card.getByRole("heading", { level: 2 });
+  const keep = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: "Keep", exact: true });
+  await hydrated(card.locator("[data-card-play]"));
+  const one = await title.innerText();
+  await keep.click();
+  await expect(title).not.toHaveText(one);
+  const two = await title.innerText();
+  await expect(toasts(page, `${one}: Kept`)).toBeVisible();
+  await keep.click();
+  await shown(page, `${two}: Kept`);
+  await covered(page, `${one}: Kept`);
+  const [message, artwork, words] = [(await toasts(page, `${two}: Kept`).boundingBox())!, (await card.locator("[data-card-play]").boundingBox())!, (await title.boundingBox())!];
+  expect(message.y + message.height).toBeLessThan(words.y);
+  expect(artwork.y + artwork.height - (message.y + message.height), "room left to tap the artwork").toBeGreaterThanOrEqual(44);
+  // Both Undos still work, one after the other. The older message may have run out of time while it was covered.
+  await takeOne(page);
+  await takeOne(page);
+  await expect(title).toHaveText(one);
+});
+
+test("on the card a failure under newer messages waits, and comes back when they go", async ({ page }) => {
+  test.setTimeout(90_000);
+  await openQueue(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/review?view=queue");
+  const card = page.locator("[data-hero-card]");
+  const title = card.getByRole("heading", { level: 2 });
+  const keep = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: "Keep", exact: true });
+  await hydrated(card.locator("[data-card-play]"));
+  const one = await title.innerText();
+  const failed = "Nothing changed. Try again.";
+  await drop(page);
+  await keep.click();
+  await shown(page, failed);
+  await expect(title).toHaveText(one);
+  await page.unroute(PRESSES);
+  await keep.click();
+  await shown(page, `${one}: Kept`);
+  await covered(page, failed);
+  // Longer than a failure stays by itself: the newer one has gone, and it shows again.
+  await expect(toasts(page, `${one}: Kept`)).toHaveCount(0, { timeout: 15_000 });
+  await shown(page, failed);
+  await expect(toasts(page, failed)).toHaveCount(0, { timeout: 15_000 });
+  await page.keyboard.press("u");
+  await expect(toasts(page, "Undone")).toBeVisible();
+  await expect(title).toHaveText(one);
+});
+
+test("the full review: Undo moves the page and the music together, also when the answer is slow or refused", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { first } = await openQueue(page);
+  await page.goto(`/dashboard/review?view=queue&full=1&t=${first}`);
+  const card = page.locator("#review-card");
+  const title = card.getByRole("heading", { level: 2 }).first();
+  const play = card.locator("[data-card-play]");
+  const kept = toasts(page, "added to Prepare for set");
+  await hydrated(play);
+  const one = await title.innerText();
+  await play.click();
+  await expect(play).toHaveAccessibleName(`Pause ${one}`);
+  await page.keyboard.press("k");
+  await expect(title).not.toHaveText(one);
+  const two = await title.innerText();
+  await expect(play).toHaveAccessibleName(`Pause ${two}`);
+  await expect(kept).toBeVisible();
+  const release = await hold(page);
+  let press = sent(page);
+  await page.keyboard.press("u");
+  await press;
+  await page.waitForTimeout(500);
+  await expect(title).toHaveText(two);
+  await expect(play).toHaveAccessibleName(`Pause ${two}`);
+  release();
+  await expect(title).toHaveText(one);
+  await expect(play).toHaveAccessibleName(`Pause ${one}`);
+  await page.unroute(PRESSES);
+
+  // Refused: the page and the music stay where they were.
+  await expect(page).toHaveURL(new RegExp(`[?&]t=${first}(&|$)`));
+  const keep = card.getByRole("button", { name: /^Keep/ });
+  await hydrated(keep);
+  await expect(keep).toBeEnabled();
+  await keep.click();
+  await expect(title).toHaveText(two);
+  await expect(kept).toBeVisible();
+  await drop(page);
+  press = sent(page);
+  await page.keyboard.press("u");
+  await press;
+  await expect(toasts(page, "Nothing changed. Try again.")).toBeVisible();
+  await expect(title).toHaveText(two);
+  await expect(play).toHaveAccessibleName(`Pause ${two}`);
+  await page.unroute(PRESSES);
+  await putBack(page, first);
 });
 
 test("a second quick answer stays while it is being saved, and the keyboard stays in the list", async ({ page }) => {

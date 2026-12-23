@@ -12,6 +12,7 @@ import { canMoveFolder, type FolderChoice } from "./add-items";
 import { GenresField } from "./GenresField";
 import { CARD, Chip, Icon, IconBox } from "@/components/Kit";
 import { LinkRow } from "../floor/FloorClient";
+import { theLink, type TeamDesk } from "../linkWords";
 import { MoveToFolder } from "./Folders";
 import { CalloutState, FolderRow, MoreDots, ROUND, trackCount } from "./FolderRow";
 import type { ShareCardTarget } from "./callout-card";
@@ -70,7 +71,7 @@ function StateChip({ live, closed, full, closesLabel, idle }: { live: boolean; c
   return <Chip>{closed ? (full ? "Full" : `Closed${closesLabel ? ` ${closesLabel}` : ""}`) : idle}</Chip>;
 }
 
-function CollectionCard({ c, receiving, closed, onDone }: { c: C; receiving: boolean; closed: boolean; /** Called after Save or Cancel: closes the window the form sits in. */ onDone: () => void }) {
+function CollectionCard({ c, receiving, closed, desk, onDone }: { c: C; receiving: boolean; closed: boolean; desk: TeamDesk; /** Called after Save or Cancel: closes the window the form sits in. */ onDone: () => void }) {
   const [pending, start] = useTransition();
   const formId = useId();
 
@@ -141,7 +142,7 @@ function CollectionCard({ c, receiving, closed, onDone }: { c: C; receiving: boo
             </label>
           )}
           <p className="text-[12px] text-mute sm:col-span-3">
-            After the closing date your link shows “callout closed” and stops taking uploads. Clear the date to reopen.
+            After the closing date {theLink(desk)} shows “callout closed” and stops taking uploads. Clear the date to reopen.
             {c.canCap && " With a track limit, it shows “callout full” once that many have arrived. Raise or clear the limit to reopen."}
           </p>
           <fieldset className="grid gap-3.5 border-t border-dashed border-line-2 pt-4 sm:col-span-3 sm:grid-cols-[1fr_auto]">
@@ -181,7 +182,7 @@ function CollectionCard({ c, receiving, closed, onDone }: { c: C; receiving: boo
             )}
           </fieldset>
         </form>
-      <ArtUpload id={c.id} name={c.name} art={c.art} />
+      <ArtUpload id={c.id} name={c.name} art={c.art} desk={desk} />
       {/* Save comes last, after the brief and the artwork, so the whole form is filled in first (owner, 16 Nov). The artwork saves on its own as soon as it's chosen. */}
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" className={DIALOG_QUIET} onClick={onDone} disabled={pending}>
@@ -271,7 +272,7 @@ export function Folder({ tab, hatched = false, children }: { tab: React.ReactNod
  * One callout as a tile in the list (owner, 17 Nov: option 43; 21 Dec): its cover, where it stands with what is new, its
  * name, then its closing day or its counts. The whole tile opens it; ··· has every option.
  */
-export function CollectionTile({ c, fresh, receiving, closed, canManage = true, canEdit = true, link, card, folders, folderId = null }: { c: C; /** Its new tracks: waiting and not played yet (lib/desk-menu), as on the Floor and in the menu. */ fresh: number; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, shared from the receiving callout's ··· menu. */ link?: string; /** The callout the link's Share offers as a card. */ card?: ShareCardTarget; /** The desk's callout folders, for Move to folder (owners and admins). */ folders?: FolderChoice[]; /** The folder it's filed in. */ folderId?: number | null }) {
+export function CollectionTile({ c, fresh, receiving, closed, canManage = true, canEdit = true, link, desk, card, folders, folderId = null }: { c: C; /** Its new tracks: waiting and not played yet (lib/desk-menu), as on the Floor and in the menu. */ fresh: number; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, shared from the receiving callout's ··· menu. */ link?: string; /** The desk's name when it is a team's, null on your own. */ desk: TeamDesk; /** The callout the link's Share offers as a card. */ card?: ShareCardTarget; /** The desk's callout folders, for Move to folder (owners and admins). */ folders?: FolderChoice[]; /** The folder it's filed in. */ folderId?: number | null }) {
   const live = receiving && !closed;
   const state = live ? "receiving" : closed ? (c.full ? "full" : "closed") : "open";
   return (
@@ -291,14 +292,14 @@ export function CollectionTile({ c, fresh, receiving, closed, canManage = true, 
       }
       line={!closed && c.closesLabel ? <span className="text-(--desk-amber)">Closes {c.closesLabel}</span> : c.count ? `${trackCount(c.count)} · ${c.needsReview} waiting · ${c.kept} kept` : "No tracks yet"}
       menu={
-        <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={live ? link : undefined} card={card} folders={folders} folderId={folderId} label={`More for ${c.name}`} showOpen />
+        <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={live ? link : undefined} desk={desk} card={card} folders={folders} folderId={folderId} label={`More for ${c.name}`} showOpen />
       }
     />
   );
 }
 
 /** Everything one callout's ··· button opens: the menu, then the link, its notes, the edit form, Move to folder or the download. */
-function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, folders, folderId = null, notes, label, showOpen }: { c: C; receiving: boolean; closed: boolean; canManage: boolean; /** May run callouts: shows Edit callout. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; card?: ShareCardTarget; /** Move to folder, where the list offers folders. */ folders?: FolderChoice[]; folderId?: number | null; /** The callout's Notes (its page only). */ notes?: NotesData; /** The button's spoken name. */ label: string; showOpen: boolean }) {
+function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, desk, card, folders, folderId = null, notes, label, showOpen }: { c: C; receiving: boolean; closed: boolean; canManage: boolean; /** May run callouts: shows Edit callout. */ canEdit: boolean; /** The desk's link, while it sends tracks to this callout. */ link?: string; desk: TeamDesk; card?: ShareCardTarget; /** Move to folder, where the list offers folders. */ folders?: FolderChoice[]; folderId?: number | null; /** The callout's Notes (its page only). */ notes?: NotesData; /** The button's spoken name. */ label: string; showOpen: boolean }) {
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [window, setWindow] = useState<"link" | "notes" | "edit" | "move" | "download" | null>(null);
   const [pending, start] = useTransition();
@@ -322,25 +323,25 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, fol
         <MoreDots />
       </button>
       {menu && <ActionMenu label={c.name} head={{ title: c.name, line: `Callout · ${trackCount(c.count)}`, cover: c.covers[0] ?? null }} entries={entries.filter((e) => !!e)} anchor={menu} onClose={() => setMenu(null)} />}
-      {window === "link" && link && <LinkDialog link={link} card={card} onClose={shut} />}
+      {window === "link" && link && <LinkDialog link={link} desk={desk} card={card} onClose={shut} />}
       {window === "notes" && notes && <NotesSheet target={notes.target} name={c.name} onClose={shut} />}
-      {window === "edit" && <EditDialog c={c} receiving={receiving} closed={closed} onClose={shut} />}
+      {window === "edit" && <EditDialog c={c} receiving={receiving} closed={closed} desk={desk} onClose={shut} />}
       {window === "move" && folders && <MoveToFolder kind="callout" itemId={c.id} itemName={c.name} current={folderId} folders={folders} onClose={shut} />}
       {window === "download" && <ExportDialog collectionId={c.id} count={c.count} crateName={c.name} onClose={shut} />}
     </>
   );
 }
 
-function LinkDialog({ link, card, onClose }: { link: string; card?: ShareCardTarget; onClose: () => void }) {
+function LinkDialog({ link, desk, card, onClose }: { link: string; desk: TeamDesk; card?: ShareCardTarget; onClose: () => void }) {
   return (
-    <Dialog open onClose={onClose} title="Your link sends here">
-      <LinkRow link={link} card={card} />
+    <Dialog open onClose={onClose} title={`${desk ? "The" : "Your"} link sends here`}>
+      <LinkRow link={link} card={card} desk={desk} />
     </Dialog>
   );
 }
 
 /** The tools on a callout's page: its link while it's receiving, and ··· with every option. */
-export function CalloutTools({ c, receiving, closed, canManage = true, canEdit = true, link, card, notes }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, while it sends tracks here. */ link?: string; card?: ShareCardTarget; notes?: NotesData }) {
+export function CalloutTools({ c, receiving, closed, canManage = true, canEdit = true, link, desk, card, notes }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, while it sends tracks here. */ link?: string; /** The desk's name when it is a team's, null on your own. */ desk: TeamDesk; card?: ShareCardTarget; notes?: NotesData }) {
   const [sharing, setSharing] = useState(false);
   return (
     <>
@@ -349,36 +350,36 @@ export function CalloutTools({ c, receiving, closed, canManage = true, canEdit =
           <Icon name="link" className="size-[18px]" />
         </button>
       )}
-      <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={link} card={card} notes={notes} label={`Options for ${c.name}`} showOpen={false} />
-      {sharing && link && <LinkDialog link={link} card={card} onClose={() => setSharing(false)} />}
+      <CalloutMenu c={c} receiving={receiving} closed={closed} canManage={canManage} canEdit={canEdit} link={link} desk={desk} card={card} notes={notes} label={`Options for ${c.name}`} showOpen={false} />
+      {sharing && link && <LinkDialog link={link} desk={desk} card={card} onClose={() => setSharing(false)} />}
     </>
   );
 }
 
 /** The edit form in a window over the page. */
-function EditDialog({ c, receiving, closed, onClose }: { c: C; receiving: boolean; closed: boolean; onClose: () => void }) {
+function EditDialog({ c, receiving, closed, desk, onClose }: { c: C; receiving: boolean; closed: boolean; desk: TeamDesk; onClose: () => void }) {
   return (
     <Dialog open wide onClose={onClose} title="Edit callout">
-      <CollectionCard c={c} receiving={receiving} closed={closed} onDone={onClose} />
+      <CollectionCard c={c} receiving={receiving} closed={closed} desk={desk} onDone={onClose} />
     </Dialog>
   );
 }
 
 /** "Edit callout" as a button that opens the edit form in a pop-up. */
-export function EditCollectionInfo({ c, receiving, closed, className = GHOST }: { c: C; receiving: boolean; closed: boolean; className?: string }) {
+export function EditCollectionInfo({ c, receiving, closed, desk, className = GHOST }: { c: C; receiving: boolean; closed: boolean; desk: TeamDesk; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button onClick={() => setOpen(true)} className={className}>
         Edit callout
       </button>
-      {open && <EditDialog c={c} receiving={receiving} closed={closed} onClose={() => setOpen(false)} />}
+      {open && <EditDialog c={c} receiving={receiving} closed={closed} desk={desk} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 /** The collection's artwork: shown on its tile and, while it's receiving, on the public link page. */
-function ArtUpload({ id, name, art }: { id: number; name: string; art: string | null }) {
+function ArtUpload({ id, name, art, desk }: { id: number; name: string; art: string | null; desk: TeamDesk }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -405,7 +406,7 @@ function ArtUpload({ id, name, art }: { id: number; name: string; art: string | 
       </div>
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-bone">Artwork (optional)</p>
-        <p className="mt-1 text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 4 MB. Shown on your link while this collection is receiving.</p>
+        <p className="mt-1 text-[12px] text-mute">Square works best. JPG, PNG or WebP, up to 4 MB. Shown on {theLink(desk)} while this collection is receiving.</p>
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Choose artwork for ${name}`} tabIndex={-1} className="sr-only" onChange={(e) => e.target.files?.[0] && send("POST", e.target.files[0])} />
         <div className="mt-2 flex gap-2">
           <button type="button" disabled={busy} onClick={() => input.current?.click()} className={GHOST_TALL}>

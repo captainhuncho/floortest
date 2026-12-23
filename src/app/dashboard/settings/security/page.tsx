@@ -12,7 +12,7 @@ import { googleConfig } from "@/lib/google-auth";
 import { inApp } from "@/lib/in-app";
 import { PageTitle, Section } from "../Section";
 
-export const metadata = { title: "Security — FloorTest" };
+export const metadata = { title: "Sign-in and security — FloorTest" };
 
 export default async function Security({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
   const user = await requireRole("owner");
@@ -43,7 +43,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
   const pendingEmail = (await q.get<{ e: string | null }>("SELECT pending_email AS e FROM users WHERE id = ? AND pending_email_at > ?", user.id, now() - 48 * 3_600_000))?.e ?? null;
   return (
     <>
-      <PageTitle title="Security" sub="How you sign in, and keeping your account yours." />
+      <PageTitle title="Sign-in and security" sub="How you sign in, and keeping your account yours." />
       <Section id="email-h" title="Email">
         <EmailForm email={user.email} pending={pendingEmail} twoFactor={!!user.totp_enabled_at} />
       </Section>

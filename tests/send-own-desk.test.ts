@@ -79,7 +79,7 @@ test("Send and its full list show your own sends, on your own desk", async () =>
         assert.ok(html.includes('"receiver":"rex"'), "and who it went to");
         assert.ok(!html.includes("owndeskrex"), "the full list doesn't use their link name");
       } else {
-        assert.ok(html.includes('"before":[{"handle":"owndeskrex","name":"rex"}]'), "Recent has who it went to");
+        assert.ok(html.includes('"before":[{"handle":"owndeskrex","name":"rex"}],"ownDesk":true'), "Recent has who it went to");
         assert.ok(!html.includes(title) && !html.includes(token), "and nothing about the track");
       }
       assert.ok(!html.includes(other));
@@ -102,7 +102,7 @@ test("Send and its full list show your own sends, on your own desk", async () =>
     for (const word of ["Olive track", ownerToken, "Ada track", adminToken, "owndeskrex", '"receiver":"rex"', '"name":"rex"', "Nothing sent yet", "0 tracks sent"]) assert.ok(!html.includes(word), word);
     assert.deepEqual(await open(member.jar, params), { redirect: "/dashboard/settings/team?denied=1" }, "Send is for the owner and A&R / Admins");
   }
-  assert.ok((await page(admin.jar, {})).includes('"before":[]'));
+  assert.ok((await page(admin.jar, {})).includes('"before":[],"ownDesk":false'), "and no line about people you send to");
   assert.deepEqual(await open(admin.jar, { people: "1" }), { redirect: "/dashboard/contacts" });
   assert.deepEqual(await open(member.jar, { people: "1" }), { redirect: "/dashboard/settings/team?denied=1" });
 
@@ -118,7 +118,7 @@ test("Send and its full list show your own sends, on your own desk", async () =>
   }
   const plain = await page(view, {});
   assert.ok(plain.includes("olive@example.test"), "it is the owner's desk that is open");
-  assert.ok(plain.includes('"before":[]'), "with nobody under Recent");
+  assert.ok(plain.includes('"before":[],"ownDesk":true'), "with nobody under Recent, and the line their own desk shows");
   assert.deepEqual(await open(view, { people: "1" }), { redirect: "/dashboard/contacts" });
 
   // Nothing sent yet, on your own desk.

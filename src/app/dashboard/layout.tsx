@@ -20,6 +20,7 @@ import { TopBar } from "./TopBar";
 import { DeskBar } from "./DeskBar";
 import { DESK_COLUMN, DeskIcon } from "./DeskLook";
 import { PageFrame } from "./PageFrame";
+import { teamDesk } from "./linkWords";
 import { atLeast, teamsFor } from "@/lib/account-members";
 import { feedbackAskDue } from "@/lib/feedback";
 import { currentTheme, themeClass } from "@/lib/theme";
@@ -52,11 +53,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <PlayerProvider>
       <ToastProvider>
         <div className="md:grid md:h-dvh lg:grid-cols-[auto_1fr]">
-          <Sidebar canViewAnalytics={atLeast(user.role, "admin")} needsReview={needsReview} canSend={canSend} groups={groups} cap={cap} paused={isPaused(user)} />
+          <Sidebar canViewAnalytics={atLeast(user.role, "admin")} needsReview={needsReview} canSend={canSend} groups={groups} cap={cap} paused={isPaused(user)} desk={teamDesk(user)} />
           {/* The page column. From 768px the player floats inside it, so it never runs under the menu. */}
           <div className="relative min-w-0 md:h-dvh">
           <main id="main" className="min-w-0 pb-48 md:h-full md:overflow-y-auto md:pb-28">
-            <TopBar notices={notices} canSend={canSend} linkOff={cap.full ? "full" : isPaused(user) ? "paused" : null} />
+            <TopBar notices={notices} canSend={canSend} linkOff={cap.full ? "full" : isPaused(user) ? "paused" : null} desk={teamDesk(user)} />
             {/* Ops → Notices: a live notice, times in the signed-in person's own zone. Plain text. */}
             {!view && siteNotice && (
               <NoticeStrip id={siteNotice.id} title={siteNotice.title} detail={siteNotice.detail} href={siteNotice.href} when={noticeWindow(siteNotice, (me ?? user).tz)} />

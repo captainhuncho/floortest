@@ -3,6 +3,7 @@
 import { useToast } from "@/components/Toast";
 import { PlayIcon, usePlayer, type PlayerTrack } from "@/components/Player";
 import { linkShared } from "../link-shared";
+import { linkCopied, linkName, linkNotCopied, theLink, type TeamDesk } from "../linkWords";
 import { CalloutShare } from "../collections/CalloutShare";
 import type { ShareCardTarget } from "../collections/callout-card";
 import { QUIET } from "./Crates";
@@ -22,20 +23,20 @@ const SHARE_CONTENT = (
 );
 
 /**
- * The receiving link as one dashed row (Design's option 41, 16 Nov): whose link it is, the address, Copy and Share.
+ * The receiving link as one dashed row (Design's option 41, 16 Nov): the address, Copy and Share.
  * With a callout to offer (owner, 10 Nov), Share opens the card sheet, which can still share the plain link.
- * `owner` is the desk owner's first name when someone else is looking (a teammate sees "Max's link").
+ * `desk` is the desk's name when it is a team's, null on your own: the copy messages don't call a team's link yours.
  */
-export function LinkRow({ link, card, owner }: { link: string; card?: ShareCardTarget; owner?: string }) {
+export function LinkRow({ link, card, desk }: { link: string; card?: ShareCardTarget; desk: TeamDesk }) {
   const toast = useToast();
   const pretty = link.replace(/^https?:\/\//, "");
   async function copy() {
     try {
       await navigator.clipboard.writeText(link);
       linkShared();
-      toast.show({ message: "Your link is copied. Paste it anywhere." });
+      toast.show({ message: linkCopied(desk) });
     } catch {
-      toast.show({ message: `Couldn't copy. Your link is ${pretty}`, tone: "error" });
+      toast.show({ message: linkNotCopied(desk, pretty), tone: "error" });
     }
   }
   async function share() {
@@ -48,16 +49,17 @@ export function LinkRow({ link, card, owner }: { link: string; card?: ShareCardT
     }
   }
   return (
-    <div className="flex min-h-12 items-center gap-2.5 rounded-[14px] border border-dashed border-field py-0.5 pl-3.5 pr-1 text-[13px]">
-      <span className="shrink-0 text-bone">{owner ? `${owner}’s link` : "Your link"}</span>
+    <div className="flex min-h-12 flex-wrap items-center gap-x-2.5 rounded-[14px] border border-dashed border-field py-0.5 pl-3.5 pr-1 text-[13px]">
+      {/* A team desk's name can be long: it has a line of its own, so the address keeps its room. */}
+      <span className={desk ? "basis-full pr-2.5 pt-2 text-bone wrap-anywhere" : "shrink-0 text-bone"}>{linkName(desk)}</span>
       <span className="min-w-0 flex-1 truncate text-mute">{pretty}</span>
-      <button type="button" onClick={copy} aria-label={`Copy your link, ${pretty}`} className={QUIET}>
+      <button type="button" onClick={copy} aria-label={`Copy ${theLink(desk)}, ${pretty}`} className={QUIET}>
         Copy
       </button>
       {card ? (
-        <CalloutShare collectionId={card.collectionId} collectionName={card.collectionName} link={link} trigger={{ label: "Share your link or a card", className: QUIET, content: SHARE_CONTENT }} />
+        <CalloutShare collectionId={card.collectionId} collectionName={card.collectionName} link={link} trigger={{ label: `Share ${theLink(desk)} or a card`, className: QUIET, content: SHARE_CONTENT }} />
       ) : (
-        <button type="button" onClick={share} aria-label="Share your link" className={QUIET}>
+        <button type="button" onClick={share} aria-label={`Share ${theLink(desk)}`} className={QUIET}>
           {SHARE_CONTENT}
         </button>
       )}

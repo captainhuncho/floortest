@@ -55,8 +55,8 @@ function Brief({ recipient }: { recipient: Found }) {
   );
 }
 
-export function SendComposer({ account, initial, before }: {
-  account: { name: string; email: string }; initial: string; before: SentBefore[];
+export function SendComposer({ account, initial, before, ownDesk }: {
+  account: { name: string; email: string }; initial: string; before: SentBefore[]; ownDesk: boolean;
 }) {
   const originals = useOriginals();
   const router = useRouter();
@@ -276,7 +276,7 @@ export function SendComposer({ account, initial, before }: {
               </div>
             </form>
 
-            {!person && <SentToBefore people={matches} onPick={pick} searching={!!term} />}
+            {!person && <SentToBefore people={matches} onPick={pick} searching={!!term} ownDesk={ownDesk} />}
             {!term && originals && before.length > 0 && (
               <button type="button" className="inline-flex min-h-11 w-fit items-center px-1 text-sm font-semibold text-mute hover:text-bone"
                 onClick={() => router.push("/dashboard/send?people=1")}>

@@ -55,6 +55,21 @@ test("a note that can't be saved says so clear of the title, Close and Save, at 
   }
 });
 
+test("the Reply window reaches both sides of a phone, and is a centred box from 640px", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  for (const width of [320, 375, 430, 639, 640]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/dashboard/review?view=queue");
+    const more = page.locator("[data-hero-card]").getByRole("button", { name: /^More for / });
+    await hydrated(more);
+    await more.click();
+    await page.getByRole("menuitem", { name: /^Reply to / }).click();
+    const dialog = page.getByRole("dialog", { name: /^Reply to / });
+    const sides = () => dialog.evaluate((el) => [el.getBoundingClientRect().left, innerWidth - el.getBoundingClientRect().right].map(Math.round));
+    await expect.poll(sides, { message: `at ${width}` }).toEqual(width < 640 ? [0, 0] : [32, 32]);
+  }
+});
+
 test("Share as a card says a link was copied, or wasn't, inside its own window and clear of its buttons", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
   for (const [i, size] of SMALL.entries()) {

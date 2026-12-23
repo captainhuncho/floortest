@@ -11,7 +11,7 @@ export const SECTIONS = [
   { slug: "team", title: "Team", sub: "People on this account, roles and approvals", min: "member", icon: "contacts" },
   { slug: "notifications", title: "Notifications", sub: "How and when we email you", min: "owner", icon: "bell" },
   { slug: "plan", title: "Plan", sub: "Usage and plans", min: "owner", icon: "card" },
-  { slug: "security", title: "Security", sub: "Email, password, two-step sign-in", min: "owner", icon: "lock" },
+  { slug: "security", title: "Sign-in and security", sub: "Email, password, two-step sign-in", min: "owner", icon: "lock" },
   { slug: "account", title: "Account", sub: "Keyboard shortcuts, log out or delete your account", min: "member", icon: "gear" },
 ] as const;
 const RANK = { member: 1, admin: 2, owner: 3 } as const;

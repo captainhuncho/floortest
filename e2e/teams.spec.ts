@@ -49,6 +49,10 @@ async function switchDesk(page: Page, from: string, to: string) {
   await desks.getByRole("button", { name: to }).click();
   await page.waitForURL(/\/dashboard\/floor/);
 }
+/** The number beside Queue in the menu, as a screen reader hears it. Not there when nothing waits. */
+const queueNumber = (page: Page) => page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: /^Queue/ }).locator("span").filter({ hasText: /need review$/ }).first();
+/** How many the open desk's own Queue page says are waiting. */
+const waitingOnPage = async (page: Page) => (await page.getByRole("navigation", { name: "Status" }).getByRole("link", { name: /^Needs review/ }).innerText()).match(/\d+/)![0];
 /** A second person's own browser, set up like the test's page. */
 async function secondBrowser(browser: Browser, baseURL: string | undefined) {
   const page = await (await browser.newContext({ baseURL })).newPage();
@@ -285,6 +289,46 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await expect(page.getByText("by Lena Listener").first()).toBeVisible();
 });
 
+test("full review: a member's answer the server refuses says so, and its track comes back", async ({ page, browser, baseURL }) => {
+  await logIn(page, "listener@floortest.test");
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  // The member's page stays as it was loaded: no refresh tells it about the owner's answer.
+  await page.route("**/api/pulse/**", (r) => r.abort());
+  await page.setViewportSize(QUEUE_SIZE);
+  await page.goto("/dashboard/review?view=queue&full=1");
+  const title = page.locator("[data-hero-card]").getByRole("heading", { level: 2 });
+  const pass = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: /^Not for me/ });
+  await hydrated(pass);
+  const track = await title.innerText();
+
+  const tia = await secondBrowser(browser, baseURL);
+  const menu = async (list: string, item: string | RegExp) => {
+    await tia.goto(`/dashboard/review?view=list${list}`);
+    const more = tia.locator("[data-row]").filter({ hasText: track }).getByRole("button", { name: /^More for / });
+    await hydrated(more);
+    await more.click();
+    await tia.getByRole("menuitem", { name: item }).click();
+  };
+  try {
+    await logInWithTwoStep(tia);
+    await tia.setViewportSize(DESKTOP_SIZE);
+    await menu("", /^Keep/);
+    await expect(tia.locator("[data-toast]").filter({ hasText: `${track}: Kept` })).toBeVisible();
+
+    await page.bringToFront();
+    await pass.click();
+    await expect(page.locator("[data-toast]").filter({ hasText: `Couldn't save that for “${track}”. Nothing changed. Try again.` })).toBeVisible();
+    await expect(title).toHaveText(track);
+    await expect(page.locator("[data-toast]").filter({ hasText: "Not for me:" })).toHaveCount(0);
+
+    // Back as it was for the other tests.
+    await menu("&s=kept", "Back to Needs review");
+    await expect(tia.locator("[data-toast]").filter({ hasText: "is back in Needs review" })).toBeVisible();
+  } finally {
+    await tia.context().close();
+  }
+});
+
 test("a member the owner ticks for callouts can make one; folders stay the owner's", async ({ page, browser, baseURL }) => {
   await logInWithTwoStep(page);
   await page.goto("/dashboard/settings/team");
@@ -368,11 +412,14 @@ test("switching desks: the menu, the desk's name and Send belong to the open des
     await expect(page.getByText(TEAM_BAR)).toBeVisible();
     await expect(teamCallout).toBeVisible();
     await expect(send).toHaveCount(0);
+    await expect(queueNumber(page)).toHaveText(/^[1-9]\d* need review$/);
   };
   const onOwn = async () => {
     await expect(send).toBeVisible();
     await expect(page.getByText(TEAM_BAR)).toHaveCount(0);
     await expect(page.getByText("Team callout")).toHaveCount(0);
+    // Nothing waits on Lena's own desk, so the menu has no number: the team's is never left behind.
+    await expect(queueNumber(page)).toHaveCount(0);
   };
 
   await logIn(page, "listener@floortest.test");
@@ -386,6 +433,11 @@ test("switching desks: the menu, the desk's name and Send belong to the open des
   await page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Collections" }).click();
   await page.waitForURL(/\/dashboard\/collections/);
   await expect(page.locator("main").getByText("Team callout").first()).toBeVisible();
+  await page.goto("/dashboard/review?view=list");
+  await expect(queueNumber(page)).toHaveText(`${await waitingOnPage(page)} need review`);
+  await page.goto("/dashboard/activity");
+  await expect(page.getByRole("button", { name: "Filter: Team actions" })).toBeVisible();
+  await page.goto("/dashboard/collections");
 
   await switchDesk(page, "Tia Teams", "Lena Listener");
   await onOwn();
@@ -397,6 +449,8 @@ test("switching desks: the menu, the desk's name and Send belong to the open des
   await page.waitForURL(/\/dashboard\/collections/);
   await expect(page.getByRole("heading", { name: "Collections", level: 1 })).toBeVisible();
   await onOwn();
+  await page.goto("/dashboard/activity");
+  await expect(page.getByRole("button", { name: "Filter: Your actions" })).toBeVisible();
 });
 
 test("someone who isn't on the team can't open its desk, by the switch or by its addresses", async ({ page, browser, baseURL }) => {
@@ -497,7 +551,8 @@ test("a member who types Send's address on the team's desk lands on the Team pag
   }
 });
 
-test("staff viewing the team's desk are not offered the comments or stems windows", async ({ page }) => {
+/** Signed in as staff, with the team's desk open to look at. */
+async function viewTeamDesk(page: Page) {
   // Ops has its own address on the live site, so opening a desk is a move from one address to the other.
   const ops = `http://ops.localhost:${process.env.E2E_PORT || 3210}`;
   await opsLogIn(page, ops);
@@ -505,6 +560,48 @@ test("staff viewing the team's desk are not offered the comments or stems window
   await page.getByRole("link", { name: /Tia Teams/ }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: "View their desk (read-only)" }).click();
   await page.waitForURL(/\/dashboard\/floor/);
+}
+
+test("staff viewing the team's desk see its Queue number, and an answer from there changes nothing", async ({ page }) => {
+  await page.setViewportSize(DESKTOP_SIZE);
+  await viewTeamDesk(page);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page.getByRole("link", { name: "Exit view" })).toBeVisible();
+  const waiting = await waitingOnPage(page);
+  await expect(queueNumber(page)).toHaveText(`${waiting} need review`);
+  const row = page.locator("[data-row]").first();
+  const track = (await row.getAttribute("data-row"))!;
+  const play = row.getByRole("button", { name: /^Play / });
+  await hydrated(play);
+  await play.click();
+  const keep = page.getByRole("complementary", { name: "Playing" }).getByRole("button", { name: /^Keep/ });
+  await expect(keep).toBeVisible();
+  const refused = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.startsWith("/dashboard/"));
+  await keep.click();
+  expect((await refused).status()).toBe(303);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page.locator(`[data-row="${track}"]`)).toBeVisible();
+  expect(await waitingOnPage(page)).toBe(waiting);
+  await expect(queueNumber(page)).toHaveText(`${waiting} need review`);
+
+  // The phone's tabs say the same. "Exit view" goes back to Ops and takes the desk's number with it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(queueNumber(page)).toHaveText(`, ${waiting} need review`);
+  // The tests have no Ops address of their own to send it to, so it lands on the main one, where staff aren't signed in.
+  const exit = page.waitForResponse((r) => new URL(r.url()).pathname === "/dashboard/exit-view");
+  await page.getByRole("link", { name: "Exit view" }).click();
+  const left = await exit;
+  expect(left.status()).toBe(307);
+  expect(new URL(left.headers().location, left.url()).pathname).toMatch(/^\/admin\/accounts\/\d+$/);
+  await page.waitForURL(/\/ops-login(\?|$)/);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page).toHaveURL(/\/login(\?|$)/);
+  await expect(page.getByText("Admin view")).toHaveCount(0);
+  await expect(queueNumber(page)).toHaveCount(0);
+});
+
+test("staff viewing the team's desk are not offered the comments or stems windows", async ({ page }) => {
+  await viewTeamDesk(page);
   await page.goto("/dashboard/review?view=list");
   await expect(page.getByRole("link", { name: "Exit view" })).toBeVisible();
   const more = page.locator("[data-row]").first().getByRole("button", { name: /^More for / });

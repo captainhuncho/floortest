@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePlayer, usePlayerTime } from "@/components/Player";
-import { useToast } from "@/components/Toast";
+import { PAGE_HOST, useToast, useToastHost } from "@/components/Toast";
 import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
 import { DESK_EYE, DESK_ICON_BUTTON, DESK_PRIMARY, DESK_SECONDARY, DeskCover, deskInitials, DeskIcon } from "../DeskLook";
 import { linkShared } from "../link-shared";
+import { linkCopied, linkNotCopied, type TeamDesk } from "../linkWords";
 import { rememberView } from "../ViewToggle";
 import { bigCover, type QueueRow } from "./queueRow";
 import { useCardSwipe } from "./useCardSwipe";
@@ -139,6 +140,31 @@ function Card({ row: r, playing, onToggle, onDecide, onDetails, onMenu }: Pick<P
           <DeskIcon name="x" className="size-5 min-[664px]:size-6" />
         </button>
       </div>
+      <CardMessages />
+    </div>
+  );
+}
+
+/**
+ * Under 664px the messages lie over the artwork, 12px under Keep and Not for me (owner, 23 Dec), and take no room. They
+ * are beside the card, not in it, so a press on one never plays the track. This is one message tall: once that place is
+ * scrolled away or behind the small player and the tabs, and from 664px, where it is hidden, messages show at the
+ * bottom of the screen as on every other page.
+ */
+function CardMessages() {
+  const host = useToastHost(PAGE_HOST);
+  const place = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const el = place.current;
+    if (!el) return;
+    const watch = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { rootMargin: "0px 0px -140px 0px", threshold: 0.9 });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div ref={place} data-card-messages className="pointer-events-none absolute inset-x-[13px] top-[69px] z-1 h-[54px] min-[664px]:hidden">
+      {inView && <div ref={host} />}
     </div>
   );
 }
@@ -167,19 +193,19 @@ export function DecidedLinks({ kept, passed }: { kept: string; passed: string })
 }
 
 /** A desk with no tracks: the same Share link as on the Floor. */
-export function ShareLink({ link }: { link: string }) {
+export function ShareLink({ link, desk }: { link: string; desk: TeamDesk }) {
   const toast = useToast();
   async function share() {
     try {
       if (navigator.share) await navigator.share({ title: "Send me your music", url: link });
       else {
         await navigator.clipboard.writeText(link);
-        toast.show({ message: "Your link is copied. Paste it anywhere." });
+        toast.show({ message: linkCopied(desk) });
       }
       linkShared();
     } catch (e) {
       // Closing the share sheet isn't an error worth saying anything about.
-      if (!(e instanceof DOMException && e.name === "AbortError")) toast.show({ message: `Couldn't copy. Your link is ${link.replace(/^https?:\/\//, "")}`, tone: "error" });
+      if (!(e instanceof DOMException && e.name === "AbortError")) toast.show({ message: linkNotCopied(desk, link.replace(/^https?:\/\//, "")), tone: "error" });
     }
   }
   return (

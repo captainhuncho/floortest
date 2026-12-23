@@ -25,10 +25,10 @@ export function SendTabs(props: { sent: true } | { sent: false; disabled: boolea
   );
 }
 
-export function SentToBefore({ people, onPick, searching }: {
-  people: SentBefore[]; onPick: (handle: string) => void; searching: boolean;
+export function SentToBefore({ people, onPick, searching, ownDesk }: {
+  people: SentBefore[]; onPick: (handle: string) => void; searching: boolean; /** Sends are listed only on your own desk, so a team's desk says nothing here. */ ownDesk: boolean;
 }) {
-  if (!people.length) return searching ? null : (
+  if (!people.length) return searching || !ownDesk ? null : (
     <p className="text-sm text-mute">People you send music to will appear here.</p>
   );
   return (
