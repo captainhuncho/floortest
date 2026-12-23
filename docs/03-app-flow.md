@@ -87,7 +87,7 @@ Laptop (from 1024px): any Queue address ─► the table; a link to one track �
 Queue (List) ─► Select ─► tick tracks / Select all ─► bar: Keep · Not for me · Needs review · Move to… · Download · Delete ─► confirm ─► done (toast)
    Esc or Done leaves select mode; in select mode a tap on a row ticks it (never plays or opens it)
 Floor ─► Collections (two tabs, Callouts / Projects, in `?tab=`; `/dashboard/projects` and old `?kind=callouts` links land on the right tab; option 66, owner 20 Nov) ─► + Add (phones: floating pill above the player; from 768px: in the tab header) ─► Callouts: Callout (name sheet ─► Create callout) / Folder (name sheet ─► Create folder); Projects: Import (file picker) / Project (name sheet ─► Create project ─► the project's page) / Folder. Inside a folder: no Folder item, and what you make lands in that folder (Callout there: owner and A&R / Admin). Callout: owner, A&R / Admin, or a ticked Member; Project, Import and folders: owner and A&R / Admin. Right-click or Shift+F10 on empty space opens the same menu. / open a folder
-   A callout's folder ─► shuffle · play ─► Review N new (the Queue, that callout) ─► tracks, numbered, with their status ─► link button (while it receives) · ··· (Share the link · Send new tracks here · Review N new · Notes · Edit callout · Download collection · Files only) ─► share links · details · delete
+   A callout's folder ─► shuffle · play ─► Review N waiting (the Queue, that callout) ─► tracks, numbered, with their status ─► link button (while it receives) · ··· (Share the link · Send new tracks here · Review N waiting · Notes · Edit callout · Download collection · Files only) ─► share links · details · delete
    A project's folder ─► shuffle · play ─► Add tracks (owner and A&R / Admins: choose WAV/MP3s, edit titles, rights tick, upload) ─► tracks, numbered ─► ··· (Notes · Rename project · Change cover · Delete project)
    Projects filter ─► bar: filter · "N of M tracks in Projects" · New folder · Upload audio (owner and A&R / Admins) ─► tiles ─► Not in a project (rows: tap plays · length · ···)
    Projects, nothing yet ─► one sentence ─► Upload audio (lime) · New folder (Members: the sentence only)
@@ -117,7 +117,7 @@ Settings ─► Feedback ─► Idea / Bug / Confusing / Love it · text ─► 
    ├─ Not now (first time) ─► closes ─► asked once more after 10 further decisions (users.feedback_snoozed_at)
    └─ Don't ask again · a second Not now ─► closes ─► not asked again (users.feedback_asked_at, per person, every device)
 ```
-Menu: Floor · Collections · Queue · Prepare · Send (Send only for someone who may send), then the newest callouts and projects (from 600px). Phones: the same five as tabs. Contacts, Activity, Analytics and How it works are rows on the Floor.
+Menu: Floor · Collections · Queue · Prepare · Send (Send only for someone who may send), then the newest callouts and projects (from 600px). Phones: the same five as tabs. The number on Queue is every track waiting, the same as the Queue's Needs review. Contacts, Activity, Analytics and How it works are rows on the Floor.
 Any menu tap (desk, settings rail, ops): the tapped item lights up at once ─► the page's skeleton (loading.tsx) ─► the page. A thin lime line along the top only if nothing has arrived after 150ms.
 
 ## Plans

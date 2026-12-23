@@ -22,10 +22,19 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // Keep stands over Not for me, both clear of the tabs.
-    const [k, p] = [(await keep.boundingBox())!, (await pass.boundingBox())!];
-    expect(k.y + k.height).toBeLessThanOrEqual(p.y);
-    expect(p.y + p.height).toBeLessThanOrEqual((await page.locator("[data-tabbar]").boundingBox())!.y);
+    // Keep, then Not for me, on the artwork's top right corner: 12px in, 12px apart, and clear of the words on it.
+    const onTheArtwork = async () => {
+      const [k, p, art] = [(await keep.boundingBox())!, (await pass.boundingBox())!, (await play.boundingBox())!];
+      const gaps = [p.x - k.x - k.width, art.x + art.width - p.x - p.width, k.y - art.y, p.y - art.y];
+      expect(gaps.map(Math.round)).toEqual([12, 12, 12, 12]);
+      const tag = (await play.getByText("Tap to play").boundingBox())!;
+      expect(k.y + k.height).toBeLessThanOrEqual(tag.y);
+    };
+    await onTheArtwork();
+    // They scroll away with the card, so they never cover a row under Up next.
+    await page.evaluate(() => scrollTo(0, 120));
+    await onTheArtwork();
+    await page.evaluate(() => scrollTo(0, 0));
 
     const drag = async (dx: number, dy: number) => {
       const box = (await play.boundingBox())!;
@@ -35,6 +44,19 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
       await page.mouse.move(x + dx, y + dy, { steps: 8 });
       await page.mouse.up();
     };
+    // Out of the way while the card is swiped, back when it springs home.
+    const group = page.getByRole("group", { name: "Decision" });
+    const box = (await play.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 8 });
+    await expect(group).toHaveCSS("opacity", "0");
+    await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 4 });
+    await page.waitForTimeout(400); // slow, so letting go is not a flick
+    await page.mouse.up();
+    await expect(group).toHaveCSS("opacity", "1");
+    await expect(title).toHaveText(first);
+
     await drag(6, 90);
     await drag(25, 0);
     await expect(title).toHaveText(first);
@@ -44,6 +66,13 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await expect(title).not.toHaveText(first);
     const toast = page.locator("[data-toast]").filter({ hasText: `${first}: Kept` });
     await toast.getByRole("button", { name: /^Undo/ }).click();
+    await expect(title).toHaveText(first);
+
+    // A press on Not for me answers the track; it doesn't play it.
+    await pass.click();
+    await expect(title).not.toHaveText(first);
+    await expect(play).toHaveAccessibleName(/^Play /);
+    await page.locator("[data-toast]").filter({ hasText: `${first}: Not for me` }).getByRole("button", { name: /^Undo/ }).click();
     await expect(title).toHaveText(first);
 
     await play.click();
@@ -67,6 +96,26 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await expect(play).toHaveAccessibleName(/^Pause /);
   });
 }
+
+test("the round buttons: on the artwork up to 663px, beside the card and its list from 664px", async ({ page }) => {
+  await page.setViewportSize({ width: 663, height: 900 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=queue");
+  const play = page.locator("[data-card-play]");
+  await hydrated(play);
+  const round = page.getByRole("group", { name: "Decision" });
+  for (const width of [599, 600, 663]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [b, art] = [(await round.boundingBox())!, (await play.boundingBox())!];
+    expect([art.x + art.width - b.x - b.width, b.y - art.y].map(Math.round), `at ${width}`).toEqual([12, 12]);
+  }
+  for (const width of [664, 768, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [b, card] = [(await round.boundingBox())!, (await page.locator("[data-hero-card]").boundingBox())!];
+    expect(b.x, `clear of the card's column at ${width}`).toBeGreaterThanOrEqual(card.x + card.width);
+    expect(b.x + b.width, `on the screen at ${width}`).toBeLessThanOrEqual(width);
+  }
+});
 
 test("a new desk with no tracks: one line and Share link, phone and laptop", async ({ page }) => {
   const stamp = Date.now();

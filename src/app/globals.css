@@ -680,10 +680,16 @@ html:has(.queue-hero-card[data-swipe]), html:has(.queue-hero-card[data-swipe]) b
 .queue-swipe[data-swipe="kept"] [data-stamp="kept"], .queue-swipe[data-swipe="passed"] [data-stamp="passed"] { opacity: var(--swipe, 0); }
 html:has(.queue-swipe[data-swipe]), html:has(.queue-swipe[data-swipe]) body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { .queue-swipe { transform: none !important; transition: none !important; } }
-/* Keep and Not for me float bottom right, over whatever else stands there; messages come in above them. */
-.queue-round { right: calc(20px + env(safe-area-inset-right)); bottom: calc(var(--cookie-lift) + 22px); }
-html:has([data-cookie-card]) .queue-round { bottom: calc(var(--cookie-top) + 12px); }
-@media (width < 64rem) {
+/* Keep and Not for me (owner, 23 Dec). On a phone they sit on the artwork, top right (12px in, past the card's 1px
+   edge), scroll with the card and step away while it is swiped. From 664px they float bottom right, beside the 520px
+   card and its list, over whatever else stands there; messages come in above them. */
+.queue-round { position: absolute; top: 13px; right: 13px; }
+@media (width < 664px) { .queue-swipe[data-swipe] ~ .queue-round { opacity: 0; pointer-events: none; } }
+@media (width >= 664px) {
+  .queue-round { position: fixed; top: auto; right: calc(clamp(12px, 50vw - 324px, 20px) + env(safe-area-inset-right)); bottom: calc(var(--cookie-lift) + 22px); }
+  html:has([data-cookie-card]) .queue-round { bottom: calc(var(--cookie-top) + 12px); }
+}
+@media (664px <= width < 64rem) {
   html:has([data-queue-round]) [data-toast-region] { bottom: calc(var(--cookie-lift) + 158px); }
   html:has([data-cookie-card]):has([data-queue-round]) [data-toast-region] { bottom: calc(var(--cookie-top) + 148px); }
 }

@@ -11,7 +11,7 @@ export function fmtLength(sec: number) {
   return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min` : m ? `${m} min` : fmtTime(sec);
 }
 
-/** The one wide button on a folder page (Review N new on a callout). */
+/** The one wide button on a folder page (Review N waiting on a callout). */
 export const WIDE = "flex min-h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-(--desk-sec) px-4 text-[15px] font-semibold text-bone transition-opacity hover:opacity-85";
 
 /**

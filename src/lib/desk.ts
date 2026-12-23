@@ -72,6 +72,22 @@ export async function collectionsFor(userId: number) {
   );
 }
 
+/**
+ * The number on Queue in the menu: every track waiting on this desk, the Review Queue's own Needs review count, so a
+ * track sent to the link with no callout is in it. Read as the signed-in person, with the Queue's joins and desk filter
+ * (dashboard/list/SubmissionsList.tsx).
+ */
+export async function waitingCount(desk: Pick<User, "id" | "actor_id">) {
+  const row = await asPerson(desk.actor_id, () =>
+    q.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
+       WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.decision IS NULL`,
+      desk.id,
+    ),
+  );
+  return Number(row!.n);
+}
+
 export async function userByHandle(handle: string) {
   return q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE handle = ? AND suspended_at IS NULL`, handle.toLowerCase());
 }

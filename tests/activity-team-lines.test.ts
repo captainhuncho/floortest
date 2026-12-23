@@ -197,6 +197,18 @@ test("the account holder's lines keep their words, their detail and who did it",
   assert.deepEqual((await app(w.owner, w.owner.id)).map((l) => [l.what, l.detail, l.who.name]), mine);
 });
 
+test("the first filter is Team actions on a desk with a team, Your actions on a desk with one person", async () => {
+  const w = await desk();
+  const { default: Activity } = await import("../src/app/dashboard/activity/page");
+  const filters = async (who: Person) => {
+    const { answer } = await inRequest(who.jar, IP, () => Activity({ searchParams: Promise.resolve({}) }), { dropAfter: true });
+    return [...JSON.stringify(answer).matchAll(/"label":"([^"]+)","href":"\/dashboard\/activity(?:\?f=\w+)?","active"/g)].map((m) => m[1]);
+  };
+  const rest = ["Everything", "Decisions", "Sent to senders", "Arrivals"];
+  for (const who of [w.owner, w.admin, w.member]) assert.deepEqual(await filters(who), ["Team actions", ...rest], who.name);
+  assert.deepEqual(await filters(await person("Solo")), ["Your actions", ...rest]);
+});
+
 test("the log pages without a gap or a repeat, with and without the entries about invites", async () => {
   const w = await desk();
   const { recentAudit } = await import("../src/lib/audit");

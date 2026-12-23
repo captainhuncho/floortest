@@ -30,6 +30,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
   const view = await viewingAs();
   const personal = personalHistory(user, !!view);
   if (params.people === "1" && !personal) redirect("/dashboard/contacts");
+  const ownDesk = !view && user.actor_id === user.id;
   const sent = await ownSends(user, !!view);
   const t = now();
 
@@ -67,8 +68,8 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
           <div className="mx-auto flex w-full max-w-2xl min-w-0 flex-col">
             <SendTabs sent />
             <h1 className="mt-1 text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">Everything you&apos;ve sent</h1>
-            <p className="tnum mt-1 text-[13px] text-mute">{countsLine(sends)}</p>
-            {sends.length ? <PersonalSentList rows={sends} now={t} /> : <p className="py-8 text-center text-[13px] text-mute">Nothing sent yet. Each track gets a private receipt.</p>}
+            {ownDesk && <p className="tnum mt-1 text-[13px] text-mute">{countsLine(sends)}</p>}
+            {sends.length ? <PersonalSentList rows={sends} now={t} /> : <p className="py-8 text-center text-[13px] text-mute">{ownDesk && "Nothing sent yet. "}Each track gets a private receipt.</p>}
           </div>
         </div>
       </>

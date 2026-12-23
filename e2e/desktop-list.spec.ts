@@ -95,7 +95,7 @@ test("laptop: a row plays, the heads sort, the menu works from the keyboard, K a
   await expect(page.locator(`[data-row="${id}"]`)).toBeVisible();
 });
 
-test("laptop: Energy and cues, Report and Move open as one window each, and a download says the sender is told", async ({ page }) => {
+test("laptop: Energy and cues, Report and Move open as one window each, and a download says the sender is told when it finishes", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=list&s=kept");
   const row = page.locator("[data-row]").first();
@@ -133,7 +133,7 @@ test("laptop: Energy and cues, Report and Move open as one window each, and a do
   const file = page.waitForEvent("download");
   await choose("Download");
   // The note shows at the press and stays six seconds; the file itself can take longer to start.
-  await expect(page.locator("[data-toast]").filter({ hasText: "downloaded. The sender is told." })).toBeVisible();
+  await expect(page.locator("[data-toast]").filter({ hasText: /Downloading .+\. The sender is told when it finishes\./ })).toBeVisible();
   await file;
 });
 

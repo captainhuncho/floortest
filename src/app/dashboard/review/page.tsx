@@ -195,7 +195,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
               options={[
                 { label: "All collections", href: href({ c: undefined, t: undefined }), active: !collection },
                 ...collections.map((c) => ({
-                  label: c.needs_review > 0 ? `${c.name} · ${c.needs_review} new` : c.name,
+                  label: c.needs_review > 0 ? `${c.name} · ${c.needs_review} waiting` : c.name,
                   href: href({ c: String(c.id), t: undefined }),
                   active: c.id === collection?.id,
                 })),

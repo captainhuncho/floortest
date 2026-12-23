@@ -47,7 +47,7 @@ export function QueueCard({ row, next, later, playing, listHref, onToggle, onDec
     top.current?.scrollIntoView({ block: "start" });
   };
   return (
-    <div ref={top} className="mx-auto w-full max-w-[520px] scroll-mt-20 pb-40 lg:hidden">
+    <div ref={top} className="mx-auto w-full max-w-[520px] scroll-mt-20 min-[664px]:pb-40 lg:hidden">
       <div className="flex min-h-11 items-center justify-between text-[14px] text-mute">
         <p className="tnum">{waiting > 0 && `${waiting} waiting · ${Math.max(1, Math.round(seconds / 60))} min`}</p>
         <Link href={listHref} onClick={() => rememberView("list")} className="inline-flex min-h-11 items-center gap-2 font-semibold text-bone">
@@ -84,7 +84,7 @@ export function QueueCard({ row, next, later, playing, listHref, onToggle, onDec
   );
 }
 
-const ROUND = "grid size-14 place-items-center rounded-full border border-line bg-card text-bone shadow-(--desk-shadow) aria-pressed:bg-(--desk-pri) aria-pressed:text-(--desk-on-pri)";
+const ROUND = "grid size-11 place-items-center rounded-full border border-line bg-card text-bone min-[664px]:size-14 shadow-(--desk-shadow) aria-pressed:bg-(--desk-pri) aria-pressed:text-(--desk-on-pri)";
 
 function Card({ row: r, playing, onToggle, onDecide, onDetails, onMenu }: Pick<Props, "onToggle" | "onDecide" | "onDetails" | "onMenu" | "playing"> & { row: QueueRow }) {
   const { current } = usePlayer();
@@ -92,7 +92,7 @@ function Card({ row: r, playing, onToggle, onDecide, onDetails, onMenu }: Pick<P
   const { ref, moved, leaving } = useCardSwipe(onDecide);
   const decide = (d: Decision) => !leaving() && onDecide(d);
   return (
-    <>
+    <div className="relative">
       <article ref={ref} data-hero-card aria-label={`${r.title} by ${r.artist}`} className="queue-swipe relative overflow-hidden rounded-[14px] border border-line bg-card">
         <button type="button" data-card-play onClick={() => !moved() && onToggle()} aria-label={`${playing ? "Pause" : "Play"} ${r.title}`} className="relative block aspect-[1.4] w-full overflow-hidden bg-ink-4 focus-visible:-outline-offset-4">
           {r.cover ? (
@@ -130,15 +130,16 @@ function Card({ row: r, playing, onToggle, onDecide, onDetails, onMenu }: Pick<P
           </button>
         </div>
       </article>
-      <div data-queue-round role="group" aria-label="Decision" className="queue-round fixed z-30 flex flex-col gap-3">
-        <button type="button" onClick={() => decide("kept")} aria-label="Keep" aria-pressed={r.decision === "kept"} className={ROUND}>
-          <DeskIcon name="check" className="size-6" />
+      {/* Beside the card, not in it: a press here never plays the track or starts a swipe. Placed by globals.css "queue-round". */}
+      <div data-queue-round role="group" aria-label="Decision" className="queue-round z-1 flex gap-3 min-[664px]:z-30 min-[664px]:flex-col">
+        <button type="button" onClick={() => decide("kept")} aria-label="Keep" aria-pressed={r.decision === "kept"} className={`${ROUND} max-[664px]:not-aria-pressed:text-lime`}>
+          <DeskIcon name="check" className="size-5 min-[664px]:size-6" />
         </button>
         <button type="button" onClick={() => decide("passed")} aria-label="Not for me" aria-pressed={r.decision === "passed"} className={ROUND}>
-          <DeskIcon name="x" className="size-6" />
+          <DeskIcon name="x" className="size-5 min-[664px]:size-6" />
         </button>
       </div>
-    </>
+    </div>
   );
 }
 

@@ -6,6 +6,7 @@ import { atLeast } from "@/lib/account-members";
 import { ACTIVITY_VIEWS, deskEvents, EVENT_LABELS, pickView, type ActivityView } from "@/lib/activity-log";
 import { auditWhat, recentAudit } from "@/lib/audit";
 import { prefsForView } from "@/lib/notify";
+import { teamSize } from "@/lib/team";
 import { Icon } from "@/components/Kit";
 import { FilterMenu } from "@/app/dashboard/list/FilterMenu";
 import { SetLog, type LogEntry } from "./SetLog";
@@ -33,8 +34,9 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const teammate = user.actor_id !== user.id;
   // Someone with no name beside it was the account itself: "You" to the holder, the account's name to a teammate.
   const holder = teammate ? user.name : "You";
-  const [prefs, mine, events] = await Promise.all([
+  const [prefs, team, mine, events] = await Promise.all([
     prefsForView(user.id),
+    teamSize(user.id),
     key === "you" ? recentAudit(user.id, 300, { teammate, runsDesk: atLeast(user.role, "admin") }) : [],
     key === "you"
       ? []
@@ -77,10 +79,11 @@ export default async function Activity({ searchParams }: { searchParams: Promise
         <header>
           <div className="flex items-center justify-between gap-4">
             <h1 className="text-[26px] font-bold leading-tight tracking-[-0.03em] text-bone lg:text-[34px]">Activity</h1>
+            {/* The first view shows what everyone on the desk did, so a desk with a team calls it Team actions (owner, 23 Dec). */}
             <FilterMenu
               label="Filter"
               showValue
-              options={ACTIVITY_VIEWS.map(([k, label]) => ({ label, href: k === "you" ? "/dashboard/activity" : `/dashboard/activity?f=${k}`, active: k === key }))}
+              options={ACTIVITY_VIEWS.map(([k, label]) => ({ label: k === "you" && team > 0 ? "Team actions" : label, href: k === "you" ? "/dashboard/activity" : `/dashboard/activity?f=${k}`, active: k === key }))}
             />
           </div>
           {/* One sentence for every view (owner, 20 Dec), left out for what senders were told, where it isn't true. */}

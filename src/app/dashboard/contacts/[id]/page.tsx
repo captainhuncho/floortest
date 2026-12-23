@@ -156,7 +156,7 @@ export default async function Contact({ params, searchParams }: { params: Promis
                     key={m.id}
                     id={`message-${m.id}`}
                     aria-current={m.id === view.message ? "location" : undefined}
-                    className={`scroll-mt-32 aria-[current=location]:ring-1 aria-[current=location]:ring-lime/50 flex flex-col gap-1 rounded-[12px] border px-3 py-2.5 text-[14px] ${
+                    className={`scroll-mt-32 aria-[current=location]:ring-1 aria-[current=location]:ring-lime/50 flex flex-col gap-1 rounded-[12px] border px-3 py-2.5 text-[14px] wrap-anywhere ${
                       m.kind === "message" ? "border-line bg-well" : m.kind === "reply" ? "border-transparent bg-lime/12" : "border-dashed border-line-2"
                     }`}
                   >

@@ -4,7 +4,7 @@ import { LivePulse } from "@/components/LivePulse";
 import { ToastProvider } from "@/components/Toast";
 import { requireUser, viewingAs, currentPerson } from "@/lib/auth";
 import { switchOn } from "@/lib/switches";
-import { capacityForView, collectionsForView, isPaused } from "@/lib/desk";
+import { capacityForView, isPaused, waitingCount } from "@/lib/desk";
 import { menuGroups } from "@/lib/desk-menu";
 import { purgeExpired } from "@/lib/retention";
 import { notificationsFor } from "@/lib/notifications";
@@ -33,8 +33,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Not awaited: the menu's callouts and projects arrive after the page (Sidebar), so they never hold one up.
   const groups = menuGroups(user);
   // All of the desk's reads at once (speed phase 1: the feedback ask and the send switch used to wait for the rest).
-  const [collections, cap, notices, teams, me, askFeedback, canSend, siteNotice] = await Promise.all([
-    collectionsForView(user.id),
+  const [needsReview, cap, notices, teams, me, askFeedback, canSend, siteNotice] = await Promise.all([
+    waitingCount(user),
     capacityForView(user.id, user.plan),
     notificationsFor(user),
     view ? Promise.resolve([]) : teamsFor(user.actor_id),
@@ -45,7 +45,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
     // Ops → Notices: one cached read (lib/site-notices), not rendered once the person closed it, never in an admin view.
     view ? Promise.resolve(null) : liveNoticeFor(user.actor_id),
   ]);
-  const needsReview = collections.reduce((n, c) => n + c.needs_review, 0);
 
   return (
     <div id="theme-root" className={themeClass(theme)}>

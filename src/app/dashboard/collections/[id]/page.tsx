@@ -33,7 +33,7 @@ export const metadata = { title: "Collection — FloorTest" };
 
 /**
  * A callout's folder page (owner, 17 Nov: option 43; the same page as a project's): a big cover, its name, its facts in
- * one or two lines, shuffle and play, "Review N new", its details folded (brief, dates, download, edit), then every track
+ * one or two lines, shuffle and play, "Review N waiting", its details folded (brief, dates, download, edit), then every track
  * in it, numbered, with its status. Share links and delete come after the tracks.
  */
 export default async function CollectionFolder({ params }: { params: Promise<{ id: string }> }) {
@@ -188,7 +188,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
           {c.needs_review > 0 && (
             <Link href={`/dashboard/review?view=queue&c=${c.id}`} className={WIDE}>
               <Icon name="inbox" className="size-4" />
-              Review {c.needs_review} new
+              Review {c.needs_review} waiting
             </Link>
           )}
           {details}
