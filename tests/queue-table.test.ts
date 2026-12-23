@@ -74,11 +74,11 @@ test("when a file goes is said in the desk's words", () => {
 });
 
 test("a download says who is told; a Projects copy has no sender to tell", () => {
-  assert.equal(downloadedWords(row(1)), "Track 1 downloaded. The sender is told.");
-  assert.equal(downloadedWords(row(1, { canReply: false })), "Track 1 downloaded.");
-  assert.equal(downloadedCount(1, 0), "1 track downloaded. The sender is told.");
-  assert.equal(downloadedCount(3, 0), "3 tracks downloaded. The senders are told.");
-  assert.equal(downloadedCount(1, 1), "1 track downloaded.");
-  assert.equal(downloadedCount(3, 3), "3 tracks downloaded.");
-  assert.equal(downloadedCount(3, 1), "3 tracks downloaded. The senders are told.", "the owner's line for a mix");
+  assert.equal(downloadedWords(row(1)), "Downloading Track 1. The sender is told when it finishes.");
+  assert.equal(downloadedWords(row(1, { canReply: false })), "Downloading Track 1.");
+  assert.equal(downloadedCount(1, 0), "Downloading 1 track. The sender is told when it finishes.");
+  assert.equal(downloadedCount(3, 0), "Downloading 3 tracks. The senders are told as each one finishes.");
+  assert.equal(downloadedCount(1, 1), "Downloading 1 track.");
+  assert.equal(downloadedCount(3, 3), "Downloading 3 tracks.");
+  assert.equal(downloadedCount(3, 1), "Downloading 3 tracks. The senders are told as each one finishes.", "the owner's line for a mix");
 });

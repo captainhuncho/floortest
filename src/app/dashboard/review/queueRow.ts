@@ -74,11 +74,11 @@ export function laterLast(rows: QueueRow[], later: readonly number[]): QueueRow[
 /** The full picture behind a row's small one. */
 export const bigCover = (url: string): string => url.replace("&size=thumb", "");
 
-/** What a download says. A copy added from Projects has no sender to tell. */
-export const downloadedWords = (r: Pick<QueueRow, "title" | "canReply">) => `${r.title} downloaded.${r.canReply === false ? "" : " The sender is told."}`;
+/** What pressing Download says: the file is only starting, and its sender is told once it has gone out. A copy added from Projects has no sender to tell. */
+export const downloadedWords = (r: Pick<QueueRow, "title" | "canReply">) => `Downloading ${r.title}.${r.canReply === false ? "" : " The sender is told when it finishes."}`;
 /** Several at once. `copies`: how many came from Projects, with no sender to tell. The second sentence stays while any of them has one (owner, 20 Dec). */
 export const downloadedCount = (n: number, copies: number) =>
-  `${n} track${n === 1 ? "" : "s"} downloaded.${copies >= n ? "" : n === 1 ? " The sender is told." : " The senders are told."}`;
+  `Downloading ${n} track${n === 1 ? "" : "s"}.${copies >= n ? "" : n === 1 ? " The sender is told when it finishes." : " The senders are told as each one finishes."}`;
 
 /** When the file goes, in the desk's words. */
 export function keepsWords(decision: QueueRow["decision"], daysLeft: number | null): string {
