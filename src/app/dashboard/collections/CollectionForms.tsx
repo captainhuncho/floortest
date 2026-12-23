@@ -271,7 +271,7 @@ export function Folder({ tab, hatched = false, children }: { tab: React.ReactNod
  * One callout as a tile in the list (owner, 17 Nov: option 43; 21 Dec): its cover, where it stands with what is new, its
  * name, then its closing day or its counts. The whole tile opens it; ··· has every option.
  */
-export function CollectionTile({ c, receiving, closed, canManage = true, canEdit = true, link, card, folders, folderId = null }: { c: C; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, shared from the receiving callout's ··· menu. */ link?: string; /** The callout the link's Share offers as a card. */ card?: ShareCardTarget; /** The desk's callout folders, for Move to folder (owners and admins). */ folders?: FolderChoice[]; /** The folder it's filed in. */ folderId?: number | null }) {
+export function CollectionTile({ c, fresh, receiving, closed, canManage = true, canEdit = true, link, card, folders, folderId = null }: { c: C; /** Its new tracks: waiting and not played yet (lib/desk-menu), as on the Floor and in the menu. */ fresh: number; receiving: boolean; closed: boolean; /** Owner or A&R / Admin: may change where the link sends tracks. */ canManage?: boolean; /** May run callouts (owner, A&R / Admin, or a ticked Member): shows Edit. The server checks too. */ canEdit?: boolean; /** The desk's public link, shared from the receiving callout's ··· menu. */ link?: string; /** The callout the link's Share offers as a card. */ card?: ShareCardTarget; /** The desk's callout folders, for Move to folder (owners and admins). */ folders?: FolderChoice[]; /** The folder it's filed in. */ folderId?: number | null }) {
   const live = receiving && !closed;
   const state = live ? "receiving" : closed ? (c.full ? "full" : "closed") : "open";
   return (
@@ -286,7 +286,7 @@ export function CollectionTile({ c, receiving, closed, canManage = true, canEdit
           <span>
             <CalloutState live={live} closed={closed} full={c.full} closesLabel={c.closesLabel} />
           </span>
-          {c.needsReview > 0 && <span className="rounded-[6px] bg-(--desk-fill) px-1.5 text-(--desk-on-fill) tnum">{c.needsReview} new</span>}
+          {fresh > 0 && <span className="rounded-[6px] bg-(--desk-fill) px-1.5 text-(--desk-on-fill) tnum">{fresh} new</span>}
         </>
       }
       line={!closed && c.closesLabel ? <span className="text-(--desk-amber)">Closes {c.closesLabel}</span> : c.count ? `${trackCount(c.count)} · ${c.needsReview} waiting · ${c.kept} kept` : "No tracks yet"}
@@ -307,7 +307,7 @@ function CalloutMenu({ c, receiving, closed, canManage, canEdit, link, card, fol
     !!link && { label: "Share the link", icon: "link", run: () => setWindow("link") },
     !receiving && canManage && { label: "Send new tracks here", icon: "tray", disabled: pending, run: () => start(() => setActiveCollection(c.id)) },
     showOpen && { label: "Open collection", icon: "collections", href: `/dashboard/collections/${c.id}` },
-    c.needsReview > 0 && { label: `Review ${c.needsReview} new`, icon: "queue", href: `/dashboard/review?view=queue&c=${c.id}` },
+    c.needsReview > 0 && { label: `Review ${c.needsReview} waiting`, icon: "queue", href: `/dashboard/review?view=queue&c=${c.id}` },
     "-",
     notes && { label: notesLabel(notes.count), icon: "note", run: () => setWindow("notes") },
     canEdit && { label: "Edit callout", icon: "gear", run: () => setWindow("edit") },

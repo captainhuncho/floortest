@@ -62,6 +62,9 @@ export function NotesSheet({ target, name, onClose }: { target: NotesTarget; nam
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Alone on the desk there is no team to write for (owner, 23 Dec).
+  const write = list?.solo ? "Write a note" : "Write a note for the team";
+
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
@@ -139,14 +142,14 @@ export function NotesSheet({ target, name, onClose }: { target: NotesTarget; nam
               ))}
             </ul>
           ) : (
-            <p className="py-6 text-center text-[12.5px] text-mute">No notes yet. Notes here are for your team only.</p>
+            <p className="py-6 text-center text-[12.5px] text-mute">{list.solo ? "No notes yet." : "No notes yet. Notes here are for your team only."}</p>
           )}
         </div>
 
         <form method="post" onSubmit={add} className="border-t border-line px-4 py-3">
           <div className="flex flex-col gap-2 sm:flex-row">
             <label className="sr-only" htmlFor={field}>
-              Write a note for the team
+              {write}
             </label>
             <textarea
               id={field}
@@ -155,7 +158,7 @@ export function NotesSheet({ target, name, onClose }: { target: NotesTarget; nam
               required
               rows={2}
               maxLength={MAX[target.kind]}
-              placeholder="Write a note for the team"
+              placeholder={write}
               className="input min-h-11 min-w-0 flex-1 rounded-xl! bg-well! max-sm:text-base sm:text-[12.5px]"
             />
             <button disabled={pending || !text.trim()} className="btn-ghost btn-sm min-h-11 shrink-0">
