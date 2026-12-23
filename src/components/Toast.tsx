@@ -152,9 +152,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const action = lastAction.current;
     if (!action) return false;
     lastAction.current = undefined;
+    // Its message goes, as when its button is pressed.
+    const used = list.current.find((t) => t.action === action);
+    if (used) remove(used.id);
     void Promise.resolve(action.run()).then((done) => done !== false && show({ message: "Undone" }));
     return true;
-  }, [show]);
+  }, [show, remove]);
 
   useEffect(() => {
     const all = clocks.current;

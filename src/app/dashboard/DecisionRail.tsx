@@ -113,6 +113,8 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
               label: "Undo",
               run: async () => {
                 player.markDecision(track.id, token.prev.decision);
+                // The page goes back to this track, so the music does too, unless something else was put on or paused.
+                if (wasPlaying && next) player.play(track, undefined, next.track.id);
                 const undone = await undoDecision(token).catch(() => false);
                 if (!undone) {
                   player.markDecision(track.id, d);

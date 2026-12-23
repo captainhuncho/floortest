@@ -60,6 +60,11 @@ const FAILED = "Nothing changed. Try again.";
 export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll, selectable, cardFor, children }: Props) {
   useRenderProbe("QueueTable");
   const player = usePlayer();
+  /** What plays right now, for an Undo pressed long after the render its message came from. */
+  const live = useRef(player);
+  useEffect(() => {
+    live.current = player;
+  });
   const toast = useToast();
   const [, start] = useTransition();
   const [sort, setSort] = useState<Sort>(null);
@@ -200,12 +205,20 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
             label: "Undo",
             run: async () => {
               const undo = put([r.id], token.prev.decision);
-              setOn(r.id);
+              // The panel and the music come back together. Someone who has put on another track since keeps both there.
+              const heard = live.current.playing ? live.current.current?.id : undefined;
+              const back = playing && !!next && heard === next.id;
+              setOn((id) => (!back && id !== null && id === heard ? id : r.id));
+              if (back) player.play(toPlayer(r), queue, next.id);
               const undone = await undoDecision(token).catch(() => false);
               if (undone) saved(undo);
               else {
                 unput(undo, [{ id: r.id, decision: d }]);
                 notSaved(r);
+                if (next && lastSave.current === undo) {
+                  setOn((id) => (id === r.id ? next.id : id));
+                  if (back) player.play(toPlayer(next), queue, r.id);
+                }
               }
               return undone;
             },
