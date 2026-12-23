@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Queryable } from "../src/lib/db";
+// Gives server code the server build of next/navigation, as Next's bundler does.
+import "./request-scope";
 import { testDataDir } from "./test-db";
 
 // A throwaway local database for this test only, set before the app's modules load.
