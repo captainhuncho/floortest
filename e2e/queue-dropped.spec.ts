@@ -463,9 +463,9 @@ test("a track kept from its own menu is left out when the playing one ends, and 
 test("a track kept in Needs review stays out of the music after a look at Kept or All", async ({ page }) => {
   test.setTimeout(120_000);
   const { rows, row, first, second } = await openQueue(page);
-  const third = (await rows.nth(2).getAttribute("data-row"))!;
   const tab = (name: string) => page.getByRole("navigation", { name: "Status" }).getByRole("link", { name: new RegExp(`^${name}`) });
   const next = page.locator("[data-player-bar]").getByRole("button", { name: "Next track" });
+  const previous = page.locator("[data-player-bar]").getByRole("button", { name: "Previous track" });
   const needsReview = async (waiting: boolean) => {
     await tab("Needs review").click();
     await expect(page).not.toHaveURL(/[?&]s=(kept|all)/);
@@ -481,12 +481,23 @@ test("a track kept in Needs review stays out of the music after a look at Kept o
     await tab(other).click();
     await expect(row(second)).toBeVisible();
     await needsReview(false);
-    await next.click();
-    await playing(page, third);
+    // The whole list, to its end and back to its start: just the tracks still waiting, in their order. The kept one
+    // could be anywhere in it, before the first or after the last.
+    const waiting = await rows.evaluateAll((all) => all.map((r) => r.getAttribute("data-row")!));
+    expect(waiting[0]).toBe(first);
+    expect(waiting.length).toBeGreaterThan(1);
+    for (const track of waiting.slice(1)) {
+      await next.click();
+      await playing(page, track);
+    }
+    await expect(next).toBeDisabled();
+    for (const track of waiting.slice(0, -1).reverse()) {
+      await previous.click();
+      await playing(page, track);
+    }
+    await expect(previous).toBeDisabled();
 
     // Put back from the other tab while the list from Needs review plays, it follows the first again.
-    await row(first).getByRole("button", { name: /^Play / }).click();
-    await playing(page, first);
     await tab(other).click();
     await row(second).getByRole("button", { name: /^More for / }).click();
     await page.getByRole("menuitem", { name: "Back to Needs review" }).click();
