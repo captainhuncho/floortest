@@ -127,7 +127,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     player.leaveOut(ids);
   };
   /** An Undo that was refused, to put back what it moved. */
-  const refused = useRef<(Left & { id: number }) | null>(null);
+  const refused = useRef<(Left & { id: number; save: number }) | null>(null);
   /** A track on its way back into the list, after an Undo or a refused answer. `rows` is the list it wasn't in yet. */
   const back = useRef<(Place & { id: number; save: number; rows: QueueRow[]; music: boolean }) | null>(null);
   useEffect(() => {
@@ -142,8 +142,10 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
         player.bringBack(fromQueue(r), shown.map((x) => x.id));
       }
     }
-    const f = refused.current;
-    refused.current = null;
+    // Not while this list still shows the refused answer: with two refused close together, the second can arrive before
+    // the first is drawn, and the way back would be picked from a list that still has the track that is leaving.
+    const f = refused.current && answers[refused.current.id]?.save === refused.current.save ? null : refused.current;
+    if (f) refused.current = null;
     // Another track, or a press of Play since the Undo, stands.
     if (f && on === f.id && f.on !== f.id && playerId === (f.playing ? f.id : f.loaded) && (f.playing || !player.playing)) {
       // The track it left may have gone too, by an Undo of its own that was refused just before.
@@ -285,7 +287,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
                 // Decided again since: that answer stands, with the list and the music as it left them.
                 if (newest.current.get(r.id) === undo) {
                   if (status !== "all") takeOut([r.id]);
-                  refused.current = { id: r.id, on, loaded, playing, track, upNext };
+                  refused.current = { id: r.id, save: undo, on, loaded, playing, track, upNext };
                 }
                 unput(undo, [{ id: r.id, decision: d }]);
                 notSaved(r);

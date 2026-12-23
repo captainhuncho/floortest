@@ -328,6 +328,30 @@ test("laptop, while Undo is on its way: a pause, another track or a new answer w
   await putBack(page, first);
 });
 
+test("a track put on while another is still starting: the player never says it stopped", async ({ page }) => {
+  const { rows, row, first, second } = await openQueue(page);
+  const third = (await rows.nth(2).getAttribute("data-row"))!;
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  // The second one's sound never arrives.
+  await page.route(`**/api/tracks/${second}/audio*`, () => {});
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { stops: string[] }).stops = seen;
+    const look = () => {
+      const stopped = document.querySelector('[data-player-bar] button[aria-label^="Play "]');
+      if (stopped) seen.push(stopped.getAttribute("aria-label")!);
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-label"] });
+  });
+  await row(second).getByRole("button", { name: /^Play / }).click();
+  await playing(page, second);
+  await row(third).getByRole("button", { name: /^Play / }).click();
+  await playing(page, third);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as unknown as { stops: string[] }).stops)).toEqual([]);
+});
+
 test("two Undos refused one after the other: the panel and the music go back to where they were", async ({ page }) => {
   const { rows, row, first, second } = await openQueue(page);
   const third = (await rows.nth(2).getAttribute("data-row"))!;
