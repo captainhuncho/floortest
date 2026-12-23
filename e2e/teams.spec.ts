@@ -587,9 +587,15 @@ test("staff viewing the team's desk see its Queue number, and an answer from the
   // The phone's tabs say the same. "Exit view" goes back to Ops and takes the desk's number with it.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(queueNumber(page)).toHaveText(`, ${waiting} need review`);
+  // The tests have no Ops address of their own to send it to, so it lands on the main one, where staff aren't signed in.
+  const exit = page.waitForResponse((r) => new URL(r.url()).pathname === "/dashboard/exit-view");
   await page.getByRole("link", { name: "Exit view" }).click();
-  await page.waitForURL(/\/admin\/accounts\/\d+/);
+  const left = await exit;
+  expect(left.status()).toBe(307);
+  expect(new URL(left.headers().location, left.url()).pathname).toMatch(/^\/admin\/accounts\/\d+$/);
+  await page.waitForURL(/\/ops-login(\?|$)/);
   await page.goto("/dashboard/review?view=list");
+  await expect(page).toHaveURL(/\/login(\?|$)/);
   await expect(page.getByText("Admin view")).toHaveCount(0);
   await expect(queueNumber(page)).toHaveCount(0);
 });

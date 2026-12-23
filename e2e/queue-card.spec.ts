@@ -140,6 +140,8 @@ test("the round buttons: on the artwork up to 663px, beside the card and its lis
 
 test("messages lie over the artwork, under the round buttons, take no room, and never play the track", async ({ page }) => {
   test.setTimeout(120_000);
+  // From 1024px the Queue is a table, and the card is out of sight.
+  await page.setViewportSize({ width: 390, height: 844 });
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=queue");
   const card = page.locator("[data-hero-card]");

@@ -524,8 +524,13 @@ test("a callout's page still plays on to a track that has been answered", async 
   await endTrack(page);
   await expect(rows.nth(1).getByRole("button", { name: /^Pause / })).toBeVisible();
   await expect(rows.nth(1)).toContainText("Kept");
+  // The button takes its message away and says nothing more; only the U key says Undone.
+  const press = page.waitForRequest((r) => r.method() === "POST" && PRESSES.test(r.url()));
   await kept.getByRole("button", { name: /^Undo/ }).click();
-  await expect(toasts(page, "Undone")).toBeVisible();
+  await expect(kept).toHaveCount(0);
+  await (await press).response();
+  await expect(rows.nth(1).getByRole("button", { name: /^Pause .*, needs review$/ })).toBeVisible();
+  await expect(rows.nth(1)).not.toContainText("Kept");
 });
 
 /** Under a newer message on the card: out of sight, still there. */
