@@ -36,11 +36,11 @@ function cookieStore(jar: Jar) {
 /** What an action ended with: its answer, or the page it redirected to. */
 export type Outcome = { answer?: unknown; redirect?: string };
 
-export async function inRequest(jar: Jar, ip: string, action: () => Promise<unknown>, { dropAfter = false, runAfter = false } = {}): Promise<Outcome> {
+export async function inRequest(jar: Jar, ip: string, action: () => Promise<unknown>, { dropAfter = false, runAfter = false, sent = {} }: { dropAfter?: boolean; runAfter?: boolean; /** More request headers. */ sent?: Record<string, string> } = {}): Promise<Outcome> {
   const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external");
   const cookies = cookieStore(jar);
-  const headers = new Headers({ "x-forwarded-for": ip, "user-agent": "test" });
+  const headers = new Headers({ "x-forwarded-for": ip, "user-agent": "test", ...sent });
   // What `after()` is given: dropped, run just after it's handed over, or (neither) refused, as outside a request.
   const after = dropAfter ? () => {} : runAfter ? (task: unknown) => void setImmediate(() => void (typeof task === "function" ? task() : task)) : null;
   // incrementalCache: revalidatePath only records the paths here, so an empty one lets an action call it.
