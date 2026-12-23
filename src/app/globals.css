@@ -701,6 +701,8 @@ html:has(.queue-swipe[data-swipe]), html:has(.queue-swipe[data-swipe]) body { ov
 .queue-round [aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--color-ink); }
 /* Messages over the artwork (review/QueueCard.tsx CardMessages). */
 [data-card-messages] [data-toast-region] { position: static; padding: 0; }
+/* The smallest phones have room for one: the newest, or the one the keyboard is on. The others show again as it goes. */
+@media (width < 360px) { [data-card-messages] [data-toast]:not(:last-child, :focus-within) { display: none; } }
 @media (forced-colors: active) { .queue-round :focus-visible { border-color: Highlight; } }
 
 /* Inside the FloorTest phone app only: no long-press callouts or accidental text selection, except where you type. */

@@ -188,6 +188,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           key={t.id}
           toast={t}
           onAction={() => {
+            // A second press while the message fades out must not run its action twice.
+            if (!list.current.some((x) => x.id === t.id && !x.leaving)) return;
             if (t.action && t.action.undoable !== false) lastAction.current = undefined;
             void t.action?.run();
             remove(t.id);

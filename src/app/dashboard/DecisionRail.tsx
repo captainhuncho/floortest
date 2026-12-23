@@ -69,9 +69,28 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
     };
   }, [nextHref, prevHref, router]);
 
+  /**
+   * Goes back to this track after an Undo or a refused answer, the page and the music in one go. Not when the listener
+   * has decided again, opened or played another track since, or left the Queue; a pause stays a pause.
+   */
+  const comeBack = useCallback(
+    (act: number, was: { open: number | null; loaded: number | null; playing: boolean }, music: boolean) => {
+      const now = queue?.now.current;
+      if (!queue || !now || queue.acts.current !== act) return;
+      const loaded = now.player.current?.id ?? null;
+      // The answer's own page may already have this track open; that isn't the listener moving on.
+      if ((now.open !== was.open && now.open !== track.id) || loaded !== was.loaded || (now.player.playing && !was.playing)) return;
+      if (now.open !== track.id) queue.show(track);
+      if (music && now.player.playing && loaded !== track.id) now.player.play(track);
+      router.replace(selfHref, { scroll: false });
+    },
+    [queue, router, selfHref, track],
+  );
+
   const decide = useCallback(
     (d: "kept" | "passed") => {
       if (busy) return;
+      const act = queue ? ++queue.acts.current : 0;
       if (!decided) {
         setDecided(true);
         try {
@@ -99,7 +118,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
           // Not saved (connection dropped): say so and put this track back on screen.
           queue?.settle(track.id);
           toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
-          router.replace(selfHref, { scroll: false });
+          comeBack(act, { open: next?.track.id ?? track.id, loaded: wasPlaying && next ? next.track.id : (player.current?.id ?? null), playing: player.playing }, wasPlaying);
           return;
         }
         // Saved: the page that came back with the answer has the true list, so stop hiding the track ourselves.
@@ -112,15 +131,15 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
             action: {
               label: "Undo",
               run: async () => {
+                // Nothing moves until the server has brought the track back, so a refusal has nothing to put back.
+                const place = queue?.now.current;
+                const undo = queue ? ++queue.acts.current : 0;
                 player.markDecision(track.id, token.prev.decision);
-                // The page goes back to this track, so the music does too, unless something else was put on or paused.
-                if (wasPlaying && next) player.play(track, undefined, next.track.id);
                 const undone = await undoDecision(token).catch(() => false);
                 if (!undone) {
                   player.markDecision(track.id, d);
                   toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
-                }
-                router.replace(selfHref, { scroll: false });
+                } else if (place) comeBack(undo, { open: place.open, loaded: place.player.current?.id ?? null, playing: place.player.playing }, place.player.playing);
                 return undone;
               },
             },
@@ -128,7 +147,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
         }
       });
     },
-    [busy, player, track, toast, router, selfHref, next, queue, decided, setDecided],
+    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack],
   );
   const swipe = useCardSwipe(decide);
   const isCurrent = player.current?.id === track.id;
