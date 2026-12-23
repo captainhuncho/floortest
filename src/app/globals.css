@@ -694,6 +694,10 @@ html:has(.queue-swipe[data-swipe]), html:has(.queue-swipe[data-swipe]) body { ov
   html:has([data-cookie-card]):has([data-queue-round]) [data-toast-region] { bottom: calc(var(--cookie-top) + 148px); }
 }
 @media (width >= 64rem) { .queue-round { display: none; } }
+/* Reached by keyboard (owner, 23 Dec): still round and the same size; the edge itself turns lime by night, black by day.
+   The site's outline and 4px corners stay off these two only. */
+.queue-round :focus-visible { outline: none; border: 2px solid var(--desk-fill); border-radius: 9999px; }
+@media (forced-colors: active) { .queue-round :focus-visible { border-color: Highlight; } }
 
 /* Inside the FloorTest phone app only: no long-press callouts or accidental text selection, except where you type. */
 .native-app { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }

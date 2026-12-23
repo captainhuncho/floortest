@@ -115,6 +115,26 @@ test("the round buttons: on the artwork up to 663px, beside the card and its lis
     expect(b.x, `clear of the card's column at ${width}`).toBeGreaterThanOrEqual(card.x + card.width);
     expect(b.x + b.width, `on the screen at ${width}`).toBeLessThanOrEqual(width);
   }
+  // Reached by keyboard: still round and the same size, with the edge itself in the theme's strong colour and no outline.
+  const edge = (el: Element) => {
+    const s = getComputedStyle(el);
+    const probe = el.appendChild(document.createElement("i"));
+    probe.style.color = "var(--desk-fill)";
+    const strong = getComputedStyle(probe).color;
+    probe.remove();
+    const { width, height } = el.getBoundingClientRect();
+    return { outline: s.outlineStyle, edge: s.borderTopWidth, strong: s.borderTopColor === strong, round: parseFloat(s.borderTopLeftRadius) >= width / 2, size: [width, height].map(Math.round) };
+  };
+  for (const [width, side] of [[390, 44], [768, 56]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole("button", { name: /^More for / }).filter({ visible: true }).first().focus();
+    for (const name of ["Keep", "Not for me"]) {
+      await page.keyboard.press("Tab");
+      const button = round.getByRole("button", { name, exact: true });
+      await expect(button).toBeFocused();
+      await expect.poll(() => button.evaluate(edge), { message: `${name} at ${width}` }).toEqual({ outline: "none", edge: "2px", strong: true, round: true, size: [side, side] });
+    }
+  }
 });
 
 test("a new desk with no tracks: one line and Share link, phone and laptop", async ({ page }) => {
