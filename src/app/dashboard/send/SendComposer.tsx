@@ -37,8 +37,8 @@ function Avatar({ f, size }: { f: Found; size: number }) {
  * Send music (option 58 A): who it's for first (the field, then who it is), then the link page's own form. Beside it on a
  * laptop, under it on a phone until a person shows, the people you've sent to before and your latest sends.
  */
-export function SendComposer({ host, account, initial, before, latest, total }: {
-  host: string; account: { name: string; email: string }; initial: string; before: SentBefore[]; latest: LatestSend[]; total: number;
+export function SendComposer({ host, account, initial, before, latest, total, ownDesk }: {
+  host: string; account: { name: string; email: string }; initial: string; before: SentBefore[]; latest: LatestSend[]; total: number; ownDesk: boolean;
 }) {
   const [handle, setHandle] = useState(initial);
   // A ?to= link goes straight to the form once its lookup says yes; otherwise the form waits for "Add tracks".
@@ -268,7 +268,7 @@ export function SendComposer({ host, account, initial, before, latest, total }: 
       {/* Both lists: always beside the form on a laptop; on a phone they step out while a person is shown. */}
       <aside aria-label="Your sends" className={`flex min-w-0 flex-col gap-6 ${person ? "max-[1179px]:hidden" : ""}`}>
         <SentToBefore people={before} onPick={pick} />
-        <LatestSends sends={latest} total={total} />
+        <LatestSends sends={latest} total={total} ownDesk={ownDesk} />
       </aside>
     </div>
   );

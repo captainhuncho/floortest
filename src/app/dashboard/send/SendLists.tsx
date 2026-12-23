@@ -46,8 +46,8 @@ export function SentToBefore({ people, onPick }: { people: SentBefore[]; onPick:
   );
 }
 
-/** Your three latest sends, each opening its receipt, with the way to all of them. Empty: the faint sample receipt. */
-export function LatestSends({ sends, total }: { sends: LatestSend[]; total: number }) {
+/** Your three latest sends, each opening its receipt, with the way to all of them. Empty: the faint sample receipt; "Nothing sent yet" is said on your own desk only. */
+export function LatestSends({ sends, total, ownDesk }: { sends: LatestSend[]; total: number; ownDesk: boolean }) {
   return (
     <section aria-labelledby="latest-h" className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -74,7 +74,7 @@ export function LatestSends({ sends, total }: { sends: LatestSend[]; total: numb
         </ul>
       ) : (
         <>
-          <p className="px-1 text-[12px] text-mute">Nothing sent yet. Each track gets a private receipt.</p>
+          <p className="px-1 text-[12px] text-mute">{ownDesk && "Nothing sent yet. "}Each track gets a private receipt.</p>
           {/* A sample row, faint and labelled, so the receipt's ladder is clear before there's a real one. */}
           <figure className="rounded-[16px] border border-dashed border-line-2 p-3.5 text-faint">
             <figcaption className="sr-only">Sample receipt</figcaption>
