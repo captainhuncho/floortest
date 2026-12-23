@@ -42,10 +42,10 @@ export function PickForm({ tracks, promptOpen }: { tracks: PromptTrack[]; prompt
           return (
             <li key={t.id}>
               <label className={`flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2.5 ${on ? "bg-well" : "hover:bg-well/60"}`}>
-                <input type="checkbox" checked={on} onChange={() => toggle(t.id)} className="size-5 shrink-0 accent-[var(--color-lime)]" />
+                <input type="checkbox" checked={on} onChange={() => toggle(t.id)} className="size-5 shrink-0 accent-(--desk-pri)" />
                 <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-semibold text-bone">{t.title}</span>
-                  <span className="block truncate text-[11.5px] text-mute">
+                  <span className="block truncate text-[15px] font-semibold text-bone">{t.title}</span>
+                  <span className="block truncate text-[13px] text-mute">
                     {t.artist}
                     {t.bpm ? ` · ${Math.round(t.bpm)} BPM` : ""}
                   </span>
@@ -55,7 +55,7 @@ export function PickForm({ tracks, promptOpen }: { tracks: PromptTrack[]; prompt
           );
         })}
       </ul>
-      <label className="flex flex-col gap-1.5 text-[11.5px] text-mute">
+      <label className="flex flex-col gap-1.5 text-[14px] text-mute">
         Where (optional, the senders see it)
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={140} placeholder="Sample Club, Saturday" />
       </label>

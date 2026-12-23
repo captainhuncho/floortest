@@ -208,12 +208,20 @@ export async function confirmEmailChange(token: string, personId: number | null)
   const next = normalEmail(p.pending_email);
   if (await emailTaken(next, p.id)) return null;
   try {
-    // The canonical form is written, so a pending value stored before normalising lands the same as a new one.
-    const r = await q.run(
-      "UPDATE users SET email = ?, email_verified_at = ?, email_verify_token = NULL, pending_email = NULL, pending_email_token = NULL, pending_email_at = NULL WHERE id = ? AND pending_email_token = ?",
-      next, now(), p.id, hashToken(token),
-    );
-    if (!r.changes) return null;
+    const changed = await q.tx(async (db) => {
+      const before = await db.get<{ email: string; email_verified_at: number | null }>("SELECT email, email_verified_at FROM users WHERE id = ? FOR UPDATE", p.id);
+      // The canonical form is written, so a pending value stored before normalising lands the same as a new one.
+      const r = await db.run(
+        "UPDATE users SET email = ?, email_verified_at = ?, email_verify_token = NULL, pending_email = NULL, pending_email_token = NULL, pending_email_at = NULL WHERE id = ? AND pending_email_token = ?",
+        next, now(), p.id, hashToken(token),
+      );
+      if (!before || !r.changes) return false;
+      // The desk's own sender entry was known by the old address; from here it is known by the account.
+      if (before.email_verified_at != null)
+        await db.run("UPDATE senders SET account_id = ? WHERE user_id = ? AND lower(email) = lower(?) AND account_id IS NULL", p.id, p.id, before.email);
+      return true;
+    });
+    if (!changed) return null;
   } catch (e) {
     if (isUniqueViolation(e)) return null; // someone else took that address in the meantime
     throw e;

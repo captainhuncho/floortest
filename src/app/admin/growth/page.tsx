@@ -136,7 +136,7 @@ export default async function Growth() {
   const stage = (s: string) => num(requests.find((r) => r.status === s)?.n);
   const price = (id: string) => plans.find((p) => p.id === id)?.price ?? 0;
   const mrr = payers.reduce((sum, r) => sum + price(r.plan) * num(r.n), 0);
-  const tone: Record<Card["tone"], string> = { good: "bg-lime text-ink", watch: "bg-[#c9c1ff] text-[#16123a]", act: "bg-[#f7b6a8] text-[#2a1410]" };
+  const tone: Record<Card["tone"], string> = { good: "bg-(--desk-fill) text-(--desk-on-fill)", watch: "bg-[#c9c1ff] text-[#16123a]", act: "bg-[#f7b6a8] text-[#2a1410]" };
   const P = "admin-panel admin-rise p-5";
   const i = (n: number) => ({ "--i": n }) as React.CSSProperties;
 
@@ -275,7 +275,7 @@ export default async function Growth() {
         <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             ["Asked for a plan", stage("pending"), "bg-[#ffd98a] text-[#2a2008]"],
-            ["Approved", stage("approved"), "bg-lime text-ink"],
+            ["Approved", stage("approved"), "bg-(--desk-fill) text-(--desk-on-fill)"],
             ["Declined", stage("declined"), "bg-ink-3"],
             ["Withdrew", stage("withdrawn"), "bg-ink-3"],
           ].map(([label, n, cls], k) => (

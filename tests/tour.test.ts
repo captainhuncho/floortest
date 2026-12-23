@@ -46,11 +46,13 @@ test("the tour: five steps with a real picture each, ending on Share your link, 
   for (const h of TOUR_HABITS) if (h.href) assert.match(h.href, /^\/dashboard\//, "habit links stay on the desk");
 });
 
-test("the tour opens once per person, never in an admin's view, and closing it marks it seen", async () => {
+test("the tour opens from How it works, reached from the Floor; the Floor never opens it by itself", async () => {
+  // New design, 19 Dec: on a first visit only Getting started shows.
   const floor = read("../src/app/dashboard/floor/page.tsx");
-  assert.match(floor, /q\.get<\{ t: number \| null \}>\("SELECT tour_seen_at AS t FROM users WHERE id = \?", user\.actor_id\)\.catch\(\(e\) => \{[^}]*console\.error\("\[floor\] tour read failed", e\);\s*return \{ t: 1 \};\s*\}\),\n  \]\);/, "the person's own row, read with the rest; a failed read is logged and counts as seen");
-  assert.match(floor, /const tourDue = !view && !tourSeen\?\.t;/);
-  assert.match(floor, /\{tourDue && <FirstVisitTour tip=\{tourTip\(user\.kind\)\} \/>\}/);
+  assert.doesNotMatch(floor, /FirstVisitTour/);
+  assert.match(floor, /morePlacesFor\(/);
+  assert.match(read("../src/app/dashboard/places.ts"), /href: "\/dashboard\/how-it-works"/);
+  assert.match(read("../src/app/dashboard/how-it-works/page.tsx"), /<ReplayTour /);
   const desk = read("../src/app/dashboard/actions/desk.ts");
   const fn = desk.slice(desk.indexOf("export async function markTourSeen(")).split("\nexport ")[0];
   assert.match(fn, /^[^]*?\{\s*(\/\/[^\n]*\n\s*)*const me = await requirePerson\(\);\s*await markTourSeenFor\(me\.id\);\s*\}/, "the signed-in person, never the desk, and nothing else");
@@ -65,8 +67,6 @@ test("the tour opens once per person, never in an admin's view, and closing it m
   // Board #55: once closed it stays closed on the next pages of the visit, even before the save lands.
   assert.match(tour, /useState\(\(\) => !closedThisVisit\)/);
   assert.match(tour, /onClose=\{\(\) => \{\s*setOpen\(false\);\s*closedThisVisit = true;/);
-  assert.match(read("../src/app/dashboard/Sidebar.tsx"), /href: "\/dashboard\/how-it-works", label: "How it works"/);
-  assert.match(read("../src/app/dashboard/settings/(index)/page.tsx"), /<Row href="\/dashboard\/how-it-works"/);
 });
 
 test("0135: accounts from before see no pop-up; new accounts get it once", async () => {

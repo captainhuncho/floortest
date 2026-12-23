@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
+import { useToastHost } from "./Toast";
 
 /**
  * The one pop-up shell (owner, 31 Oct: every pop-up smooth and the same). A native modal `<dialog>`: the browser keeps
@@ -10,6 +11,8 @@ import { useCallback, useEffect, useId, useRef, useState, useTransition } from "
  *
  * Content: a title, an optional line under it, the body, and the actions in a footer. On phones the actions stack
  * full width with the main one on top; on wider screens they sit right-aligned in a row.
+ * Messages shown while it is open (Toast.tsx) are drawn inside it, in their own room between the title and the body, so
+ * they never cover the title, the close button or the actions.
  */
 export function Dialog({
   open,
@@ -35,6 +38,7 @@ export function Dialog({
   closeLabel?: string;
 }) {
   const { modalProps } = useModalDialog(open, onClose, busy);
+  const toastHost = useToastHost();
   const titleId = useId();
   const descId = useId();
 
@@ -49,7 +53,7 @@ export function Dialog({
       <div className="ft-dialog-panel">
         <header className="flex items-start gap-3">
           <div className="min-w-0 flex-1 pt-2.5">
-            <h2 id={titleId} className="text-[17px] font-semibold leading-6 tracking-[-0.02em] text-bone">
+            <h2 id={titleId} className="text-[19px] font-bold leading-6 tracking-[-0.02em] text-bone [overflow-wrap:anywhere]">
               {title}
             </h2>
             {description && (
@@ -70,7 +74,11 @@ export function Dialog({
             </svg>
           </button>
         </header>
-        {children && <div className="mt-4 text-[13px] leading-5 text-bone">{children}</div>}
+        {/* The messages' room ends with the body (globals.css data-dialog-toasts), so it is wrapped apart from the actions. */}
+        <div>
+          {open && <div ref={toastHost} data-dialog-toasts className="has-[[data-toast]]:mt-4" />}
+          {children && <div className="mt-4 text-[13px] leading-5 text-bone">{children}</div>}
+        </div>
         {actions && <footer className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">{actions}</footer>}
       </div>
     </dialog>
@@ -157,10 +165,10 @@ export function useModalDialog(open: boolean, onClose: () => void, busy = false)
   return { ref, modalProps, returnFocusRef };
 }
 
-/** Dialog buttons: full width and 48px on phones, the app's regular size from 640px. */
-const DIALOG_BTN = "inline-flex min-h-12 items-center justify-center rounded-control px-4 text-[14px] font-semibold sm:min-h-10 sm:text-[13px] disabled:opacity-50";
-export const DIALOG_QUIET = `${DIALOG_BTN} border border-line bg-ink-3 text-bone hover:border-line-2`;
-export const DIALOG_MAIN = `${DIALOG_BTN} bg-lime text-[#10110f] hover:bg-[#e2ff7a]`;
+/** Dialog buttons: full width and 48px on phones, 44px from 640px. */
+const DIALOG_BTN = "inline-flex min-h-12 items-center justify-center rounded-control px-4 text-[16px] font-semibold sm:min-h-11 sm:text-[14px] disabled:opacity-50";
+export const DIALOG_QUIET = `${DIALOG_BTN} bg-(--desk-sec) text-bone hover:opacity-85`;
+export const DIALOG_MAIN = `${DIALOG_BTN} bg-(--desk-pri) text-(--desk-on-pri) hover:opacity-90`;
 export const DIALOG_DANGER = `${DIALOG_BTN} bg-danger text-on-danger hover:opacity-90`;
 
 export type ConfirmOptions = {

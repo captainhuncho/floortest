@@ -56,7 +56,7 @@ export default async function OpsTeam() {
                 ))}
               </select>
             </label>
-            <button className="admin-press inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">
+            <button className="admin-press inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">
               <span aria-hidden className="text-[16px] leading-none">+</span> Add member
             </button>
           </form>
@@ -137,7 +137,7 @@ export default async function OpsTeam() {
                             </div>
                           </fieldset>
                           <div className="flex flex-wrap items-center gap-3">
-                            <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">Save access</button>
+                            <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">Save access</button>
                             <span className="text-[12px] text-faint">Changing the role resets the boxes to that role&apos;s defaults.</span>
                           </div>
                         </form>

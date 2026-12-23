@@ -48,7 +48,7 @@ export function LinkRow({ link, card, owner }: { link: string; card?: ShareCardT
     }
   }
   return (
-    <div className="flex min-h-12 items-center gap-2.5 rounded-[14px] border border-dashed border-line-2 py-0.5 pl-3.5 pr-1 text-[13px]">
+    <div className="flex min-h-12 items-center gap-2.5 rounded-[14px] border border-dashed border-field py-0.5 pl-3.5 pr-1 text-[13px]">
       <span className="shrink-0 text-bone">{owner ? `${owner}’s link` : "Your link"}</span>
       <span className="min-w-0 flex-1 truncate text-mute">{pretty}</span>
       <button type="button" onClick={copy} aria-label={`Copy your link, ${pretty}`} className={QUIET}>

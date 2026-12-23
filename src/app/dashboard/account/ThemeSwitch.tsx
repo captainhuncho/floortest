@@ -1,7 +1,6 @@
 "use client";
 
 import { useTransition } from "react";
-import { SEG, segTab } from "@/components/Kit";
 import { setTheme } from "../actions/settings";
 
 const OPTIONS = [
@@ -14,7 +13,7 @@ const OPTIONS = [
 export function ThemeSwitch({ current }: { current: string }) {
   const [pending, start] = useTransition();
   return (
-    <div role="radiogroup" aria-label="Theme" className={SEG}>
+    <div role="radiogroup" aria-label="Theme" className="flex max-w-full gap-0.5">
       {OPTIONS.map((o) => (
         <button
           key={o.id}
@@ -23,7 +22,7 @@ export function ThemeSwitch({ current }: { current: string }) {
           aria-checked={current === o.id}
           disabled={pending}
           onClick={() => start(() => setTheme(o.id))}
-          className={`${segTab(current === o.id)} pointer-coarse:min-h-11 disabled:opacity-60`}
+          className={`min-h-11 rounded-[9px] px-[11px] text-[14px] transition-colors disabled:opacity-60 ${current === o.id ? "bg-ink-4 font-semibold text-bone" : "text-mute hover:text-bone"}`}
         >
           {o.label}
         </button>

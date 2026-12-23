@@ -1,6 +1,7 @@
 import { fmtBytes } from "@/lib/format";
 import { afterDiscount, discountNow, type Plan } from "@/lib/plan-store";
 import { CARD, Icon } from "@/components/Kit";
+import { ScrollEdge } from "./ScrollEdge";
 import { hasYearly, ownLines, SHARED, type Live } from "./plan-lines";
 
 /** A cell: a value, a tick (included) or a dash (not included). Ticks and dashes carry words for screen readers. */
@@ -84,18 +85,16 @@ export function PlanCompare({
         </h2>
         {note && <p className="text-[12px] text-faint">{note}</p>}
       </div>
-      {/* Focusable so keyboard users can scroll it sideways on narrow screens. `relative` keeps the cells' hidden words
-          (sr-only, so absolute) inside this scroll area: without it they made the whole page wider than a phone. */}
-      <div className="relative overflow-x-auto overscroll-x-contain" tabIndex={0} role="region" aria-labelledby="compare-h">
-        <table className="w-full min-w-[480px] border-collapse text-left text-[13px]">
+      <ScrollEdge labelledBy="compare-h">
+        <table className="w-full border-collapse text-left text-[13px] sm:min-w-[480px]">
           <caption className="sr-only">What each plan includes</caption>
           <thead>
             <tr className="border-b border-line">
-              <th scope="col" className="sticky left-0 z-[1] bg-card px-4 py-3 text-[12px] font-semibold text-mute sm:px-6">
+              <th scope="col" className="sticky left-0 z-[1] w-[37%] bg-card py-3 pl-4 pr-2 text-[12px] sm:w-[46%] font-semibold text-mute sm:px-6">
                 Features
               </th>
               {plans.map((p) => (
-                <th key={p.id} scope="col" className="px-3 py-3 text-center align-bottom">
+                <th key={p.id} scope="col" className="px-1.5 py-3 text-center align-bottom sm:px-3">
                   <span className="block text-[13px] font-semibold text-bone">{p.name}</span>
                   {userPlan === p.id && <span className="block whitespace-nowrap text-[11px] font-medium text-faint">Your plan</span>}
                 </th>
@@ -105,11 +104,11 @@ export function PlanCompare({
           <tbody>
             {rows.map((r) => (
               <tr key={r.label} className="border-b border-line last:border-b-0">
-                <th scope="row" className="sticky left-0 z-[1] w-[46%] min-w-[150px] bg-card px-4 py-3 font-normal leading-5 text-bone sm:max-w-none sm:px-6">
+                <th scope="row" className="sticky left-0 z-[1] bg-card py-3 pl-4 pr-2 font-normal leading-5 text-bone sm:min-w-[150px] sm:px-6">
                   {r.label}
                 </th>
                 {r.cells.map((c, i) => (
-                  <td key={plans[i].id} className="px-3 py-3 text-center">
+                  <td key={plans[i].id} className="px-1.5 py-3 text-center sm:px-3">
                     <CellView v={c} />
                   </td>
                 ))}
@@ -117,7 +116,7 @@ export function PlanCompare({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollEdge>
     </section>
   );
 }

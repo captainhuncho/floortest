@@ -29,6 +29,10 @@ export type PlayerTrack = {
   decision?: "kept" | "passed" | null;
   /** The cover the players show: a link the server picked (lib/covers.ts playerCover). Absent or null: the placeholder. */
   cover?: string | null;
+  /** The callout whose page it was started from: the full player says "Playing from" it. Absent anywhere else. */
+  from?: string;
+  /** The callout it came in on, shown after the artist. Only from a desk list, whose reads stay on that desk. */
+  callout?: string | null;
 };
 
 const audioUrl = (t: Pick<PlayerTrack, "id" | "src">) => t.src ?? `/api/tracks/${t.id}/audio`;
@@ -40,7 +44,8 @@ type Ctx = {
   buffering: boolean;
   /** Not the playing position: that changes about 4 times a second, so it has its own store (usePlayerTime). */
   duration: number;
-  play: (t: PlayerTrack, queue?: PlayerTrack[]) => void;
+  /** A delayed rollback may only replace its own automatic advance while it is still playing. */
+  play: (t: PlayerTrack, queue?: PlayerTrack[], onlyIfPlaying?: number) => void;
   toggle: () => void;
   seek: (fraction: number) => void;
   seekBy: (seconds: number) => void;
@@ -320,9 +325,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [current, playing, duration, seekedAt]);
 
   const play = useCallback(
-    (t: PlayerTrack, q?: PlayerTrack[]) => {
+    (t: PlayerTrack, q?: PlayerTrack[], onlyIfPlaying?: number) => {
+      const a = audio.current;
+      if (!a || (onlyIfPlaying !== undefined && (listened.current.id !== onlyIfPlaying || a.paused))) return;
       if (q) queue.current = q;
-      const a = audio.current!;
       // The track loaded right now (a ref, so a play() from an older render, like a decision's rollback, sees it too).
       if (listened.current.id === t.id) {
         if (q) syncNeighbours(t.id);

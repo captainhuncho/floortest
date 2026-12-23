@@ -31,7 +31,7 @@ export function AdminMobileNav({ groups }: { groups: NavGroup[] }) {
             >
               <Icon name={t.icon} className={`size-5 ${isActive(t.href) ? "text-lime" : ""}`} />
               {t.label}
-              {!!t.item?.badge && <span className="absolute left-1/2 top-1.5 ml-1.5 rounded bg-lime px-1 text-[10px] font-bold text-ink tnum">{t.item.badge}</span>}
+              {!!t.item?.badge && <span className="absolute left-1/2 top-1.5 ml-1.5 rounded bg-(--desk-fill) px-1 text-[10px] font-bold text-(--desk-on-fill) tnum">{t.item.badge}</span>}
             </Link>
           ))}
           <button
@@ -53,7 +53,7 @@ export function AdminMobileNav({ groups }: { groups: NavGroup[] }) {
         <img draggable={false} src="/brand/crest-ops.svg" alt="" aria-hidden className="size-7 shrink-0" />
         <span className="text-faint">Admin /</span>
         <span className="min-w-0 flex-1 truncate">{current?.label ?? "Menu"}</span>
-        {waiting > 0 && <span className="rounded bg-lime px-1.5 text-[11px] text-ink">{waiting}</span>}
+        {waiting > 0 && <span className="rounded bg-(--desk-fill) px-1.5 text-[11px] text-(--desk-on-fill)">{waiting}</span>}
         <span aria-hidden className="text-faint transition group-open:rotate-180">▾</span>
       </summary>
       <nav aria-label="Admin" className="max-h-[70dvh] overflow-y-auto border-t border-line px-2 pb-3">
@@ -68,7 +68,7 @@ export function AdminMobileNav({ groups }: { groups: NavGroup[] }) {
                 className={`flex items-center justify-between rounded-lg px-2 py-2 text-[12px] ${isActive(i.href) ? "bg-ink-4 font-bold text-bone" : "text-mute"}`}
               >
                 {i.label}
-                {!!i.badge && <span className="rounded bg-lime px-1.5 text-[11px] font-bold text-ink">{i.badge}</span>}
+                {!!i.badge && <span className="rounded bg-(--desk-fill) px-1.5 text-[11px] font-bold text-(--desk-on-fill)">{i.badge}</span>}
               </Link>
             ))}
           </div>

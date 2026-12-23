@@ -182,7 +182,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
                     <h2 id="senders-h" className={LABEL}>
                       Who sent what
                     </h2>
-                    {senders.total > 0 && <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-mute tnum">{n(senders.total, "sender")}</span>}
+                    {senders.total > 0 && <span className="text-[13px] text-mute tnum">{n(senders.total, "sender")}</span>}
                   </div>
                   {senders.rows.length > 0 ? (
                     <ul className="flex flex-col">

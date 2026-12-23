@@ -59,6 +59,7 @@ The biggest current problem is that the same thing has several names. Pick one a
 - **"You" is the reader.** "We" is FloorTest, used sparingly. Never "users".
 - **No em-dash sign-offs pretending to be a person.** Emails sign off `— FloorTest`. Replies from receivers sign off with their own name.
 - **Colons, not dashes,** to explain: *"No streaming links: the receiver gets the actual file."*
+- **No square brackets** in our language or branding, not even as decoration. Write placeholders as `{date}`.
 
 ## Say it like this
 

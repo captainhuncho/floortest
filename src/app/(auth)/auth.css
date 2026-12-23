@@ -302,8 +302,8 @@ input.af-fld:focus, select.af-fld:focus, div.af-fld:focus-within { border-color:
 .af-btn:hover { border-color: var(--color-mute); }
 .af-btn:active { scale: 0.98; }
 .af-btn svg { width: 18px; height: 18px; flex: none; }
-.af-btn.af-prime { background: #d5ff48; color: #10110f; border-color: transparent; }
-.af-btn.af-prime:hover { background: #e2ff7a; }
+.af-btn.af-prime { background: var(--desk-pri); color: var(--desk-on-pri); border-color: transparent; }
+.af-btn.af-prime:hover { background: var(--desk-pri); opacity: 0.9; }
 .af-btn.af-off { background: var(--color-ink-3); color: var(--color-faint); border-color: transparent; }
 .af-btn.af-sm { min-height: 48px; font-size: 15px; }
 .af-btn[disabled] { cursor: default; }
@@ -647,7 +647,7 @@ input.af-fld:focus, select.af-fld:focus, div.af-fld:focus-within { border-color:
 .af-btn.aw-alt:hover { border-color: var(--ag-soft); }
 .aw-skip { align-self: center; min-height: 44px; padding: 0 12px; font-size: 14px; color: var(--ag-soft); text-decoration: underline; text-underline-offset: 3px; }
 .aw-skip:hover { color: var(--ag-ink); }
-/* the end card's second choice is a text link under the lime button, in full ink */
+/* the end card's second choice is a text link under the main button, in full ink */
 .aw-have-one { display: inline-flex; align-items: center; color: var(--ag-ink); font-weight: 500; }
 /* the end card sits at the foot of the phone's screen: headline, one line, the link, the ask */
 .aw-end .aw-cap { margin-top: auto; min-height: 0; }

@@ -56,7 +56,7 @@ export function SaveBar({ pending, state, label = "Save", busyLabel = "Saving…
         <button className={`${BTN} w-full sm:w-auto sm:px-6!`} disabled={pending || !dirty}>
           {pending ? busyLabel : label}
         </button>
-        <p role="status" className={shown?.ok ? "flex items-center gap-1.5 text-[12.5px] font-semibold text-[#6aa636]" : "sr-only"}>
+        <p role="status" className={shown?.ok ? "flex items-center gap-1.5 text-[12.5px] font-semibold text-lime" : "sr-only"}>
           {shown?.ok ? `✓ ${savedText}` : ""}
         </p>
         {!shown && dirty && !pending && <p className="text-[12px] text-mute">Unsaved changes</p>}

@@ -178,13 +178,14 @@ test("dashboard actions with another desk's ids answer as missing ones and chang
 /** The waiting tracks' ids on Tia's desk, as Lena sees them after switching to it. */
 async function tiaWaiting(browser: Browser, baseURL: string) {
   const { ctx, page } = await signedIn(browser, baseURL, "listener@floortest.test");
-  await page.getByText("Switch desk").click();
-  await page.getByRole("button", { name: /Tia Teams/ }).click();
+  await page.goto("/dashboard/settings");
+  await page.getByRole("button", { name: /^Switch desk/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Tia Teams/ }).click();
   await expect(page.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
   await page.goto("/dashboard/review");
-  const hrefs = await page.locator("a[href*='/dashboard/review']").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+  const ids = await page.locator("[data-row]").evaluateAll((rows) => rows.map((r) => Number((r as HTMLElement).dataset.row)));
   await ctx.close();
-  return [...new Set(hrefs.map((h) => Number(/(?:track|t)=(\d+)|review\/(\d+)/.exec(h)?.slice(1).find(Boolean))).filter(Boolean))];
+  return ids;
 }
 
 test("a batch with one's own and another desk's tracks changes only one's own", async ({ page, request, browser, baseURL }) => {
@@ -223,8 +224,9 @@ test("team actions with another account's member, invite and held-reply ids answ
   const held = before.waiting.find((w) => w.body === words)?.id ?? 0;
   expect(held, "a real reply is waiting on Tia's desk").toBeGreaterThan(0);
 
-  // Lena works Tia's desk: her desk switcher shows it before and after.
+  // Lena works Tia's desk: Switch desk in her Settings names it before and after.
   const { ctx: lctx, page: lpage } = await signedIn(browser, baseURL!, "listener@floortest.test");
+  await lpage.goto("/dashboard/settings");
   await expect(lpage.getByText("Tia Teams").first()).toBeAttached();
 
   await logIn(page, "stranger@floortest.test");
@@ -243,7 +245,7 @@ test("team actions with another account's member, invite and held-reply ids answ
   expect(await tiaReplies(request, tia)).toEqual(before);
 
   // Lena is still on Tia's team.
-  await lpage.goto("/dashboard/floor");
+  await lpage.goto("/dashboard/settings");
   await expect(lpage.getByText("Tia Teams").first()).toBeAttached();
   await lctx.close();
   // Only a reply still waiting can be withdrawn; this also leaves the desk as it was.

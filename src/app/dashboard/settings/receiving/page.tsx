@@ -28,7 +28,7 @@ export default async function Receiving() {
   return (
     <>
       <PageTitle title="Receiving" sub="Who can reach your desk, and what happens to what they send." />
-      <Section id="reroute-h" icon="folder" title="When a callout closes">
+      <Section id="reroute-h" title="When a callout closes">
         <SettingLine
           title={<>Move my link to the next open collection {reroute ? <Chip tone="up">On</Chip> : <Chip>Off</Chip>}</>}
           sub={
@@ -42,7 +42,7 @@ export default async function Receiving() {
           </form>
         </SettingLine>
       </Section>
-      <Section id="blocked-h" icon="x" title="Blocked senders" sub={blocked.length ? "They can't send to your link. Unblock to let them back in." : undefined}>
+      <Section id="blocked-h" title="Blocked senders" sub={blocked.length ? "They can't send to your link. Unblock to let them back in." : undefined}>
         {blocked.length > 0 ? (
           <Fold title="Blocked" count={blocked.length} lead={`Latest: ${blocked[0]?.name ?? ""}`}>
           <ul>
@@ -76,7 +76,7 @@ export default async function Receiving() {
           </p>
         )}
       </Section>
-      <Section id="signals-h" icon="mail" title="What senders are told" sub="Senders get an email for each of these and see them on their receipt. Keep and Not for me stay private.">
+      <Section id="signals-h" title="What senders are told" sub="Senders get an email for each of these and see them on their receipt. Keep and Not for me stay private.">
         <dl className={WELL}>
           {signals.map(([k, v, told]) => (
             <div key={k} className="grid gap-0.5 border-t border-line px-3.5 py-2.5 first:border-t-0 sm:grid-cols-[160px_1fr] sm:gap-3">
@@ -93,7 +93,7 @@ export default async function Receiving() {
           <Icon name="chev" className="size-3.5" />
         </Link>
       </Section>
-      <Section id="rules-h" icon="prep" title="How your desk works" sub="Closing dates are set per collection.">
+      <Section id="rules-h" title="How your desk works" sub="Closing dates are set per collection.">
         <details className="group">
           <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-[12.5px] font-semibold text-bone [&::-webkit-details-marker]:hidden">
             <Icon name="chev" className="size-4 text-mute transition-transform group-open:rotate-90 motion-reduce:transition-none" />

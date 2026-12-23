@@ -23,7 +23,8 @@ function Avatar({ name, owner }: { name: string; owner?: boolean }) {
 }
 
 /**
- * The people on this account. Everyone sees who's on it; owners and admins invite and remove; the owner changes
+ * The people on this account. Everyone sees who's on it by name and role; emails, waiting invites and two-step notes are
+ * for the owner and admins (each person still sees their own). Owners and admins invite and remove; the owner changes
  * roles. Owners and admins choose whether members' replies to senders need approval, and by whom.
  */
 export default async function Team({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
@@ -33,6 +34,12 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
   const team = await teamOf(user.id);
   // Owners manage the team only with two-step sign-in on (owner, 15 Oct), as A&R / Admins need it for their powers.
   const manage = atLeast(user.role, "admin") && !ownerNeedsTwoStep(user);
+  // Not `manage`: an owner without two-step sign-in can't change the team yet, but it is still theirs to see.
+  const runsDesk = atLeast(user.role, "admin");
+  const invites = runsDesk ? team.invites : [];
+  // Waiting invites hold seats too. A Member's page counts people only, so its seat line never tells of an invite.
+  const headcount = 1 + team.members.length;
+  const seatsTaken = runsDesk ? team.used : headcount;
   const approval = await replyApproval(user.id);
   const approver = approval.approver === team.owner.id ? team.owner.name : team.members.find((m) => m.user_id === approval.approver)?.name;
   const held = await heldReplies(user);
@@ -50,30 +57,31 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
 
       <Section
         id="people-h"
-        icon="contacts"
-        title={`People (${team.used - team.invites.length} of ${team.seats} seats)`}
+        title={`People (${headcount} of ${team.seats} seats)`}
         sub={
           pausedCount
             ? `More people than seats, so ${pausedCount} ${pausedCount === 1 ? "is" : "are"} paused (the latest to join). Remove someone or add seats.`
-            : team.used >= team.seats
+            : seatsTaken >= team.seats
               ? "All seats are in use. Remove someone, or ask us for extra seats."
               : undefined
         }
       >
-        <Fold title="People" count={1 + team.members.length + team.invites.length} lead={`${team.owner.name} (${ROLE_LABEL.owner})${team.members.length ? ` and ${team.members.length} more` : ""}${team.invites.length ? `, ${team.invites.length} waiting to join` : ""}`}>
+        <Fold title="People" count={1 + team.members.length + invites.length} lead={`${team.owner.name} (${ROLE_LABEL.owner})${team.members.length ? ` and ${team.members.length} more` : ""}${invites.length ? `, ${invites.length} waiting to join` : ""}`}>
         <ul>
           <li className={ROW}>
             <span className="flex min-w-0 flex-1 items-center gap-2.5">
               <Avatar name={team.owner.name} owner />
               <span className="min-w-0">
                 <span className="block truncate text-[13px] font-semibold text-bone">{team.owner.name}</span>
-                <span className="block truncate text-[11.5px] text-mute">{team.owner.email}</span>
+                {runsDesk && <span className="block truncate text-[11.5px] text-mute">{team.owner.email}</span>}
               </span>
             </span>
             <Chip tone="acc">{ROLE_LABEL.owner}</Chip>
           </li>
           {team.members.map((m) => {
             const self = m.user_id === user.actor_id;
+            // Their email and two-step note: the owner's and admins' to see, and the person's own.
+            const showOwn = runsDesk || self;
             const canRemove = self || (manage && (m.role === "member" || user.role === "owner"));
             return (
               <li key={m.id} className={ROW}>
@@ -83,16 +91,17 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
                     <span className="block truncate text-[13px] font-semibold text-bone">
                       {m.name} {self && <span className="font-normal text-mute">(you)</span>}
                     </span>
-                    <span className="block truncate text-[11.5px] text-mute">
-                      {m.email}, joined {fmtDay(m.created_at)}
+                    <span className={`block truncate text-[11.5px] text-mute ${showOwn ? "" : "first-letter:uppercase"}`}>
+                      {showOwn && `${m.email}, `}joined {fmtDay(m.created_at)}
                     </span>
                     {m.paused && <span className="mt-1 block text-[11.5px] text-danger">Paused: over your plan&apos;s seats. Remove someone or add seats to bring them back.</span>}
-                    {m.role === "admin" && !m.twofa && (
-                      <span className="mt-1 block text-[11.5px] text-[#d98a2b]">Works as a member until they turn on two-step sign-in, so they can&apos;t run callouts until then.</span>
+                    {showOwn && m.role === "admin" && !m.twofa && (
+                      <span className="mt-1 block text-[11.5px] text-(--desk-amber)">Works as a member until they turn on two-step sign-in, so they can&apos;t run callouts until then.</span>
                     )}
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2">
+                {/* Under the name when there is no room beside it, and on two lines on a narrow phone: never cut off. */}
+                <span className="flex flex-wrap items-center gap-2">
                   {user.role === "owner" ? <RoleSelect memberId={m.id} name={m.name} role={m.role} /> : <Chip>{ROLE_LABEL[m.role]}</Chip>}
                   {/* Owner, 16 Nov: A&R / Admins run callouts by role; a Member only once an owner or admin ticks them. */}
                   {m.role === "member" && (manage && !self ? <CalloutsTick memberId={m.id} name={m.name} on={!!m.callouts} /> : m.callouts ? <Chip>Runs callouts</Chip> : null)}
@@ -109,9 +118,9 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
               </li>
             );
           })}
-          {team.invites.map((i) => (
+          {invites.map((i) => (
             <li key={i.id} className={ROW}>
-              <span className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="flex min-w-0 flex-1 basis-56 items-center gap-2.5">
                 <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] border border-dashed border-line-2 text-faint">
                   @
                 </span>
@@ -141,25 +150,27 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
           </Notice>
         )}
         {manage && <InviteForm canInviteAdmins={user.role === "owner"} full={team.used >= team.seats} />}
-        <dl className="mt-5 grid gap-2 border-t border-line pt-4 text-[12px] leading-snug sm:grid-cols-3">
-          {(
-            [
-              ["Owner", "Everything."],
-              ["A&R / Admin", "Everything except plan, billing, account security and deleting the account. Can change members' calls and approve replies (needs two-step sign-in)."],
-              ["Member", "Review, Keep / Not for me, notes and replies."],
-            ] as const
-          ).map(([r, what]) => (
-            <div key={r} className="min-w-0">
-              <dt className="font-semibold text-bone">{r}</dt>
-              <dd className="text-mute">{what}</dd>
-            </div>
-          ))}
-        </dl>
+        {/* Side by side only when this card has the room: the menu and the settings rail take a share of the window. */}
+        <div className="@container mt-5 border-t border-line pt-4">
+          <dl className="grid gap-2 text-[12px] leading-snug @xl:grid-cols-3">
+            {(
+              [
+                ["Owner", "Everything."],
+                ["A&R / Admin", "Everything except plan, billing, account security and deleting the account. Can change members' calls and approve replies (needs two-step sign-in)."],
+                ["Member", "Review, Keep / Not for me, notes and replies."],
+              ] as const
+            ).map(([r, what]) => (
+              <div key={r} className="min-w-0">
+                <dt className="font-semibold text-bone">{r}</dt>
+                <dd className="text-mute">{what}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </Section>
 
       <Section
         id="approval-h"
-        icon="reply"
         title="Replies from members"
         sub={approval.on ? `Members' replies to senders wait for ${approver ?? "the approver"} before they're sent.` : "Members' replies go to senders straight away."}
       >
@@ -167,7 +178,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
       </Section>
 
       {(held.length > 0 || approves) && (
-        <Section id="held-h" icon="clock" title={approves ? `Waiting for approval (${held.length})` : "Your replies waiting for approval"} sub={held.length ? undefined : "Nothing waiting. Members' replies show here when approval is on."}>
+        <Section id="held-h" title={approves ? `Waiting for approval (${held.length})` : "Your replies waiting for approval"} sub={held.length ? undefined : "Nothing waiting. Members' replies show here when approval is on."}>
           <ul className="flex flex-col gap-3">
             {held.map((h) => (
               <li key={h.id} className={`${WELL} p-3.5`}>
@@ -180,12 +191,12 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ d
                     <label className="sr-only" htmlFor={`held-${h.id}`}>
                       Reply
                     </label>
-                    <textarea id={`held-${h.id}`} name="body" defaultValue={h.body} rows={3} maxLength={4000} className="input" />
+                    <textarea id={`held-${h.id}`} name="body" defaultValue={h.body} required rows={3} maxLength={4000} className="input" />
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <button formAction={answerHeldReply.bind(null, h.id, true)} className={BTN}>
                         Approve and send
                       </button>
-                      <button formAction={answerHeldReply.bind(null, h.id, false)} className={BTN_GHOST}>
+                      <button formAction={answerHeldReply.bind(null, h.id, false)} formNoValidate className={BTN_GHOST}>
                         Don&apos;t send
                       </button>
                     </div>

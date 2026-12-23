@@ -147,7 +147,7 @@ export default async function Announcements({ searchParams }: { searchParams: Pr
       <details className="admin-panel admin-rise group" style={{ "--i": 1 } as React.CSSProperties} open={previewing || !past.length}>
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 [&::-webkit-details-marker]:hidden">
           <span className="flex items-center gap-2 text-[15px] font-semibold">
-            <span aria-hidden className="grid size-7 place-items-center rounded-full bg-lime text-[16px] leading-none text-ink">
+            <span aria-hidden className="grid size-7 place-items-center rounded-full bg-(--desk-fill) text-[16px] leading-none text-(--desk-on-fill)">
               +
             </span>
             New update
@@ -196,7 +196,7 @@ export default async function Announcements({ searchParams }: { searchParams: Pr
               {Object.entries({ ...draft, ...audienceQuery((k) => sp[k]) }).map(([k, v]) =>
                 k === "subscribers" ? v && <input key={k} type="hidden" name={k} value="on" /> : <input key={k} type="hidden" name={k} value={String(v)} />,
               )}
-              <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">Publish</button>
+              <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">Publish</button>
             </form>
           </div>
         </section>

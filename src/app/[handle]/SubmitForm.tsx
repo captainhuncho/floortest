@@ -23,7 +23,7 @@ import { sendDoneOnce } from "@/lib/send-done";
 const ENTER = "starting:opacity-0 motion-safe:starting:translate-y-1 transition-[opacity,translate] duration-200 ease-[var(--ease-out)]";
 const LABEL = "text-[12px] text-mute";
 const HELP = "text-[12px] text-dim";
-/** The quiet links under a step: add a message, send another track. */
+/** The quiet links under a step: add a message, send another. */
 const QUIET_LINK = "inline-flex min-h-11 items-center text-[13px] text-mute underline-offset-4 hover:text-bone hover:underline";
 /** Every missing answer says the same thing under its field (option 48); the one-of-two profile rule keeps its own sentence. */
 const NEEDED = "Needed to send";
@@ -57,6 +57,9 @@ function writeDraft(handle: string, d: Draft | null) {
 /** Something still needed: under its field it says what to do (`text`); above Send it's named in a word or two (`short`). */
 type Issue = { key: string; short: string; text: string };
 
+/** One track of a finished send. No `href` while it's held: its receipt comes by email. */
+export type SentTrack = { id: string; title: string; href?: string; file: File };
+
 export function SubmitForm({
   handle,
   receiverName,
@@ -67,6 +70,7 @@ export function SubmitForm({
   callout = null,
   trackArt = false,
   initialFiles,
+  onDraft,
   onSent,
   presetGenre = "",
   bpmRange = null,
@@ -97,8 +101,9 @@ export function SubmitForm({
   trackArt?: boolean;
   /** Files already chosen, e.g. shared into the app from another app (added once, when the form opens). */
   initialFiles?: File[];
-  /** Called once everything has been sent. */
-  onSent?: () => void;
+  onDraft?: (active: boolean, uploading: boolean) => void;
+  /** Called once per send, when everything has gone. The page then shows the result, so this form's own done screen stays away. */
+  onSent?: (tracks: SentTrack[], artFailed: boolean) => void;
   /** A genre the sender tapped in the receiver's brief; it fills the Genre field. */
   presetGenre?: string;
   /** The BPM range the receiver asked for, shown next to each track's own BPM. */
@@ -193,6 +198,7 @@ export function SubmitForm({
   useEffect(() => {
     if (error) alertRef.current?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
   }, [error]);
+  useEffect(() => { onDraft?.(items.length > 0 && phase !== "done", phase === "uploading"); }, [items.length, phase, onDraft]);
   const many = items.length > 1;
   const busy = phase === "uploading";
   // The moment it's sent, the bar holds at full for 200ms before the done screen replaces it, so the sender sees it
@@ -252,8 +258,18 @@ export function SubmitForm({
     // Sent: nothing left to keep for this tab.
     touched.current = false;
     writeDraft(handle, null);
-    onSent?.();
-  }, [account, phase, router, onSent, handle]);
+  }, [account, phase, router, handle]);
+  // After the full bar has been seen, the page that asked for it takes over with the result.
+  const handedOver = useRef(false);
+  useEffect(() => {
+    if (!sendDoneOnce(handedOver, showDone ? "done" : "")) return;
+    onSent?.(items.map((it) => ({
+      id: it.id,
+      title: it.tags.title || it.file.name,
+      href: it.token && !it.held ? `/receipt/${it.token}` : undefined,
+      file: it.file,
+    })), artFailed);
+  }, [showDone, onSent, items, artFailed]);
   // The page above folds away (data-picked on the done screen), so bring the confirmation to the top once it shows.
   useEffect(() => {
     if (showDone) requestAnimationFrame(() => doneRef.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() }));
@@ -351,17 +367,18 @@ export function SubmitForm({
   const first = receiverFirstName || receiverName.split(/\s+/)[0];
 
   /* ── Sent: what happened, what happens next, and the one link that matters. ── */
+  if (showDone && onSent) return null;
   if (showDone && (firstToken || heldCount > 0)) {
-    const sentTo = maskEmail(account?.email ?? sender.email);
+    const sentTo = maskEmail(sender.email);
     return (
-      // Centred in the space under the slim bar on the public page (option 48); in the desk's Send card it sits clear of the heading.
+      // Centred in the space under the slim bar on the public page (option 48). The desk's Send page shows its own result (onSent).
       <section
         ref={doneRef}
         role="status"
         data-picked
-        className={`flex scroll-mt-16 flex-col items-center gap-3 text-center ${account ? "mt-2 border-t border-dashed border-line-2 px-2 pb-4 pt-6" : "my-auto py-6"} ${ENTER}`}
+        className={`flex scroll-mt-16 flex-col items-center gap-3 text-center my-auto py-6 ${ENTER}`}
       >
-        <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-full bg-lime text-ink">
+        <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)">
           <svg viewBox="0 0 16 16" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             {/* The tick draws itself once (300ms ease-out, after 100ms). Reduced motion: it's simply there. */}
             <path d="M3 8.5l3.2 3L13 4.5" pathLength={1} strokeDasharray={1} className="[stroke-dashoffset:0] transition-[stroke-dashoffset] delay-100 duration-300 ease-[var(--ease-out)] starting:[stroke-dashoffset:1] motion-reduce:transition-none" />
@@ -372,7 +389,7 @@ export function SubmitForm({
         </h2>
         {allHeld ? (
           <p className="max-w-[400px] text-[13px] leading-5 text-mute">
-            Preparing… {many ? "They reach" : "It reaches"} {receiverName}&apos;s desk once {many ? "they’re" : "it’s"} added, and we&apos;ll email {many ? "receipts" : "a receipt"} to <span className="text-bone">{account?.email ?? sender.email}</span>. Nothing else to do.
+            Preparing… {many ? "They reach" : "It reaches"} {receiverName}&apos;s desk once {many ? "they’re" : "it’s"} added, and we&apos;ll email {many ? "receipts" : "a receipt"} to <span className="text-bone">{sender.email}</span>. Nothing else to do.
           </p>
         ) : (
           <p className="max-w-[400px] text-[13px] leading-5 text-mute">
@@ -385,7 +402,7 @@ export function SubmitForm({
             <li key={it.id}>
               <FileRow
                 title={it.tags.title || it.file.name}
-                meta={`${fileKind(it)}${it.analysis ? ` · ${fmtTime(it.analysis.duration)}` : ""}${it.held ? " · being checked" : ""}`}
+                meta={`${fileKind(it)}${it.analysis ? ` · ${fmtTime(it.analysis.duration)}` : ""}${it.held ? " · Preparing…" : ""}`}
                 right={
                   many && it.token ? (
                     <Link href={`/receipt/${it.token}`} aria-label={`Receipt for “${it.tags.title || it.file.name}”`} className="inline-flex min-h-11 shrink-0 items-center text-[13px] text-bone underline underline-offset-4">
@@ -421,16 +438,16 @@ export function SubmitForm({
         </ol>
         {artFailed && (
           <p className="text-[13px] text-mute">
-            {heldCount > 0 ? "Artwork can't be added while a track is being checked, so it goes without it." : <>The artwork didn&apos;t upload. {many ? "The tracks were" : "The track was"} sent without it.</>}
+            {heldCount > 0 ? "Artwork can't be added while a track is preparing, so it goes without it." : <>The artwork didn&apos;t upload. {many ? "The tracks were" : "The track was"} sent without it.</>}
           </p>
         )}
         {!many && firstToken && (
-          <Link href={`/receipt/${firstToken}`} className="btn-lime min-h-12 w-full rounded-full text-[15px] font-bold">
+          <Link href={`/receipt/${firstToken}`} className="btn-lime min-h-12 w-full rounded-[14px] text-[15px] font-bold">
             Open your receipt
           </Link>
         )}
         <button type="button" onClick={reset} className={`${QUIET_LINK} underline`}>
-          Send another track
+          Send another
         </button>
       </section>
     );
@@ -488,11 +505,11 @@ export function SubmitForm({
       <section aria-label="Your track" className={`${box} gap-2.5`}>
         <div
           {...dropProps}
-          className={`flex flex-col items-center gap-2.5 rounded-[18px] border-[1.5px] border-dashed px-4 py-5 text-center transition-colors duration-150 ${drag ? "border-bone bg-well" : "border-line-2"}`}
+          className={`flex flex-col items-center gap-2.5 rounded-[18px] border-[1.5px] border-dashed px-4 py-5 text-center transition-colors duration-150 ${drag ? "border-bone bg-well" : "border-line-2"} ${account ? "has-[:focus-visible]:border-mute forced-colors:has-[:focus-visible]:border-[Highlight]" : ""}`}
         >
           {fileInput}
           <Icon name="up" className="size-6 text-mute" />
-          <button type="button" onClick={() => inputRef.current?.click()} className="btn-lime min-h-12 rounded-full px-6 text-[15px] font-bold">
+          <button type="button" onClick={() => inputRef.current?.click()} className={`btn-lime min-h-12 rounded-[14px] px-6 text-[15px] font-bold ${account ? "focus-visible:outline-none!" : ""}`}>
             Choose a track
           </button>
           <p className={`${HELP} text-mute`}>
@@ -721,7 +738,7 @@ export function SubmitForm({
                 Only {receiverName}’s desk hears it. You get a receipt.{retention && ` ${retention}`}
               </p>
             )}
-            <button className="btn-lime min-h-12 w-full rounded-full text-[15px] font-bold" disabled={busy || analyzing || checking || termsWaiting} aria-describedby={termsWaiting ? "terms-wait" : undefined}>
+            <button className="btn-lime min-h-12 w-full rounded-[14px] text-[15px] font-bold" disabled={busy || analyzing || checking || termsWaiting} aria-describedby={termsWaiting ? "terms-wait" : undefined}>
               {checking ? "Checking your email…" : analyzing ? "Reading audio…" : many ? `Send ${items.length} tracks to ${receiverName}` : `Send to ${receiverName}`}
             </button>
             {termsWaiting && (

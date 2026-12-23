@@ -1,0 +1,42 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useToast } from "@/components/Toast";
+import { pauseLink, resumeLink } from "./actions/desk";
+
+/**
+ * Pausing the desk's link and opening it again, for the switch in Settings and the one on the Floor. It flips at once
+ * and undoes itself, with a message, if the server says no. `message` is the note senders see while it is paused.
+ */
+export function useLinkPause(server: boolean, message: string) {
+  const [paused, setPaused] = useState(server);
+  const [busy, start] = useTransition();
+  const toast = useToast();
+  // Follow the server once it confirms (or if it changes elsewhere).
+  const [seen, setSeen] = useState(server);
+  if (seen !== server) {
+    setSeen(server);
+    setPaused(server);
+  }
+  const flip = () => {
+    const next = !paused;
+    setPaused(next);
+    start(async () => {
+      try {
+        if (next) {
+          const fd = new FormData();
+          fd.set("message", message);
+          await pauseLink(fd);
+          toast.show({ message: "Link paused" });
+        } else {
+          await resumeLink();
+          toast.show({ message: "Link open again" });
+        }
+      } catch {
+        setPaused(!next);
+        toast.show({ message: "Your link didn't change. Check your connection and try again.", tone: "error" });
+      }
+    });
+  };
+  return { paused, busy, flip };
+}

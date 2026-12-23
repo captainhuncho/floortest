@@ -256,7 +256,7 @@ export async function startOwnerUpload(owner: User, collectionId: number, d: { f
     genre: cleanText(d.genre, 60),
     originalName: cleanText(d.fileName, 255),
     accountId: owner.id,
-    emailConfirmed: true,
+    emailConfirmed: owner.email_verified_at != null,
     ownerCollectionId: c.id,
   };
   const id = crypto.randomBytes(24).toString("base64url");
@@ -687,7 +687,8 @@ async function finishClaimed(receiver: User, up: Upload, ref: string, analysis: 
         meta.email,
         meta.name,
         now(),
-        meta.accountId ?? null,
+        // Linked to the account only when its email is confirmed, for a new entry as for one already here.
+        meta.emailConfirmed ? (meta.accountId ?? null) : null,
         meta.emailConfirmed ? now() : null,
         meta.senderLinks ?? "[]",
       ))!;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addItems, tabFrom } from "../src/app/dashboard/collections/add-items";
+import { addItems, sortCallouts, tabFrom } from "../src/app/dashboard/collections/add-items";
 
 /** Collections, option 66 (owner, 20 Nov): two tabs in ?tab=, one + Add per tab, no Record. */
 const names = (o: Parameters<typeof addItems>[0]) => addItems(o).map((i) => i.name);
@@ -36,4 +36,19 @@ test("a ticked Member gets Callout only; an unticked Member gets nothing", () =>
   assert.deepEqual(names({ tab: "callouts", inFolder: false, canEdit: false, canCreate: true }), ["Callout"]);
   assert.deepEqual(names({ tab: "projects", inFolder: false, canEdit: false, canCreate: true }), []);
   assert.deepEqual(names({ tab: "callouts", inFolder: false, canEdit: false, canCreate: false }), []);
+});
+
+test("the callouts sort moves the callouts, keeps your folders on top and leaves the list it was given alone", () => {
+  const items = [
+    { name: "Crates" },
+    { name: "Night set", at: 1, waiting: 2 },
+    { name: "Afro house", at: 3, waiting: 0 },
+    { name: "Garage", at: 2, waiting: 5 },
+  ];
+  const order = (by: Parameters<typeof sortCallouts>[1]) => sortCallouts(items, by).map((i) => i.name);
+  assert.deepEqual(order("Receiving first"), ["Crates", "Night set", "Afro house", "Garage"]);
+  assert.deepEqual(order("Newest"), ["Crates", "Afro house", "Garage", "Night set"]);
+  assert.deepEqual(order("Most waiting"), ["Crates", "Garage", "Night set", "Afro house"]);
+  assert.deepEqual(order("Name"), ["Crates", "Afro house", "Garage", "Night set"]);
+  assert.deepEqual(items.map((i) => i.name), ["Crates", "Night set", "Afro house", "Garage"]);
 });

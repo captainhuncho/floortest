@@ -108,7 +108,7 @@ export function EmailCode({ email, sending, onConfirmed, onCancel }: {
           {note.text}
         </p>
       )}
-      <button type="button" onClick={confirm} disabled={busy} className="btn-lime min-h-12 w-full max-w-[380px] rounded-full text-[15px] font-bold">
+      <button type="button" onClick={confirm} disabled={busy} className="btn-lime min-h-12 w-full max-w-[380px] rounded-[14px] text-[15px] font-bold">
         {busy ? "Checking…" : "Send"}
       </button>
       <button type="button" onClick={resend} disabled={busy} className="inline-flex min-h-11 items-center px-3 text-[14px] text-mute underline underline-offset-4 hover:text-bone">

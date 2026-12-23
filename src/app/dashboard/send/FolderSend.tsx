@@ -37,6 +37,7 @@ const releaseId = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (
  * keep or pass whole, and download as its own folder in a crate. Every file still goes through the usual checks.
  */
 export function FolderSend({
+  onDraft,
   handle,
   receiverName,
   genres,
@@ -48,6 +49,7 @@ export function FolderSend({
   presetGenre = "",
   receiverAsksPlay = false,
 }: {
+  onDraft?: (active: boolean, uploading: boolean) => void;
   /** The receiver's plan takes artwork: one optional cover for the whole release. */
   trackArt?: boolean;
   handle: string;
@@ -114,6 +116,7 @@ export function FolderSend({
   const total = items.reduce((s, i) => s + i.file.size, 0);
   const done = items.length > 0 && items.every((i) => i.state === "sent");
 
+  useEffect(() => { onDraft?.(items.length > 0 && !done, running); }, [items.length, done, running, onDraft]);
   const [drag, setDrag] = useState(false);
 
   async function choose(list: FileList | File[] | null) {
@@ -239,8 +242,7 @@ export function FolderSend({
         <p className="mt-2 text-[12px] text-mute">It arrives as one folder. Each track gets its own receipt and updates.</p>
         {items.some((i) => i.held) && (
           <p className="mt-2 text-[12px] text-mute">
-            {items.every((i) => i.held) ? "All" : "Some"} still Preparing… Each one reaches the desk once it&apos;s added, and its receipt
-            follows by email.
+            {items.every((i) => i.held) ? "All" : "Some"} tracks are still preparing. We&apos;ll email you a receipt for each one.
           </p>
         )}
       </div>
@@ -296,15 +298,15 @@ export function FolderSend({
             // Taken at once (the browser empties a drop after the event), then read; music-software projects are left out.
             choose((await readDrop(entriesOf(e.dataTransfer))).audio);
           }}
-          className={`flex flex-col items-center gap-2 rounded-[14px] border-[1.5px] border-dashed p-5 text-center transition-colors motion-reduce:transition-none ${drag ? "border-lime bg-lime/5" : "border-line-2 bg-well"}`}
+          className={`flex flex-col items-center gap-2 rounded-[14px] border-[1.5px] border-dashed p-5 text-center transition-colors motion-reduce:transition-none ${drag ? "border-lime bg-lime/5" : "border-line-2 bg-well"} ${account ? "has-[.btn-lime:focus-visible]:border-mute forced-colors:has-[.btn-lime:focus-visible]:border-[Highlight]" : ""}`}
         >
-          <button type="button" disabled={running} onClick={() => folderRef.current?.click()} className="btn-lime inline-flex min-h-11 items-center gap-2 rounded-[13px] px-5 text-[13px] font-semibold">
+          <button type="button" disabled={running} onClick={() => folderRef.current?.click()} className={`btn-lime inline-flex min-h-11 items-center gap-2 rounded-[13px] px-5 text-[13px] font-semibold ${account ? "focus-visible:outline-none!" : ""}`}>
             <Icon name="folder" className="size-4" />
             Choose a folder
           </button>
           <p className="text-[12px] text-mute">
             or drag it here ·{" "}
-            <button type="button" onClick={() => filesRef.current?.click()} className="inline-flex min-h-11 items-center font-semibold text-bone underline underline-offset-4">
+            <button type="button" onClick={() => filesRef.current?.click()} className={`inline-flex min-h-11 items-center font-semibold text-bone underline underline-offset-4 ${account ? "rounded-[9px] border border-transparent px-1.5 focus-visible:border-mute focus-visible:outline-none! forced-colors:focus-visible:border-[Highlight]" : ""}`}>
               pick files
             </button>
           </p>

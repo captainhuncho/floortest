@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "The receiving desk for new music.",
     start_url: "/dashboard/floor",
     display: "browser",
-    background_color: "#10110f",
-    theme_color: "#10110f",
+    background_color: "#101010",
+    theme_color: "#101010",
     icons: [
       { src: "/brand/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/brand/icon-512.png", sizes: "512x512", type: "image/png" },

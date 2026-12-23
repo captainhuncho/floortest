@@ -7,6 +7,7 @@ import { requireUser, viewingAs } from "@/lib/auth";
 import { calloutBlock, capacity, collectionsFor, isClosed } from "@/lib/desk";
 import { asPerson, now, q } from "@/lib/db";
 import { fmtDay } from "@/lib/format";
+import { senderEmailSql } from "@/lib/sender-email";
 import { genresFor, MIX_STATUS } from "@/lib/plans";
 import { briefItems } from "@/lib/brief";
 import { calloutCovers, collectionArtUrl, playerCover } from "@/lib/covers";
@@ -16,7 +17,7 @@ import { APP_URL } from "@/lib/mail";
 import Link from "next/link";
 import { Icon, InfoRow } from "@/components/Kit";
 import { ListRows, type ListRow } from "../../list/ListRows";
-import { LIST_COLUMNS, type ListTrack } from "../../rows";
+import { LIST_COLUMNS, senderShown, type ListTrack } from "../../rows";
 import { CalloutTools, DeleteCollection, EditCollectionInfo } from "../CollectionForms";
 import { fmtLength, FolderPage, WIDE } from "../FolderPage";
 import { CalloutState, trackCount } from "../FolderRow";
@@ -32,8 +33,8 @@ export const metadata = { title: "Collection — FloorTest" };
 
 /**
  * A callout's folder page (owner, 17 Nov: option 43; the same page as a project's): a big cover, its name, its facts in
- * one or two lines, shuffle and play, "Review N new", then every track in it, numbered, with its status. Its details
- * (brief, dates, download, edit), share links and delete come after the tracks.
+ * one or two lines, shuffle and play, "Review N new", its details folded (brief, dates, download, edit), then every track
+ * in it, numbered, with its status. Share links and delete come after the tracks.
  */
 export default async function CollectionFolder({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -60,7 +61,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     q.all<ListTrack & { art_key: string | null; sender_name: string; sender_email: string; sender_verified: number | null; project_track_id: number | null }>(
       // A copy added from Projects (board #406) and moved here reads From your projects, with no email and no Reply.
       `SELECT ${LIST_COLUMNS}, t.art_key, CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END AS sender_name,
-              CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END AS sender_email, s.verified_at AS sender_verified, t.project_track_id
+              CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE ${senderEmailSql(user.role)} END AS sender_email, s.verified_at AS sender_verified, t.project_track_id
          FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
          WHERE t.user_id = ? AND t.collection_id = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC LIMIT 500`,
       user.id,
@@ -71,11 +72,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     id: t.id,
     title: t.title,
     artist: t.artist,
-    sender: t.sender_name,
-    senderId: t.sender_id,
-    senderEmail: t.sender_email,
-    senderVerified: !!t.sender_verified,
-    canReply: t.project_track_id == null,
+    ...senderShown(t),
     meta: [t.genre || null, t.bpm ? `${Math.round(t.bpm)} BPM` : null].filter(Boolean) as string[],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,
@@ -85,9 +82,10 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     decision: t.decision,
     played: !!t.played_at,
     downloaded: !!t.downloaded_at,
-    replied: !!t.replied_at,
     // Every track here came in on this callout, so its cover is already in hand.
     cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: c.id, callout_art_key: c.art_key }),
+    from: c.name,
+    callout: { name: c.name },
     createdAt: t.created_at,
   }));
   const editable = {
@@ -137,7 +135,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
             ))}
           </dl>
         ) : (
-          <p className="text-[12px] text-mute">No brief yet. Use Edit collection to add BPM, genres, what you want and a note for senders.</p>
+          <p className="text-[12px] text-mute">No brief yet. Use Edit callout to add BPM, genres, what you want and a note for senders.</p>
         )}
       </div>
       <div className="border-t border-dashed border-line-2" />
@@ -186,12 +184,15 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
       ]}
       play={<PlayAll queue={cards.map(toPlayer)} name={c.name} />}
       action={
-        c.needs_review > 0 && (
-          <Link href={`/dashboard/review?view=queue&c=${c.id}`} className={WIDE}>
-            <Icon name="inbox" className="size-4" />
-            Review {c.needs_review} new
-          </Link>
-        )
+        <>
+          {c.needs_review > 0 && (
+            <Link href={`/dashboard/review?view=queue&c=${c.id}`} className={WIDE}>
+              <Icon name="inbox" className="size-4" />
+              Review {c.needs_review} new
+            </Link>
+          )}
+          {details}
+        </>
       }
     >
       <section aria-labelledby="tracks-h" className="flex flex-col gap-2">
@@ -200,13 +201,12 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
         </h2>
         {/* One list for every screen size, so keyboard shortcuts and the player are registered once. */}
         {cards.length ? (
-          <ListRows rows={cards} statusTag numbered collections={all.map((x) => ({ id: x.id, name: x.name }))} />
+          <ListRows rows={cards} collections={all.map((x) => ({ id: x.id, name: x.name }))} />
         ) : (
           <p className="text-[12.5px] text-mute">No tracks yet. Tracks sent while it&apos;s receiving land here.</p>
         )}
       </section>
       {links && <ShareLinks collectionId={c.id} links={links as ShareLinkView[]} sharedTracks={sharedTracks} at={now()} />}
-      {details}
       {admin && <DeleteCollection c={{ id: c.id, name: c.name }} canDelete={all.length > 1} />}
     </FolderPage>
   );

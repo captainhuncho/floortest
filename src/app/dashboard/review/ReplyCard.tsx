@@ -4,6 +4,7 @@ import { useId, useRef, useState, useTransition } from "react";
 import { Dialog, DIALOG_MAIN, DIALOG_QUIET } from "@/components/Dialog";
 import { useToast } from "@/components/Toast";
 import type { ReplyResult } from "../actions/review";
+import { REPLY_UNSURE } from "../ClientBits";
 import { QuickReplies } from "../QuickReplies";
 import { ReplyTemplates } from "../ReplyTemplates";
 
@@ -57,7 +58,9 @@ export function ReplyPanel({ open, onClose, senderName, onReply }: { open: boole
           setRefused(null);
           start(async () => {
             // Says what really happened; a refused reply keeps its text so nothing typed is lost.
-            const r = await onReply(fd);
+            const r = await onReply(fd).catch(() => null);
+            // It may have arrived before the connection dropped: the words stay, and nobody is told nothing changed.
+            if (!r) return setRefused(REPLY_UNSURE);
             if (r.status === "refused") return setRefused(r.message);
             formRef.current?.reset();
             onClose();

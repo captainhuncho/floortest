@@ -1,0 +1,504 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { usePlayer } from "@/components/Player";
+import { useToast } from "@/components/Toast";
+import { BATCH_MAX } from "@/lib/batch";
+import type { Decision } from "@/lib/db";
+import { fmtTime } from "@/lib/format";
+import { toPlayer } from "@/lib/player-track";
+import { useRenderProbe } from "@/lib/render-probe";
+import { clearDecision, decideFolder, decideTrack, undoDecision } from "../actions/review";
+import { shortlistTrack } from "../actions/team";
+import { DESK_CARD, DESK_ICON_BUTTON, DESK_LINK, DeskBars, DeskCover, DeskIcon } from "../DeskLook";
+import { age } from "../list/ListRows";
+import { answered, droppedAnswers, onFreshList, savedAnswers, type Answers } from "./answers";
+import { PlayingPanel } from "./PlayingPanel";
+import { QUEUE } from "./queueAddress";
+import { QueueCard } from "./QueueCard";
+import { downloadedWords, laterLast, nextSort, sortRows, SORTS, type QueueCan, type QueueRow, type Sort, type SortKey } from "./queueRow";
+import { NONE_CHANGED, SelectBar } from "./SelectBar";
+import { StatusTabs } from "./StatusTabs";
+import { trackItems, type TrackAction } from "./trackItems";
+import { ActionMenu } from "../ActionMenu";
+import { TrackSheets, type CalloutChoice, type SheetKind } from "./TrackSheets";
+import { useQueueKeys } from "./useQueueKeys";
+
+type Status = "review" | "kept" | "passed" | "all";
+type Props = {
+  rows: QueueRow[];
+  status: Status;
+  tabs: { key: string; label: string; count: number; href: string }[];
+  can: QueueCan;
+  callouts: CalloutChoice[];
+  /** A track the address names: opened and scrolled to when the list arrives. */
+  linked: number | null;
+  /** Filtered to the tracks waiting over a week: where "Show all" goes. */
+  showAll: string | null;
+  /** The desk has tracks at all: there is something to select. */
+  selectable: boolean;
+  /** Below 1024px, show the card instead of the list (QueueCard.tsx); where its List link goes. */
+  cardFor?: string;
+  /** What the list says when it has no rows. */
+  children: React.ReactNode;
+};
+
+const COLUMNS = "lg:grid lg:gap-2.5 lg:pl-3.5 lg:pr-1.5";
+const WIDE = `${COLUMNS} lg:grid-cols-[34px_minmax(0,1fr)_150px_48px_52px_60px_44px]`;
+const BESIDE_PANEL = `${COLUMNS} lg:grid-cols-[34px_minmax(0,1fr)_120px_40px_48px_54px_44px]`;
+const HEAD: Record<SortKey, string> = { title: "TITLE", genre: "GENRE", bpm: "BPM", time: "TIME" };
+const BELOW_LAPTOP = "(width < 64rem)";
+const FAILED = "Nothing changed. Try again.";
+
+/**
+ * The Review Queue's list (new design, 19 Dec): the tabs, then every track as a row you click to play. On a laptop it is
+ * a table whose heads sort, and the playing track opens beside it (PlayingPanel); below 1024px each row is the cover, the
+ * words and the length. Every other thing to do with a track is in its ··· menu. Decisions show at once and go back,
+ * with a message, when the server says no.
+ */
+export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll, selectable, cardFor, children }: Props) {
+  useRenderProbe("QueueTable");
+  const player = usePlayer();
+  const toast = useToast();
+  const [, start] = useTransition();
+  const [sort, setSort] = useState<Sort>(null);
+  const [later, setLater] = useState<number[]>([]);
+  // Decisions made here that the server's list doesn't have yet.
+  const [answers, setAnswers] = useState<Answers>({});
+  const lastSave = useRef(0);
+  /** Each track's newest save: an older one that fails leaves the player's heart alone. */
+  const newest = useRef(new Map<number, number>());
+  const [picked, setPicked] = useState<ReadonlySet<number> | null>(null);
+  const [menu, setMenu] = useState<{ id: number; anchor: HTMLElement } | null>(null);
+  const [sheet, setSheet] = useState<{ id: number; kind: SheetKind | null } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  // The track the panel shows and the keys act on: the linked one, then whatever this list last played or moved to.
+  const playerId = player.current?.id ?? null;
+  const [on, setOn] = useState<number | null>(linked ?? playerId);
+  const [seen, setSeen] = useState({ rows, linked, playerId });
+  if (seen.rows !== rows || seen.linked !== linked || seen.playerId !== playerId) {
+    setSeen({ rows, linked, playerId });
+    if (seen.rows !== rows) {
+      setAnswers(onFreshList);
+      if (picked) setPicked(new Set(rows.filter((r) => picked.has(r.id)).map((r) => r.id)));
+    }
+    if (linked && seen.linked !== linked) setOn(linked);
+    else if (playerId && seen.playerId !== playerId) setOn(playerId);
+  }
+
+  useEffect(() => {
+    if (linked) list.current?.querySelector(`[data-row="${linked}"]`)?.scrollIntoView({ block: "center" });
+  }, [linked]);
+
+  // A track decided out of this tab leaves the list at once, before the server's own list arrives.
+  const shown = sortRows(
+    laterLast(
+      rows
+        .filter((r) => !(r.id in answers) || status === "all" || (answers[r.id].decision ?? "review") === status)
+        .map((r) => (r.id in answers ? { ...r, decision: answers[r.id].decision, mine: true } : r)),
+      later,
+    ),
+    sort,
+  );
+  const queue = shown.map(toPlayer);
+  const at = shown.findIndex((r) => r.id === on);
+  const current = at >= 0 ? shown[at] : null;
+  // The card's pile: what still waits, oldest first as in Needs review, with Later at the end.
+  const waiting = shown.filter((r) => !r.decision);
+  const pile = status === "all" ? laterLast(waiting.toSorted((a, b) => a.createdAt - b.createdAt), later) : waiting;
+  const card = cardFor ? (current ?? pile[0] ?? null) : null;
+  /** What the keys act on: the open track, or the one on the card while the card is what shows. */
+  const acting = () => current ?? (card && window.matchMedia(BELOW_LAPTOP).matches ? card : null);
+  const isPlaying = (r: QueueRow) => playerId === r.id && player.playing;
+  const panel = picked ? null : current;
+
+  const show = (id: number) => {
+    setOn(id);
+    list.current?.querySelector(`[data-row="${id}"]`)?.scrollIntoView({ block: "nearest" });
+  };
+  const toggle = (r: QueueRow) => {
+    setOn(r.id);
+    if (playerId === r.id) player.toggle();
+    else player.play(toPlayer(r), queue);
+  };
+  /** Moves on to another track, with the music if it was on. */
+  const goTo = (r: QueueRow, playing: boolean) => {
+    show(r.id);
+    if (playing) player.play(toPlayer(r), queue);
+  };
+  /** Shows an answer at once, here and on the player's heart. Returns the number its save goes by. */
+  const put = (ids: number[], d: Decision | null) => {
+    const save = ++lastSave.current;
+    setAnswers((all) => answered(all, ids, d, save));
+    for (const id of ids) {
+      newest.current.set(id, save);
+      player.markDecision(id, d);
+    }
+    return save;
+  };
+  const saved = (save: number) => setAnswers((all) => savedAnswers(all, save));
+  /** Takes back what `put` showed: the server's own rows count again. */
+  const unput = (save: number, rs: Pick<QueueRow, "id" | "decision">[]) => {
+    setAnswers((all) => droppedAnswers(all, save));
+    for (const r of rs) if (newest.current.get(r.id) === save) player.markDecision(r.id, r.decision);
+  };
+  const notSaved = (r: QueueRow) => {
+    toast.show({ message: `Couldn't save that for “${r.title}”. ${FAILED}`, tone: "error" });
+  };
+  /** A track opened by its link leads the list even from another tab; once it is dealt with, the address lets it go. */
+  const letGo = (r: QueueRow) => {
+    if (linked !== r.id) return;
+    const p = new URLSearchParams(window.location.search);
+    p.delete("t");
+    // The card came for that one track; the pile it goes on with is Needs review.
+    if (cardFor && window.matchMedia(BELOW_LAPTOP).matches) p.delete("s");
+    window.history.replaceState(null, "", `${QUEUE}?${p}`);
+  };
+
+  /** The waiting track that follows: down the list, or the next on the card's pile. */
+  const after = (r: QueueRow) => {
+    const list = cardFor && window.matchMedia(BELOW_LAPTOP).matches ? pile : shown;
+    return list.slice(list.findIndex((x) => x.id === r.id) + 1).find((x) => !x.decision);
+  };
+
+  /** Focus on a row that is about to leave the list goes to the track that follows, or else the one before. */
+  const keepFocus = (r: QueueRow, next?: QueueRow | null) => {
+    const row = (id: number) => list.current?.querySelector(`[data-row="${id}"]`);
+    if (status === "all" || !row(r.id)?.contains(document.activeElement)) return;
+    const i = shown.findIndex((x) => x.id === r.id);
+    const to = next ?? shown[i + 1] ?? shown[i - 1];
+    if (to) row(to.id)?.querySelector("button")?.focus({ preventScroll: true });
+  };
+
+  const decide = (r: QueueRow, d: Decision) => {
+    if (r.decision === d) return;
+    const next = r.decision ? null : after(r);
+    const playing = isPlaying(r);
+    const save = put([r.id], d);
+    letGo(r);
+    keepFocus(r, next);
+    if (next) goTo(next, playing);
+    const failed = () => {
+      unput(save, [r]);
+      notSaved(r);
+      // A late refusal must not interrupt a later decision, a manual track change or a pause.
+      if (lastSave.current !== save) return;
+      setOn((id) => (id === next?.id ? r.id : id));
+      if (playing && next) player.play(toPlayer(r), queue, next.id);
+    };
+    start(async () => {
+      try {
+        const token = await decideTrack(r.id, d);
+        // An owner's or admin's call stands against a member's.
+        if (!token) return failed();
+        saved(save);
+        toast.show({
+          message: `${r.title}: ${d === "kept" ? "Kept" : "Not for me"}`,
+          action: {
+            label: "Undo",
+            run: async () => {
+              const undo = put([r.id], token.prev.decision);
+              setOn(r.id);
+              const undone = await undoDecision(token).catch(() => false);
+              if (undone) saved(undo);
+              else {
+                unput(undo, [{ id: r.id, decision: d }]);
+                notSaved(r);
+              }
+              return undone;
+            },
+          },
+        });
+      } catch {
+        failed();
+      }
+    });
+  };
+
+  /** Runs a change on the server, then says so; a failure, or a false from the server, says nothing changed. */
+  const change = (r: QueueRow, run: () => Promise<unknown>, said: string, save = 0) =>
+    start(async () => {
+      const done = await run().catch(() => false);
+      if (done === false) {
+        if (save) unput(save, [r]);
+        return notSaved(r);
+      }
+      saved(save);
+      toast.show({ message: said });
+    });
+
+  const act = (r: QueueRow, a: TrackAction) => {
+    if (a === "keep" || a === "pass") decide(r, a === "keep" ? "kept" : "passed");
+    else if (a === "later") {
+      const next = after(r);
+      if (next && on === r.id) goTo(next, isPlaying(r));
+      setLater((l) => [...l.filter((id) => id !== r.id), r.id]);
+      toast.show({ message: `${r.title}: Later` });
+    } else if (a === "back") {
+      const save = put([r.id], null);
+      letGo(r);
+      change(r, () => clearDecision(r.id), `${r.title} is back in Needs review`, save);
+    } else if (a === "folderKeep" || a === "folderPass") {
+      const d = a === "folderKeep" ? "kept" : "passed";
+      const folder = r.folder;
+      if (folder)
+        start(async () => {
+          const changed = await decideFolder(folder.id, d).catch(() => null);
+          if (changed === null) return notSaved(r);
+          toast.show({ message: changed ? `${folder.title}: ${d === "kept" ? "Kept" : "Not for me"}` : NONE_CHANGED });
+        });
+    } else if (a === "shortlist") change(r, () => shortlistTrack(r.id), r.shortlisted ? "Removed from shortlist" : "Shortlisted");
+    else if (a === "copy") void copyLink(r);
+    else setSheet({ id: r.id, kind: a });
+  };
+
+  const downloaded = (r: QueueRow) => toast.show({ message: downloadedWords(r) });
+
+  const copyLink = async (r: QueueRow) => {
+    try {
+      await navigator.clipboard.writeText(new URL(`${QUEUE}?view=queue&s=all&t=${r.id}`, window.location.origin).href);
+      toast.show({ message: "Link copied. It opens this track for people on this desk." });
+    } catch {
+      toast.show({ message: "Couldn't copy the link. Copy it from the address bar.", tone: "error" });
+    }
+  };
+
+  const tick = (id: number) =>
+    setPicked((s) => {
+      const n = new Set(s);
+      if (!n.delete(id) && n.size < BATCH_MAX) n.add(id);
+      return n;
+    });
+  const all = shown.slice(0, BATCH_MAX).map((r) => r.id);
+
+  const onOpen = (run: (r: QueueRow) => unknown) => {
+    const r = acting();
+    if (r) run(r);
+  };
+  useQueueKeys({
+    leave: picked ? () => setPicked(null) : undefined,
+    toggle: () => {
+      const r = acting() ?? shown[0];
+      if (r) toggle(r);
+    },
+    keep: () => onOpen((r) => decide(r, "kept")),
+    pass: () => onOpen((r) => decide(r, "passed")),
+    // A copy added from Projects has no one to reply to.
+    reply: () => onOpen((r) => r.canReply !== false && setSheet({ id: r.id, kind: "reply" })),
+    undo: () => void toast.undoLatest(),
+    move: (by) => {
+      const open = acting();
+      const r = shown[open ? shown.indexOf(open) + by : 0];
+      if (r) goTo(r, !!open && isPlaying(open));
+    },
+    seekBy: player.seekBy,
+    jump: (to) => {
+      const r = acting();
+      if (!r) return;
+      if (playerId === r.id) return player.seek(to);
+      toggle(r);
+      setTimeout(() => player.seek(to), 250);
+    },
+  });
+
+  const menuRow = menu && shown.find((r) => r.id === menu.id);
+  const sheetRow = sheet && (shown.find((r) => r.id === sheet.id) ?? rows.find((r) => r.id === sheet.id));
+  const grid = panel ? BESIDE_PANEL : WIDE;
+
+  return (
+    <div data-player-keys data-queue-list>
+      {cardFor && (
+        <QueueCard
+          row={card}
+          next={pile.filter((r) => r.id !== card?.id)}
+          later={later}
+          playing={!!card && isPlaying(card)}
+          listHref={cardFor}
+          onToggle={() => card && toggle(card)}
+          onDecide={(d) => card && decide(card, d)}
+          onPick={(r) => (isPlaying(r) ? setOn(r.id) : toggle(r))}
+          onDetails={() => card && setSheet({ id: card.id, kind: "details" })}
+          onMenu={(anchor) => card && setMenu({ id: card.id, anchor })}
+        >
+          {children}
+        </QueueCard>
+      )}
+      <div className={cardFor ? "max-lg:hidden" : ""}>
+      <div className="mb-3 flex items-center gap-4 border-b border-line">
+        <StatusTabs active={status} tabs={tabs} />
+        {selectable && (
+          <button type="button" onClick={() => setPicked(picked ? null : new Set())} className="-mb-px inline-flex min-h-11 shrink-0 items-center text-[15px] font-semibold text-bone">
+            {picked ? "Done" : "Select"}
+          </button>
+        )}
+      </div>
+      {showAll && (
+        <p className="mb-3 flex items-center gap-3 text-mute">
+          Waiting over a week
+          <Link href={showAll} scroll={false} className={DESK_LINK}>
+            Show all
+          </Link>
+        </p>
+      )}
+      {picked && (
+        <SelectBar
+          ids={[...picked]}
+          copies={rows.filter((r) => picked.has(r.id) && r.canReply === false).length}
+          callouts={callouts}
+          canDelete={can.manage}
+          onAll={() => setPicked(all.every((id) => picked.has(id)) ? new Set() : new Set(all))}
+          onDone={() => setPicked(null)}
+          onDecide={(d) => {
+            const before = rows.filter((r) => picked.has(r.id));
+            const save = put([...picked], d);
+            return (all) => (all ? saved(save) : unput(save, before));
+          }}
+        />
+      )}
+      <div className={`review-list ${panel ? "lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5" : ""}`}>
+        <div>
+          {shown.length === 0 ? (
+            <div className={DESK_CARD}>{children}</div>
+          ) : (
+            <div ref={list} role="table" aria-label="Review Queue" className={DESK_CARD}>
+              <div role="row" className={`${grid} h-[38px] items-center border-b border-line text-[12px] font-semibold tracking-[0.04em] text-mute max-lg:sr-only`}>
+                <span role="columnheader" aria-label="Number">
+                  #
+                </span>
+                {SORTS.map((key) => {
+                  const way = sort?.key === key ? (sort.down ? "descending" : "ascending") : undefined;
+                  return (
+                    <span key={key} role="columnheader" aria-sort={way ?? "none"} className={key === "bpm" || key === "time" ? "text-right" : ""}>
+                      <button type="button" onClick={() => setSort(nextSort(sort, key))} aria-label={`Sort by ${key}`} className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap hover:text-bone focus-visible:-outline-offset-2">
+                        {HEAD[key]}
+                        {way && <span aria-hidden>{way === "ascending" ? "↑" : "↓"}</span>}
+                      </button>
+                    </span>
+                  );
+                })}
+                <span role="columnheader" className="text-right">
+                  IN
+                </span>
+                <span role="columnheader" aria-label="More" />
+              </div>
+              {shown.map((r, i) => {
+                const here = on === r.id;
+                const loaded = playerId === r.id;
+                const playing = isPlaying(r);
+                const ticked = !!picked?.has(r.id);
+                const last = later.includes(r.id) && !r.decision;
+                return (
+                  <div
+                    key={r.id}
+                    role="row"
+                    data-row={r.id}
+                    aria-current={here && !picked ? "true" : undefined}
+                    className={`${grid} relative flex min-h-14 items-center gap-3 border-t border-line py-1.5 pl-3 pr-1 text-[14px] transition-colors first:border-t-0 lg:border-transparent lg:py-0 ${ticked ? "bg-ink-4" : `hover:bg-ink-4/45 ${panel?.id === r.id ? "lg:bg-ink-4" : ""}`}`}
+                  >
+                    <span role="cell" className={`font-mono text-[13px] text-mute tnum ${picked ? "" : "max-lg:hidden"}`}>
+                      {picked ? (
+                        <span aria-hidden className={`grid size-6 place-items-center rounded-full ${ticked ? "bg-(--desk-pri) text-(--desk-on-pri)" : "border-[1.5px] border-field"}`}>
+                          {ticked && <DeskIcon name="check" className="size-[15px] [stroke-width:2.6]" />}
+                        </span>
+                      ) : loaded ? (
+                        <DeskBars playing={playing} />
+                      ) : (
+                        i + 1
+                      )}
+                    </span>
+                    <span role="cell" className="min-w-0 flex-1">
+                      {/* The button's press area is the whole row; ··· sits over it. */}
+                      <button
+                        type="button"
+                        role={picked ? "checkbox" : undefined}
+                        aria-checked={picked ? ticked : undefined}
+                        aria-label={`${picked ? "Select" : playing ? "Pause" : "Play"} ${r.title} by ${r.artist}${r.duplicateOf ? ", possible duplicate" : ""}`}
+                        onClick={() => (picked ? tick(r.id) : toggle(r))}
+                        className="flex w-full min-w-0 items-center gap-3 text-left before:absolute before:inset-0 before:content-[''] focus-visible:outline-none focus-visible:before:rounded-[6px] focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-bone"
+                      >
+                        <span className="relative shrink-0">
+                          <DeskCover src={r.cover ?? null} name={r.title} className="size-[42px] rounded-md text-[12px] lg:size-[38px]" />
+                          {/* Below 1024px there is no number to put the bars in place of. */}
+                          {loaded && !picked && (
+                            <span className="absolute inset-0 grid place-items-center rounded-md bg-[#0d0d0db0] lg:hidden">
+                              <DeskBars playing={playing} className="text-white" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`flex items-center gap-2 text-[15px] font-semibold ${playing && !picked ? "text-lime" : "text-bone"}`}>
+                            <span className="truncate">{r.title}</span>
+                            {last && <span className="shrink-0 rounded-md bg-(--desk-sec) px-1.5 text-[12px] font-semibold text-mute">Later</span>}
+                          </span>
+                          <span className="block truncate text-[13px] text-mute">
+                            {r.artist}
+                            <span className="lg:hidden">{r.genre && ` · ${r.genre}`}</span>
+                            {r.folder && ` · Folder ${r.folder.title}`}
+                            {r.duplicateOf && <span className="text-danger"> · Possible duplicate</span>}
+                          </span>
+                        </span>
+                      </button>
+                    </span>
+                    <span role="cell" className="truncate text-mute max-lg:hidden">
+                      {r.genre}
+                    </span>
+                    <span role="cell" className="text-right font-mono text-mute tnum max-lg:hidden">
+                      {r.bpm ? Math.round(r.bpm) : "–"}
+                    </span>
+                    <span role="cell" className="text-right font-mono text-mute tnum max-lg:text-[13px]">
+                      {r.duration ? fmtTime(r.duration) : "–"}
+                    </span>
+                    <span role="cell" className="text-right max-lg:hidden">
+                      <span suppressHydrationWarning className={`inline-block rounded-[10px] px-2 py-0.5 text-[12px] font-semibold tnum ${here || r.decision ? "text-mute" : "bg-(--desk-fill) text-(--desk-on-fill)"}`}>
+                        {age(r.createdAt)}
+                      </span>
+                    </span>
+                    <span role="cell" className={picked ? "invisible" : ""}>
+                      <button type="button" aria-haspopup="menu" aria-expanded={menu?.id === r.id} aria-label={`More for ${r.title}`} onClick={(e) => setMenu({ id: r.id, anchor: e.currentTarget })} className={DESK_ICON_BUTTON}>
+                        <DeskIcon name="more" />
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {shown.length > 0 && (
+            <p className="mt-3.5 text-[13px] text-faint max-lg:hidden">
+              Click a track to play it. Space plays or pauses, K keeps, X is not for me, R replies. U undoes, 1 to 4 jump, left and right move 10 seconds.
+            </p>
+          )}
+        </div>
+        {panel && (
+          <PlayingPanel
+            row={panel}
+            playing={isPlaying(panel)}
+            onToggle={() => toggle(panel)}
+            onDecide={(d) => decide(panel, d)}
+            onSheet={(kind) => setSheet({ id: panel.id, kind })}
+            onDownload={() => downloaded(panel)}
+            onClose={() => setOn(null)}
+          />
+        )}
+      </div>
+      </div>
+      {menu && menuRow && (
+        <ActionMenu
+          label={`More for ${menuRow.title}`}
+          head={{ title: menuRow.title, line: [menuRow.artist, menuRow.duration ? fmtTime(menuRow.duration) : null].filter(Boolean).join(" · "), cover: menuRow.cover ?? null }}
+          entries={trackItems(menuRow, can, callouts.length).map((i) => {
+            if (i === "-") return i;
+            if (typeof i === "string") return { words: i };
+            if ("act" in i) return { ...i, run: () => act(menuRow, i.act) };
+            return i.download ? { ...i, run: () => downloaded(menuRow) } : i;
+          })}
+          anchor={menu.anchor}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {sheetRow && <TrackSheets key={sheetRow.id} row={sheetRow} open={sheet.kind} onClose={() => setSheet((s) => s && { ...s, kind: null })} can={can} callouts={callouts} />}
+    </div>
+  );
+}

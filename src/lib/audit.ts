@@ -74,9 +74,54 @@ export const AUDIT_LABELS = {
 } as const;
 export type AuditAction = keyof typeof AUDIT_LABELS;
 
+/** Entries about the team itself. A teammate reads what happened and when: no name, address or role. */
+const TEAM_ACTIONS: ReadonlySet<AuditAction> = new Set([
+  "team_invited", "team_joined", "team_removed", "team_left", "team_role", "team_callouts_on", "team_callouts_off", "team_invite_revoked",
+]);
+
+/**
+ * What a teammate reads when an entry's detail is left out, as whole sentences (Design, approved by the owner, 22 Dec).
+ * With two lines, the second is for several tracks changed at once.
+ */
+const WITHOUT_DETAIL: Partial<Record<AuditAction, string | readonly [one: string, many: (n: number) => string]>> = {
+  team_invited: "Invited someone to the team",
+  team_joined: "Someone joined the team",
+  team_removed: "Removed someone from the team",
+  team_left: "Someone left the team",
+  collection_activated: "Changed where new tracks go",
+  link_rerouted: "Link moved on its own",
+  shared: "Changed a share link",
+  kept: ["Kept a track", (n) => `Kept ${n} tracks`],
+  passed: ["Marked a track not for me", (n) => `Marked ${n} tracks not for me`],
+  decision_cleared: ["Moved a track back to review", (n) => `Moved ${n} tracks back to review`],
+  moved: ["Moved a track", (n) => `Moved ${n} tracks`],
+  deleted_track: ["Deleted a track", (n) => `Deleted ${n} tracks`],
+  decision_undone: "Undid a decision",
+  listened: "Listened to a track",
+  downloaded: "Downloaded a track",
+  played_out: "Played out a track",
+  reported: "Reported a track",
+  stems_requested: "Asked for stems",
+};
+
+/**
+ * What an entry says happened, on the website and in the app. `detail` null: left out for a teammate (recentAudit), so
+ * the line stands on its own, with `count` tracks when there were several. Empty: the label loses its last colon.
+ */
+export function auditWhat({ action, detail, count }: { action: AuditAction; detail: string | null; count?: number }) {
+  const label: string = AUDIT_LABELS[action] ?? action;
+  if (detail) return label;
+  const line = detail === null ? WITHOUT_DETAIL[action] : undefined;
+  if (typeof line === "string") return line;
+  if (line) return count === undefined || count === 1 ? line[0] : line[1](count);
+  return action === "team_invite_revoked" ? "Cancelled an invite" : label.replace(/:$/, "");
+}
+
 /** `actor_name`: on a team desk, the teammate who did it (null when it was the account holder). */
 /** `actor_id`: who did it (the account itself when null), for telling the viewer their own entries; never sent out. */
-export type AuditRow = { id: number; action: AuditAction; detail: string; track_id: number | null; created_at: number; actor_name: string | null; actor_id: number | null };
+/** `detail`: null when the entry shows a teammate only what was done (recentAudit); `count`: how many tracks that was. */
+/** `unnamed`: an entry about the team, for a teammate: nobody is named beside it, the account holder included. */
+export type AuditRow = { id: number; action: AuditAction; detail: string | null; track_id: number | null; created_at: number; actor_name: string | null; actor_id: number | null; count?: number; unnamed?: true };
 
 /** Records one thing the account holder did. Never throws: the audit trail must not break the action. */
 export async function audit(userId: number, action: AuditAction, detail = "", trackId: number | null = null) {
@@ -98,19 +143,46 @@ export const PERSONAL_ACTIONS: readonly AuditAction[] = [
   "app_token_reused", "app_team_desk", "deletion_requested", "account_restored", "passkey_added", "passkey_removed",
 ];
 
+/** Invites to the team: for the people who run the desk, like the Team page's list of them. */
+const INVITE_ACTIONS: readonly AuditAction[] = ["team_invited", "team_invite_revoked"];
+
+/** Entries whose detail is only a sender's display name. */
+const SENDER_NAME_DETAIL: ReadonlySet<AuditAction> = new Set(["blocked", "unblocked", "noted", "replied", "reply_held", "reply_limited", "reply_approved", "reply_rejected"]);
+
+/** Entries a teammate always reads without their detail, even beside a track. */
+const NEVER_DETAILED: ReadonlySet<AuditAction> = new Set([...TEAM_ACTIONS, "collection_activated", "link_rerouted", "reply_approval_set", "shared"]);
+
+/** How many tracks an entry for several says it was ("batch · 4 tracks to …"). Only the number is taken, never the folder. */
+const tracksIn = (detail: string) => {
+  const n = /^(?:batch|release) · (\d{1,6}) tracks?\b/.exec(detail)?.[1];
+  return n === undefined ? undefined : Number(n);
+};
+
+/** An entry as a teammate reads it: the detail only when it is a track's or a sender's name, and nobody beside a team entry. */
+function forTeammate(r: AuditRow): AuditRow {
+  const shown = !NEVER_DETAILED.has(r.action) && (r.track_id !== null || SENDER_NAME_DETAIL.has(r.action));
+  const row = shown && r.detail ? r : { ...r, detail: null, count: tracksIn(r.detail ?? "") };
+  return TEAM_ACTIONS.has(r.action) ? { ...row, actor_name: null, actor_id: null, unnamed: true } : row;
+}
+
 /**
  * The account's log, newest first, each teammate's actions with their name. `teammate`: someone on the team looking at
- * the desk, who sees what was done on it but not the holder's personal entries.
+ * the desk, who sees what was done on it but not the holder's personal entries. They get an entry's detail when it names
+ * a track or a sender; the rest (team, settings, callouts) shows as the action alone, and a team entry names nobody. `runsDesk`: an A&R / Admin, who
+ * also gets the entries about invites; without it a teammate doesn't. The website and the app share this.
  */
-export const recentAudit = (userId: number, limit = 50, { teammate = false, offset = 0 } = {}) =>
-  q.all<AuditRow>(
+export async function recentAudit(userId: number, limit = 50, { teammate = false, runsDesk = false, offset = 0 } = {}): Promise<AuditRow[]> {
+  const hidden = teammate ? [...PERSONAL_ACTIONS, ...(runsDesk ? [] : INVITE_ACTIONS)] : [];
+  const rows = await q.all<AuditRow>(
     `SELECT l.id, l.action, l.detail, l.track_id, l.created_at, a.name AS actor_name, l.actor_id FROM account_log l LEFT JOIN users a ON a.id = l.actor_id AND l.actor_id <> l.user_id
-     WHERE l.user_id = ? ${teammate ? `AND l.action NOT IN (${PERSONAL_ACTIONS.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
+     WHERE l.user_id = ? ${hidden.length ? `AND l.action NOT IN (${hidden.map(() => "?").join(",")})` : ""} ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
     userId,
-    ...(teammate ? PERSONAL_ACTIONS : []),
+    ...hidden,
     limit,
     offset,
   );
+  return teammate ? rows.map(forTeammate) : rows;
+}
 
 export const trackLabel = (t: { artist: string; title: string }) => `${t.artist} – ${t.title}`;
 

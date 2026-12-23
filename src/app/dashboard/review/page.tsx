@@ -5,16 +5,14 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { collectionsFor } from "@/lib/desk";
 import { asPerson, q, likeContains, type Sender, type Track } from "@/lib/db";
-import { APP_URL } from "@/lib/mail";
+import { senderEmailSql } from "@/lib/sender-email";
 import { ReviewPanel } from "../ReviewPanel";
-import { LIST_COLUMNS, type ListTrack } from "../rows";
+import { LIST_COLUMNS, queueSearch, type ListTrack } from "../rows";
 import { COVER_COLUMNS, playerCover, type CoverSource } from "@/lib/covers";
 import { toPlayer } from "@/lib/player-track";
 import { SubmissionsList } from "../list/SubmissionsList";
 import type { Row } from "../TrackList";
 import { UpNext } from "./UpNext";
-import { DesktopList } from "./DesktopList";
-import Loading from "./loading";
 import { ViewToggle } from "../ViewToggle";
 import { FilterMenu } from "../list/FilterMenu";
 import { StatusTabs } from "./StatusTabs";
@@ -31,7 +29,7 @@ const LIST_LIMIT = 500;
 const STATUSES = TRACK_STATUSES;
 type StatusKey = TrackStatus;
 
-type Search = { c?: string; s?: string; t?: string; q?: string; welcome?: string; view?: string; /** "1": the full review of one track, kept in the Queue on desktop too (the List row's "Open full review"). */ full?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string };
+type Search = { c?: string; s?: string; t?: string; q?: string; welcome?: string; view?: string; /** "1": the full review of one track, kept in the Queue on desktop too (the List row's "Open full review"). */ full?: string; type?: string; sender?: string; genre?: string; bpm?: string; verified?: string; old?: string };
 
 /** What the review panel reads of the open track: every column but the receipt token (plain or sealed). */
 const PANEL_TRACK_COLUMNS = ["id", "user_id", "collection_id", "sender_id", "title", "artist", "message", "file_key", "original_name", "mime",
@@ -39,8 +37,8 @@ const PANEL_TRACK_COLUMNS = ["id", "user_id", "collection_id", "sender_id", "tit
   "decided_at", "decided_by", "decided_role", "release_status", "ai_use", "mix_status", "genre", "replied_at", "receiver_notified_at", "deleted_at",
   "set_cleared_at", "created_at", "stems_requested_at", "stems_sent", "share_ok", "energy", "cues", "share_terms", "release_id", "track_no",
   "musical_key", "isrc", "sets_ok", "art_key"].map((c) => `t.${c}`).join(", ");
-/** The sender's named fields, as one object. */
-const PANEL_SENDER = "json_build_object('id', s.id, 'user_id', s.user_id, 'email', CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE s.email END, 'name', CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END, 'created_at', s.created_at, 'verified_at', s.verified_at, 'blocked_at', s.blocked_at, 'account_id', s.account_id, 'links', s.links)";
+/** The sender's named fields, as one object, with the email as this person reads it. */
+const panelSender = (email: string) => `json_build_object('id', s.id, 'user_id', s.user_id, 'email', CASE WHEN t.project_track_id IS NOT NULL THEN '' ELSE ${email} END, 'name', CASE WHEN t.project_track_id IS NOT NULL THEN 'From your projects' ELSE s.name END, 'created_at', s.created_at, 'verified_at', s.verified_at, 'blocked_at', s.blocked_at, 'account_id', s.account_id, 'links', s.links)`;
 
 export default async function Submissions({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
@@ -50,7 +48,12 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
   // Queue is the default; the List view sticks once someone picks it (remembered in a cookie).
   const view = sp.view === "list" || sp.view === "queue" ? sp.view : saved === "list" ? "list" : "queue";
   await trackUse(user.id, view === "list" ? "review_list" : "review_queue");
-  if (view === "list") return <SubmissionsList user={user} sp={sp} />;
+  // The Queue and the List are one page (list/SubmissionsList.tsx): below 1024px the Queue is the card, as long as nothing
+  // but a callout narrows it, and the list the rest of the time. What follows is the full review of one track.
+  if (view === "list" || sp.full !== "1") {
+    const card = view === "queue" && !sp.q && sp.old !== "1" && (pickStatus(sp.s) === "review" || !!sp.t);
+    return <SubmissionsList user={user} sp={sp} card={card} />;
+  }
   const status: StatusKey = pickStatus(sp.s);
   const collections = await collectionsFor(user.id);
   const collection = sp.c ? collections.find((c) => String(c.id) === sp.c) : undefined;
@@ -63,8 +66,9 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     base.push("t.collection_id = ?");
     args.push(collection.id);
   }
+  const email = senderEmailSql(user.role);
   if (search) {
-    base.push("(t.title ILIKE ? OR t.artist ILIKE ? OR s.name ILIKE ? OR s.email ILIKE ? OR t.genre ILIKE ?)");
+    base.push(queueSearch(user));
     args.push(...Array(5).fill(likeContains(search)));
   }
   const from = "FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id LEFT JOIN releases r ON r.id = t.release_id AND r.user_id = t.user_id";
@@ -78,7 +82,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     Number.isSafeInteger(id)
       ? asMe(() =>
           q.get<Track & { s: Sender }>(
-            `SELECT ${PANEL_TRACK_COLUMNS}, ${PANEL_SENDER} AS s FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`,
+            `SELECT ${PANEL_TRACK_COLUMNS}, ${panelSender(email)} AS s FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`,
             id,
             user.id,
           ),
@@ -124,13 +128,13 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     decision: t.decision,
     hasMessage: !!t.message,
     cover: playerCover(t),
+    callout: t.collection_name ? { name: t.collection_name } : null,
     createdAt: t.created_at,
     release: t.release_id ? { id: t.release_id, title: t.release_title ?? "Folder", count: tracks.filter((x) => x.release_id === t.release_id).length } : null,
   }));
 
-  const full = sp.full === "1";
   const href = (patch: Partial<Search>) => {
-    const merged: Search = { view: sp.view === "queue" ? "queue" : undefined, c: sp.c, s: status === "review" ? undefined : status, q: search || undefined, t: sp.t, full: full ? "1" : undefined, ...patch };
+    const merged: Search = { view: sp.view === "queue" ? "queue" : undefined, c: sp.c, s: status === "review" ? undefined : status, q: search || undefined, t: sp.t, full: "1", ...patch };
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     const s = p.toString();
@@ -147,13 +151,9 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
   const prevRow = idx > 0 ? rows[idx - 1] : undefined;
   const totalActive = collections.reduce((n, c) => n + c.count, 0);
 
-  // Desktop shows the List only (see DesktopList): the same collection, status, search and open track, in the List.
-  // An empty desk stays here at every width: there is no queue to park, and this page has the first steps.
+  // Back to the same collection, status, search and open track in the List.
   const listParams = new URLSearchParams({ view: "list" });
-  for (const [k, v] of Object.entries({ c: sp.c, s: sp.s && sp.s !== "all" ? status : undefined, q: search || undefined, t: sp.t })) if (v) listParams.set(k, v);
-  // The one way into the Queue on desktop (owner, 25 Nov, option 1): a List row's "Open full review" asks for it by name.
-  const desktopList = !full && (totalActive > 0 || !!search);
-
+  for (const [k, v] of Object.entries({ c: sp.c, s: sp.s ? status : undefined, q: search || undefined, t: sp.t })) if (v) listParams.set(k, v);
   const tabLabel = STATUSES.find(([k]) => k === status)![1];
   // Says how the list is sorted, matching the query's ORDER BY above.
   const orderWords = status === "review" ? "Oldest first" : status === "all" ? "Newest first" : "Latest decisions first";
@@ -175,7 +175,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
               : "You're all caught up"}
             {collection ? ` · ${collection.name}` : ""}
           </p>
-          <Title id="submissions-h" className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">
+          <Title id="submissions-h" className="lg:hidden text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">
             Review Queue
           </Title>
         </div>
@@ -229,23 +229,12 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
     // hint, Keep and Not for me), then the head, tabs and filters, then the playlist (Up next). One order at every
     // width. QueueState shows a tapped or next track at once, before the server's page arrives.
     <QueueState servedId={selected?.id ?? null} status={status}>
-      {desktopList && (
-        <>
-          <DesktopList href={`/dashboard/review?${listParams}`} />
-          {/* A wide window sees the loading shape for the moment before the List arrives, never the Queue. */}
-          <div className="hidden lg:block">
-            <Loading />
-          </div>
-        </>
-      )}
-      <div className={`page-gutter py-4 sm:py-6 ${desktopList ? "lg:hidden" : ""}`}>
+      <div className="page-gutter py-4 sm:py-6">
         <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3.5 xl:max-w-[1360px]">
-          {full && (
-            <Link href={`/dashboard/review?${listParams}`} className="hidden min-h-11 items-center self-start text-[13px] text-mute underline underline-offset-4 hover:text-bone lg:inline-flex">
-              ← Back to the List
-            </Link>
-          )}
-          {(hero || clear) && <h1 className="sr-only">Review Queue</h1>}
+          <Link href={`/dashboard/review?${listParams}`} className="inline-flex min-h-11 items-center self-start text-[13px] text-mute underline underline-offset-4 hover:text-bone">
+            ← Back to the List
+          </Link>
+          {(hero || clear) && <h1 className="sr-only lg:hidden">Review Queue</h1>}
           {!hero && !clear && head}
           <div className="grid min-w-0 gap-4">
             {selected && sender && (
@@ -278,7 +267,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
                 <div className={`grid gap-3 ${counts.kept > 0 ? "grid-cols-2" : ""}`}>
                   <UndoLast />
                   {counts.kept > 0 && (
-                    <Link href="/dashboard/prepare" className="inline-flex min-h-12 items-center justify-center rounded-lg bg-lime px-3 text-[15px] font-semibold text-ink hover:bg-[#e2ff7a]">
+                    <Link href="/dashboard/prepare" className="inline-flex min-h-12 items-center justify-center rounded-lg bg-(--desk-pri) px-3 text-[15px] font-semibold text-(--desk-on-pri) hover:opacity-90">
                       Go to Prepare
                     </Link>
                   )}
@@ -288,9 +277,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
             {(hero || clear) && head}
             {/* Fades while a tab change loads (see StatusTabs and globals.css). */}
             <section aria-label="Tracks in this view" className="review-list min-w-0">
-              {totalActive === 0 && !search ? (
-                <EmptyDesk link={`${APP_URL}/${user.handle}`} welcome={!!sp.welcome} />
-              ) : clear ? null : rows.length === 0 ? (
+              {clear ? null : rows.length === 0 ? (
                 <div className={`${CARD} px-4 py-14 text-center`}>
                   <p className="text-[13px] font-semibold text-bone">
                     {search ? `Nothing matches “${search}”.` : status === "review" ? "Nothing waiting. You're all caught up." : "Nothing here yet."}
@@ -326,26 +313,5 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
         </div>
       </div>
     </QueueState>
-  );
-}
-
-function EmptyDesk({ link, welcome }: { link: string; welcome: boolean }) {
-  const steps = ["Press play", "Keep, Not for me, or reply. The next track comes up automatically", "Prepare your kept tracks for a set"];
-  return (
-    <div className={`${CARD} p-4 sm:p-6`}>
-      <p className="text-[11.5px] font-semibold text-lime">{welcome ? "Your desk is ready" : "No tracks yet"}</p>
-      <h2 className="mt-1.5 text-[18px] font-semibold leading-snug tracking-[-0.02em] text-bone">Share your link in your next callout.</h2>
-      <p className="mt-1.5 max-w-lg text-[13px] text-mute">
-        Senders pick a WAV or MP3, confirm their email and send. No account needed. New tracks land here, ready to play.
-      </p>
-      <p className="mt-4 w-fit max-w-full break-all rounded-[11px] border border-line bg-well px-3 py-2.5 font-mono text-[12.5px] text-bone">{link}</p>
-      <ol className="mt-5 grid gap-2 sm:grid-cols-3">
-        {steps.map((step, i) => (
-          <li key={step} className="flex gap-2 rounded-[11px] border border-line bg-well p-3 text-[13px] text-bone">
-            <span className="font-semibold text-lime tnum">{i + 1}</span> {step}
-          </li>
-        ))}
-      </ol>
-    </div>
   );
 }

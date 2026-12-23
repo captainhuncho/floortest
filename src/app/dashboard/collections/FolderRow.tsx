@@ -3,7 +3,7 @@ import { Icon } from "@/components/Kit";
 
 /**
  * Collections as folders (owner, 17 Nov: "collection and projects can just be folders"). Every callout, project and
- * folder of them is one of these: a cover, its name and one line. A row on phones, a square cover in a grid from md.
+ * folder of them is one of these: a square cover in a grid at every size, its name and one line (owner, 21 Dec).
  */
 
 /**
@@ -64,25 +64,27 @@ export function CalloutState({ live, closed, full, closesLabel }: { live: boolea
 
 export const trackCount = (n: number) => `${n} ${n === 1 ? "track" : "tracks"}`;
 
-/**
- * One folder in the list. The whole row (or tile) opens it; `menu` is its ··· button, above the link.
- * `spoken` is what a screen reader hears: "Open Night set, callout, 12 tracks".
- */
-/** Rows and tiles draw art at 56 to about 96 px, so they ask the art routes for the small copy (?size=thumb, 192 px). */
+/** Tiles draw art at up to about 200 px, so they ask the art routes for the small copy (?size=thumb, 192 px). */
 const thumb = (url: string) => `${url}${url.includes("?") ? "&" : "?"}size=thumb`;
 
-export function FolderRow({ href, name, spoken, covers, empty, line, menu, tile = false, children }: { href: string; name: string; spoken: string; /** Up to four art URLs (FolderCover). */ covers: string[]; /** Nothing inside: the dashed cover. */ empty?: boolean; line: React.ReactNode; menu?: React.ReactNode; /** A tile at every size, never a row on phones (Projects, owner 19 Nov: option 63 A). */ tile?: boolean; /** The row's own sheets and dialogs. */ children?: React.ReactNode }) {
+/**
+ * One folder in the list. The whole tile opens it; `menu` is its ··· button, beside the name and above the link.
+ * `spoken` is what a screen reader hears: "Open Night set, callout, 12 tracks".
+ */
+export function FolderRow({ href, name, spoken, covers, empty, state, line, menu, children }: { href: string; name: string; spoken: string; /** Up to four art URLs (FolderCover). */ covers: string[]; /** Nothing inside: the dashed cover. */ empty?: boolean; /** Where a callout stands, over its name. */ state?: React.ReactNode; line: React.ReactNode; menu?: React.ReactNode; /** The tile's own sheets and dialogs. */ children?: React.ReactNode }) {
   return (
-    <div data-card className={`relative flex ${tile ? "flex-col items-stretch gap-2" : "items-center gap-3 md:flex-col md:items-stretch md:gap-2"}`}>
-      <FolderCover covers={covers.map(thumb)} empty={empty} className={tile ? "aspect-square w-full rounded-[14px]" : "h-14 w-14 rounded-[10px] md:aspect-square md:h-auto md:w-full md:rounded-[14px]"} />
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+    <div data-card className="relative flex flex-col gap-2">
+      <FolderCover covers={covers.map(thumb)} empty={empty} className="aspect-square w-full rounded-[14px]" />
+      <div className="flex min-w-0 items-start gap-0.5">
         <div className="min-w-0 flex-1">
-          <Link href={href} aria-label={spoken} className="block truncate text-[14px] font-semibold tracking-[-0.01em] text-bone after:absolute after:inset-0 after:rounded-[14px]">
+          {state && <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] font-semibold text-mute">{state}</p>}
+          <Link href={href} aria-label={spoken} className="block text-[14px] font-semibold leading-snug tracking-[-0.01em] text-bone [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-[14px] md:text-[15px]">
             {name}
           </Link>
-          <p className={`mt-0.5 truncate text-[11.5px] text-mute tnum ${tile ? "line-clamp-2 whitespace-normal" : "md:line-clamp-2 md:whitespace-normal"}`}>{line}</p>
+          <p className="mt-0.5 text-[12px] leading-snug text-mute tnum md:text-[13px]">{line}</p>
         </div>
-        {menu}
+        {/* Its 44px reach past the caption, so the dots sit level with the first line. */}
+        {menu && <div className="-mr-2 -mt-3">{menu}</div>}
       </div>
       {children}
     </div>

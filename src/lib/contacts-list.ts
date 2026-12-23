@@ -1,4 +1,6 @@
 import { asPerson, q, likeContains } from "@/lib/db";
+import { senderEmailSql } from "@/lib/sender-email";
+import type { TeamRole } from "@/lib/account-members";
 import { pickShow, pickSort } from "@/app/dashboard/contacts/filters";
 
 /**
@@ -31,18 +33,19 @@ export const MESSAGES_SHOWN = 200;
 type Desk = { id: number; actor_id: number };
 
 /** Senders with their track stats and latest message, `limit` from `offset`; the totals count everyone who matches. */
-export async function contactRows(user: Desk, opts: { show?: string; sort?: string; search?: string; limit: number; offset?: number }) {
+export async function contactRows(user: Desk & { role: TeamRole }, opts: { show?: string; sort?: string; search?: string; limit: number; offset?: number }) {
   const show = pickShow(opts.show);
   const sort = pickSort(opts.sort);
   const search = (opts.search ?? "").trim().slice(0, 100);
+  const email = senderEmailSql(user.role);
   return asPerson(user.actor_id, () => q.all<ContactRow>(`WITH msgs AS (
-         SELECT sender_id, created_at AS at, message AS text, 'message' AS kind FROM tracks WHERE user_id = ? AND message != ''
+         SELECT sender_id, created_at AS at, message AS text, 'message' AS kind FROM tracks WHERE user_id = ? AND message != '' AND project_track_id IS NULL
          UNION ALL
          SELECT sender_id, created_at, detail, 'reply' FROM events WHERE user_id = ? AND type = 'reply'
        ), lm AS (
          SELECT sender_id, text, kind, ROW_NUMBER() OVER (PARTITION BY sender_id ORDER BY at DESC) AS rn FROM msgs
        )
-       SELECT s.id, s.name, s.email, s.verified_at, s.blocked_at,
+       SELECT s.id, s.name, ${email} AS email, s.verified_at, s.blocked_at,
               COUNT(t.id) AS sent,
               COUNT(CASE WHEN t.decision = 'kept' THEN 1 END) AS kept,
               COUNT(t.downloaded_at) AS downloaded,
@@ -55,7 +58,7 @@ export async function contactRows(user: Desk, opts: { show?: string; sort?: stri
        -- Copies added from Projects (board #406) aren't sends from anyone.
        LEFT JOIN tracks t ON t.sender_id = s.id AND t.user_id = s.user_id AND t.deleted_at IS NULL AND t.project_track_id IS NULL
        LEFT JOIN lm ON lm.sender_id = s.id AND lm.rn = 1
-       WHERE s.user_id = ? AND ${show[2]} ${search ? "AND (s.name ILIKE ? OR s.email ILIKE ?)" : ""}
+       WHERE s.user_id = ? AND ${show[2]} ${search ? `AND (s.name ILIKE ? OR ${email} ILIKE ?)` : ""}
        GROUP BY s.id, lm.text, lm.kind ORDER BY ${sort[2]}, s.id LIMIT ? OFFSET ?`,
     user.id, user.id, user.id, ...(search ? [likeContains(search), likeContains(search)] : []), opts.limit, opts.offset ?? 0));
 }
@@ -67,7 +70,7 @@ export async function latestTrackBySender(user: Desk, ids: number[]) {
     q.all<{ sender_id: number; title: string; collection: string | null; created_at: number }>(
       `SELECT DISTINCT ON (t.sender_id) t.sender_id, t.title, c.name AS collection, t.created_at
          FROM tracks t LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-         WHERE t.user_id = ? AND t.project_track_id IS NULL AND t.sender_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.sender_id, t.created_at DESC`,
+         WHERE t.user_id = ? AND t.project_track_id IS NULL AND t.deleted_at IS NULL AND t.sender_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.sender_id, t.created_at DESC, t.id DESC`,
       user.id,
       ...ids,
     ),
@@ -81,11 +84,11 @@ export async function contactMessages(user: Desk, from: "all" | "them" | "you") 
     `SELECT id, sender_id, name, at, text, kind, track_id, title, collection FROM (
        SELECT 't' || t.id AS id, t.sender_id, s.name, t.created_at AS at, t.message AS text, 'message' AS kind, t.id AS track_id, t.title, c.name AS collection
          FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-         WHERE t.user_id = ? AND t.message != ''
+         WHERE t.user_id = ? AND t.message != '' AND t.project_track_id IS NULL
        UNION ALL
        SELECT 'e' || e.id, e.sender_id, s.name, e.created_at, e.detail, 'reply', t.id, COALESCE(t.title, ''), c.name
-         FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
-         WHERE e.user_id = ? AND e.type = 'reply'
+         FROM events e JOIN senders s ON s.id = e.sender_id AND s.user_id = e.user_id LEFT JOIN tracks t ON t.id = e.track_id AND t.user_id = e.user_id AND t.sender_id = e.sender_id LEFT JOIN collections c ON c.id = t.collection_id AND c.user_id = t.user_id
+         WHERE e.user_id = ? AND e.type = 'reply' AND t.project_track_id IS NULL
      ) m ${from === "them" ? "WHERE kind = 'message'" : from === "you" ? "WHERE kind = 'reply'" : ""} ORDER BY at DESC LIMIT ${MESSAGES_SHOWN}`,
     user.id,
     user.id,

@@ -6,13 +6,13 @@ import { useEffect } from "react";
 /**
  * When even the root layout fails: the app's styles and fonts aren't there, so this page carries its own (one small
  * style block, system fonts) and copies the one-message look: logo on top, the message centred about 43% down, one
- * lime action, light or dark with the device. A plain reload is the way back (the router may be gone too). The crash
+ * main action, light or dark with the device. A plain reload is the way back (the router may be gone too). The crash
  * still reaches Sentry with its digest; the visitor sees a plain message only, never the error, its code or a stack
  * (owner, 31 Oct, "Hide the stack").
  */
 const CSS = `
-:root { color-scheme: dark; --ink: #10110f; --card: #171815; --line: #2c2e29; --well: #1e1f1b; --bone: #f1f1eb; --mute: #a3a69b; }
-@media (prefers-color-scheme: light) { :root { color-scheme: light; --ink: #fafaf6; --card: #ffffff; --line: #e3e6d8; --well: #f4f5ee; --bone: #0d0e0b; --mute: #4c4f45; } }
+:root { color-scheme: dark; --ink: #101010; --card: #1d1d1d; --line: #2c2c2c; --well: #292929; --bone: #efefef; --mute: #a1a1a1; --pri: #efefef; --on-pri: #0d0d0d; }
+@media (prefers-color-scheme: light) { :root { color-scheme: light; --ink: #f9f9f9; --card: #ffffff; --line: #e0e0e0; --well: #e3e3e3; --bone: #0d0d0d; --mute: #4b4b4b; --pri: #0d0d0d; --on-pri: #ffffff; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--ink); color: var(--bone); }
 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
@@ -27,8 +27,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, syste
 h1 { margin: 20px 0 0; font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; text-wrap: balance; }
 p { margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--mute); text-wrap: pretty; }
 p a { color: var(--bone); }
-.ge-btn { margin-top: 28px; width: 100%; min-height: 48px; border: 0; border-radius: 13px; background: #d5ff48; color: #10110f; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 0 20px; }
-.ge-btn:hover { background: #e2ff7a; }
+.ge-btn { margin-top: 28px; width: 100%; min-height: 48px; border: 0; border-radius: 13px; background: var(--pri); color: var(--on-pri); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 0 20px; }
+.ge-btn:hover { opacity: 0.9; }
 .ge-btn:focus-visible, .ge-logo:focus-visible, p a:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
 @media (min-width: 640px) {
   .ge-box { border: 1px solid var(--line); border-radius: 18px; background: var(--card); padding: 40px 36px; }

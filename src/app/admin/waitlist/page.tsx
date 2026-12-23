@@ -65,7 +65,7 @@ export default async function Waitlist({ searchParams }: { searchParams: Promise
                 Invite the oldest
                 <input name="n" type="number" min={1} max={50} defaultValue={Math.min(10, waiting)} required className="input min-h-11 w-20 rounded-full text-center" />
               </label>
-              <ConfirmSubmit message="Email personal invites to the oldest people on the waitlist?" className="admin-press inline-flex min-h-11 items-center gap-1.5 rounded-full bg-lime px-5 text-[13.5px] font-semibold text-ink">
+              <ConfirmSubmit message="Email personal invites to the oldest people on the waitlist?" className="admin-press inline-flex min-h-11 items-center gap-1.5 rounded-full bg-(--desk-pri) px-5 text-[13.5px] font-semibold text-(--desk-on-pri)">
                 <span aria-hidden className="text-[16px] leading-none">+</span> Send invites
               </ConfirmSubmit>
             </OpsForm>
@@ -131,7 +131,7 @@ export default async function Waitlist({ searchParams }: { searchParams: Promise
                           Remove
                         </ConfirmButton>
                         <OpsForm action={inviteFromWaitlist.bind(null, w.id)}>
-                          <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-lime px-4 text-[12.5px] font-semibold text-ink">Invite</button>
+                          <button className="admin-press inline-flex min-h-11 items-center rounded-full bg-(--desk-pri) px-4 text-[12.5px] font-semibold text-(--desk-on-pri)">Invite</button>
                         </OpsForm>
                       </>
                     )}

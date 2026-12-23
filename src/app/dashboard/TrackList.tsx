@@ -31,6 +31,8 @@ export type Row = {
   release?: { id: string; title: string; count: number } | null;
   /** The cover the players show for it (lib/covers.ts playerCover); the lists that pass it are the web desk's own. */
   cover?: string | null;
+  /** The callout it came in on, for the full player; from the same lists as the cover. */
+  callout?: { name: string } | null;
 };
 
 

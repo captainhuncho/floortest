@@ -19,26 +19,26 @@ const shown = (f: SettingsFacts) =>
     .map(([k]) => k)
     .sort();
 
-test("a Member sees Contacts and Switch desk, and nothing they can't use", () => {
+test("a Member sees who is on the desk and Switch desk, and nothing they can't use", () => {
   // Spec, section 6: no Plan, Pause, Analytics, Played out, Receiving, Team, Invite a DJ or Delete account for Members.
-  assert.deepEqual(shown(facts({ role: "member" })), ["contacts", "switchDesk"]);
+  assert.deepEqual(shown(facts({ role: "member" })), ["switchDesk", "teamView"]);
 });
 
 test("a Member on one desk only gets no Switch desk row", () => {
-  assert.deepEqual(shown(facts({ role: "member", desks: 1 })), ["contacts"]);
+  assert.deepEqual(shown(facts({ role: "member", desks: 1 })), ["teamView"]);
 });
 
 test("an A&R / Admin runs the desk but not the owner's login, plan or account", () => {
   const rows = settingsRows(facts({ role: "admin" }));
-  for (const k of ["contacts", "analytics", "playedOut", "pause", "receiving", "team", "editProfile", "switchDesk"] as const) assert.equal(rows[k], true, k);
+  for (const k of ["playedOut", "pause", "receiving", "team", "editProfile", "switchDesk"] as const) assert.equal(rows[k], true, k);
   for (const k of ["notifications", "security", "plan", "inviteDj", "signOutAllMyDevices", "deleteAccount"] as const) assert.equal(rows[k], false, k);
 });
 
 test("the owner sees every row their desk has switched on", () => {
-  assert.equal(Object.values(settingsRows(facts({}))).every(Boolean), true);
+  assert.deepEqual(Object.entries(settingsRows(facts({}))).filter(([, on]) => !on), [["teamView", false]], "only the Member's own row is left out");
   const bare = settingsRows(facts({ teams: false, desks: 1, referrals: false, playedOut: false }));
   for (const k of ["team", "switchDesk", "inviteDj", "playedOut"] as const) assert.equal(bare[k], false, k);
-  for (const k of ["plan", "pause", "analytics", "receiving", "notifications", "security", "deleteAccount", "signOutAllMyDevices"] as const) assert.equal(bare[k], true, k);
+  for (const k of ["plan", "pause", "receiving", "notifications", "security", "deleteAccount", "signOutAllMyDevices"] as const) assert.equal(bare[k], true, k);
 });
 
 test("every row a Member doesn't see is also refused by the server", () => {
@@ -51,9 +51,9 @@ test("every row a Member doesn't see is also refused by the server", () => {
   assert.match(read("app/dashboard/settings/security/page.tsx"), /requireRole\("owner"\)/);
   assert.match(read("app/dashboard/referrals/page.tsx"), /requireRole\("owner"\)/);
   assert.match(read("app/dashboard/analytics/page.tsx"), /requireRole\("admin"\)/);
-  // The Analytics line's numbers come only from settingsWeek, which reads nothing for a Member
-  // (behaviour test in tests/sign-out-everywhere.test.ts).
-  assert.match(read("app/dashboard/settings/(index)/page.tsx"), /settingsWeek\(user\)/);
+  // Both layouts use the same role threshold as the Analytics page.
+  assert.match(read("app/dashboard/floor/page.tsx"), /morePlacesFor\(atLeast\(user\.role, "admin"\)\)/);
+  assert.match(read("app/dashboard/layout.tsx"), /canViewAnalytics=\{atLeast\(user\.role, "admin"\)\}/);
   assert.match(read("lib/played-out-prompt.ts"), /canMarkPlayedOut = .*\n?.*user\.role !== "member"/);
   // Played out: the page opens only when playedOutPicks answers, and that answers no one who can't mark tracks.
   assert.match(read("lib/played-out-prompt.ts"), /export async function playedOutPicks\([^]*?\{\s*if \(!canMarkPlayedOut\(user\)\) return null;/);
@@ -92,4 +92,31 @@ test("delete account keeps the two-step check on the server, no password (owner,
   assert.doesNotMatch(del, /name="password"/);
   assert.match(del, /name="code"/);
   assert.match(sheet, /!deletePhraseOk\(typed\)/, "the button stays off until DELETE FLOORTEST is typed (owner, 18 Nov)");
+});
+
+test("Settings keeps the way to your public page", () => {
+  assert.match(read("app/dashboard/settings/(index)/page.tsx"), /show\.editProfile && <Row href=\{`\/\$\{user\.handle\}`\} icon="link" title="See your public page" sub=\{<span [^>]+>.*user\.handle.*<\/span>\} external \/>/);
+});
+
+test("the desk menu says on every page when the link is paused or the desk is full", () => {
+  const menu = read("app/dashboard/Sidebar.tsx");
+  assert.ok(menu.includes("so your link has stopped taking new tracks. Delete tracks you're done with, or see plans"));
+  assert.ok(menu.includes("Your link is paused. Turn it back on in Settings"));
+  assert.match(read("app/dashboard/layout.tsx"), /cap=\{cap\} paused=\{isPaused\(user\)\}/);
+});
+
+test("the closed Menu button says why the link is off, and a full desk comes before a paused link (owner, 19 Dec)", () => {
+  assert.match(read("app/dashboard/layout.tsx"), /linkOff=\{cap\.full \? "full" : isPaused\(user\) \? "paused" : null\}/);
+  const bar = read("app/dashboard/TopBar.tsx");
+  assert.ok(bar.includes("Open menu, your desk is full"));
+  assert.ok(bar.includes("Open menu, your link is paused"));
+  assert.match(bar, /linkOff && !menuOpen \? LINK_OFF\[linkOff\] : null/);
+});
+
+test("the week's numbers are not on the Floor, for Members either (owner, 19 Dec)", () => {
+  assert.doesNotMatch(read("app/dashboard/floor/page.tsx"), /Your week|keptWeek/);
+});
+
+test("Invite a DJ has no second line: its page explains the rule (owner, 19 Dec)", () => {
+  assert.match(read("app/dashboard/settings/(index)/page.tsx"), /title="Invite a DJ" \/>/);
 });

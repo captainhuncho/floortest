@@ -3,19 +3,18 @@
 import { stored, useDeviceState } from "@/components/useBrowserValue";
 import { CARD, Icon } from "@/components/Kit";
 
-const KEY = "ft:review-team";
+const KEY = "ft:review-details";
 
 /**
- * A team desk's Review together (comments, votes, shortlist), folded under the review card so the decision (play, Keep,
- * Not for me) has the screen. The track's facts and the sender's record moved to Info and Move, Report and Delete to
- * More (review card option 1; owner, 20 Nov). A native <details>, so it works with keyboards, screen readers and
+ * The review panel's "Details": file info, dates, download/move/delete and the sender's record, folded away so the
+ * decision (play, Keep, Not for me) has the screen. A native <details>, so it works with keyboards, screen readers and
  * find-in-page; open or closed is remembered on this device.
  */
 export function PanelDetails({ summary, children }: { summary: React.ReactNode; children: React.ReactNode }) {
   const [open, setOpen] = useDeviceState(() => stored(KEY) === "1", false);
   return (
     <details
-      data-panel-team
+      data-panel-details
       open={open}
       onToggle={(e) => {
         const now = e.currentTarget.open;

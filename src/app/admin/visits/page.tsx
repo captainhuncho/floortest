@@ -100,7 +100,7 @@ export default async function Visits({ searchParams }: { searchParams: Promise<{
       </div>
       <nav aria-label="Period" className="flex flex-wrap gap-2">
         {PERIODS.map((p) => (
-          <a key={p} href={`/admin/visits?days=${p}`} aria-current={days === p ? "page" : undefined} className={`chip ${days === p ? "border-lime/60 text-lime" : "border-line text-mute"}`}>
+          <a key={p} href={`/admin/visits?days=${p}`} aria-current={days === p ? "page" : undefined} className={`chip ${days === p ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : "border-line text-mute"}`}>
             Last {p} days
           </a>
         ))}

@@ -40,7 +40,7 @@ export function UpNextHero({ track, queue }: { track: Hero; queue: Hero[] }) {
         type="button"
         onClick={start}
         aria-label={on && playing ? `Pause ${track.title}` : `Play ${track.title}`}
-        className="-mt-1 grid size-11 shrink-0 place-items-center rounded-full bg-lime text-ink transition-transform duration-100 active:scale-95 motion-reduce:active:scale-100"
+        className="-mt-1 grid size-11 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri) transition-transform duration-100 active:scale-95 motion-reduce:active:scale-100"
       >
         <PlayIcon playing={on && (playing || buffering)} className="size-4" />
       </button>

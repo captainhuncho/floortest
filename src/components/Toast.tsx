@@ -13,7 +13,8 @@ import { createPortal } from "react-dom";
  * - A polite live region: screen readers hear each message once, without interrupting.
  * - Auto-dismiss pauses while the pointer, a finger or keyboard focus is on a message, and picks up where it left off.
  */
-type Action = { label: string; run: () => void | Promise<void>; undoable?: boolean };
+/** `run` may answer false: it didn't work and has said so itself. */
+type Action = { label: string; run: () => void | Promise<void | boolean>; undoable?: boolean };
 type Tone = "done" | "error";
 type Toast = { id: number; message: string; tone: Tone; action?: Action; leaving?: boolean };
 type ShowArgs = { message: string; tone?: Tone; action?: Action };
@@ -31,7 +32,7 @@ export const PAGE_HOST = 0;
 /**
  * For a modal that stays open while its own actions show messages (the full player): put `<div ref={useToastHost()} />`
  * inside its `<dialog>`. A modal makes the page behind it inert and covers it, so messages drawn in the page could be
- * neither seen nor pressed; while the host is mounted they are drawn inside the modal, in the same place on screen.
+ * neither seen nor pressed; while the host is mounted they are drawn inside the modal, placed by globals.css.
  *
  * A page can host its messages too (`useToastHost(PAGE_HOST)`, the Review Queue): they are drawn where its element
  * sits. With several hosts mounted the highest rank wins, then the one mounted last; when a host goes, the messages
@@ -151,8 +152,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const action = lastAction.current;
     if (!action) return false;
     lastAction.current = undefined;
-    void action.run();
-    show({ message: "Undone" });
+    void Promise.resolve(action.run()).then((done) => done !== false && show({ message: "Undone" }));
     return true;
   }, [show]);
 

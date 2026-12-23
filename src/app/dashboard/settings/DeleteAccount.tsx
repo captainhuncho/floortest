@@ -58,7 +58,7 @@ export function DeleteAccount({ twoFactor, sub = "Want a copy first? Ask for you
             <button type="button" autoFocus className={BTN_GHOST} onClick={close}>
               Cancel
             </button>
-            <button className="btn btn-sm min-h-11 rounded-[12px] bg-danger px-4! text-ink hover:bg-danger/90" disabled={pending || !deletePhraseOk(typed)}>
+            <button className="btn btn-sm min-h-11 rounded-[12px] bg-danger px-4! text-on-danger hover:bg-danger/90" disabled={pending || !deletePhraseOk(typed)}>
               {pending ? "Switching off…" : "Delete account"}
             </button>
           </div>

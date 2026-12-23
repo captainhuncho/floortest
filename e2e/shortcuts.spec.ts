@@ -16,7 +16,7 @@ test("the shortcut switch turns the Queue's letter keys off and on", async ({ pa
 
   // Off: K is ignored and the track stays up for review.
   await page.evaluate(() => localStorage.setItem("ft:shortcuts", "off"));
-  await page.goto("/dashboard/review?view=queue");
+  await page.goto("/dashboard/review?view=queue&full=1");
   await ready();
   await page.locator("body").click({ position: { x: 1, y: 1 } });
   await page.keyboard.press("k");
@@ -55,7 +55,7 @@ test("the desk player takes the media keys, and Shift+↑/↓ and M set its volu
     localStorage.removeItem("ft:volume");
     localStorage.removeItem("ft:muted");
   });
-  await page.goto("/dashboard/review?view=queue");
+  await page.goto("/dashboard/review?view=queue&full=1");
   const keep = page.getByRole("complementary", { name: "Review" }).getByRole("button", { name: /^Keep/ }).locator("visible=true").first();
   await hydrated(keep);
 

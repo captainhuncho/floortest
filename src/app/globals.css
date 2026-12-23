@@ -2,29 +2,28 @@
 
 @theme {
   /* One grey scale for the whole product. Surfaces, darkest first. */
-  --color-ink: #10110f;
-  --color-ink-2: #171815;
-  --color-ink-3: #1e1f1b;
-  --color-ink-4: #2a2e24; /* raised / active */
+  --color-ink: #101010;
+  --color-ink-2: #171717;
+  --color-ink-3: #1d1d1d;
+  --color-ink-4: #292929; /* raised / active */
   /* The elevated pages (owner, 30 Oct redesign): a card sits one step above the page, a well (rows, icon boxes) one
      step above the card. Day mode turns both light so cards still lift off the page. */
-  --color-card: #171815;
-  --color-well: #1e1f1b;
+  --color-card: #1d1d1d;
+  --color-well: #292929;
   /* Lines */
-  --color-line: #2c2e29;
-  --color-line-2: #3a3d37;
+  --color-line: #2c2c2c;
+  --color-line-2: #3a3a3a;
   /* Text, brightest first */
-  --color-bone: #f1f1eb;
-  --color-mute: #a3a69b; /* ≈7:1 on ink, ≈6.5:1 on panels */
-  --color-faint: #94978e; /* meta, help text and labels; ≥4.5:1 on every surface, raised ink-4 included */
+  --color-bone: #efefef;
+  --color-mute: #a1a1a1; /* ≥5.6:1 on every surface */
+  --color-faint: #939393; /* meta, help text and labels; ≥4.5:1 on every surface, raised ink-4 included */
   --color-dim: var(--color-faint); /* old name, kept so existing text-dim classes work: same colour as faint. Use faint. */
-  --color-field: #6b6e64; /* field edges (inputs): ≥3:1 against every surface (WCAG 1.4.11) */
-  --color-wave: rgb(163 166 155 / 0.7); /* unplayed waveform bars: ≥3:1 against the played (lime) bars */
+  --color-field: #737373; /* field edges (inputs): ≥3:1 against every surface (WCAG 1.4.11) */
+  --color-wave: #808080; /* unplayed waveform bars, drawn at 85%: ≥3:1 beside the played (bone) bars and on every surface */
   --color-lime: #d5ff48;
-  --color-olive: #536400;
   --color-danger: #ff6b5a;
   /* Text on a solid danger fill (a confirm dialog's final yes): dark at night, white by day. */
-  --color-on-danger: #10110f;
+  --color-on-danger: #0d0d0d;
   /* Words in the system sans (nothing to download, owner 28 Oct); JetBrains Mono (app/fonts.ts) for code, keys and
      readouts that ask for font-mono. Instrument Serif italic is a home-page accent only. */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
@@ -56,6 +55,8 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* Tailwind's own transition utilities (transition, transition-colors…) use the same curve. */
   --default-transition-timing-function: var(--ease-out);
+  /* The desk's tablet step (new design, batch 1): the phone tabs give way to the slide-in menu. lg is the laptop step. */
+  --breakpoint-tab: 37.5rem;
 }
 
 /* shadcn/ui's colour names (components.json), pointed at FloorTest's own tokens, so a shadcn component wears the
@@ -68,7 +69,7 @@
   --color-card-foreground: var(--color-bone);
   --color-popover: var(--color-card);
   --color-popover-foreground: var(--color-bone);
-  /* Lime fill with ink text at night; Day mode turns both (olive fill, near-white text), still readable. */
+  /* Lime fill with ink text at night; Day mode turns both (dark accent, near-white text), still readable. */
   --color-primary: var(--color-lime);
   --color-primary-foreground: var(--color-ink);
   --color-secondary: var(--color-well);
@@ -117,6 +118,15 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; paddi
   transform-origin: top; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
   @starting-style { opacity: 0; transform: scale(0.97) translateY(-4px); }
 }
+/* The desk's one menu (dashboard/ActionMenu.tsx): a box beside its button; on phones a sheet that rises from the bottom. */
+.desk-menu {
+  transform-origin: top right; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+  @starting-style { opacity: 0; transform: scale(0.97) translateY(-4px); }
+}
+@media (max-width: 47.99rem) {
+  .desk-menu { transition: transform 300ms var(--ease-drawer), opacity 150ms var(--ease-out); @starting-style { opacity: 1; transform: translateY(100%); } }
+}
+.desk-menu [role="menu"] { transition: none; }
 [role="dialog"] {
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
   @starting-style { opacity: 0; transform: scale(0.97); }
@@ -149,30 +159,24 @@ dialog[open]::backdrop {
 .ft-dialog-panel { max-height: inherit; overflow-y: auto; overscroll-behavior: contain; padding: 0.5rem 1.25rem 1.25rem; }
 @media (max-width: 39.99rem) {
   .ft-dialog {
-    margin: auto 0 0; width: 100%; max-height: calc(100dvh - max(1rem, env(safe-area-inset-top)));
+    margin: auto 0 0; width: 100%; max-height: calc(100dvh - max(20px, env(safe-area-inset-top)));
     border-width: 1px 0 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     transform: translateY(100%);
     transition-timing-function: var(--ease-drawer); transition-duration: 200ms;
   }
   .ft-dialog[open] { transform: none; transition-duration: 300ms; @starting-style { transform: translateY(100%); opacity: 1; } }
+  /* The short handle only says it's a sheet; Close, Escape and the dimmed page close it. */
+  .ft-dialog-panel::before { content: ""; display: block; width: 36px; height: 4px; margin: 0 auto 2px; border-radius: 2px; background: color-mix(in oklab, var(--color-bone) 30%, transparent); }
   /* Full width on phones, so the sides keep clear of the notch when the phone is held sideways. */
   .ft-dialog-panel { padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
 }
 @media (prefers-reduced-transparency: reduce) { .ft-dialog::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 0.8); } }
-/* The expanded player (dashboard/PlayerExpanded.tsx; owner's pick 16 Nov, option 30). From 1024px a centred card over
-   the page, 70% of the window's width (at most 1200px) and 80% of its height (at most 1000px; owner, 18 Nov), dimmed 40% and blurred 6px; under 1024px the whole
-   window, inside the safe areas. A short window (under 720px tall) gets up to 36rem instead, so Keep and Not for me
-   stay on the card without scrolling. The solid glass fill. */
+/* The full player (dashboard/PlayerExpanded.tsx; new design, 19 Dec): the whole window on every size, on the page's own
+   colour. */
 .ft-player {
-  margin: auto; padding: 0; border: 1px solid var(--glass-line); border-radius: 22px; overflow: hidden;
-  width: min(70vw, 1200px); max-width: none; height: max(min(80dvh, 1000px), min(calc(100dvh - 2rem), 36rem)); max-height: none;
-  background: var(--glass-solid); color: var(--color-bone); box-shadow: var(--shadow-pop);
+  margin: 0; padding: 0; border: 0; overflow: hidden; width: 100vw; max-width: none; height: 100dvh; max-height: none;
+  background: var(--color-ink); color: var(--color-bone);
 }
-.ft-player::backdrop { background: rgb(0 0 0 / 0.4); backdrop-filter: blur(6px); }
-@media (max-width: 63.99rem) {
-  .ft-player { margin: 0; width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
-}
-@media (prefers-reduced-transparency: reduce) { .ft-player::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 0.8); } }
 /* Toasts (src/components/Toast.tsx): bottom centre, clear of whatever floats at the bottom. Phones: above the tab bar,
    and above the mini player or the batch bar when they're up. Desktop: above the player bar or the batch bar. */
 [data-toast-region] { bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 72px); }
@@ -184,15 +188,15 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
   html:has([data-batch-bar]) [data-toast-region] { bottom: 6.5rem; }
   html:has([data-batch-bar]):has([data-player-bar]) [data-toast-region] { bottom: 6.5rem; }
 }
-/* Inside the full player (Toast.tsx useToastHost). Under 1024px the player covers the menu and mini player the offsets
-   above make room for, so messages sit at the bottom edge, over Up next and clear of Keep and Not for me. On a short
-   window (a phone on its side) the actions are at the bottom, so messages go to the top, beside the close button. */
-@media (max-width: 1023.98px) {
-  dialog.ft-player[data-player-expanded] [data-toast-region] { bottom: max(0.75rem, env(safe-area-inset-bottom)); }
-}
-@media (max-width: 1023.98px) and (max-height: 500px) {
-  dialog.ft-player[data-player-expanded] [data-toast-region] { bottom: auto; top: max(0.5rem, env(safe-area-inset-top)); }
-}
+/* Inside the full player (Toast.tsx useToastHost), which covers the pieces the offsets above make room for: messages lie
+   over the cover, starting under the row that holds Close, and take no room, so Keep and Not for me don't move under a
+   finger. Scrolled down on a short screen, they stay at the top of the view. */
+[data-player-toasts] { position: sticky; top: max(0.5rem, env(safe-area-inset-top)); z-index: 1; height: 0; pointer-events: none; }
+[data-player-toasts] [data-toast-region] { position: static; padding: 0; }
+/* Inside a pop-up messages take their own room, under the title and above the content. They stay in view while the
+   content scrolls and stop where it ends, so they never cover the title, the close button or the buttons at the end. */
+[data-dialog-toasts] { position: sticky; top: 0.5rem; z-index: 1; pointer-events: none; }
+[data-dialog-toasts] [data-toast-region] { position: static; padding: 0; }
 /* The floating glass pieces (owner's pick 16 Nov, "player + menu pair"): the phone's mini player and menu, and the
    laptop's player bar. One material: frosted black glass (owner, 16 Nov: neutral black, no green and no colour coming
    through from the page behind) over a blur, a 1px hairline, a lit top edge and one soft shadow. Our own shapes stay
@@ -207,13 +211,13 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
   --glass-shadow: rgb(0 0 0 / 0.5);
 }
 .theme-root.theme-day {
-  --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 14 11 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
-  --glass-on: rgb(13 14 11 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
+  --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 13 13 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
+  --glass-on: rgb(13 13 13 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
 }
 @media (prefers-color-scheme: light) {
   .theme-root.theme-system {
-    --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 14 11 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
-    --glass-on: rgb(13 14 11 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
+    --glass: rgb(255 255 255 / 0.8); --glass-solid: var(--color-card); --glass-line: rgb(13 13 13 / 0.07); --glass-hi: rgb(255 255 255 / 0.95);
+    --glass-on: rgb(13 13 13 / 0.07); --glass-shadow: rgb(20 20 20 / 0.16);
   }
 }
 .glass { background: var(--glass-solid); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-hi); }
@@ -227,18 +231,18 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
    layer behind both pieces), and the same shadow under the laptop bar. */
 .glass-shadow { box-shadow: 0 12px 22px var(--glass-shadow); }
 .glass.glass-float { box-shadow: inset 0 1px 0 var(--glass-hi), 0 14px 30px var(--glass-shadow); }
-/* The page fades into its own colour under the floating pieces; taps pass through. */
-.bottom-fade { pointer-events: none; background: linear-gradient(to bottom, transparent, var(--color-ink) 82%); }
 /* The pair steps aside while the on-screen keyboard is up, and the mini player rises in when a track starts. */
 [data-bottom-pair] { transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-out), visibility 0s; }
 [data-bottom-pair][data-typing] { opacity: 0; transform: translateY(16px); visibility: hidden; pointer-events: none; transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out), visibility 0s linear 120ms; }
 /* Send buttons pinned on phones (Send music, option 58 A) sit above the menu, and above the mini player when it shows,
    so the pair never covers them; while typing the pair hides and they drop to the bottom edge. */
 @media (width < 48rem) {
-  html:has([data-bottom-pair]) [data-send-bar] { --pair: 62px; z-index: 35; bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + var(--pair) + 0.5rem); }
-  html:has([data-bottom-pair]):has([data-mini-player]) [data-send-bar] { --pair: 134px; }
+  html:has([data-bottom-pair]) [data-send-bar] { --tabs: 56px; --mini: 0px; z-index: 35; bottom: calc(env(safe-area-inset-bottom) + var(--tabs) + var(--mini) + 0.5rem); }
+  html:has([data-bottom-pair]):has([data-mini-player]) [data-send-bar] { --mini: 68px; }
   html:has([data-bottom-pair][data-typing]) [data-send-bar] { bottom: 0; }
 }
+/* From 600px the menu is the slide-in one, so there are no tabs under the button. */
+@media (37.5rem <= width < 48rem) { html:has([data-bottom-pair]) [data-send-bar] { --tabs: 0px; } }
 [data-mini-player], [data-player-bar] {
   transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
   @starting-style { opacity: 0; transform: translateY(14px); }
@@ -278,7 +282,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 /* Admin areas: each group of the admin menu has its own accent, carried onto the Overview numbers that belong to it. */
 [data-area="monitor"] { --area: #6ec8ff; }
 [data-area="support"] { --area: #ffb648; }
-[data-area="growth"] { --area: #d5ff48; }
+[data-area="growth"] { --area: var(--color-lime); }
 [data-area="trust"] { --area: #ff8a7a; }
 /* Plans page Year/Month: both versions sit in one grid cell (so nothing moves) and cross-fade when data-period flips. */
 .period-stack { display: grid; }
@@ -288,7 +292,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
 /* The silver ops crest is dark-on-dark at small sizes: lift it so it reads clearly. */
 [data-area="product"] { --area: #b9a2ff; }
 [data-area="admin"] { --area: #a8ac9f; }
-[data-area="overview"] { --area: #d5ff48; }
+[data-area="overview"] { --area: var(--color-lime); }
 .area-card { border-top: 2px solid var(--area); }
 .area-dot { background: var(--area); }
 /* Player buffering (Player.tsx BufferRing): a lit arc turning on a faint track. Hidden until the button has been
@@ -327,10 +331,11 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   [role="menu"], [role="listbox"], [role="dialog"], [data-toast], [data-sheet] { transition: opacity 150ms linear !important; }
   dialog, dialog::backdrop, .ft-dialog[open] { transform: none !important; transition: opacity 150ms linear, overlay 150ms allow-discrete, display 150ms allow-discrete !important; }
   [data-instant], [data-instant] :is([role="menu"], [role="listbox"], [role="dialog"]) { transition: none !important; }
+  .desk-menu { transform: none !important; transition: opacity 150ms linear !important; @starting-style { opacity: 0; } }
   [data-toast][data-leaving] { transform: none; }
   [data-feedback-panel] { transform: none; transition: opacity 150ms linear !important; }
   /* The floating player and menu appear at rest: no rise, no slide. */
-  [data-bottom-pair], [data-mini-player], [data-player-bar] { transform: none !important; transition: none !important; }
+  [data-bottom-pair], [data-mini-player], [data-player-bar], [data-desk-menu] { transform: none !important; transition: none !important; }
   [data-heart] > svg { transform: none !important; transition: none; }
   /* The buffering ring holds still at half strength; the Queue badge cross-fades instead of rolling. */
   [data-buffering] [data-buffer-ring] { opacity: 0.5; }
@@ -381,7 +386,8 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   line-height: var(--tw-leading, calc(1.25 / 0.875));
   font-weight: var(--site-btn-weight, 700);
 }
-@utility btn-lime { @apply btn border border-transparent bg-lime text-ink hover:bg-[#e2ff7a]; }
+/* The main button (named for the colour it had before 20 Dec). */
+@utility btn-lime { @apply btn border border-transparent bg-(--desk-pri) text-(--desk-on-pri) hover:opacity-90; }
 @utility btn-ghost { @apply btn border border-line text-bone hover:border-mute hover:bg-ink-3; }
 @utility btn-danger { @apply btn border border-danger/50 text-danger hover:bg-danger/10; }
 @utility btn-sm { @apply min-h-9 px-3! py-1.5! text-xs!; }
@@ -433,102 +439,110 @@ html[data-site="ops"] a[href="#cookie-settings"] { display: none; }
   color: var(--color-faint);
 }
 
-/* Day mode for the signed-in app (dashboard and admin). The same tokens, redefined light.
-   Lime stays bright as a fill but turns olive as text and lines, so it's readable on white.
-   "System" follows the device setting. */
+/* One colour set for the whole website (owner, 20 Dec; docs/04-design.md). The --color-* names are in @theme above; these
+   are the ones with a job. pri = the main button; fill = a count, or anything with words or an icon on an accent fill;
+   sec = the grey button; amber = waiting too long. Lime itself (--color-lime) is for text, icons, thin edges and marks
+   with nothing on them: dots, bars, a switch that is on. Always change a fill and its text together. */
+:root {
+  --desk-pri: #efefef; --desk-on-pri: #0d0d0d; --desk-fill: #d5ff48; --desk-on-fill: #0d0d0d; --desk-sec: #292929; --desk-amber: #d98a2b;
+  --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-knob: #101010; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
+}
+/* Day mode: the same names, redefined light. "System" follows the device setting. */
 .theme-root { background: var(--color-ink); color: var(--color-bone); min-height: 100dvh; }
 .theme-day, html:has(.theme-day) .cookie-card {
-  --color-ink: #fafaf6;
+  --color-ink: #f9f9f9;
   --color-card: #ffffff;
-  --color-well: #f4f5ee;
-  --color-ink-2: #f1f3e8;
+  --color-well: #e3e3e3;
+  --color-ink-2: #efefef;
   --color-ink-3: #ffffff;
-  --color-ink-4: #e6e9da;
-  --color-line: #e3e6d8;
-  --color-line-2: #cfd3c0;
-  --color-bone: #0d0e0b;
-  --color-mute: #4c4f45;
-  --color-faint: #66695e;
+  --color-ink-4: #e3e3e3;
+  --color-line: #e0e0e0;
+  --color-line-2: #cfcfcf;
+  --color-bone: #0d0d0d;
+  --color-mute: #4b4b4b;
+  --color-faint: #646464;
   --color-dim: var(--color-faint);
-  --color-field: #8d9184;
-  --color-wave: #b9bdaa;
+  --color-field: #6a6a6a;
+  --color-wave: #6a6a6a;
   --color-lime: #4a6400;
-  --color-olive: #3d5200;
-  --color-danger: #c4321f;
+  --color-danger: #b92e1b;
   --color-on-danger: #ffffff;
+  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
   color-scheme: light;
 }
-.theme-day .bg-lime, .theme-day .btn-lime { background-color: #d5ff48; }
-.theme-day .btn-lime { color: #10110f; }
-.theme-day .btn-lime:hover { background-color: #e2ff7a; }
-.theme-day .text-ink { color: #10110f; }
-.theme-day .bg-bone { background-color: #10110f; }
-.theme-day .bg-bone.text-ink, .theme-day .bg-bone .text-ink { color: #f1f1eb; }
-.theme-day ::selection { background: #d5ff48; color: #10110f; }
-.theme-day :focus-visible { outline-color: #0a0a0a; }
+.theme-day ::selection { background: #d5ff48; color: #0d0d0d; }
+.theme-day :focus-visible { outline-color: var(--color-bone); }
 .theme-day .input { background: #ffffff; }
 @media (prefers-color-scheme: light) {
 .theme-system, html:has(.theme-system) .cookie-card {
-  --color-ink: #fafaf6;
+  --color-ink: #f9f9f9;
   --color-card: #ffffff;
-  --color-well: #f4f5ee;
-  --color-ink-2: #f1f3e8;
+  --color-well: #e3e3e3;
+  --color-ink-2: #efefef;
   --color-ink-3: #ffffff;
-  --color-ink-4: #e6e9da;
-  --color-line: #e3e6d8;
-  --color-line-2: #cfd3c0;
-  --color-bone: #0d0e0b;
-  --color-mute: #4c4f45;
-  --color-faint: #66695e;
+  --color-ink-4: #e3e3e3;
+  --color-line: #e0e0e0;
+  --color-line-2: #cfcfcf;
+  --color-bone: #0d0d0d;
+  --color-mute: #4b4b4b;
+  --color-faint: #646464;
   --color-dim: var(--color-faint);
-  --color-field: #8d9184;
-  --color-wave: #b9bdaa;
+  --color-field: #6a6a6a;
+  --color-wave: #6a6a6a;
   --color-lime: #4a6400;
-  --color-olive: #3d5200;
-  --color-danger: #c4321f;
+  --color-danger: #b92e1b;
   --color-on-danger: #ffffff;
+  --desk-pri: #0d0d0d; --desk-on-pri: #ffffff; --desk-fill: #0d0d0d; --desk-on-fill: #ffffff; --desk-sec: #e6e6e1; --desk-amber: #8a5300;
+  --desk-banner: #0d0d0d; --desk-on-banner: #ffffff; --desk-banner-chip: #0d0d0d; --desk-knob: #ffffff; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.13);
   color-scheme: light;
 }
-.theme-system .bg-lime, .theme-system .btn-lime { background-color: #d5ff48; }
-.theme-system .btn-lime { color: #10110f; }
-.theme-system .btn-lime:hover { background-color: #e2ff7a; }
-.theme-system .text-ink { color: #10110f; }
-.theme-system .bg-bone { background-color: #10110f; }
-.theme-system .bg-bone.text-ink, .theme-system .bg-bone .text-ink { color: #f1f1eb; }
-.theme-system ::selection { background: #d5ff48; color: #10110f; }
-.theme-system :focus-visible { outline-color: #0a0a0a; }
+.theme-system ::selection { background: #d5ff48; color: #0d0d0d; }
+.theme-system :focus-visible { outline-color: var(--color-bone); }
 .theme-system .input { background: #ffffff; }
 }
-/* Day mode: chart marks and the live-status dot use the readable olive. */
+/* Day mode: chart marks and the live-status dot use the accent. */
 .theme-root { --chart-mark: var(--color-bone); }
-.theme-root.theme-day { --chart-mark: #5f8000; }
+.theme-root.theme-day { --chart-mark: var(--color-lime); }
 
-@media (prefers-color-scheme: light) { .theme-root.theme-system { --chart-mark: #5f8000; } }
-.play-dot { background: #ffffff; color: #10110f; }
-/* Day mode: neutral, not lime (lime is for Keep and the one main action). A dark ink dot with a light icon; the
-   play icons are dark-stroked SVG files, so they're inverted to read light on it. */
-.theme-day .play-dot { background: #10110f; color: #f1f1eb; }
+@media (prefers-color-scheme: light) { .theme-root.theme-system { --chart-mark: var(--color-lime); } }
+/* The play button in a row: the main button's colours, so dark with a light icon by day. */
+.play-dot { background: var(--desk-pri); color: var(--desk-on-pri); }
 .theme-day .play-dot img { filter: invert(1); }
-@media (prefers-color-scheme: light) {
-  .theme-system .play-dot { background: #10110f; color: #f1f1eb; }
-  .theme-system .play-dot img { filter: invert(1); }
-}
+@media (prefers-color-scheme: light) { .theme-system .play-dot img { filter: invert(1); } }
 
 /* Pieces designed as dark objects (the desktop sidebar, the floating phone tab bar) stay dark in Day mode. */
 .theme-root .keep-night {
-  --color-ink: #10110f; --color-ink-2: #171815; --color-ink-3: #1e1f1b; --color-ink-4: #2a2e24;
-  --color-line: #2c2e29; --color-line-2: #3a3d37;
-  --color-bone: #f1f1eb; --color-mute: #a3a69b; --color-faint: #94978e; --color-dim: var(--color-faint); --color-field: #6b6e64; --color-wave: rgb(163 166 155 / 0.7);
-  --color-lime: #d5ff48; --color-olive: #536400; --color-danger: #ff6b5a;
-  --color-card: #171815; --color-well: #1e1f1b;
+  --color-ink: #101010; --color-ink-2: #171717; --color-ink-3: #1d1d1d; --color-ink-4: #292929;
+  --color-line: #2c2c2c; --color-line-2: #3a3a3a; --color-field: #737373; --color-wave: #808080;
+  --color-bone: #efefef; --color-mute: #a1a1a1; --color-faint: #939393; --color-dim: var(--color-faint);
+  --color-lime: #d5ff48; --color-danger: #ff6b5a; --color-on-danger: #0d0d0d; --color-card: #1d1d1d; --color-well: #292929;
+  --desk-pri: #efefef; --desk-on-pri: #0d0d0d; --desk-fill: #d5ff48; --desk-on-fill: #0d0d0d; --desk-sec: #292929; --desk-amber: #d98a2b;
+  --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-knob: #101010; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
   color-scheme: dark;
 }
 /* Day mode darkens focus rings for light pages; on a kept-dark piece the ring must stay lime to be seen. */
 .theme-root .keep-night :focus-visible { outline-color: var(--color-lime); }
 /* The page behind the app (overscroll, short pages) matches the chosen mode. */
-html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
+html:has(.theme-day), html:has(.theme-day) body { background: #f9f9f9; }
 @media (prefers-color-scheme: light) {
-  html:has(.theme-system), html:has(.theme-system) body { background: #fafaf6; }
+  html:has(.theme-system), html:has(.theme-system) body { background: #f9f9f9; }
+}
+
+/* The new website design (batch 1, 19 Dec: the frame and the Floor). The colours are the whole site's; a page or piece with
+   .desk-look also wears the new text size and the new pop-up corners. */
+.desk-look { color: var(--color-bone); font-size: 16px; line-height: 1.45; }
+/* Pop-ups opened from a new-look piece: the drawing's corners. */
+.desk-look .ft-dialog { border-radius: 18px; }
+@media (max-width: 39.99rem) { .desk-look .ft-dialog { border-radius: 22px 22px 0 0; } }
+.desk-look input[type="range"] { accent-color: var(--color-bone); }
+/* The inset box and the raised grey are one colour, so a raised piece inside an inset box takes the card's. */
+.bg-well .bg-ink-4 { background-color: var(--color-card); }
+@media (hover: hover) { :is(.bg-well, .bg-well *).hover\:bg-ink-4:hover { background-color: var(--color-card); } }
+/* The tablet's menu slides in from the left; from 1024px it is always open and this does not apply. */
+@media (max-width: 63.99rem) {
+  [data-desk-menu] { translate: -102% 0; visibility: hidden; transition: translate 220ms var(--ease-out), visibility 0s linear 220ms; }
+  [data-desk-menu][data-open] { translate: 0 0; visibility: visible; transition: translate 220ms var(--ease-out), visibility 0s; }
 }
 
 /* ── The cookie card (ConsentBanner.tsx; owner, 20 Dec) ──
@@ -539,13 +553,17 @@ html:has(.theme-day), html:has(.theme-day) body { background: #fafaf6; }
 html { --cookie-gap: 12px; --cookie-lift: env(safe-area-inset-bottom); --cookie-top: calc(var(--cookie-lift) + var(--cookie-gap) + var(--cookie-h, 150px)); }
 @media (min-width: 600px) { html { --cookie-gap: 16px; } }
 @media (min-width: 64rem) { html { --cookie-gap: 20px; } }
-/* Signed in: above the phone's menu and mini player, and above the laptop's player bar. */
-@media (width < 48rem) {
-  html:has([data-bottom-pair]) { --cookie-lift: calc(max(0.75rem, env(safe-area-inset-bottom)) + 62px); }
-  html:has([data-bottom-pair]):has([data-mini-player]) { --cookie-lift: calc(max(0.75rem, env(safe-area-inset-bottom)) + 134px); }
+/* Signed in: above the phone's tabs (57px) and small player (60px, 8px over the tabs), and above the player alone from
+   600px, where the tabs give way to the slide-in menu. */
+@media (width < 37.5rem) {
+  html:has([data-bottom-pair]) { --cookie-lift: calc(env(safe-area-inset-bottom) + 57px); }
+  html:has([data-bottom-pair]):has([data-mini-player]) { --cookie-lift: calc(env(safe-area-inset-bottom) + 125px); }
+}
+@media (37.5rem <= width < 48rem) {
+  html:has([data-mini-player]) { --cookie-lift: calc(max(0.5rem, env(safe-area-inset-bottom)) + 60px); }
 }
 @media (width >= 48rem) {
-  html:has([data-player-bar]) { --cookie-lift: calc(max(1.25rem, env(safe-area-inset-bottom)) + 60px); }
+  html:has([data-player-bar]) { --cookie-lift: calc(max(1rem, env(safe-area-inset-bottom)) + 60px); }
 }
 .cookie-card {
   position: fixed; z-index: 60; bottom: calc(var(--cookie-lift) + var(--cookie-gap));
@@ -557,6 +575,9 @@ html { --cookie-gap: 12px; --cookie-lift: env(safe-area-inset-bottom); --cookie-
 html:has(.theme-day) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); }
 @media (prefers-color-scheme: light) { html:has(.theme-system) .cookie-card { box-shadow: 0 6px 20px rgb(0 0 0 / 0.13); } }
 @media (min-width: 480px) { .cookie-card { left: auto; width: 336px; } }
+/* On the desk, an open sheet or the slide-in menu comes first: the card waits behind it. data-over-page marks the ···
+   menus, which cover the page but are not modal dialogs. */
+html:has(#theme-root :is([aria-modal="true"], [data-over-page])) .cookie-card { z-index: 45; }
 .cookie-card, .cookie-card :focus-visible { outline-color: var(--color-bone); }
 html:has([data-cookie-card]) { scroll-padding-bottom: calc(var(--cookie-top) + 12px); }
 html:has([data-cookie-card]) body { padding-bottom: calc(var(--cookie-top) + 12px); }
@@ -620,16 +641,16 @@ html:has([data-cookie-card]):has([data-batch-bar]) [data-toast-region] { bottom:
    the line above it, the hint line, the two buttons and the bars at the top and bottom are counted, so all of them
    show without scrolling; on a short screen it stops at its smallest size and the page scrolls. 100dvh, safe areas in. */
 .queue-hero-card {
-  height: clamp(11rem, calc(100dvh - 374px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
+  height: clamp(11rem, calc(100dvh - 432px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
   /* A sideways drag decides (useCardSwipe writes the transform); up and down stay the page's scroll and pull to refresh. */
   touch-action: pan-y;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 html:has([data-mini-player]) .queue-hero-card {
-  height: clamp(11rem, calc(100dvh - 446px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
+  height: clamp(11rem, calc(100dvh - 504px - max(0.5rem, env(safe-area-inset-top)) - env(safe-area-inset-bottom)), 40rem);
 }
 @media (min-width: 48rem) {
-  .queue-hero-card, html:has([data-mini-player]) .queue-hero-card { height: clamp(15rem, calc(100dvh - 400px), 27.5rem); }
+  .queue-hero-card, html:has([data-mini-player]) .queue-hero-card { height: clamp(15rem, calc(100dvh - 458px), 27.5rem); }
 }
 /* The stamps follow the drag: --swipe runs 0 to 1 as the card nears the line. The tag gives way to Not for me. */
 .queue-hero-card [data-stamp] { opacity: 0; }
@@ -653,9 +674,32 @@ html:has(.queue-hero-card[data-swipe]), html:has(.queue-hero-card[data-swipe]) b
 [data-queue-toasts] [data-toast-region] { position: static; padding: 0; }
 [data-queue-toasts]:has([data-toast]) [data-queue-hint] { visibility: hidden; }
 
+/* Queue card (new design, 19 Dec; review/QueueCard.tsx): the same swipe, on a card as tall as its words. */
+.queue-swipe { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.queue-swipe [data-stamp] { opacity: 0; }
+.queue-swipe[data-swipe="kept"] [data-stamp="kept"], .queue-swipe[data-swipe="passed"] [data-stamp="passed"] { opacity: var(--swipe, 0); }
+html:has(.queue-swipe[data-swipe]), html:has(.queue-swipe[data-swipe]) body { overflow-x: clip; }
+@media (prefers-reduced-motion: reduce) { .queue-swipe { transform: none !important; transition: none !important; } }
+/* Keep and Not for me float bottom right, over whatever else stands there; messages come in above them. */
+.queue-round { right: calc(20px + env(safe-area-inset-right)); bottom: calc(var(--cookie-lift) + 22px); }
+html:has([data-cookie-card]) .queue-round { bottom: calc(var(--cookie-top) + 12px); }
+@media (width < 64rem) {
+  html:has([data-queue-round]) [data-toast-region] { bottom: calc(var(--cookie-lift) + 158px); }
+  html:has([data-cookie-card]):has([data-queue-round]) [data-toast-region] { bottom: calc(var(--cookie-top) + 148px); }
+}
+@media (width >= 64rem) { .queue-round { display: none; } }
+
 /* Inside the FloorTest phone app only: no long-press callouts or accidental text selection, except where you type. */
 .native-app { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .native-app :is(input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+/* Review Queue on a laptop: the list's search and Filters take the Search icon's place in the top bar, only while the
+   list they act on is on the page (data-queue-list). */
+.queue-top-tools { display: none; }
+@media (width >= 64rem) {
+  html:has([data-queue-list]) .queue-top-tools { display: flex; }
+  html:has([data-queue-list]) .queue-top-search { display: none; }
+}
 
 /* Review Queue: while a status tab loads, the list steps back so the tap visibly registered. */
 .review-list { transition: opacity 150ms var(--ease-out); }
@@ -670,13 +714,13 @@ nav[data-pending] ~ .review-list, :has(> nav[data-pending]) ~ .review-list { opa
 .stage-platter {
   background:
     radial-gradient(circle at 50% 50%, transparent 0 62%, rgb(255 255 255 / 0.05) 62.5% 63%, transparent 63.5%),
-    repeating-radial-gradient(circle at 50% 50%, #151613 0 1px, #10110f 1px 3px);
+    repeating-radial-gradient(circle at 50% 50%, #151515 0 1px, #101010 1px 3px);
   box-shadow: 0 0 0 1px var(--color-line-2), 0 0 0 7px #0b0c0a, 0 0 0 8px var(--color-line);
 }
 /* Home loops come to rest (WCAG 2.2.2): one slow turn of the platter, then it holds where it started. */
 .stage-spin { animation: stage-turn 9s linear 1; }
 .stage-ticks {
-  background: repeating-conic-gradient(from 0deg, rgb(241 241 235 / 0.16) 0 0.6deg, transparent 0.6deg 7.5deg);
+  background: repeating-conic-gradient(from 0deg, rgb(239 239 239 / 0.16) 0 0.6deg, transparent 0.6deg 7.5deg);
   mask: radial-gradient(circle, transparent 0 62%, #000 62.5% 69%, transparent 69.5%);
 }
 .stage-marker { position: absolute; left: 50%; top: 1.5%; width: 3px; height: 9%; translate: -50% 0; border-radius: 2px; background: var(--color-bone); }
@@ -719,7 +763,7 @@ img[src^="/brand/"] { -webkit-touch-callout: none; -webkit-user-select: none; us
    colours wherever the page is in day mode. */
 html { overscroll-behavior-y: contain; }
 .ptr-ring {
-  --ptr-track: #3a3d37; --ptr-fill: #d5ff48; --ptr-arrow: #a3a69b;
+  --ptr-track: #3a3a3a; --ptr-fill: #d5ff48; --ptr-arrow: #a1a1a1;
   position: fixed; left: 50%; z-index: 70; width: 30px; height: 30px; margin-left: -15px; pointer-events: none;
   opacity: 0; transition: opacity 0.2s var(--ease-out);
 }
@@ -734,14 +778,16 @@ html { overscroll-behavior-y: contain; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
 .ptr-pill {
   position: fixed; top: 0; left: 50%; z-index: 70; min-height: 44px; padding: 0 18px; border-radius: 9999px;
-  background: #d5ff48; color: #10110f; font: 600 14px var(--font-sans); box-shadow: var(--shadow-pop); cursor: pointer;
+  background: #efefef; color: #0d0d0d; font: 600 14px var(--font-sans); box-shadow: var(--shadow-pop); cursor: pointer;
   transform: translate(-50%, -128px); visibility: hidden; transition: transform 0.25s var(--ease-out), visibility 0s 0.25s;
 }
 .ptr-pill[data-shown] { transform: translate(-50%, calc(env(safe-area-inset-top) + 16px)); visibility: visible; transition: transform 0.25s var(--ease-out); }
-.ptr-pill:focus-visible { outline: 2px solid #10110f; outline-offset: 2px; }
-html:has(.theme-day) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --ptr-arrow: #4c4f45; }
+.ptr-pill:focus-visible { outline: 2px solid #efefef; outline-offset: 2px; }
+html:has(.theme-day) .ptr-pill { background: #0d0d0d; color: #ffffff; outline-color: #0d0d0d; }
+html:has(.theme-day) .ptr-ring { --ptr-track: #cfcfcf; --ptr-fill: #4a6400; --ptr-arrow: #4b4b4b; }
 @media (prefers-color-scheme: light) {
-  html:has(.theme-system) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --ptr-arrow: #4c4f45; }
+  html:has(.theme-system) .ptr-pill { background: #0d0d0d; color: #ffffff; outline-color: #0d0d0d; }
+  html:has(.theme-system) .ptr-ring { --ptr-track: #cfcfcf; --ptr-fill: #4a6400; --ptr-arrow: #4b4b4b; }
 }
 /* Reduced motion: no stretch (the component skips it), no spin, no slide: the ring and button only fade. */
 @media (prefers-reduced-motion: reduce) {
@@ -754,13 +800,12 @@ html:has(.theme-day) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --pt
 
 /* Home 1E (src/app/page.tsx, HomeWeek.tsx, HomeLive.tsx; owner, 20 Nov). One track's week. No lime on this page: the
    accent is the text colour (bone) with the page colour on top, in both themes, for the kept sections and forms too. */
-.home-1e.home-1e { --color-lime: var(--color-bone); }
+.home-1e.home-1e { --color-lime: var(--color-bone); --desk-fill: var(--color-bone); --desk-on-fill: var(--color-ink); }
 .home-1e.home-1e :is(.bg-lime, .btn-lime) { background-color: var(--color-bone); color: var(--color-ink); }
 .home-1e.home-1e .btn-lime:hover { background-color: var(--color-bone); }
 .home-1e.home-1e ::selection { background: var(--color-bone); color: var(--color-ink); }
 .home-1e.home-1e :focus-visible { outline-color: var(--color-bone); }
-/* An ink-filled control (Claim your link, Keep, Download). Its own class: the day theme's .bg-bone rules are fixed
-   colours, which would be wrong inside the booth band (always dark). */
+/* An ink-filled control (Claim your link, Keep, Download). Follows the booth band's own night colours. */
 .h1e-fill { background: var(--color-bone); color: var(--color-ink); border: 0; }
 /* The column: phone width with safe-area gutters, then the wide page from 900px. */
 .h1e-col {
@@ -823,11 +868,12 @@ html:has(.theme-day) .ptr-ring { --ptr-track: #cfd3c0; --ptr-fill: #4a6400; --pt
 .h1e-route[aria-pressed="true"] > span:last-child { font-weight: 650; }
 /* The booth band: Saturday night stays dark in day mode. The night tokens, set here for everything inside. */
 .home-1e.home-1e .h1e-booth {
-  --color-ink: #10110f; --color-ink-2: #171815; --color-ink-3: #1e1f1b; --color-line: #2c2e29; --color-line-2: #3a3d37;
-  --color-bone: #f1f1eb; --color-mute: #a3a69b; --color-faint: #94978e; --color-lime: #f1f1eb;
+  --color-ink: #101010; --color-ink-2: #171717; --color-ink-3: #1d1d1d; --color-line: #2c2c2c; --color-line-2: #3a3a3a;
+  --color-bone: #efefef; --color-mute: #a1a1a1; --color-faint: #939393; --color-lime: #efefef;
+  --desk-pri: #efefef; --desk-on-pri: #0d0d0d; --desk-fill: #efefef; --desk-on-fill: #0d0d0d;
   background: #0b0c0a; color: var(--color-bone); color-scheme: dark;
 }
-.home-1e.home-1e .h1e-booth :focus-visible { outline-color: #f1f1eb; }
+.home-1e.home-1e .h1e-booth :focus-visible { outline-color: #efefef; }
 .h1e-tick { border-color: var(--color-line-2); color: transparent; transition: background-color 0.2s, border-color 0.2s, color 0.2s; }
 .h1e-tickrow[aria-pressed="true"] .h1e-tick { background: var(--color-bone); border-color: var(--color-bone); color: var(--color-ink); }
 /* The receipt: Played out fills in, and its time appears, when the receipt comes into view. */

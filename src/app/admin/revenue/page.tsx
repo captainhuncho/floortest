@@ -67,20 +67,12 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
           ["Paying accounts", String(count("pro") + count("team"))],
           ["Share on paid", total ? `${Math.round(((count("pro") + count("team")) / total) * 100)}%` : "—"],
           ["Accounts", String(total)],
-        ].map(([k, v], i) =>
-          i === 0 ? (
-            // The headline figure on a solid lime card (pins 119, 151); the rest as plain panels.
-            <div key={k} className="admin-rise rounded-[22px] bg-lime p-5 text-ink">
-              <p className="text-[12.5px] font-semibold opacity-75">{k}</p>
-              <p className="mt-2 text-[34px] font-semibold leading-none tracking-[-0.03em] tnum">{v}</p>
-            </div>
-          ) : (
-            <div key={k} className="rounded-md border border-line p-4">
-              <p className="label">{k}</p>
-              <p className="mt-1 text-2xl font-bold tnum">{v}</p>
-            </div>
-          ),
-        )}
+        ].map(([k, v]) => (
+          <div key={k} className="rounded-md border border-line p-4">
+            <p className="label">{k}</p>
+            <p className="mt-1 text-2xl font-bold tnum">{v}</p>
+          </div>
+        ))}
       </div>
       <div className="overflow-x-auto rounded-md border border-line">
         <table className="w-full text-left text-sm">

@@ -185,6 +185,12 @@ test("a Projects copy reads From your projects in the queue and Prepare, never t
   assert.equal(p.sender, "From your projects");
   assert.ok(!JSON.stringify(prepare).includes(owner.email));
   assert.notEqual(p.sender, owner.name);
+
+  const { playerTrackState } = await import("../src/lib/desk");
+  for (const { trackId } of [inQueue, inPrepare]) {
+    const state = await playerTrackState({ id: a, actor_id: a }, trackId);
+    assert.deepEqual([state?.sender, state?.fromProjects], ["", true], "the player gets no name to put in a sentence");
+  }
 });
 
 test("nothing emails anyone about a Projects copy: listened, downloaded, played out, or a reply", async () => {
@@ -237,12 +243,14 @@ test("a Projects copy offers no Reply: Prepare, the app, the List and the review
 
   const fs = await import("node:fs");
   const read = (f: string) => fs.readFileSync(f, "utf8");
-  assert.match(read("src/app/dashboard/list/SubmissionsList.tsx"), /canReply: t\.project_track_id == null/);
+  for (const page of ["list/SubmissionsList.tsx", "collections/[id]/page.tsx"]) assert.match(read(`src/app/dashboard/${page}`), /\.\.\.senderShown\(t\)/, `${page}: what a row says about a sender comes from one place (its own test: queue-refusals)`);
+  assert.match(read("src/app/dashboard/prepare/KeptCardsList.tsx"), /canReply \? `Evaluation only: ask \$\{r\.sender\} before playing it out\.` : "Evaluation only: ask before playing it out\."/, "Prepare never says to ask From your projects");
   const list = read("src/app/dashboard/list/ListRows.tsx");
   assert.match(list, /if \(k === "r" && r\.canReply === false\) return;/, "R does nothing");
-  assert.match(list, /r\.canReply === false \? \(\s*\/\/ Keeps the row's buttons/, "the row's Reply button is left out");
+  assert.match(list, /r\.canReply === false \? \[\] : \[\{ label: `Reply to/, "the row's menu leaves Reply out");
   assert.match(list, /r\.canReply === false \? \(\s*\/\/ A copy added from Projects \(board #406\): nothing to reply to, so only Close\./, "no reply form");
-  assert.match(read("src/app/dashboard/list/Callout.tsx"), /\{r\.canReply !== false && \(\s*<button type="button" onClick=\{onReply\}/, "the big Reply button is left out");
+  assert.match(read("src/app/dashboard/review/PlayingPanel.tsx"), /\{r\.canReply !== false && \(\s*<button type="button" onClick=\{\(\) => onSheet\("reply"\)\}/, "the Queue's panel leaves Reply out");
+  assert.match(read("src/app/dashboard/review/QueueTable.tsx"), /reply: \(\) => onOpen\(\(r\) => r\.canReply !== false &&/, "and R does nothing in the Queue");
   assert.match(read("src/app/dashboard/ReviewPanel.tsx"), /onReply=\{fromProjects \? undefined : replyToSender/, "the panel's More menu has no Reply");
   assert.match(read("src/app/dashboard/review/NowReviewing.tsx"), /if \(!onReply\) return;/, "and R does nothing there");
 });
@@ -317,7 +325,7 @@ test("a Projects copy is never counted or named as the owner's send: bell, searc
   const bell = await notificationsFor(me);
   const ring = bell.items.find((n) => String(n.title).includes("Zanzibar Copy"))!;
   assert.equal(ring.detail, "from your projects");
-  const hits = await searchDesk({ id: a, actor_id: a }, "Zanzibar");
+  const hits = await searchDesk({ id: a, actor_id: a, role: "owner" }, "Zanzibar");
   assert.equal(hits.find((h) => h.kind === "track" && h.id === trackId)!.detail, "from your projects");
 
   const day = 86_400_000;

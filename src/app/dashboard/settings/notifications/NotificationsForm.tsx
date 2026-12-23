@@ -36,16 +36,16 @@ function HourSelect({ name, value, label }: { name: string; value: number; label
   );
 }
 
-/** One choice row: the control's mark on the left, title and line beside it. Selected rows get a lime edge. */
+/** One choice row: the control's mark on the left, title and line beside it. The selected row is raised grey. */
 function Choice({ type, name, value, checked, onChange, title, sub }: { type: "radio" | "checkbox"; name: string; value?: string; checked: boolean; onChange: (on: boolean) => void; title: string; sub: string }) {
   return (
     <label
-      className={`flex min-h-11 cursor-pointer items-start gap-3 border-t border-line px-3.5 py-3 first:border-t-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-lime ${checked ? "bg-lime/[0.05]" : "hover:bg-card"}`}
+      className={`flex min-h-11 cursor-pointer items-start gap-3 border-t border-line px-3.5 py-3 first:border-t-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-lime ${checked ? "bg-well" : "hover:bg-card"}`}
     >
       <input type={type} name={name} value={value} checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
       <span
         aria-hidden
-        className={`mt-0.5 grid size-5 shrink-0 place-items-center border transition-colors motion-reduce:transition-none ${type === "radio" ? "rounded-full" : "rounded-[6px]"} ${checked ? "border-lime bg-lime text-ink" : "border-line-2 bg-card"}`}
+        className={`mt-0.5 grid size-5 shrink-0 place-items-center border transition-colors motion-reduce:transition-none ${type === "radio" ? "rounded-full" : "rounded-[6px]"} ${checked ? "border-transparent bg-(--desk-fill) text-(--desk-on-fill)" : "border-field bg-card"}`}
       >
         {checked && <Icon name="check" className="size-4 [&_circle]:hidden" />}
       </span>
@@ -137,7 +137,7 @@ export function NotificationsForm({ prefs, pending }: { prefs: Prefs; pending: n
           >
             {sending ? "Sending…" : `Send digest now${pending ? ` (${pending})` : ""}`}
           </button>
-          <p role="status" className={state?.ok ? "text-[12.5px] font-semibold text-[#6aa636]" : "sr-only"}>
+          <p role="status" className={state?.ok ? "text-[12.5px] font-semibold text-lime" : "sr-only"}>
             {state?.ok ? "✓ Saved. Your next emails follow these choices." : ""}
           </p>
         </div>

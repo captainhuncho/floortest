@@ -97,7 +97,7 @@ export default async function Account() {
             {/* FloorTest's own verified mark, the Cue Point tick (owner, 30 Oct: not a text chip). */}
             {user.identity_status === "verified" && <CuePoint size={16} label="Verified by FloorTest: this account controls the linked profile" />}
           </p>
-          <p className="truncate text-[11.5px] text-mute">{user.email}</p>
+          {user.role === "owner" && <p className="truncate text-[11.5px] text-mute">{user.email}</p>}
           <p className="text-[11px] text-faint">Member since {since}</p>
         </div>
       </div>
@@ -121,7 +121,7 @@ export default async function Account() {
 
   const planCard = (
     <section aria-labelledby="plan-h" className={`${CARD} flex flex-col gap-2.5 p-3`}>
-      <SectionHead id="plan-h" icon="card" title={`${plan.name} plan`} aside={<Chip tone="acc">Free in the beta</Chip>} />
+      <SectionHead id="plan-h" title={`${plan.name} plan`} aside={<Chip tone="acc">Free in the beta</Chip>} />
       <div className="flex items-baseline justify-between gap-2 text-[11.5px] text-mute tnum">
         <span>
           <strong className="text-[14px] font-semibold text-bone">{cap.used}</strong> of {cap.limit} tracks

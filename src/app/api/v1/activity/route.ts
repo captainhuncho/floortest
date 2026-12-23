@@ -1,14 +1,15 @@
+import { atLeast } from "@/lib/account-members";
 import { appDesk, rateKey } from "@/lib/app-desk";
 import { fail, json, unauthorized } from "@/lib/api-v1";
 import { allow } from "@/lib/ratelimit";
 import { READS_PER_MINUTE, ACTIVITY_MAX_OFFSET, ACTIVITY_PAGE, FIELDS, ms, only, pickKey, pickOffset, VIEW_KEYS } from "@/lib/app-contacts";
 import { deskEvents, EVENT_LABELS, pickView } from "@/lib/activity-log";
-import { AUDIT_LABELS, recentAudit } from "@/lib/audit";
+import { auditWhat, recentAudit } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
-/** Account-log entries whose detail is only a sender's display name: safe to show a teammate. */
-const SENDER_NAME_DETAIL = new Set(["blocked", "unblocked", "noted", "replied", "reply_held", "reply_limited"]);
+/** Who a reply went to, by display name. A sender with no name, or whose name is an address, isn't named. */
+const repliedTo = (name: string) => (name.trim() && !/\S@\S+\.\S/.test(name) ? name : null);
 
 /**
  * The app's Activity log (board #560): ?view=mine|all|decisions|sent|arrivals&offset= → { entries, more, teammate }.
@@ -33,21 +34,28 @@ export async function GET(req: Request) {
   const view = pickView(key);
   const entries =
     view[0] === "you"
-      ? (await recentAudit(u.id, ACTIVITY_PAGE + 1, { teammate, offset })).map((r) => only(FIELDS.entry, {
-          what: AUDIT_LABELS[r.action] ?? r.action,
-          // A teammate sees an account-level entry's detail only when it names a track or a sender; the rest (team,
-          // settings) can carry addresses and handles, so it shows as the action alone.
-          title: r.detail && (!teammate || r.track_id || SENDER_NAME_DETAIL.has(r.action)) ? r.detail : null,
+      ? (await recentAudit(u.id, ACTIVITY_PAGE + 1, { teammate, runsDesk: atLeast(u.role, "admin"), offset })).map((r) => only(FIELDS.entry, {
+          what: auditWhat(r),
+          // For a teammate, recentAudit has already left out the details they don't get.
+          title: r.detail || null,
           trackId: r.detail ? r.track_id : null,
           contactId: null,
-          who: by(r.actor_id, r.actor_name),
+          // An entry about the team names nobody to a teammate. The app needs the field, so the name is empty.
+          who: r.unnamed ? only(FIELDS.who, { kind: "teammate", name: "" }) : by(r.actor_id, r.actor_name),
           at: ms(r.created_at),
           deleted: false,
         }))
       : (await deskEvents(u.id, view[2], { limit: ACTIVITY_PAGE + 1, offset })).map((e) => only(FIELDS.entry, {
           what: EVENT_LABELS[e.type],
           // Blocking names the sender by display name, never the email (Design, 13 Dec).
-          title: e.type === "blocked" || e.type === "unblocked" ? e.sender_name : e.track_title && e.type !== "note" && e.type !== "reply" ? e.track_title : null,
+          title:
+            e.type === "blocked" || e.type === "unblocked"
+              ? e.sender_name
+              : e.type === "reply"
+                ? repliedTo(e.sender_name)
+                : e.track_title && e.type !== "note"
+                  ? e.track_title
+                  : null,
           trackId: e.track_title ? e.track_id : null,
           contactId: e.type === "blocked" || e.type === "unblocked" ? e.sender_id : null,
           who:
