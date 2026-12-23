@@ -472,6 +472,8 @@ test("a member who types Send's address on the team's desk lands on the Team pag
   let receipt = "";
   try {
     await logInWithTwoStep(tia);
+    // Its own test address, so this send never uses one of the hourly slots the other specs' sends to maxwell share.
+    await tia.context().setExtraHTTPHeaders({ "x-vercel-forwarded-for": "203.0.113.24" });
     await tia.goto("/dashboard/send?to=maxwell");
     await tia.getByLabel("Choose WAV or MP3 files").setInputFiles({ name: "team.wav", mimeType: "audio/wav", buffer: wav(36) });
     // Once the file is read (length shown), so typing isn't undone when its details fill in.
