@@ -51,8 +51,6 @@ const HEAD: Record<SortKey, string> = { title: "TITLE", genre: "GENRE", bpm: "BP
 const BELOW_LAPTOP = "(width < 64rem)";
 const FAILED = "Nothing changed. Try again.";
 
-const fromQueue = (r: QueueRow) => ({ ...toPlayer(r), fromQueue: true as const });
-
 /** What was open and loaded when an answer was taken back or sent, to tell whether the listener has moved on since. */
 type Place = { on: number | null; loaded: number | null; playing: boolean };
 
@@ -108,25 +106,31 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     ),
     sort,
   );
+  const fromQueue = (r: QueueRow) => ({ ...toPlayer(r), fromQueue: status });
   const queue = shown.map(fromQueue);
   /** What is open, loaded and listed right now, for an Undo pressed long after the render its message came from. */
   const live = useRef({ on, loaded: playerId, playing: player.playing, rows });
-  /** Tracks taken out of what follows, and whether the list has let them go yet: seen in it again, they go back. */
-  const out = useRef(new Map<number, boolean>());
+  /**
+   * Tracks taken out of what follows, by the tab they were answered on, and whether its list has let them go yet. Seen
+   * there again, they go back. Another tab listing the track says nothing: Kept and All show it because it is answered.
+   */
+  const out = useRef(new Map<string, { id: number; tab: Status; left: boolean }>());
   /** Answered tracks leave what the player goes on to, at once, so the music never lands on one. */
   const takeOut = (ids: number[]) => {
-    for (const id of ids) out.current.set(id, false);
+    for (const id of ids) out.current.set(`${status} ${id}`, { id, tab: status, left: false });
     player.leaveOut(ids);
   };
   /** A track on its way back into the list, after an Undo or a refused answer. `rows` is the list it wasn't in yet. */
   const back = useRef<(Place & { id: number; save: number; rows: QueueRow[]; music: boolean }) | null>(null);
   useEffect(() => {
     live.current = { on, loaded: playerId, playing: player.playing, rows };
-    for (const [id, left] of out.current) {
-      const r = shown.find((x) => x.id === id);
-      if (!r) out.current.set(id, true);
-      else if (left) {
-        out.current.delete(id);
+    for (const [key, gone] of out.current) {
+      if (gone.tab !== status) continue;
+      const r = shown.find((x) => x.id === gone.id);
+      if (!r) out.current.set(key, { ...gone, left: true });
+      // An answered track opened by its link leads the list too: it isn't back on this tab.
+      else if (gone.left && (r.decision ?? "review") === status) {
+        out.current.delete(key);
         player.bringBack(fromQueue(r), shown.map((x) => x.id));
       }
     }

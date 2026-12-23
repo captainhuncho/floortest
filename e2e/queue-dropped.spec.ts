@@ -460,6 +460,43 @@ test("a track kept from its own menu is left out when the playing one ends, and 
   await playing(page, second);
 });
 
+test("a track kept in Needs review stays out of the music after a look at Kept or All", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { rows, row, first, second } = await openQueue(page);
+  const third = (await rows.nth(2).getAttribute("data-row"))!;
+  const tab = (name: string) => page.getByRole("navigation", { name: "Status" }).getByRole("link", { name: new RegExp(`^${name}`) });
+  const next = page.locator("[data-player-bar]").getByRole("button", { name: "Next track" });
+  const needsReview = async (waiting: boolean) => {
+    await tab("Needs review").click();
+    await expect(page).not.toHaveURL(/[?&]s=(kept|all)/);
+    await expect(row(first)).toBeVisible();
+    await expect(row(second)).toHaveCount(waiting ? 1 : 0);
+  };
+  for (const other of ["Kept", "All"]) {
+    await row(first).getByRole("button", { name: /^Play / }).click();
+    await playing(page, first);
+    const saved = sent(page);
+    await keepFromMenu(page, second);
+    await (await saved).response();
+    await tab(other).click();
+    await expect(row(second)).toBeVisible();
+    await needsReview(false);
+    await next.click();
+    await playing(page, third);
+
+    // Put back from the other tab while the list from Needs review plays, it follows the first again.
+    await row(first).getByRole("button", { name: /^Play / }).click();
+    await playing(page, first);
+    await tab(other).click();
+    await row(second).getByRole("button", { name: /^More for / }).click();
+    await page.getByRole("menuitem", { name: "Back to Needs review" }).click();
+    await expect(toasts(page, "is back in Needs review").last()).toBeVisible();
+    await needsReview(true);
+    await next.click();
+    await playing(page, second);
+  }
+});
+
 test("a callout's page still plays on to a track that has been answered", async ({ page }) => {
   await holdSound(page);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -503,7 +540,7 @@ for (const [width, height] of [[320, 568], [390, 844], [600, 900]]) test(`two me
   const [message, artwork, words] = [(await toasts(page, `${two}: Kept`).boundingBox())!, (await card.locator("[data-card-play]").boundingBox())!, (await title.boundingBox())!];
   expect(message.y + message.height).toBeLessThan(words.y);
   expect(artwork.y + artwork.height - (message.y + message.height), "room left to tap the artwork").toBeGreaterThanOrEqual(44);
-  // The older one shows again when the newest goes, with its Undo.
+  // Both Undos still work, one after the other. The older message may have run out of time while it was covered.
   await takeOne(page);
   await takeOne(page);
   await expect(title).toHaveText(one);

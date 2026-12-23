@@ -111,11 +111,9 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
         router.replace(next.href, { scroll: false });
       }
       start(async () => {
-        let token: Awaited<ReturnType<typeof decideTrack>> = null;
-        try {
-          token = changes ? await decideTrack(track.id, d) : null;
-        } catch {
-          // Not saved (connection dropped): say so and put this track back on screen.
+        const token = changes ? await decideTrack(track.id, d).catch(() => null) : null;
+        if (changes && !token) {
+          // Not saved (the connection dropped, or an owner's or admin's call stands): say so and put this track back.
           queue?.settle(track.id);
           toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
           comeBack(act, { open: next?.track.id ?? track.id, loaded: wasPlaying && next ? next.track.id : (player.current?.id ?? null), playing: player.playing }, wasPlaying);

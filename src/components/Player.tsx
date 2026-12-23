@@ -35,7 +35,7 @@ export type PlayerTrack = {
   /** The callout it came in on, shown after the artist. Only from a desk list, whose reads stay on that desk. */
   callout?: string | null;
   /** Started from the Review Queue, which takes a track out of what follows once it is answered (lib/play-queue.ts). */
-  fromQueue?: true;
+  fromQueue?: string;
 };
 
 const audioUrl = (t: Pick<PlayerTrack, "id" | "src">) => t.src ?? `/api/tracks/${t.id}/audio`;

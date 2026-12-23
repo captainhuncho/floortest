@@ -289,6 +289,46 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await expect(page.getByText("by Lena Listener").first()).toBeVisible();
 });
 
+test("full review: a member's answer the server refuses says so, and its track comes back", async ({ page, browser, baseURL }) => {
+  await logIn(page, "listener@floortest.test");
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  // The member's page stays as it was loaded: no refresh tells it about the owner's answer.
+  await page.route("**/api/pulse/**", (r) => r.abort());
+  await page.setViewportSize(QUEUE_SIZE);
+  await page.goto("/dashboard/review?view=queue&full=1");
+  const title = page.locator("[data-hero-card]").getByRole("heading", { level: 2 });
+  const pass = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: /^Not for me/ });
+  await hydrated(pass);
+  const track = await title.innerText();
+
+  const tia = await secondBrowser(browser, baseURL);
+  const menu = async (list: string, item: string | RegExp) => {
+    await tia.goto(`/dashboard/review?view=list${list}`);
+    const more = tia.locator("[data-row]").filter({ hasText: track }).getByRole("button", { name: /^More for / });
+    await hydrated(more);
+    await more.click();
+    await tia.getByRole("menuitem", { name: item }).click();
+  };
+  try {
+    await logInWithTwoStep(tia);
+    await tia.setViewportSize(DESKTOP_SIZE);
+    await menu("", /^Keep/);
+    await expect(tia.locator("[data-toast]").filter({ hasText: `${track}: Kept` })).toBeVisible();
+
+    await page.bringToFront();
+    await pass.click();
+    await expect(page.locator("[data-toast]").filter({ hasText: `Couldn't save that for “${track}”. Nothing changed. Try again.` })).toBeVisible();
+    await expect(title).toHaveText(track);
+    await expect(page.locator("[data-toast]").filter({ hasText: "Not for me:" })).toHaveCount(0);
+
+    // Back as it was for the other tests.
+    await menu("&s=kept", "Back to Needs review");
+    await expect(tia.locator("[data-toast]").filter({ hasText: "is back in Needs review" })).toBeVisible();
+  } finally {
+    await tia.context().close();
+  }
+});
+
 test("a member the owner ticks for callouts can make one; folders stay the owner's", async ({ page, browser, baseURL }) => {
   await logInWithTwoStep(page);
   await page.goto("/dashboard/settings/team");
