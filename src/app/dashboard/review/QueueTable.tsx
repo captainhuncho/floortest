@@ -60,11 +60,6 @@ const FAILED = "Nothing changed. Try again.";
 export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll, selectable, cardFor, children }: Props) {
   useRenderProbe("QueueTable");
   const player = usePlayer();
-  /** What plays right now, for an Undo pressed long after the render its message came from. */
-  const live = useRef(player);
-  useEffect(() => {
-    live.current = player;
-  });
   const toast = useToast();
   const [, start] = useTransition();
   const [sort, setSort] = useState<Sort>(null);
@@ -108,6 +103,11 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     sort,
   );
   const queue = shown.map(toPlayer);
+  /** What plays and what the list shows right now, for an Undo pressed long after the render its message came from. */
+  const live = useRef({ player, shown });
+  useEffect(() => {
+    live.current = { player, shown };
+  });
   const at = shown.findIndex((r) => r.id === on);
   const current = at >= 0 ? shown[at] : null;
   // The card's pile: what still waits, oldest first as in Needs review, with Later at the end.
@@ -205,10 +205,11 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
             label: "Undo",
             run: async () => {
               const undo = put([r.id], token.prev.decision);
-              // The panel and the music come back together. Someone who has put on another track since keeps both there.
-              const heard = live.current.playing ? live.current.current?.id : undefined;
+              // The panel and the music come back together. With another track of this list playing, both stay on that one.
+              const { player: now, shown: listed } = live.current;
+              const heard = now.playing ? now.current?.id : undefined;
               const back = playing && !!next && heard === next.id;
-              setOn((id) => (!back && id !== null && id === heard ? id : r.id));
+              setOn(!back && heard !== undefined && listed.some((x) => x.id === heard) ? heard : r.id);
               if (back) player.play(toPlayer(r), queue, next.id);
               const undone = await undoDecision(token).catch(() => false);
               if (undone) saved(undo);
