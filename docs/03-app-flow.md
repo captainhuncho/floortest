@@ -117,7 +117,7 @@ Settings ─► Feedback ─► Idea / Bug / Confusing / Love it · text ─► 
    ├─ Not now (first time) ─► closes ─► asked once more after 10 further decisions (users.feedback_snoozed_at)
    └─ Don't ask again · a second Not now ─► closes ─► not asked again (users.feedback_asked_at, per person, every device)
 ```
-Menu: Floor · Collections · Queue · Prepare · Send (Send only for someone who may send), then the newest callouts and projects (from 600px). Phones: the same five as tabs. Contacts, Activity, Analytics and How it works are rows on the Floor.
+Menu: Floor · Collections · Queue · Prepare · Send (Send only for someone who may send), then the newest callouts and projects (from 600px). Phones: the same five as tabs. The number on Queue is every track waiting, the same as the Queue's Needs review. Contacts, Activity, Analytics and How it works are rows on the Floor.
 Any menu tap (desk, settings rail, ops): the tapped item lights up at once ─► the page's skeleton (loading.tsx) ─► the page. A thin lime line along the top only if nothing has arrived after 150ms.
 
 ## Plans
