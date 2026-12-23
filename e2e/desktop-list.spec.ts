@@ -132,8 +132,9 @@ test("laptop: Energy and cues, Report and Move open as one window each, and a do
 
   const file = page.waitForEvent("download");
   await choose("Download");
-  await file;
+  // The note shows at the press and stays six seconds; the file itself can take longer to start.
   await expect(page.locator("[data-toast]").filter({ hasText: "downloaded. The sender is told." })).toBeVisible();
+  await file;
 });
 
 test("laptop: the search and Filters in the top bar narrow the list through the address", async ({ page }) => {

@@ -23,8 +23,9 @@ async function freshCode() {
   return totpCode(OPS_TOTP_SECRET, step);
 }
 
-export async function opsLogIn(page: Page) {
-  await page.goto("/ops-login");
+/** `origin`: sign in on another address than the site's own, as ops has on the live site. */
+export async function opsLogIn(page: Page, origin = "") {
+  await page.goto(`${origin}/ops-login`);
   await page.getByLabel("Email").fill(OPS_EMAIL);
   await page.getByRole("textbox", { name: "Password" }).fill("floortest-demo");
   await page.getByLabel("Two-step code").fill(await freshCode());

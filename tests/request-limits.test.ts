@@ -57,7 +57,7 @@ test("playing an original is checked at most 600 times an hour for each person",
   const [me, desk] = [await person("mel"), await person("dee")];
   const { href } = await received(desk.id, "mel@limits.test");
   const check = async () =>
-    (await inRequest(me.jar, IP, async () => canPreviewOriginal(hashToken(`sent-original:${await currentSessionHash()}`), href))).answer;
+    (await inRequest(me.jar, IP, async () => canPreviewOriginal(hashToken(`sent-original:${await currentSessionHash()}`), href), { dropAfter: true })).answer;
 
   await q.run("INSERT INTO rate_events (bucket, key, created_at) SELECT 'sent_original_preview', ?, ?::bigint FROM generate_series(1, 599)", String(me.id), Date.now());
   assert.equal(await check(), true, "the 600th");

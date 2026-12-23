@@ -321,8 +321,10 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
 });
 
 test("staff viewing the team's desk are not offered the comments or stems windows", async ({ page }) => {
-  await opsLogIn(page);
-  await page.goto("/admin/accounts?q=teams@floortest.test");
+  // Ops has its own address on the live site, so opening a desk is a move from one address to the other.
+  const ops = `http://ops.localhost:${process.env.E2E_PORT || 3210}`;
+  await opsLogIn(page, ops);
+  await page.goto(`${ops}/admin/accounts?q=teams@floortest.test`);
   await page.getByRole("link", { name: /Tia Teams/ }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: "View their desk (read-only)" }).click();
   await page.waitForURL(/\/dashboard\/floor/);
