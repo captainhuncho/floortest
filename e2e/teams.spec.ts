@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Page, Route } from "@playwright/test";
+import type { Browser, Page, Route } from "@playwright/test";
 import { currentStep, totpCode } from "../src/lib/totp";
-import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD } from "./fixtures";
+import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD, wav } from "./fixtures";
 import { opsLogIn } from "./ops-login";
 
 /**
@@ -35,6 +35,27 @@ async function enterCode(page: Page) {
   await page.getByLabel("Code").fill(await freshCode());
   await page.getByRole("button", { name: "Verify" }).click();
   await page.waitForURL(/\/dashboard\//);
+}
+
+const TEAM_BAR = /On Tia Teams.s desk as a member/;
+/** The "Switch desk" window in Settings: says which desk is open now, then opens the other one. */
+async function switchDesk(page: Page, from: string, to: string) {
+  await page.goto("/dashboard/settings");
+  const row = page.getByRole("button", { name: /^Switch desk/ });
+  await hydrated(row);
+  await row.click();
+  const desks = page.getByRole("dialog", { name: "Switch desk" });
+  await expect(desks.locator('button[aria-current="true"]')).toContainText(from);
+  await desks.getByRole("button", { name: to }).click();
+  await page.waitForURL(/\/dashboard\/floor/);
+}
+/** A second person's own browser, set up like the test's page. */
+async function secondBrowser(browser: Browser, baseURL: string | undefined) {
+  const page = await (await browser.newContext({ baseURL })).newPage();
+  await preparePage(page, baseURL);
+  await page.goto("/api/health");
+  await page.bringToFront();
+  return page;
 }
 
 test("the owner sees the team, turns on reply approval and invites someone", async ({ page }) => {
@@ -318,6 +339,160 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
   const saved = page.waitForResponse((r) => r.request().method() === "POST");
   await untick.uncheck();
   await saved;
+});
+
+test("the log's line about the team reads on its own at phone widths, with nobody named beside it", async ({ page }) => {
+  await logIn(page, "listener@floortest.test");
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/dashboard/activity");
+    // Left by the test above. Only what happened and the time: no name, no "by", no dot left hanging.
+    const line = page.getByRole("listitem").filter({ hasText: "Let a member run callouts" }).first();
+    await expect(line).toBeVisible();
+    expect((await line.innerText()).replace(/\s+/g, " ").trim(), `at ${width}`).toMatch(/^Let a member run callouts \d{2}:\d{2}$/);
+    const box = (await line.boundingBox())!;
+    expect(box.x, `left edge at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `right edge at ${width}`).toBeLessThanOrEqual(width);
+    expect(await line.evaluate((el) => [el, ...el.querySelectorAll("p")].every((p) => p.scrollWidth <= p.clientWidth)), `nothing cut off at ${width}`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}`).toBe(true);
+  }
+});
+
+test("switching desks: the menu, the desk's name and Send belong to the open desk, and so does Back", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize(DESKTOP_SIZE);
+  const send = page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Send", exact: true });
+  const teamCallout = page.getByRole("navigation", { name: "Callouts" }).getByRole("link", { name: /^Team callout/ });
+  const onTeam = async () => {
+    await expect(page.getByText(TEAM_BAR)).toBeVisible();
+    await expect(teamCallout).toBeVisible();
+    await expect(send).toHaveCount(0);
+  };
+  const onOwn = async () => {
+    await expect(send).toBeVisible();
+    await expect(page.getByText(TEAM_BAR)).toHaveCount(0);
+    await expect(page.getByText("Team callout")).toHaveCount(0);
+  };
+
+  await logIn(page, "listener@floortest.test");
+  await onOwn();
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  await onTeam();
+  // Back from the team's desk: the page before was opened on their own.
+  await page.goBack();
+  await page.waitForURL(/\/dashboard\/settings/);
+  await onTeam();
+  await page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Collections" }).click();
+  await page.waitForURL(/\/dashboard\/collections/);
+  await expect(page.locator("main").getByText("Team callout").first()).toBeVisible();
+
+  await switchDesk(page, "Tia Teams", "Lena Listener");
+  await onOwn();
+  // Back twice from their own desk: Settings, then Collections, which was the team's when it was open.
+  await page.goBack();
+  await page.waitForURL(/\/dashboard\/settings/);
+  await onOwn();
+  await page.goBack();
+  await page.waitForURL(/\/dashboard\/collections/);
+  await expect(page.getByRole("heading", { name: "Collections", level: 1 })).toBeVisible();
+  await onOwn();
+});
+
+test("someone who isn't on the team can't open its desk, by the switch or by its addresses", async ({ page, browser, baseURL }) => {
+  test.setTimeout(180_000);
+  // Lena opens the desk: her request, the desk's id and one of its addresses are what the outsider then tries.
+  await page.setViewportSize(DESKTOP_SIZE);
+  await logIn(page, "listener@floortest.test");
+  const asked = page.waitForRequest((r) => r.method() === "POST" && !!r.headers()["next-action"] && new URL(r.url()).pathname === "/dashboard/settings");
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  const switched = await asked;
+  const desk = (await page.context().cookies()).find((c) => c.name === "ft_desk")?.value;
+  expect(desk, "Lena is on the team's desk").toBeTruthy();
+  const callout = (await page.getByRole("navigation", { name: "Callouts" }).getByRole("link", { name: /^Team callout/ }).getAttribute("href"))!;
+  expect(callout).toMatch(/^\/dashboard\/collections\/\d+$/);
+
+  const sam = await secondBrowser(browser, baseURL);
+  try {
+    await sam.setViewportSize(DESKTOP_SIZE);
+    await logIn(sam, "stranger@floortest.test");
+    const nothingOfTheTeams = async () => {
+      await sam.goto("/dashboard/floor");
+      await expect(sam.getByRole("heading", { level: 1 })).toContainText("Sam");
+      await expect(sam.getByText(TEAM_BAR)).toHaveCount(0);
+      const html = await (await sam.request.get("/dashboard/review?view=list")).text();
+      for (const word of ["Tia Teams", "Team callout", "Harbour Lights", "Sundown Theory", "Red Earth"]) expect(html, word).not.toContain(word);
+    };
+    // The switch isn't offered, and Lena's own request to it leaves Sam where he is.
+    await sam.goto("/dashboard/settings");
+    await expect(sam.getByRole("button", { name: /^Sign out/ }).first()).toBeVisible();
+    await expect(sam.getByRole("button", { name: /^Switch desk/ })).toHaveCount(0);
+    const { "next-action": action, "content-type": type } = switched.headers();
+    const answer = await sam.request.post("/dashboard/settings", {
+      headers: { "Next-Action": action, "Content-Type": type, Accept: "text/x-component", Origin: new URL(switched.url()).origin },
+      data: switched.postDataBuffer()!,
+      maxRedirects: 0,
+    });
+    expect(answer.status(), "the switch ran and answered").toBeLessThan(400);
+    expect((await sam.context().cookies()).find((c) => c.name === "ft_desk")).toBeUndefined();
+    await nothingOfTheTeams();
+    // The team's callout answers as one that doesn't exist.
+    for (const path of [callout, "/dashboard/collections/999999"]) {
+      await sam.goto(path);
+      await expect(sam.getByText("Team callout"), path).toHaveCount(0);
+      await expect(sam.getByRole("heading", { name: "Nothing here" }), path).toBeVisible();
+    }
+    // The desk's id put in by hand opens Sam's own desk.
+    await sam.context().addCookies([{ name: "ft_desk", value: desk!, url: baseURL! }]);
+    await nothingOfTheTeams();
+  } finally {
+    await sam.context().close();
+  }
+});
+
+test("a member who types Send's address on the team's desk lands on the Team page", async ({ page, browser, baseURL }) => {
+  test.setTimeout(300_000);
+  // The owner sends a track first, so there is one to look for.
+  const title = `Team owner send ${Date.now().toString(36)}`;
+  const tia = await secondBrowser(browser, baseURL);
+  let receipt = "";
+  try {
+    await logInWithTwoStep(tia);
+    await tia.goto("/dashboard/send?to=maxwell");
+    await tia.getByLabel("Choose WAV or MP3 files").setInputFiles({ name: "team.wav", mimeType: "audio/wav", buffer: wav(36) });
+    // Once the file is read (length shown), so typing isn't undone when its details fill in.
+    await expect(tia.getByText(/WAV · \d+:\d+/)).toBeVisible();
+    await tia.getByRole("textbox", { name: "Title", exact: true }).fill(title);
+    await tia.getByLabel("Artist").fill("Tia Teams");
+    await tia.getByRole("group", { name: /^Genre/ }).getByRole("button").first().click();
+    await tia.getByRole("group", { name: /^Mix/ }).getByRole("button", { name: "Mixed, not mastered" }).click();
+    await tia.getByRole("group", { name: /^Release/ }).getByRole("button", { name: "Unreleased" }).click();
+    await tia.getByRole("group", { name: /^AI use/ }).getByRole("button", { name: "None", exact: true }).click();
+    await tia.getByRole("button", { name: /^Send to / }).click();
+    await expect(tia.getByRole("link", { name: "Open your receipt" })).toBeVisible({ timeout: 180_000 });
+    await tia.goto("/dashboard/send?all=1");
+    receipt = (await tia.getByRole("link").filter({ hasText: title }).getAttribute("href"))!;
+    expect(!!receipt, "the send has a receipt").toBe(true);
+  } finally {
+    await tia.context().close();
+  }
+
+  await logIn(page, "listener@floortest.test");
+  // Sending is on: Lena's own desk opens the page.
+  await page.goto("/dashboard/send");
+  await expect(page).toHaveURL(/\/dashboard\/send$/);
+  await expect(page.locator("#send-to")).toBeVisible();
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  for (const path of ["/dashboard/send", "/dashboard/send?all=1"]) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(/\/dashboard\/settings\/team\?denied=1/);
+    await expect(page.getByRole("heading", { name: "Team", level: 1 }), path).toBeVisible();
+    // Neither where they land nor the first answer, before any redirect, carries the send.
+    for (const body of [await page.content(), await (await page.request.get(path, { maxRedirects: 0 })).text()]) {
+      // Yes or no only: a failure must not print the receipt's address.
+      expect(body.includes(title) || body.includes(receipt), path).toBe(false);
+    }
+  }
 });
 
 test("staff viewing the team's desk are not offered the comments or stems windows", async ({ page }) => {
