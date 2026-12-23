@@ -21,7 +21,7 @@ test("the loaded track is never taken out, and an unknown id changes nothing", (
 });
 
 test("a list started anywhere else keeps its answered tracks, and takes none in", () => {
-  const list = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const list: { id: number; fromQueue?: string }[] = [{ id: 1 }, { id: 2 }, { id: 3 }];
   assert.equal(leaveOut(list, [2], 1), list);
   assert.equal(bringBack(list, { id: 4, fromQueue: "review" }, [1, 2, 3, 4]), list);
 });
