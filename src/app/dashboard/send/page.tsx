@@ -5,7 +5,7 @@ import { requireRole, viewingAs } from "@/lib/auth";
 import { switchOn } from "@/lib/switches";
 import { redirect } from "next/navigation";
 import { VerifyBanner } from "../VerifyBanner";
-import { sentBy } from "@/lib/sent";
+import { ownSends } from "@/lib/sent";
 import { APP_URL } from "@/lib/mail";
 import { RETAIN_UNREVIEWED_DAYS, unheardAfterWindow } from "@/lib/plans";
 import { ago } from "@/lib/format";
@@ -32,8 +32,10 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
   await trackUse(user.id, "send");
   const params = await searchParams;
   const to = (params.to || "").trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop()!.replace(/^@/, "").toLowerCase().replace(/[^a-z0-9-_]/g, "").slice(0, 30);
-  // Only this account's own sends (lib/sent: scoped on the server, named columns).
-  const [sent, view] = await Promise.all([sentBy(user), viewingAs()]);
+  // Only this person's own sends, on their own desk (lib/sent: scoped on the server, named columns).
+  const view = await viewingAs();
+  const ownDesk = !view && user.actor_id === user.id;
+  const sent = await ownSends(user, !!view);
   const t = now();
 
   // What the browser gets for each send: the words a row prints, never the track id, token or the receiver's timestamps.
@@ -78,8 +80,8 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
               Send music
             </Link>
             <h1 className="mt-1 text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">Everything you&apos;ve sent</h1>
-            <p className="tnum mt-1 text-[13px] text-mute">{countsLine(sends)}</p>
-            {sends.length ? <SentList rows={sends} now={t} /> : <p className="py-8 text-center text-[13px] text-mute">Nothing sent yet. Each track gets a private receipt.</p>}
+            {ownDesk && <p className="tnum mt-1 text-[13px] text-mute">{countsLine(sends)}</p>}
+            {sends.length ? <SentList rows={sends} now={t} /> : <p className="py-8 text-center text-[13px] text-mute">{ownDesk && "Nothing sent yet. "}Each track gets a private receipt.</p>}
           </div>
         </div>
       </>
@@ -97,6 +99,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ t
           before={before}
           latest={latest}
           total={sends.length}
+          ownDesk={ownDesk}
         />
       </div>
     </>

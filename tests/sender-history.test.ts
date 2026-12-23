@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { testDataDir } from "./test-db";
 
 // A throwaway local database for this test only, set before the app's modules load.
@@ -32,6 +33,24 @@ test("a sender's history never says when a track left the desk", async () => {
   // removed track from the waiting one.
   const strip = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !["id", "token", "token_sealed", "title", "created_at"].includes(k)));
   assert.deepEqual(strip(rows[0]), strip(rows[1]));
+});
+
+test("the Send page lists sends only for the person who sent them, on their own desk", async () => {
+  const { q } = await import("../src/lib/db");
+  const { ownSends } = await import("../src/lib/sent");
+  const { receiptPath } = await import("../src/lib/receipt-token");
+  const me = (await q.get<{ id: number }>("SELECT id FROM users WHERE handle = 'me'"))!.id;
+  const owner = { id: me, actor_id: me, role: "owner" as const, email: "me@x.io", email_verified_at: 1 };
+  const own = await ownSends(owner, false);
+  assert.equal(own.length, 2, "the sender sees their own");
+  assert.ok(own.every((r) => receiptPath(r)));
+  // The desk's row with someone else at work on it, in every role, and a staff view.
+  for (const role of ["admin", "member"] as const) assert.deepEqual(await ownSends({ ...owner, actor_id: me + 1000, role }, false), []);
+  assert.deepEqual(await ownSends(owner, true), []);
+  // The page has no other way to the list.
+  const page = fs.readFileSync(new URL("../src/app/dashboard/send/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /ownSends\(user, !!view\)/);
+  assert.doesNotMatch(page, /sentBy\(/);
 });
 
 /** An account that confirmed its address at `confirmed`, and a desk for it to send to. */

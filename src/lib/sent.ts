@@ -1,5 +1,6 @@
 import "server-only";
 import { q, type User } from "@/lib/db";
+import { personalHistory } from "@/lib/sent-people";
 
 export type SentRow = {
   id: number; token_sealed: string | null; title: string; artist: string; created_at: number; played_at: number | null; downloaded_at: number | null;
@@ -25,4 +26,9 @@ export function sentBy(user: Pick<User, "id" | "email" | "email_verified_at">) {
     // Null until this account has proved it owns its email: nothing is on or after null, so nothing shows.
     user.email_verified_at,
   );
+}
+
+/** The Send page's history: the signed-in person's own sends on their own desk (lib/sent-people), empty anywhere else. */
+export async function ownSends(user: Pick<User, "id" | "actor_id" | "role" | "email" | "email_verified_at">, viewing: boolean) {
+  return personalHistory(user, viewing) ? sentBy(user) : [];
 }
