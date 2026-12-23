@@ -154,7 +154,7 @@ dialog[open]::backdrop {
   width: min(calc(100vw - 2rem), 28rem); max-width: none; max-height: calc(100dvh - 2rem); overflow: hidden;
   background: var(--color-ink-2); color: var(--color-bone); box-shadow: var(--shadow-pop);
 }
-.ft-dialog[data-wide] { width: min(calc(100vw - 2rem), 36rem); }
+@media (min-width: 40rem) { .ft-dialog[data-wide] { width: min(calc(100vw - 2rem), 36rem); } }
 .ft-dialog::backdrop { background: rgb(0 0 0 / 0.6); backdrop-filter: blur(2px); }
 .ft-dialog-panel { max-height: inherit; overflow-y: auto; overscroll-behavior: contain; padding: 0.5rem 1.25rem 1.25rem; }
 @media (max-width: 39.99rem) {
