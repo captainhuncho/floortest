@@ -2,6 +2,7 @@ import "server-only";
 import { cleanText } from "./clean-text";
 import crypto from "node:crypto";
 import { audit } from "./audit";
+import { lockAccount, sessionTx } from "./sessions";
 import { hashToken } from "./token-hash";
 import { now, q, USER_COLUMNS, type Queryable, type User } from "./db";
 import { env } from "./env";
@@ -54,14 +55,12 @@ export async function issueAppSession(userId: number, rawLabel: string, signedIn
  * confirms it.
  *
  * One transaction: if a step fails nothing has changed and the old token still works, while a refusal is an answer, so
- * what it removed stays removed. The account's row is locked before any session is touched, the order every transaction
- * that ends sessions uses, so the same token sent twice, or a password change at the same moment, takes its turn.
- * It waits LOCK_WAIT_MS at most for that, then fails with nothing changed.
+ * what it removed stays removed. The account's row is locked before any session is touched (`lockAccount`), so the same
+ * token sent twice, or a password change at the same moment, takes its turn.
  */
 export async function refreshAppSession(refresh: string) {
   const hash = hashToken(String(refresh).slice(0, 200));
-  const { answer, ended } = await q.tx(async (db) => {
-    await db.get("SELECT set_config('lock_timeout', ?, true)", String(LOCK_WAIT_MS));
+  const { answer, ended } = await sessionTx(async (db) => {
     if (!(await lockAccountOf(db, hash))) return { answer: null, ended: null };
     const old = await takeAppSession(db, hash);
     return old ? { answer: await swapFor(db, hash, old), ended: null } : { answer: null, ended: await endSpentChain(db, hash) };
@@ -70,9 +69,6 @@ export async function refreshAppSession(refresh: string) {
   if (ended) await audit(ended.userId, "app_token_reused", ended.detail);
   return answer;
 }
-
-/** Well inside the app's own 30 s limit on a request, so it never gives up on a refresh that then goes through. */
-const LOCK_WAIT_MS = 5_000;
 
 type OldSession = { user_id: number; label: string; created_at: number; expires_at: number };
 
@@ -83,7 +79,7 @@ async function lockAccountOf(db: Queryable, hash: string) {
     hash, hash,
   );
   // Only says whose row to lock: what the token is worth is read again once the lock is held.
-  return !!found && !!(await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", found.user_id));
+  return !!found && lockAccount(db, found.user_id);
 }
 
 /** Removes the live app session this token belongs to and hands it back. */
@@ -139,14 +135,20 @@ function lapse(ms: number) {
 
 /**
  * Sign out on this phone: ends the session the Bearer token belongs to (`session`), even when no refresh token is sent,
- * and the refresh token's session if it is the same account's. Another account's token is left alone.
+ * and the refresh token's session if it is the same account's, renewed since or not. Another account's token is left alone.
  */
 export async function endAppSession(refresh: string, userId: number, session: string) {
-  const r = await q.run(
-    "DELETE FROM sessions WHERE user_id = ? AND kind = 'app' AND token_hash IN (?, ?)",
-    userId, session, hashToken(String(refresh).slice(0, 200)),
-  );
-  if (r.changes) await audit(userId, "signed_out", "app");
+  const sent = hashToken(String(refresh).slice(0, 200));
+  const ended = await sessionTx(async (db) => {
+    await lockAccount(db, userId);
+    const r = await db.run(
+      `DELETE FROM sessions WHERE user_id = ? AND kind = 'app' AND (token_hash IN (?, ?)
+       OR created_at IN (SELECT signed_in_at FROM app_refresh_spent WHERE user_id = ? AND token_hash IN (?, ?)))`,
+      userId, session, sent, userId, session, sent,
+    );
+    return r.changes;
+  });
+  if (ended) await audit(userId, "signed_out", "app");
 }
 
 /** Reads `token` without touching the database: who and which session, if genuine and unexpired. */
