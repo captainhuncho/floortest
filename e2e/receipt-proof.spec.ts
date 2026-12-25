@@ -66,10 +66,11 @@ test.describe("receipt details need proof", () => {
     expect(new URL(request.url()).search).toBe("?topic=track");
     expect((await request.allHeaders()).referer).toBeUndefined();
     const topic = page.getByLabel("Topic");
-    const hint = page.getByText("Tell us the track's name and who you sent it to.");
+    const words = "Tell us the artist, the track's name and who you sent it to. Please don't paste your receipt link.";
+    const hint = page.getByText(words);
     await expect(topic).toHaveValue("A track I sent");
     await expect(page.getByLabel("Message")).toHaveValue("");
-    await expect(page.getByLabel("Message")).toHaveAccessibleDescription("Tell us the track's name and who you sent it to.");
+    await expect(page.getByLabel("Message")).toHaveAccessibleDescription(words);
     expect(await page.content()).not.toContain(LINKS.receiptToken);
     // The line belongs to that topic alone.
     await hydrated(topic);
