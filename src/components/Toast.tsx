@@ -20,12 +20,15 @@ type Action = { label: string; run: () => void | Promise<void | boolean>; undoab
 type Tone = "done" | "error";
 type Line = { as: "kept" | "passed"; title: string } | { as: "undone" };
 /** `quiet`: read out by the page's own region, not where it is drawn, so moving it never reads it again. */
-type Toast = { id: number; message: string; tone: Tone; action?: Action; line?: Line; quiet?: boolean; leaving?: boolean };
-type ShowArgs = { message: string; tone?: Tone; action?: Action; line?: Line };
+type Toast = { id: number; message: string; tone: Tone; action?: Action; line?: Line; quiet?: boolean; track?: number; leaving?: boolean };
+/** `track`: the message is about an answer (Keep, Not for me, back to Needs review) on this track, saved or refused. */
+type ShowArgs = { message: string; tone?: Tone; action?: Action; line?: Line; track?: number };
 type Ctx = {
   show: (t: ShowArgs) => void;
   /** An action whose message waits for a save: U already runs it. Give `show` the same action, or call what this returns if there will be no message. */
   soon: (action: Action) => () => void;
+  /** A newer answer on this track is saved: earlier messages about its answers go, with their Undo. `show` does it for one with a message. */
+  answered: (track: number) => void;
   undoLatest: () => boolean;
 };
 
@@ -155,8 +158,21 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const inLine = line?.inView ? line.el : null;
   useEffect(letGo, [host, inLine, letGo]);
 
+  const answered = useCallback(
+    (track: number) => {
+      for (const t of list.current) {
+        if (t.track !== track || t.leaving) continue;
+        if (t.action && lastAction.current === t.action) lastAction.current = undefined;
+        remove(t.id);
+      }
+    },
+    [remove],
+  );
+
   const show = useCallback(
-    ({ message, tone = "done", action, line }: ShowArgs) => {
+    ({ message, tone = "done", action, line, track }: ShowArgs) => {
+      // By the track, not its name: two can share one. A refusal leaves the earlier messages: that answer still stands.
+      if (track !== undefined && tone === "done") answered(track);
       coming.current = coming.current.filter((a) => a !== action);
       if (action && action.undoable !== false) lastAction.current = action;
       const ttl = action || tone === "error" ? TTL_LONG : TTL;
@@ -164,7 +180,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       // The line has room for one: the newest takes the place of the one before, which doesn't come back.
       if (quiet) for (const t of list.current) if (t.line && !t.leaving && t.message !== message) remove(t.id);
       const live = list.current.filter((t) => !t.leaving);
-      const same = live.find((t) => t.message === message && t.tone === tone);
+      const same = live.find((t) => t.message === message && t.tone === tone && t.track === track);
       const id = same?.id ?? ++seq.current;
       if (same) commit(list.current.map((t) => (t.id === id ? { ...t, action } : t)));
       else {
@@ -172,7 +188,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         const stack = lineNow.current?.inView ? live.filter((t) => !t.line) : live;
         const more = quiet && lineNow.current?.inView ? 0 : 1;
         for (const t of stack.slice(0, Math.max(0, stack.length + more - MAX))) remove(t.id);
-        commit([...list.current, { id, message, tone, action, line, quiet }]);
+        commit([...list.current, { id, message, tone, action, line, quiet, track }]);
       }
       const old = clocks.current.get(id);
       if (old?.timer) clearTimeout(old.timer);
@@ -180,7 +196,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       clocks.current.set(id, { timer: null, remaining: ttl, deadline: 0 });
       setClocks();
     },
-    [setClocks, remove, commit],
+    [setClocks, remove, commit, answered],
   );
 
   /** Not over an answer given since, which would take its Undo away. */
@@ -242,7 +258,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const newest = answers.filter((t) => !t.leaving).at(-1) ?? answers.at(-1);
 
   return (
-    <ToastContext.Provider value={{ show, soon, undoLatest }}>
+    <ToastContext.Provider value={{ show, soon, answered, undoLatest }}>
       <ToastLineContext.Provider value={setPlace}>
         <ToastHostContext.Provider value={setHost}>{children}</ToastHostContext.Provider>
       </ToastLineContext.Provider>

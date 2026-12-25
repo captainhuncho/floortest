@@ -75,6 +75,8 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const lastSave = useRef(0);
   /** Each track's newest save: an older one that fails leaves the player's heart alone. */
   const newest = useRef(new Map<number, number>());
+  /** Each track's last answer or Undo on its way: the next answer on that track is sent after it, never past it. */
+  const sending = useRef(new Map<number, Promise<unknown>>());
   const [picked, setPicked] = useState<ReadonlySet<number> | null>(null);
   const [menu, setMenu] = useState<{ id: number; anchor: HTMLElement } | null>(null);
   const [sheet, setSheet] = useState<{ id: number; kind: SheetKind | null } | null>(null);
@@ -220,8 +222,9 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     setAnswers((all) => droppedAnswers(all, save));
     for (const r of rs) if (newest.current.get(r.id) === save) player.markDecision(r.id, r.decision);
   };
-  const notSaved = (r: QueueRow) => {
-    toast.show({ message: `Couldn't save that for “${r.title}”. ${FAILED}`, tone: "error" });
+  /** `track`: it was an answer (Keep, Not for me, Undo); the message goes once a later one on that track is saved. */
+  const notSaved = (r: QueueRow, track?: number) => {
+    toast.show({ message: `Couldn't save that for “${r.title}”. ${FAILED}`, tone: "error", track });
   };
   /** A track opened by its link leads the list even from another tab; once it is dealt with, the address lets it go. */
   const letGo = (r: QueueRow) => {
@@ -263,36 +266,45 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     keepFocus(r, next);
     if (next) goTo(next, playing, leaves ? queue.filter((t) => t.id !== r.id) : queue);
     start(async () => {
-      const answer = decideTrack(r.id, d).catch(() => null);
+      const before = sending.current.get(r.id);
+      const answer = (before ? before.then(() => decideTrack(r.id, d)) : decideTrack(r.id, d)).catch(() => null);
+      sending.current.set(r.id, answer);
       let was = r.decision;
       let taken = false;
+      const takeBack = async () => {
+        taken = true;
+        // The track is back on the tap and plays if music was on, whichever track that was (owner, 23 Dec). The
+        // save runs behind it, and may have to wait for another answer's: the app sends one at a time.
+        const { on, loaded, playing, track, upNext } = live.current;
+        const undo = put([r.id], was, returned);
+        comeBack(r.id, undo, { on, loaded, playing }, playing);
+        // U can come before the answer itself is saved. If that is then refused, there is nothing left to undo.
+        const token = await answer;
+        if (!token) {
+          unput(undo, [r]);
+          return false;
+        }
+        const undone = await undoDecision(token).catch(() => false);
+        if (undone) {
+          saved(undo);
+          toast.answered(r.id);
+        } else {
+          // Decided again since: that answer stands, with the list and the music as it left them.
+          if (newest.current.get(r.id) === undo) {
+            if (status !== "all") takeOut([r.id]);
+            keepFocus(r, live.current.rows.find((x) => x.id === on) ?? next);
+            refused.current = { id: r.id, save: undo, on, loaded, playing, track, upNext };
+          }
+          unput(undo, [{ id: r.id, decision: d }]);
+          notSaved(r, r.id);
+        }
+        return undone;
+      };
       const action = {
         label: "Undo",
-        run: async () => {
-          taken = true;
-          // The track is back on the tap and plays if music was on, whichever track that was (owner, 23 Dec). The
-          // save runs behind it, and may have to wait for another answer's: the app sends one at a time.
-          const { on, loaded, playing, track, upNext } = live.current;
-          const undo = put([r.id], was, returned);
-          comeBack(r.id, undo, { on, loaded, playing }, playing);
-          // U can come before the answer itself is saved. If that is then refused, there is nothing left to undo.
-          const token = await answer;
-          if (!token) {
-            unput(undo, [r]);
-            return false;
-          }
-          const undone = await undoDecision(token).catch(() => false);
-          if (undone) saved(undo);
-          else {
-            // Decided again since: that answer stands, with the list and the music as it left them.
-            if (newest.current.get(r.id) === undo) {
-              if (status !== "all") takeOut([r.id]);
-              keepFocus(r, live.current.rows.find((x) => x.id === on) ?? next);
-              refused.current = { id: r.id, save: undo, on, loaded, playing, track, upNext };
-            }
-            unput(undo, [{ id: r.id, decision: d }]);
-            notSaved(r);
-          }
+        run: () => {
+          const undone = takeBack();
+          sending.current.set(r.id, undone);
           return undone;
         },
       };
@@ -302,7 +314,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
       if (!token) {
         drop();
         unput(save, [r]);
-        notSaved(r);
+        notSaved(r, r.id);
         // A late refusal must not interrupt a later decision, a manual track change or a pause.
         if (next && !taken) comeBack(r.id, save, { on: next.id, loaded: playing ? next.id : playerId, playing: player.playing }, playing);
         return;
@@ -310,7 +322,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
       was = token.prev.decision;
       saved(save);
       // Taken back while it was being saved: its message would only offer the same Undo again.
-      if (!taken) toast.show({ message: `${r.title}: ${d === "kept" ? "Kept" : "Not for me"}`, line: { as: d, title: r.title }, action });
+      if (!taken) toast.show({ message: `${r.title}: ${d === "kept" ? "Kept" : "Not for me"}`, line: { as: d, title: r.title }, action, track: r.id });
     });
   };
 
@@ -320,10 +332,10 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
       const done = await run().catch(() => false);
       if (done === false) {
         if (save) unput(save, [r]);
-        return notSaved(r);
+        return notSaved(r, save ? r.id : undefined);
       }
       saved(save);
-      toast.show({ message: said });
+      toast.show({ message: said, track: save ? r.id : undefined });
     });
 
   const act = (r: QueueRow, a: TrackAction) => {
