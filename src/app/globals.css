@@ -171,12 +171,21 @@ dialog[open]::backdrop {
   .ft-dialog-panel { padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
 }
 @media (prefers-reduced-transparency: reduce) { .ft-dialog::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 0.8); } }
-/* The full player (dashboard/PlayerExpanded.tsx; new design, 19 Dec): the whole window on every size, on the page's own
-   colour. */
+/* The full player (dashboard/PlayerExpanded.tsx). Phones and tablets (new design, 19 Dec): the whole window, on the page's
+   own colour. From 1024px a centred card over the dimmed page, 70% of the window's width (at most 1200px) and 80% of its
+   height (at most 1000px; owner, 18 Nov). A window under 720px tall gets up to 36rem, so Keep and Not for me stay on it. */
 .ft-player {
   margin: 0; padding: 0; border: 0; overflow: hidden; width: 100vw; max-width: none; height: 100dvh; max-height: none;
   background: var(--color-ink); color: var(--color-bone);
 }
+@media (min-width: 64rem) {
+  .ft-player {
+    margin: auto; border: 1px solid var(--color-line); border-radius: 22px; background: var(--color-card); box-shadow: var(--shadow-pop);
+    width: min(70vw, 1200px); height: max(min(80dvh, 1000px), min(calc(100dvh - 2rem), 36rem));
+  }
+  .ft-player::backdrop { background: rgb(0 0 0 / 0.4); backdrop-filter: blur(6px); }
+}
+@media (min-width: 64rem) and (prefers-reduced-transparency: reduce) { .ft-player::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 0.8); } }
 /* Toasts (src/components/Toast.tsx): bottom centre, clear of whatever floats at the bottom. Phones: above the tab bar,
    and above the mini player or the batch bar when they're up. Desktop: above the player bar or the batch bar. */
 [data-toast-region] { bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 72px); }

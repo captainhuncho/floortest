@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Dialog, useModalDialog } from "@/components/Dialog";
-import { type PlayerTrack, usePlayer, usePlayerTime } from "@/components/Player";
+import { PlayerClock, type PlayerTrack, PlayerWaveform, usePlayer, usePlayerTime } from "@/components/Player";
 import { useToastHost } from "@/components/Toast";
 import { fmtTime } from "@/lib/format";
 import { SEEK_STEP } from "@/lib/media-session";
-import { DESK_CARD, DESK_EYE, DESK_LINK, DESK_ROW, DESK_ROW_HOVER, DeskIcon } from "./DeskLook";
+import { DESK_CARD, DESK_EYE, DESK_LINK, DESK_OUTLINE, DESK_ROW, DESK_ROW_HOVER, DeskIcon } from "./DeskLook";
 import { CONTROL, Cover, KeepHeart, PlayPause, trackHref, VolumeControl } from "./PlayerBars";
 import { PlayerActions } from "./PlayerExpandedActions";
 import { playerExpanded, setPlayerExpanded, subscribePlayerExpanded } from "./playerExpandedStore";
@@ -21,13 +21,23 @@ const SLOW_MS = 8000;
 const sourceLabel = (t: PlayerTrack) =>
   t.src ? "Playing from Projects" : t.from ? `Playing from ${t.from}` : t.decision === "kept" ? "Playing from Kept" : t.decision === "passed" ? "Playing from Not for me" : t.decision === null ? "Playing from Queue" : "Now playing";
 
-const SIDE = "relative grid size-14 shrink-0 place-items-center rounded-full text-bone transition-colors hover:bg-ink-4 disabled:opacity-35 disabled:hover:bg-transparent";
+/** Laptops get the card; under this the player is the whole window. The same width as globals.css .ft-player. */
+const LAPTOP = "(min-width: 64rem)";
+const onLaptopChange = (changed: () => void) => {
+  const m = window.matchMedia(LAPTOP);
+  m.addEventListener("change", changed);
+  return () => m.removeEventListener("change", changed);
+};
+const useLaptop = () => useSyncExternalStore(onLaptopChange, () => window.matchMedia(LAPTOP).matches, () => false);
+
+const ROUND = "relative grid shrink-0 place-items-center rounded-full text-bone transition-colors hover:bg-ink-4 disabled:opacity-35 disabled:hover:bg-transparent";
+const SIDE = `${ROUND} size-14`;
 
 /** Back or forward ten seconds, the same step as the arrow keys. */
-function JumpButton({ back = false }: { back?: boolean }) {
+function JumpButton({ back = false, className = SIDE }: { back?: boolean; className?: string }) {
   const { seekBy } = usePlayer();
   return (
-    <button type="button" onClick={() => seekBy(back ? -SEEK_STEP : SEEK_STEP)} aria-label={`${back ? "Back" : "Forward"} ${SEEK_STEP} seconds`} className={SIDE}>
+    <button type="button" onClick={() => seekBy(back ? -SEEK_STEP : SEEK_STEP)} aria-label={`${back ? "Back" : "Forward"} ${SEEK_STEP} seconds`} className={className}>
       <DeskIcon name={back ? "jumpBack" : "jumpOn"} className="size-8" />
       <span aria-hidden className="absolute text-[9px] font-bold leading-none tnum">
         {SEEK_STEP}
@@ -134,9 +144,111 @@ function UpNext({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
+/** Waiting and kept tracks are counted in Up next ("3 more waiting"); anything else has no count. */
+const bucket = (t: PlayerTrack) => (t.decision === "kept" ? "kept" : t.decision === null ? "waiting" : null);
+
 /**
- * The full player (new design, 19 Dec): the whole window on every size, one column down the middle. Opened from the
- * cover and title of any player bar. The same modal behaviour as every pop-up (components/Dialog): focus stays inside
+ * Laptops (owner, 16 to 18 Nov; back on 25 Dec in the new colours): the wave with the time over it, the title, previous,
+ * play and next close together, the track's actions, ten seconds back and forward with the volume, and Up next beside
+ * them. The left side scrolls if a window is too short for it.
+ */
+function LaptopPlayer({ track, titleId, toastHost }: { track: PlayerTrack; titleId: string; toastHost: React.Ref<HTMLDivElement> | null }) {
+  const { duration, seek, skip, hasNext, hasPrev, upNext, play } = usePlayer();
+  const d = duration || track.duration || 0;
+  const kind = bucket(track);
+  const more = kind ? upNext.filter((t) => bucket(t) === kind).length : 0;
+  const under = [track.artist, track.callout].filter(Boolean).join(" · ");
+  return (
+    <div className="flex h-full flex-col">
+      <div className="grid shrink-0 grid-cols-[2.75rem_1fr_2.75rem] items-center px-2 pt-2.5">
+        <button type="button" onClick={close} aria-label="Close player" className={CONTROL}>
+          <DeskIcon name="x" />
+        </button>
+        <p className={`${DESK_EYE} truncate text-center`}>{sourceLabel(track)}</p>
+      </div>
+      {toastHost && <div ref={toastHost} data-player-toasts />}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_240px] gap-5 px-5 pb-[22px] pt-2.5">
+        <div data-player-main className="overflow-y-auto overscroll-contain px-1.5">
+          <div className="flex min-h-full flex-col justify-center gap-3.5">
+            <p className="flex items-baseline justify-center gap-2.5 tnum">
+              <PlayerClock className="text-[28px] font-bold leading-none" />
+              <span className="text-[18px] leading-none text-mute">{fmtTime(d)}</span>
+            </p>
+            <PlayerWaveform on length={d} peaks={track.peaks} onSeek={seek} height={150} label={`Seek ${track.title}`} className="shrink-0 [@media(max-height:600px)]:h-20!" />
+            <div className="flex items-center gap-2.5">
+              <Cover src={track.cover} data-player-cover className="size-11 shrink-0 rounded-[10px]" />
+              {/* The title opens the track's page, whatever its state (Design, 18 Nov). */}
+              <Link href={trackHref(track)} onClick={close} data-open-track className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md">
+                <h2 id={titleId} className="break-words text-[18px] font-bold leading-6">
+                  {track.title}
+                </h2>
+                {under && <span className="block truncate text-[14px] leading-5 text-mute">{under}</span>}
+              </Link>
+              {track.decision !== undefined && <KeepHeart track={track} />}
+            </div>
+            <div role="group" aria-label="Playback" className="flex items-center justify-center gap-6">
+              <button type="button" onClick={() => skip(-1)} disabled={!hasPrev} aria-label="Previous track" className={`${ROUND} size-12`}>
+                <DeskIcon name="prev" className="size-6" />
+              </button>
+              <PlayPause autoFocus className="grid size-14 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-6" />
+              <button type="button" onClick={() => skip(1)} disabled={!hasNext} aria-label="Next track" className={`${ROUND} size-12`}>
+                <DeskIcon name="next" className="size-6" />
+              </button>
+            </div>
+            <div>
+              <PlayState key={`state-${track.id}`} track={track} />
+              {track.decision === null ? (
+                <PlayerActions key={track.id} track={track} />
+              ) : (
+                <Link href={trackHref(track)} onClick={close} className={`${DESK_OUTLINE} w-full`}>
+                  {track.src ? "Open in Projects" : "Open track"}
+                </Link>
+              )}
+            </div>
+            <div role="group" aria-label="More playback" className="flex items-center gap-1">
+              <JumpButton back className={`${ROUND} size-11`} />
+              <JumpButton className={`${ROUND} size-11`} />
+              <VolumeControl />
+            </div>
+          </div>
+        </div>
+
+        <section aria-label="Up next" className="overflow-y-auto overscroll-contain border-l border-line pl-[18px]">
+          <div className="flex items-center justify-between py-2">
+            <h3 className={DESK_EYE}>Up next</h3>
+            {more > 0 && (
+              <span className="text-[12px] text-mute tnum">
+                {more} more {kind}
+              </span>
+            )}
+          </div>
+          {upNext.length === 0 ? (
+            <p className="text-[14px] text-mute">Nothing after this one.</p>
+          ) : (
+            <ol>
+              {upNext.map((t) => (
+                <li key={t.id}>
+                  <button type="button" onClick={() => play(t)} aria-label={`Play ${t.title}`} className="flex min-h-14 w-full items-center gap-2.5 rounded-[11px] px-1.5 py-1.5 text-left transition-colors hover:bg-ink-4 focus-visible:-outline-offset-2">
+                    <Cover src={t.cover} lazy className="size-10 shrink-0 rounded-lg" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-medium leading-5">{t.title}</span>
+                      {t.artist && <span className="block truncate text-[12px] leading-4 text-mute">{t.artist}</span>}
+                    </span>
+                    {!!t.duration && <span className="shrink-0 text-[12px] text-mute tnum">{fmtTime(t.duration)}</span>}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The full player: a card over the dimmed page on laptops (LaptopPlayer); on phones and tablets (new design, 19 Dec) the
+ * whole window, one column down the middle. Opened from the cover and title of any player bar. The same modal behaviour as every pop-up (components/Dialog): focus stays inside
  * and goes back to what opened it, Escape and the arrow shut it. It plays what the bar plays: nothing in here loads
  * anything. A waiting track has ten seconds back and forward with Not for me and Keep; any other has previous and next.
  */
@@ -144,6 +256,7 @@ export function PlayerExpanded() {
   const { current, duration, skip, hasNext, hasPrev } = usePlayer();
   const wanted = useSyncExternalStore(subscribePlayerExpanded, playerExpanded, () => false);
   const [list, setList] = useState(false);
+  const laptop = useLaptop();
   const open = wanted && !!current;
   const { modalProps } = useModalDialog(open, close);
   const toastHost = useToastHost();
@@ -157,7 +270,8 @@ export function PlayerExpanded() {
   return (
     <div className="desk-look contents">
       <dialog aria-labelledby={titleId} data-player-expanded className="ft-player" {...modalProps}>
-        {current && (
+        {current && laptop && <LaptopPlayer track={current} titleId={titleId} toastHost={open ? toastHost : null} />}
+        {current && !laptop && (
           <div className="h-full overflow-y-auto overscroll-contain">
             <div className="mx-auto flex min-h-full w-full max-w-[440px] flex-col justify-center gap-3.5 pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))]">
               <div className="grid grid-cols-[2.75rem_1fr_2.75rem] items-center">
@@ -204,15 +318,12 @@ export function PlayerExpanded() {
                 <button type="button" onClick={() => setList(true)} aria-haspopup="dialog" className={DESK_LINK}>
                   Up next
                 </button>
-                <span className="max-lg:hidden">
-                  <VolumeControl />
-                </span>
               </div>
             </div>
           </div>
         )}
       </dialog>
-      <UpNext open={open && list} onClose={() => setList(false)} />
+      <UpNext open={open && list && !laptop} onClose={() => setList(false)} />
     </div>
   );
 }
