@@ -32,7 +32,11 @@ async function send(page: Page, ...titles: string[]) {
   const go = page.getByRole("button", { name: /^Send (\d+ tracks )?to / });
   await expect(go).toBeEnabled({ timeout: 30_000 });
   for (const [i, title] of titles.entries()) {
-    await page.getByRole("textbox", { name: "Title", exact: true }).nth(i).fill(title);
+    // The form first shows the file's name, then the title read from the file. Typing before that arrives can put the
+    // title in twice.
+    const field = page.getByRole("textbox", { name: "Title", exact: true }).nth(i);
+    await expect(field).toHaveValue(title);
+    await field.fill(title);
     await page.getByRole("textbox", { name: "Artist", exact: true }).nth(i).fill("Scanner");
   }
   await page.getByRole("group", { name: /^Genre/ }).getByRole("button").first().click();
