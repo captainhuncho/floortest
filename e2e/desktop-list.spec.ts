@@ -108,7 +108,7 @@ test("small laptop: a title has room beside the panel, and the columns come back
   await play.click();
   await expect(panel).toBeVisible();
 
-  /** The narrowest title cell, whether two heads touch, and whether anything reaches past the table's edge. */
+  /** The narrowest room for a title's words, whether two heads touch, and whether anything passes the table's edge. */
   const measure = () =>
     table.evaluate((t) => {
       const heads = [...t.querySelectorAll("[role=columnheader]")].map((h) => (h.querySelector("button") ?? h).getBoundingClientRect()).filter((b) => b.width > 0);
@@ -119,12 +119,18 @@ test("small laptop: a title has room beside the panel, and the columns come back
         past: [...t.querySelectorAll("[role=cell]")].some((c) => c.getBoundingClientRect().right > t.getBoundingClientRect().right),
       };
     });
-  for (const width of [1024, 1180, 1279, 1280, 1440]) {
+  const widths = [1024, 1180, 1279, 1280, 1440];
+  const seen: Record<number, Awaited<ReturnType<typeof measure>>> = {};
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 820 });
+    seen[width] = await measure();
+  }
+  // A readable title is about 15 letters: 120px. The message lists every width, so one failure shows them all.
+  expect(widths.filter((w) => seen[w].words < 120), `no room for a title: ${JSON.stringify(seen)}`).toEqual([]);
+  expect(widths.filter((w) => seen[w].touching || seen[w].past), `heads or cells collide: ${JSON.stringify(seen)}`).toEqual([]);
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 820 });
     for (const name of ["genre", "bpm"]) await expect(head(name)).toBeVisible({ visible: width >= 1280 });
-    const now = await measure();
-    expect(now.words, `room for a title at ${width}`).toBeGreaterThanOrEqual(120);
-    expect({ touching: now.touching, past: now.past }, `${width}`).toEqual({ touching: false, past: false });
   }
 
   await page.setViewportSize({ width: 1024, height: 768 });
