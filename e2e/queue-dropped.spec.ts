@@ -766,6 +766,44 @@ test("the full review: Undo moves the page and the music together, also when the
   await putBack(page, first);
 });
 
+test("the full review: U takes the answer back while another track's page is still loading", async ({ page }) => {
+  const { first } = await openQueue(page);
+  await page.goto(`/dashboard/review?view=queue&full=1&t=${first}`);
+  const card = page.locator("#review-card");
+  const title = card.getByRole("heading", { level: 2 }).first();
+  const keep = card.getByRole("button", { name: /^Keep/ });
+  const loading = card.locator('[aria-busy="true"]');
+  const kept = toasts(page, "added to Prepare for set");
+  await hydrated(keep);
+  const one = await title.innerText();
+  await page.keyboard.press("k");
+  await expect(title).not.toHaveText(one);
+  const two = await title.innerText();
+  await expect(kept).toBeVisible();
+  await expect(loading).toHaveCount(0);
+  await hydrated(keep);
+
+  // The next page is held back: its track shows at once, and the message still offers the Undo.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(PRESSES, async (r) => {
+    if (r.request().method() === "GET") await held;
+    await r.continue();
+  });
+  await page.keyboard.press("j");
+  await expect(loading).toBeVisible();
+  await expect(title).not.toHaveText(two);
+  await expect(kept).toBeVisible();
+  await page.keyboard.press("u");
+  await expect(title).toHaveText(one);
+  await expect(kept).toHaveCount(0);
+  release();
+  await expect(toasts(page, "Undone")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`[?&]t=${first}(&|$)`));
+  await expect(title).toHaveText(one);
+  await expect(loading).toHaveCount(0);
+});
+
 test("a second quick answer stays while it is being saved, and the keyboard stays in the list", async ({ page }) => {
   const { row, first, second } = await openQueue(page);
   let presses = 0;
