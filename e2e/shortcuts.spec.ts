@@ -1,4 +1,4 @@
-import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
+import { answerSent, expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
 /** Settings → Account's shortcut switch: off, K does nothing in the Queue; on again, K keeps (and Undo puts it back). */
 test("the shortcut switch turns the Queue's letter keys off and on", async ({ page }) => {
@@ -31,7 +31,9 @@ test("the shortcut switch turns the Queue's letter keys off and on", async ({ pa
   await page.locator("body").click({ position: { x: 1, y: 1 } });
   await page.keyboard.press("k");
   await expect(kept.first()).toBeVisible();
+  const press = answerSent(page);
   await page.getByRole("button", { name: "Undo" }).first().click();
+  await (await press).response();
 });
 
 /**

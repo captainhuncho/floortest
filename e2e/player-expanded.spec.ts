@@ -1,4 +1,4 @@
-import { expect, hydrated, logIn, test } from "./fixtures";
+import { expect, holdSound, hydrated, logIn, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 /**
@@ -102,12 +102,15 @@ test("phone: Not for me and Keep work from the full player, each with Undo", asy
   await expect(page.getByText(/added to Prepare for set/)).toBeVisible();
   await heart.click();
   await expect(full.getByText("Playing from Queue")).toBeVisible();
+  // Said only once it is saved.
+  await expect(full.locator("[data-toast]").filter({ hasText: "is back in Needs review" })).toBeVisible();
   await full.getByRole("button", { name: "Close player" }).click();
   await expect(full).toBeHidden();
   await expect(mini.locator("[data-open-player]")).toBeFocused();
 });
 
 test("started from a callout, the full player names the callout, whatever each track's answer", async ({ page }) => {
+  await holdSound(page);
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/collections/2");
   const name = (await page.getByRole("heading", { level: 1 }).innerText()).trim();

@@ -56,6 +56,30 @@ export const test = base.extend({
 });
 export { expect } from "@playwright/test";
 
+/**
+ * The next Keep, Not for me or Undo the Queue sends. Take it before the press and wait for its `response()` after, so a
+ * test never leaves the page with the save still on its way. Not the empty request a track's page sends as it opens.
+ */
+export const answerSent = (page: Page) =>
+  page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/dashboard/review" && r.postData() !== "[]");
+
+/**
+ * Keeps the player on the track a test put on: other specs send tracks of 2 seconds, and the music would move on before
+ * a slow machine has looked. The track starts again at its end; for a real end, turn `loop` off on `window.sound` (the
+ * one after it is held again). Call it before the page is opened.
+ */
+export const holdSound = (page: Page) =>
+  page.addInitScript(() => {
+    const Sound = window.Audio;
+    window.Audio = function (src?: string) {
+      const a = new Sound(src);
+      a.loop = true;
+      a.addEventListener("ended", () => (a.loop = true));
+      (window as unknown as { sound: HTMLAudioElement }).sound = a;
+      return a;
+    } as unknown as typeof Audio;
+  });
+
 /** A short, valid WAV with a kick-drum pulse, so in-browser analysis has something real to read. */
 export function wav(seconds = 6) {
   const rate = 22050;

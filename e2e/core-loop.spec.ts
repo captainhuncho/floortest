@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, test, wav, signUp } from "./fixtures";
+import { answerSent, expect, test, wav, signUp } from "./fixtures";
 
 /**
  * The money path, in a real browser: a sender signs up (and can't send until the email is confirmed);
@@ -71,7 +71,9 @@ test("the receiver keeps it and downloads it from Prepare for set", async ({ pag
   const row = page.getByText(title).locator("visible=true").first();
   await expect(row).toBeVisible();
   await row.click();
+  const press = answerSent(page);
   await page.getByRole("button", { name: /^Keep/ }).locator("visible=true").first().click();
+  await (await press).response();
   await page.goto("/dashboard/prepare");
   await expect(page.getByText(title).locator("visible=true").first()).toBeVisible();
   await page.getByRole("button", { name: "Download crate" }).click();
