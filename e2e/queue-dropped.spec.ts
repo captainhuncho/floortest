@@ -862,6 +862,35 @@ test("the full review, U while a second Keep is still being saved: the first tra
   await expect(page.locator(`[data-row="${first}"]`)).toHaveCount(0);
 });
 
+test("the full review, U when the Queue is clear: the last track comes back", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { rows } = await openQueue(page);
+  const waiting = await rows.evaluateAll((all) => all.map((r) => r.getAttribute("data-row")!));
+  const card = page.locator("#review-card");
+  const kept = toasts(page, "added to Prepare for set");
+  const keepOpen = async (at: string) => {
+    await page.goto(`/dashboard/review?view=queue&full=1${at}`);
+    await hydrated(card.getByRole("button", { name: /^Keep/ }));
+    await page.keyboard.press("k");
+    await expect(kept).toBeVisible();
+  };
+  for (const track of waiting.slice(0, -1)) await keepOpen(`&t=${track}`);
+  // Without a track in the address, as from the tabs: nothing is open once the last one is answered.
+  await keepOpen("");
+  const clear = page.getByRole("heading", { name: "Queue is clear" });
+  await expect(clear).toBeVisible();
+  await hydrated(page.getByRole("button", { name: "Undo last decision" }));
+  let asked = 0;
+  page.on("request", (r) => answer(r) && asked++);
+  await page.keyboard.press("u");
+  await expect(clear, "gone after U").toHaveCount(0);
+  await expect(toasts(page, "Undone")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`[?&]t=${waiting.at(-1)}(&|$)`));
+  await expect(card.getByRole("button", { name: /^Keep/ })).toHaveAttribute("aria-pressed", "false");
+  expect(asked).toBe(1);
+  for (const track of waiting.slice(0, -1)) await putBack(page, track);
+});
+
 test("a second quick answer stays while it is being saved, and the keyboard stays in the list", async ({ page }) => {
   const { row, first, second } = await openQueue(page);
   let presses = 0;
