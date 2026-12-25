@@ -14,9 +14,9 @@ After a verified personal account sends a track, the result card links to Sent. 
 
 On each play or resume, the server checks the personal session, email verification, Send switch and membership in the latest 200 sends. The original plays from a browser blob URL, without a receiver stream, listening event, download event or email. A hidden page pauses playback.
 
-## Public sender answer page (search and AI discovery, `mobile-next`)
+## Public sender answer page (search and AI discovery)
 
-`/after-you-send-a-track` gives artists and producers one public, indexable explanation of the private receipt: Delivered, Listened, Downloaded, Replied and Played out appear only when true; Keep and Not for me stay private. It explains file retention without revealing a particular receiver decision, points a sender who lost a receipt to `/sent`, and says receiving links come from the receiver rather than a public directory. It has its own title, description and canonical, is in the explicit public sitemap, and is linked from the receiver workflow page and site footer. It is prepared on `mobile-next`; do not describe it as live before an owner-approved release.
+`/after-you-send-a-track` gives artists and producers one public, indexable explanation of the private receipt: Delivered, Listened, Downloaded, Replied and Played out appear only when true; Keep and Not for me stay private. It explains file retention without revealing a particular receiver decision, points a sender who lost a receipt to `/sent`, and says receiving links come from the receiver rather than a public directory. It has its own title, description and canonical, is in the explicit public sitemap, and is linked from the receiver workflow page and site footer. It is live since 4 December 2026 (#888).
 
 ## Send to a link
 
