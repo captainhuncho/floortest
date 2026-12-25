@@ -1,4 +1,5 @@
-import { expect, holdSound, hydrated, logIn, test } from "./fixtures";
+import sharp from "sharp";
+import { expect, holdSound, hydrated, logIn, test, wav } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -207,6 +208,48 @@ test("phone: Not for me and Keep work from the full player, each with Undo", asy
   await full.getByRole("button", { name: "Close player" }).click();
   await expect(full).toBeHidden();
   await expect(mini.locator("[data-open-player]")).toBeFocused();
+});
+
+test("a track played from a project shows the project's cover in every player", async ({ page }) => {
+  test.setTimeout(180_000);
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/collections?tab=projects");
+  const add = page.getByRole("button", { name: "Add", exact: true });
+  await hydrated(add);
+  await add.click();
+  await page.getByRole("menuitem", { name: /^Project/ }).click();
+  const create = page.getByRole("dialog", { name: "New project" });
+  await create.getByLabel("Name").fill("Covered project");
+  await create.getByRole("button", { name: "Create project" }).click();
+  await page.waitForURL(/\/dashboard\/projects\/\d+$/, { timeout: 60_000 });
+  const id = Number(page.url().split("/").pop());
+  const file = wav(4);
+  const start = await page.request.post("/api/music/upload", { data: { fileName: "Covered.wav", size: file.length, title: "Covered", artist: "E2E", genre: "House", folderId: id } });
+  expect(start.ok(), await start.text()).toBe(true);
+  const { uploadId, target } = (await start.json()) as { uploadId: string; target: { url: string; headers: Record<string, string> } };
+  expect((await page.request.put(target.url, { headers: target.headers, data: file })).ok()).toBe(true);
+  expect((await page.request.post("/api/music/upload/complete", { data: { uploadId, duration: 4 } })).status()).toBe(200);
+  const art = await page.request.post(`/api/folder-art/project/${id}`, { multipart: { file: { name: "cover.png", mimeType: "image/png", buffer: await sharp({ create: { width: 600, height: 600, channels: 3, background: "#3a5f4b" } }).png().toBuffer() } } });
+  expect(art.ok(), await art.text()).toBe(true);
+
+  const cover = new RegExp(`^/api/folder-art/project/${id}\\?v=[^&]+&size=thumb$`);
+  // The page's own play button, then the track's row, on a phone and on a laptop.
+  for (const { size, press } of [
+    { size: { width: 390, height: 844 }, press: "Play Covered project" },
+    { size: { width: 1280, height: 800 }, press: "Play Covered" },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto(`/dashboard/projects/${id}`);
+    const play = page.getByRole("button", { name: press, exact: true });
+    await hydrated(play);
+    await play.click();
+    const opener = page.locator("[data-open-player]").locator("visible=true");
+    for (const shown of [opener.locator("[data-player-cover]"), player(page).locator("[data-player-cover]")]) {
+      if (!(await shown.isVisible())) await opener.click();
+      await expect(shown).toHaveAttribute("src", cover);
+      await expect.poll(() => shown.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    }
+  }
 });
 
 test("started from a callout, the full player names the callout, whatever each track's answer", async ({ page }) => {

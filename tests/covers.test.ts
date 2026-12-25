@@ -15,6 +15,17 @@ test("a callout's cover: its own artwork first, then its tracks', four at most, 
   assert.deepEqual(pickCovers("own", ["a", "b", "c", "d"]), ["own", "a", "b", "c"], "own artwork leads, capped at four");
 });
 
+test("a project's track shows the project's cover in the players, the small copy; without one, the placeholder", async () => {
+  const { projectCover } = await import("../src/lib/covers");
+  const { folderArtUrl } = await import("../src/lib/folder-art");
+  const { musicToPlayer } = await import("../src/lib/player-track");
+  const track = { id: 7, title: "T", artist: "A", peaks: null, duration: 60 };
+  const cover = projectCover(folderArtUrl("project", 3, "folder-art/p3-ab.webp"));
+  assert.equal(cover, `/api/folder-art/project/3?v=${encodeURIComponent("folder-art/p3-ab.webp")}&size=thumb`);
+  assert.equal(musicToPlayer({ ...track, cover }).cover, cover);
+  assert.ok(!("cover" in musicToPlayer({ ...track, cover: projectCover(null) })), "no cover chosen");
+});
+
 test("covers come from the desk's own live tracks, and their artwork stays behind the file check", async () => {
   const { q } = await import("../src/lib/db");
   const { calloutCovers } = await import("../src/lib/covers");
