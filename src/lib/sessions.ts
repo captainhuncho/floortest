@@ -24,9 +24,13 @@ export function readSessionToken(jar: { get(name: string): { value: string } | u
 /** Well inside the app's own 30 s limit on a request. It bounds each wait for a lock, not the wait for a connection. */
 const LOCK_WAIT_MS = 5_000;
 
-/** One transaction that waits LOCK_WAIT_MS at most for each lock, then fails with nothing changed. */
+/**
+ * One transaction that waits LOCK_WAIT_MS at most for each lock, then fails with nothing changed. It sets its own
+ * isolation level, first of all, whatever the database's default: after a wait, a statement must see the row as it is now.
+ */
 export const sessionTx = <T>(work: (db: Queryable) => Promise<T>) =>
   q.tx(async (db) => {
+    await db.run("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
     await db.get("SELECT set_config('lock_timeout', ?, true)", String(LOCK_WAIT_MS));
     return work(db);
   });
