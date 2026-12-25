@@ -796,7 +796,7 @@ const keptInFull = async (page: Page) => {
   return { first, second, one, two, title, on, kept, loading };
 };
 /** A Keep or an Undo, not the empty request a track's page sends by itself when it opens. */
-const answer = (r: Request) => r.method() === "POST" && r.postData() !== "[]";
+const answer = (r: Request) => r.method() === "POST" && PRESSES.test(r.url()) && r.postData() !== "[]";
 
 for (const by of ["U", "the Undo button"] as const) for (const saved of [true, false]) {
   test(`the full review, ${by} while another track's page is still loading: ${saved ? "the track and the music come back" : "a refused Undo goes back and says so"}`, async ({ page }) => {
@@ -886,8 +886,11 @@ test("a second quick answer stays while it is being saved, and the keyboard stay
   const kept = toasts(page, ": Kept");
   await expect(kept).toHaveCount(2);
   for (const track of [second, first]) {
+    const press = page.waitForRequest(answer);
     await kept.last().getByRole("button", { name: /^Undo/ }).click();
     await expect(row(track)).toBeVisible();
+    // Answered: the test never ends with an Undo still on the way.
+    await (await press).response();
   }
 });
 
