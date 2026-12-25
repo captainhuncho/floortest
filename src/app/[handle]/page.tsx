@@ -23,6 +23,7 @@ import { ReopenAlert } from "./ReopenAlert";
 import { Icon } from "@/components/Kit";
 import { SendModes } from "./SendModes";
 import { receiverAsksPlayChoice } from "@/lib/account-types";
+import { switchOn } from "@/lib/switches";
 import { currentTermsOrNull } from "@/lib/terms-record";
 
 type Props = { params: Promise<{ handle: string }>; };
@@ -61,7 +62,7 @@ export default async function ReceiverPage({ params }: Props) {
     if (moved) permanentRedirect(`/${moved}`);
     notFound();
   }
-  const [collection, senderSharing, { full }, c, editor] = await Promise.all([activeCollection(receiver), sharingTermsWording(), capacity(receiver), siteCopy("link"), siteEditor()]);
+  const [collection, senderSharing, { full }, c, editor, uploadsPaused] = await Promise.all([activeCollection(receiver), sharingTermsWording(), capacity(receiver), siteCopy("link"), siteEditor(), switchOn("uploads_paused")]);
   const { E, panel } = editable(c, !!editor);
   const { list: genres, custom: ownGenres } = genresFor(collection);
   const paused = isPaused(receiver);
@@ -80,6 +81,10 @@ export default async function ReceiverPage({ params }: Props) {
           : block
             ? `${receiver.name} isn't accepting new tracks right now.`
             : null;
+
+  // "Pause all uploads" (Ops): said here, before anyone picks a file, instead of only after Send. The link's own reason
+  // comes first, since its page can offer an email when the link reopens.
+  const maintenance = !closedReason && uploadsPaused;
 
   // The brief shows only what the receiver asked for: their own genres (never the default list, which they didn't choose),
   // and the rest as it reads on the desk. Genres become tappable choices that carry into the form.
@@ -142,11 +147,16 @@ export default async function ReceiverPage({ params }: Props) {
           <p className="text-[13px] text-mute"><E k="closed_note" /></p>
           <ReopenAlert handle={receiver.handle} receiverName={receiver.name} botCheckKey={botKey} />
         </section>
+      ) : maintenance ? (
+        <section className="flex flex-col gap-2.5 rounded-2xl border border-line bg-card p-3.5" role="status">
+          <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.02em]">FloorTest is paused for maintenance.</h2>
+          <p className="text-[13px] text-mute">You can&apos;t send a track right now. Try again in a little while.</p>
+        </section>
       ) : (
         <SendModes folderBytes={folderBytes} brief={brief} retention={fill(c.bullet_retention, vars)} receiverFirstName={firstName} bpmRange={bpmRange} botCheckKey={botKey} handle={receiver.handle} receiverName={receiver.name} callout={open ? open.name : null} genres={genres} allowSharing={senderSharing && !!collection?.allow_sharing} trackArt={trackArt} termsHash={(await currentTermsOrNull())?.hash} receiverAsksPlay={receiverAsksPlayChoice(receiver.kind)} />
       )}
       {/* Once a file is picked the form says this in one line above Send, so the list steps aside. */}
-      {!closedReason && (
+      {!closedReason && !maintenance && (
       <ul className="flex flex-col gap-2 px-1 group-has-[[data-picked]]/page:hidden" aria-label="What happens to your file">
         {bullets.map(([k, b]) => (
           <li key={k} {...panel(k, "Keep {receiver} as it is: the page fills in the receiver's name.")} className="flex gap-2.5 text-[13px] leading-5 text-mute">

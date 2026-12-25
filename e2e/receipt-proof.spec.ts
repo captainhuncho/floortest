@@ -58,6 +58,27 @@ test.describe("receipt details need proof", () => {
     await expect(page.getByRole("link", { name: /Send another/ })).toHaveCount(0);
   });
 
+  test("Contact us opens the form on A track I sent, and nothing about the receipt goes with it", async ({ page }) => {
+    await page.goto(RECEIPT);
+    const contact = page.getByRole("link", { name: "Contact us" });
+    await expect(contact).toHaveAttribute("href", "/contact?topic=track");
+    const [request] = await Promise.all([page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname === "/contact"), contact.click()]);
+    expect(new URL(request.url()).search).toBe("?topic=track");
+    expect((await request.allHeaders()).referer).toBeUndefined();
+    const topic = page.getByLabel("Topic");
+    const hint = page.getByText("Tell us the track's name and who you sent it to.");
+    await expect(topic).toHaveValue("A track I sent");
+    await expect(page.getByLabel("Message")).toHaveValue("");
+    await expect(page.getByLabel("Message")).toHaveAccessibleDescription("Tell us the track's name and who you sent it to.");
+    expect(await page.content()).not.toContain(LINKS.receiptToken);
+    // The line belongs to that topic alone.
+    await hydrated(topic);
+    await topic.selectOption("General");
+    await expect(hint).toHaveCount(0);
+    await topic.selectOption("A track I sent");
+    await expect(hint).toBeVisible();
+  });
+
   test("the live status still answers without proof, with status only", async ({ page }) => {
     const res = await page.request.get(`/api/pulse/receipt/${LINKS.receiptToken}`);
     expect(res.status()).toBe(200);

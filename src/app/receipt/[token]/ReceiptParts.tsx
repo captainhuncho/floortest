@@ -72,7 +72,25 @@ export function BarGap() {
   return <div aria-hidden className="order-last h-[max(1.5rem,env(safe-area-inset-bottom))] shrink-0 sm:hidden" />;
 }
 
-/** A short screen: the icon, one headline and a line, centred in the middle; Cookie settings under it, its one action in the bar. */
+/** Contact's form with "A track I sent" chosen. Always this address, so nothing about the receipt goes with it. */
+export const RECEIPT_CONTACT = "/contact?topic=track";
+
+/**
+ * The links at the foot of every receipt screen. Contact is a plain link that doesn't say which page it came from:
+ * a receipt's own address is private.
+ */
+export function ReceiptLinks() {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-5 text-[12px] text-dim">
+      <a href={RECEIPT_CONTACT} rel="noreferrer" className="inline-flex min-h-11 items-center hover:text-bone">
+        Contact us
+      </a>
+      <CookieSettings />
+    </div>
+  );
+}
+
+/** A short screen: the icon, one headline and a line, centred in the middle; Contact us and Cookie settings under it, its one action in the bar. */
 export function ShortScreen({ status, title, children, action }: { status: string; title: string; children: ReactNode; action: ReactNode }) {
   return (
     <main className={PAGE}>
@@ -81,8 +99,8 @@ export function ShortScreen({ status, title, children, action }: { status: strin
         <h1 className="mt-1 text-balance text-[28px] font-semibold leading-[1.1] tracking-[-0.02em] text-mute">{title}</h1>
         <div className="max-w-[34ch] text-pretty text-[13px] leading-[1.5] text-mute">{children}</div>
       </div>
-      <footer className="flex justify-center text-[12px] text-dim">
-        <CookieSettings />
+      <footer>
+        <ReceiptLinks />
       </footer>
       <PinnedBar>{action}</PinnedBar>
     </main>

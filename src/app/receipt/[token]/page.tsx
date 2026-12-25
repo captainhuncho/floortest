@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { gateLock } from "@/lib/site-gate";
 import { Logo } from "@/components/Logo";
-import { CookieSettings } from "@/components/CookieSettings";
 import { siteEditor } from "@/lib/site-editor";
 import { EditablePage, editable } from "@/components/Editable";
 import { notFound } from "next/navigation";
@@ -24,7 +23,7 @@ import { CARD, Icon } from "@/components/Kit";
 import { maskEmail } from "@/lib/mask-email";
 import { receiptProven } from "@/lib/receipt-proof";
 import { ShowDetails } from "./ShowDetails";
-import { BarGap, Disc, LABEL, PAGE, PinnedBar, QUIET } from "./ReceiptParts";
+import { BarGap, Disc, LABEL, PAGE, PinnedBar, QUIET, ReceiptLinks } from "./ReceiptParts";
 
 export const metadata = { title: "Your receipt — FloorTest", robots: { index: false } };
 
@@ -277,7 +276,7 @@ export default async function Receipt({ params }: { params: Promise<{ token: str
   const foot = (
     <footer className="mt-auto flex flex-col items-center gap-1 pt-5 text-[12px] text-dim sm:pt-8">
       <Logo small />
-      <CookieSettings />
+      <ReceiptLinks />
     </footer>
   );
 

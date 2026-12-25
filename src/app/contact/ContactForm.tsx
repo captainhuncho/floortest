@@ -1,13 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import { Turnstile } from "@/components/Turnstile";
 import { useActionForm } from "@/components/useActionForm";
 
-import { CONTACT_TOPICS } from "@/lib/contact-topics";
+import { CONTACT_TOPICS, TRACK_TOPIC } from "@/lib/contact-topics";
 import { sendContact } from "./actions";
 
 export function ContactForm({ name, email, topic, message, botCheckKey }: { name: string; email: string; topic?: string; message?: string; botCheckKey: string | null }) {
   const [state, onSubmit, pending] = useActionForm(sendContact, undefined);
+  const [chosen, setChosen] = useState(topic);
+  const aboutTrack = chosen === TRACK_TOPIC;
   if (state?.ok)
     return (
       <div className="flex items-start gap-3" role="status">
@@ -30,17 +33,25 @@ export function ContactForm({ name, email, topic, message, botCheckKey }: { name
           <input name="email" type="email" defaultValue={email} required className="input" autoComplete="email" />
         </label>
       </div>
-      <label className="block space-y-1.5">
-        <span className="label">Topic</span>
-        <select name="topic" className="input" defaultValue={topic}>
-          {CONTACT_TOPICS.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
+      <div className="space-y-1.5">
+        <label className="block space-y-1.5">
+          <span className="label">Topic</span>
+          <select name="topic" className="input" defaultValue={topic} onChange={(e) => setChosen(e.target.value)}>
+            {CONTACT_TOPICS.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+        {/* Read out with the Message field too (aria-describedby below). */}
+        {aboutTrack && (
+          <p id="track-hint" className="text-[13px] leading-5 text-mute">
+            Tell us the track&apos;s name and who you sent it to.
+          </p>
+        )}
+      </div>
       <label className="block space-y-1.5">
         <span className="label">Message</span>
-        <textarea name="message" required maxLength={5000} className="input min-h-36 resize-y" defaultValue={message} />
+        <textarea name="message" aria-describedby={aboutTrack ? "track-hint" : undefined} required maxLength={5000} className="input min-h-36 resize-y" defaultValue={message} />
       </label>
       {state?.error && (
         <p role="alert" className="text-sm text-danger">
