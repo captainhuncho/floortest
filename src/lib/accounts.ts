@@ -4,7 +4,7 @@ import { now, q } from "./db";
 import { isProtectedHandle } from "./identity";
 import { APP_URL, greetName, sendMail } from "./mail";
 import { RESERVED_HANDLES } from "./plans";
-import { revokeAllSessions } from "./sessions";
+import { revokeAllSessions, sessionTx } from "./sessions";
 import { hashToken } from "./token-hash";
 import { maskEmail } from "./mask-email";
 import { newEmail, normalEmail } from "./email-normal";
@@ -197,7 +197,7 @@ export async function pendingEmailFor(token: string) {
 
 /**
  * The click from the new address, by the person signed in to that account. Swaps the email, marks it confirmed, and
- * signs out other devices. Signed-in only: otherwise someone could request a change to a stranger's address, wait for
+ * signs out other devices, both or neither. Signed-in only: otherwise someone could request a change to a stranger's address, wait for
  * them to click, and keep a confirmed account in their name with a password the stranger never set.
  */
 export async function confirmEmailChange(token: string, personId: number | null) {
@@ -208,7 +208,7 @@ export async function confirmEmailChange(token: string, personId: number | null)
   const next = normalEmail(p.pending_email);
   if (await emailTaken(next, p.id)) return null;
   try {
-    const changed = await q.tx(async (db) => {
+    const changed = await sessionTx(async (db) => {
       const before = await db.get<{ email: string; email_verified_at: number | null }>("SELECT email, email_verified_at FROM users WHERE id = ? FOR UPDATE", p.id);
       // The canonical form is written, so a pending value stored before normalising lands the same as a new one.
       const r = await db.run(
@@ -219,6 +219,8 @@ export async function confirmEmailChange(token: string, personId: number | null)
       // The desk's own sender entry was known by the old address; from here it is known by the account.
       if (before.email_verified_at != null)
         await db.run("UPDATE senders SET account_id = ? WHERE user_id = ? AND lower(email) = lower(?) AND account_id IS NULL", p.id, p.id, before.email);
+      // Every browser, app and ops session ends, and reset links sent to the old address stop working.
+      await revokeAllSessions(p.id, { db });
       return true;
     });
     if (!changed) return null;
@@ -226,8 +228,6 @@ export async function confirmEmailChange(token: string, personId: number | null)
     if (isUniqueViolation(e)) return null; // someone else took that address in the meantime
     throw e;
   }
-  // Every browser, app and ops session ends, and reset links sent to the old address stop working.
-  await revokeAllSessions(p.id);
   return { id: p.id, from: p.email, to: next };
 }
 

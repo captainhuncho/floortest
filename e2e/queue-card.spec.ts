@@ -65,7 +65,8 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
 
     await drag(150, 4);
     await expect(title).not.toHaveText(first);
-    const toast = page.locator("[data-toast]").filter({ hasText: `${first}: Kept` });
+    const said = page.locator("[data-waiting-line] [data-toast]");
+    const toast = said.filter({ hasText: /kept/ });
     await toast.getByRole("button", { name: /^Undo/ }).click();
     await expect(title).toHaveText(first);
 
@@ -73,7 +74,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await pass.click();
     await expect(title).not.toHaveText(first);
     await expect(play).toHaveAccessibleName(/^Play /);
-    await page.locator("[data-toast]").filter({ hasText: `${first}: Not for me` }).getByRole("button", { name: /^Undo/ }).click();
+    await said.filter({ hasText: /not for me/ }).getByRole("button", { name: /^Undo/ }).click();
     await expect(title).toHaveText(first);
 
     await play.click();
@@ -138,8 +139,8 @@ test("the round buttons: on the artwork up to 663px, beside the card and its lis
   }
 });
 
-test("messages lie over the artwork, under the round buttons, take no room, and never play the track", async ({ page }) => {
-  test.setTimeout(120_000);
+test("an answer takes the line over the card: nothing moves, nothing is cut that matters, and it goes to the bottom out of view", async ({ page }) => {
+  test.setTimeout(180_000);
   // From 1024px the Queue is a table, and the card is out of sight.
   await page.setViewportSize({ width: 390, height: 844 });
   await logIn(page, "demo@floortest.test");
@@ -148,57 +149,114 @@ test("messages lie over the artwork, under the round buttons, take no room, and 
   const title = card.getByRole("heading", { level: 2 });
   const play = card.locator("[data-card-play]");
   const round = page.getByRole("group", { name: "Decision" });
-  const message = page.locator("[data-toast]").filter({ hasText: ": Kept" });
+  const line = page.locator("[data-waiting-line]");
+  const waiting = line.locator("> p");
+  const said = line.locator("[data-toast]");
+  const below = page.locator("[data-toast-region] [data-toast]");
+  const list = page.locator("[data-queue-card]").getByRole("link", { name: "List" });
+  const undo = said.getByRole("button", { name: "Undo" });
   const box = async (l: Locator) => (await l.boundingBox())!;
-  /** Settled: the message has finished coming in. */
   const still = (l: Locator) => l.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined));
-  const undo = () => message.getByRole("button", { name: /^Undo/ }).click();
   await hydrated(play);
   const first = await title.innerText();
-  for (const [width, height] of [[320, 568], [320, 640], [375, 667], [390, 664], [390, 844], [663, 900]]) {
+  const bigger = (size: string) => page.evaluate((s) => document.querySelector<HTMLElement>("[data-queue-card]")!.style.setProperty("--test-size", s), size);
+  await page.addStyleTag({ content: "[data-queue-card] [data-toast], [data-queue-card] > div:first-child > a { font-size: var(--test-size, 14px) }" });
+  for (const [width, height, size] of [[320, 568, 14], [320, 640, 28], [375, 667, 14], [390, 664, 14], [390, 844, 14], [663, 900, 14]]) {
+    const at = `at ${width}x${height}, ${size}px`;
     await page.setViewportSize({ width, height });
     await page.evaluate(() => scrollTo(0, 0));
-    await round.getByRole("button", { name: "Keep", exact: true }).click();
-    await expect(message, `at ${width}x${height}`).toBeVisible();
-    await still(message);
-    const [m, r, art, t] = [await box(message), await box(round), await box(play), await box(title)];
-    expect(Math.round(m.y - r.y - r.height), `under the buttons at ${width}x${height}`).toBe(12);
-    expect(m.y + m.height, `clear of the title at ${width}x${height}`).toBeLessThanOrEqual(t.y);
-    expect(m.x).toBeGreaterThanOrEqual(art.x);
-    expect(m.x + m.width).toBeLessThanOrEqual(art.x + art.width);
-    // A press on its words does nothing to the track behind it.
-    await message.locator("p").click();
-    await expect(play).toHaveAccessibleName(/^Play /);
-    const [before, tall] = [(await box(round)).y, (await box(card)).height];
-    await message.getByRole("button", { name: "Dismiss" }).click();
-    await expect(message).toHaveCount(0);
-    expect([(await box(round)).y, (await box(card)).height], "nothing moves when it goes").toEqual([before, tall]);
-    await page.keyboard.press("u");
-    await expect(title).toHaveText(first);
-    await expect(page.locator("[data-toast]").filter({ hasText: "Undone" })).toBeVisible();
-    await page.locator("[data-toast]").getByRole("button", { name: "Dismiss" }).click();
-    await expect(page.locator("[data-toast]")).toHaveCount(0);
+    await bigger(`${size}px`);
+    await expect(waiting).toBeVisible();
+    const before = (await box(card)).y;
+    for (const [button, words] of [["Keep", "kept"], ["Not for me", "not for me"]]) {
+      await round.getByRole("button", { name: button, exact: true }).click();
+      await expect(said, at).toContainText(words);
+      await still(said);
+      await expect(waiting).toBeHidden();
+      await expect(below).toHaveCount(0);
+      const [m, u, l, row] = [await box(said), await box(undo), await box(list), await box(line)];
+      expect((await box(card)).y, `the card stays ${at}`).toBe(before);
+      expect(Math.round(row.height), at).toBe(44);
+      expect(Math.min(u.width, u.height), `Undo ${at}`).toBeGreaterThanOrEqual(44);
+      expect(l.x - u.x - u.width, `Undo and List apart ${at}`).toBeGreaterThanOrEqual(12);
+      expect(u.x + u.width, `Undo inside the line ${at}`).toBeLessThanOrEqual(row.x + row.width + 0.5);
+      expect(m.y).toBeGreaterThanOrEqual(row.y - 0.5);
+      // The mark, and all of "kept", whatever the room.
+      expect(Math.round((await box(said.locator("svg"))).width)).toBe(18);
+      if (words === "kept") expect(await said.locator("> span").last().evaluate((el) => el.scrollWidth <= el.clientWidth + 1 || getComputedStyle(el).overflow === "visible")).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at).toBe(true);
+      await undo.click();
+      await expect(title).toHaveText(first);
+      await expect(said).toHaveText("Undone");
+      expect((await box(card)).y).toBe(before);
+    }
   }
+  await bigger("14px");
 
-  // With the card scrolled away, and from 664px, they are at the bottom of the screen.
+  // By keyboard: Undo leaves the focus on the track that is back, and the message waits while it is on it.
   await page.setViewportSize({ width: 390, height: 664 });
   await round.getByRole("button", { name: "Keep", exact: true }).click();
-  await expect(message).toBeVisible();
+  await expect(said).toContainText("kept");
+  await undo.focus();
+  await page.waitForTimeout(11_000);
+  await expect(said).toContainText("kept");
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveText(first);
+  await expect(play).toBeFocused();
+  await expect(said).toHaveText("Undone");
+
+  // Scrolled away, and from 664px, it is at the bottom of the screen in today's words.
+  await round.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(said).toContainText("kept");
   // Room to scroll: the test desk's list is short.
   await page.evaluate(() => {
     document.body.style.paddingBottom = "1000px";
     scrollTo(0, 400);
   });
-  await expect(page.locator("[data-card-messages] [data-toast]")).toHaveCount(0);
+  const message = below.filter({ hasText: `${first}: Kept` });
+  await expect(message).toBeVisible();
+  await expect(said).toHaveCount(0);
   await still(message);
   expect((await box(message)).y).toBeGreaterThan(664 / 2);
-  await page.setViewportSize({ width: 664, height: 900 });
   await page.evaluate(() => scrollTo(0, 0));
-  await expect(page.locator("[data-card-messages] [data-toast]")).toHaveCount(0);
-  await still(message);
-  expect((await box(message)).y).toBeGreaterThan(900 / 2);
-  await undo();
+  await expect(said).toContainText("kept");
+  await expect(below).toHaveCount(0);
+  await page.setViewportSize({ width: 664, height: 900 });
+  await expect(message).toBeVisible();
+  await expect(said).toHaveCount(0);
+  await message.getByRole("button", { name: /^Undo/ }).click();
   await expect(title).toHaveText(first);
+});
+
+test("the last track answered: the message is in the line, over the words that nothing is left", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=queue");
+  const title = page.locator("[data-hero-card]").getByRole("heading", { level: 2 });
+  const keep = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: "Keep", exact: true });
+  const said = page.locator("[data-waiting-line] [data-toast]");
+  await hydrated(keep);
+  const kept: string[] = [];
+  while (await title.count()) {
+    kept.push(await title.innerText());
+    await keep.click();
+    await expect(said).toContainText(kept.at(-1)!);
+    await expect(title.filter({ hasText: kept.at(-1)! })).toHaveCount(0);
+  }
+  await expect(page.getByText("Queue is clear.").filter({ visible: true })).toBeVisible();
+  await expect(said).toContainText(kept.at(-1)!);
+  await said.getByRole("button", { name: "Undo" }).click();
+  await expect(title).toHaveText(kept.at(-1)!);
+
+  // Back as it was for the other tests.
+  for (const track of kept.slice(0, -1)) {
+    await page.goto("/dashboard/review?view=list&s=kept");
+    const more = page.getByRole("button", { name: `More for ${track}`, exact: true }).locator("visible=true").first();
+    await hydrated(more);
+    await more.click();
+    await page.getByRole("menuitem", { name: "Back to Needs review" }).click();
+    await expect(page.locator("[data-toast]").filter({ hasText: "is back in Needs review" })).toBeVisible();
+  }
 });
 
 test("a round button that is already the answer has a line inside its edge when reached by keyboard", async ({ page }) => {

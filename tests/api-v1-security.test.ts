@@ -278,6 +278,24 @@ test("two sign-out-others at once: only one gets new tokens, and those tokens wo
   assert.equal((await overview(won[0].json.accessToken)).status, 200);
 });
 
+test("signing out every other device is all or nothing: if its last step fails, this phone's tokens still work", async () => {
+  const { q } = await import("../src/lib/db");
+  const { refreshAppSession } = await import("../src/lib/app-auth");
+  const a = await person();
+  // The very last step can't be written: a pending email change is there, and may not be cleared.
+  await q.run("UPDATE users SET pending_email = 'new@example.test', pending_email_token = 'waiting', pending_email_at = 1 WHERE id = ?", a.id);
+  await q.run("ALTER TABLE users ADD CONSTRAINT still_pending CHECK (pending_email_token IS NOT NULL) NOT VALID");
+  try {
+    await assert.rejects(others(a.phone.accessToken, { password: PASSWORD }));
+  } finally {
+    await q.run("ALTER TABLE users DROP CONSTRAINT still_pending");
+  }
+  assert.ok(await a.live(a.web), "nothing else ended");
+  assert.equal((await overview(a.phone.accessToken)).status, 200);
+  assert.ok(!(await a.log()).includes("signed_out_others"));
+  assert.ok(await refreshAppSession(a.phone.refreshToken), "and it can still renew");
+});
+
 test("one-device sign-outs share a limit of 30 an hour with the website", async () => {
   const { allow } = await import("../src/lib/ratelimit");
   const { DEVICE_SIGNOUT_BUCKET, deviceId } = await import("../src/lib/sessions");

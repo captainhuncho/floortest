@@ -21,17 +21,44 @@ export function readSessionToken(jar: { get(name: string): { value: string } | u
   return jar.get(sessionCookie(prod))?.value;
 }
 
+/** Well inside the app's own 30 s limit on a request. It bounds each wait for a lock, not the wait for a connection. */
+const LOCK_WAIT_MS = 5_000;
+
+/** One transaction that waits LOCK_WAIT_MS at most for each lock, then fails with nothing changed. */
+export const sessionTx = <T>(work: (db: Queryable) => Promise<T>) =>
+  q.tx(async (db) => {
+    await db.get("SELECT set_config('lock_timeout', ?, true)", String(LOCK_WAIT_MS));
+    return work(db);
+  });
+
+/**
+ * Locks the account's row until the transaction ends. An app refresh, a password reset and the sign-outs in this file,
+ * app-auth.ts and app-security.ts take it before any session row, so they take turns. The website's own sign-out and
+ * the nightly clean-up don't need it. False when there is no such account.
+ */
+export const lockAccount = async (db: Queryable, userId: number) =>
+  !!(await db.get("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", userId));
+
+/** Ends the account's browser and app sessions, except `keep`; returns how many. Pass `db` to run inside the caller's transaction. */
+export async function endSessions(userId: number, o: { keep?: string | null; db?: Queryable } = {}): Promise<number> {
+  const { db, keep } = o;
+  if (!db) return sessionTx((t) => endSessions(userId, { keep, db: t }));
+  await lockAccount(db, userId);
+  return (await db.run("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, keep ?? "")).changes;
+}
+
 /**
  * Ends every way into the account after its password changes or is reset: every browser and app session (except
  * `keep`, the browser doing the change, when given), every ops (admin area) session, and any reset link not yet used,
  * so an old emailed link can't set the password again. Also any emailed sign-in code, half-finished two-step sign-in
  * and pending email change (owner, 5 Nov: nothing emailed before the change keeps working after it). It also ends any
- * two-step hold, so the owner who changes the password after a warning isn't held for up to 24 hours. Pass `db` to run
- * inside the caller's transaction.
+ * two-step hold, so the owner who changes the password after a warning isn't held for up to 24 hours. All of it or none:
+ * in one transaction, the caller's when `db` is passed.
  */
-export async function revokeAllSessions(userId: number, o: { keep?: string | null; db?: Queryable } = {}) {
-  const db = o.db ?? q;
-  const ended = await db.run("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, o.keep ?? "");
+export async function revokeAllSessions(userId: number, o: { keep?: string | null; db?: Queryable } = {}): Promise<number> {
+  const { db, keep } = o;
+  if (!db) return sessionTx((t) => revokeAllSessions(userId, { keep, db: t }));
+  const ended = await endSessions(userId, { keep, db });
   const ops = await db.run("DELETE FROM admin_sessions WHERE user_id = ?", userId);
   await db.run("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL", now(), userId);
   await db.run("DELETE FROM login_codes WHERE user_id = ?", userId);
@@ -39,7 +66,7 @@ export async function revokeAllSessions(userId: number, o: { keep?: string | nul
   await db.run("DELETE FROM two_step_tickets WHERE user_id = ?", userId);
   await endTwoStepHold(userId, db);
   await db.run("UPDATE users SET pending_email = NULL, pending_email_token = NULL, pending_email_at = NULL WHERE id = ? AND pending_email_token IS NOT NULL", userId);
-  return ended.changes + ops.changes;
+  return ended + ops.changes;
 }
 
 /** A browser session nobody has used for this long ends, even inside its 30 days. App sessions refresh themselves and are exempt. */
@@ -81,11 +108,28 @@ export async function listSessions(userId: number, currentHash: string | null, a
   }));
 }
 
-/** Ends one of the account's own sessions, by its id on the devices list (`deviceId`). True if it was live. */
-export async function endSession(userId: number, id: string) {
-  const rows = await q.all<{ token_hash: string }>("SELECT token_hash FROM sessions WHERE user_id = ?", userId);
-  const hash = rows.find((r) => deviceId(userId, r.token_hash) === id)?.token_hash;
-  return !!hash && (await q.run("DELETE FROM sessions WHERE user_id = ? AND token_hash = ?", userId, hash)).changes > 0;
+/**
+ * Ends one of the account's own sessions, by its id on the devices list (`deviceId`). True if it was live. A phone gets
+ * a new id each time it renews, so an id from before that still ends the same sign-in; the sign-in `current` (the asking
+ * session) belongs to is never ended this way, even if it renewed a moment ago.
+ */
+export async function endSession(userId: number, id: string, current: string | null = null) {
+  return sessionTx(async (db) => {
+    await lockAccount(db, userId);
+    const rows = await db.all<{ token_hash: string }>("SELECT token_hash FROM sessions WHERE user_id = ?", userId);
+    const live = rows.find((r) => deviceId(userId, r.token_hash) === id);
+    if (live) return (await db.run("DELETE FROM sessions WHERE user_id = ? AND token_hash = ?", userId, live.token_hash)).changes > 0;
+    const swapped = await db.all<{ token_hash: string; signed_in_at: number }>("SELECT token_hash, signed_in_at FROM app_refresh_spent WHERE user_id = ?", userId);
+    const before = swapped.find((r) => deviceId(userId, r.token_hash) === id);
+    if (!before) return false;
+    const { changes } = await db.run(
+      `DELETE FROM sessions WHERE user_id = ? AND kind = 'app' AND created_at = ?
+       AND NOT EXISTS (SELECT 1 FROM sessions c WHERE c.token_hash = ? AND c.user_id = sessions.user_id AND c.kind = 'app' AND c.created_at = sessions.created_at)
+       AND NOT EXISTS (SELECT 1 FROM app_refresh_spent c WHERE c.token_hash = ? AND c.user_id = sessions.user_id AND c.signed_in_at = sessions.created_at)`,
+      userId, before.signed_in_at, current ?? "", current ?? "",
+    );
+    return changes > 0;
+  });
 }
 
 /** Records that a session was just used, at most once an hour. True when it wrote. */
