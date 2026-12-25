@@ -95,6 +95,70 @@ test("laptop: a row plays, the heads sort, the menu works from the keyboard, K a
   await expect(page.locator(`[data-row="${id}"]`)).toBeVisible();
 });
 
+test("small laptop: a title has room beside the panel, and the columns come back when it closes", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/dashboard/review?view=list");
+  const table = page.getByRole("table", { name: "Review Queue" });
+  const panel = page.getByRole("complementary", { name: "Playing" });
+  const head = (name: string) => table.getByRole("columnheader", { name });
+  const play = page.locator("[data-row]").first().getByRole("button", { name: /^Play / });
+  await hydrated(play);
+  await expect(head("genre")).toBeVisible();
+  await play.click();
+  await expect(panel).toBeVisible();
+
+  /** The narrowest title cell, whether two heads touch, and whether anything reaches past the table's edge. */
+  const measure = () =>
+    table.evaluate((t) => {
+      const heads = [...t.querySelectorAll("[role=columnheader]")].map((h) => (h.querySelector("button") ?? h).getBoundingClientRect()).filter((b) => b.width > 0);
+      const words = [...t.querySelectorAll("[data-row]")].map((r) => r.children[1].getBoundingClientRect().width - 50); // less the cover and its gap
+      return {
+        words: Math.min(...words),
+        touching: heads.some((b, i) => i > 0 && b.left < heads[i - 1].right),
+        past: [...t.querySelectorAll("[role=cell]")].some((c) => c.getBoundingClientRect().right > t.getBoundingClientRect().right),
+      };
+    });
+  for (const width of [1024, 1180, 1279, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 820 });
+    for (const name of ["genre", "bpm"]) await expect(head(name)).toBeVisible({ visible: width >= 1280 });
+    const now = await measure();
+    expect(now.words, `room for a title at ${width}`).toBeGreaterThanOrEqual(120);
+    expect({ touching: now.touching, past: now.past }, `${width}`).toEqual({ touching: false, past: false });
+  }
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(head("genre")).toBeVisible();
+  await expect(head("bpm")).toBeVisible();
+});
+
+test("laptop: after K and U on the keyboard, Space is for the track that came back", async ({ page }) => {
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review?view=list");
+  const panel = page.getByRole("complementary", { name: "Playing" });
+  const first = page.locator("[data-row]").first();
+  const id = await first.getAttribute("data-row");
+  const row = page.locator(`[data-row="${id}"]`);
+  const play = row.getByRole("button", { name: /^(Play|Pause) / });
+  await hydrated(play);
+  await play.click();
+  await expect(panel).toContainText("Playing");
+  const title = await panel.getByRole("heading", { level: 2 }).innerText();
+
+  await page.keyboard.press("k");
+  await expect(row).toHaveCount(0);
+  await expect(panel.getByRole("heading", { level: 2 })).not.toHaveText(title);
+  await expect(page.locator("[data-toast]").filter({ hasText: ": Kept" })).toBeVisible();
+  await page.keyboard.press("u");
+  await expect(panel.getByRole("heading", { level: 2 })).toHaveText(title);
+  await expect(panel).toContainText("Playing");
+  await expect(play).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(panel).toContainText("Paused");
+  await expect(panel.getByRole("heading", { level: 2 })).toHaveText(title);
+});
+
 test("laptop: Energy and cues, Report and Move open as one window each, and a download says the sender is told when it finishes", async ({ page }) => {
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=list&s=kept");
