@@ -150,7 +150,7 @@ export default async function ReceiverPage({ params }: Props) {
       ) : maintenance ? (
         <section className="flex flex-col gap-2.5 rounded-2xl border border-line bg-card p-3.5" role="status">
           <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.02em]">FloorTest is paused for maintenance.</h2>
-          <p className="text-[13px] text-mute">You can&apos;t send a track right now. Try again in a little while.</p>
+          <p className="text-[13px] text-mute">Try again in a little while.</p>
         </section>
       ) : (
         <SendModes folderBytes={folderBytes} brief={brief} retention={fill(c.bullet_retention, vars)} receiverFirstName={firstName} bpmRange={bpmRange} botCheckKey={botKey} handle={receiver.handle} receiverName={receiver.name} callout={open ? open.name : null} genres={genres} allowSharing={senderSharing && !!collection?.allow_sharing} trackArt={trackArt} termsHash={(await currentTermsOrNull())?.hash} receiverAsksPlay={receiverAsksPlayChoice(receiver.kind)} />

@@ -50,7 +50,7 @@ test("with uploads paused the link says so in place of the send form, and the fo
   await setSwitch("uploads_paused", true, uid);
   const during = await link("maintdj");
   assert.deepEqual([during.form, during.text.includes(NOTICE)], [false, true]);
-  assert.match(during.text, /You can't send a track right now\. Try again in a little while\./);
+  assert.match(during.text, /Try again in a little while\./);
   assert.equal(during.reopen, false, "no reopen email is offered: that is for the receiver's own pause");
 
   await setSwitch("uploads_paused", false, uid);

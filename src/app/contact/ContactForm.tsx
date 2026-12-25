@@ -45,7 +45,7 @@ export function ContactForm({ name, email, topic, message, botCheckKey }: { name
         {/* Read out with the Message field too (aria-describedby below). A receipt's address is private, and what's typed here is stored and emailed to support. */}
         {aboutTrack && (
           <p id="track-hint" className="text-[13px] leading-5 text-mute">
-            Tell us the artist, the track&apos;s name and who you sent it to. Please don&apos;t paste your receipt link.
+            Tell us the artist, the track&apos;s name and who you sent it to. Don&apos;t paste your receipt link: it&apos;s private.
           </p>
         )}
       </div>

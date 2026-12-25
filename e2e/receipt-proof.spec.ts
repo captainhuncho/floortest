@@ -66,7 +66,7 @@ test.describe("receipt details need proof", () => {
     expect(new URL(request.url()).search).toBe("?topic=track");
     expect((await request.allHeaders()).referer).toBeUndefined();
     const topic = page.getByLabel("Topic");
-    const words = "Tell us the artist, the track's name and who you sent it to. Please don't paste your receipt link.";
+    const words = "Tell us the artist, the track's name and who you sent it to. Don't paste your receipt link: it's private.";
     const hint = page.getByText(words);
     await expect(topic).toHaveValue("A track I sent");
     await expect(page.getByLabel("Message")).toHaveValue("");
