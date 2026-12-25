@@ -45,7 +45,7 @@ export async function inRequest(jar: Jar, ip: string, action: () => Promise<unkn
   const after = dropAfter ? () => {} : runAfter ? (task: unknown) => void setImmediate(() => void (typeof task === "function" ? task() : task)) : null;
   // incrementalCache: revalidatePath only records the paths here, so an empty one lets an action call it.
   const workStore = { route: "/test", incrementalCache: {}, forceStatic: false, dynamicShouldError: false, isStaticGeneration: false, ...(after ? { afterContext: { after } } : {}) } as never;
-  const requestStore = { type: "request", phase: "action", cookies, mutableCookies: cookies, userspaceMutableCookies: cookies, headers, url: { pathname: "/test", search: "" } } as never;
+  const requestStore = { type: "request", phase: "action", cookies, mutableCookies: cookies, userspaceMutableCookies: cookies, headers, draftMode: { isEnabled: false }, url: { pathname: "/test", search: "" } } as never;
   try {
     const answer = await workAsyncStorage.run(workStore, () => workUnitAsyncStorage.run(requestStore, action));
     return { answer };

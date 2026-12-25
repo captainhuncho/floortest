@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { stubBrowserParts } from "./browser-parts";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
 
@@ -10,9 +10,7 @@ process.env.APP_SECRET ??= "test-secret-".padEnd(48, "x");
 delete process.env.DATABASE_URL;
 delete process.env.VERCEL_ENV;
 
-// The form's bot check loads next/script, which needs the browser's React build; the placeholder for next/link stands in.
-const stub = new URL("./stubs/next-link.mjs", import.meta.url).href;
-registerHooks({ resolve: (specifier, context, next) => (specifier === "next/script" ? { url: stub, shortCircuit: true } : next(specifier, context)) });
+stubBrowserParts();
 
 const NOTICE = "FloorTest is paused for maintenance.";
 

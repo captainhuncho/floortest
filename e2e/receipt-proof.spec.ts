@@ -69,8 +69,8 @@ test.describe("receipt details need proof", () => {
     const words = "Tell us the artist, the track's name and who you sent it to. Don't paste your receipt link: it's private.";
     const hint = page.getByText(words);
     await expect(topic).toHaveValue("A track I sent");
-    await expect(page.getByLabel("Message")).toHaveValue("");
-    await expect(page.getByLabel("Message")).toHaveAccessibleDescription(words);
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveAccessibleDescription(words);
     expect(await page.content()).not.toContain(LINKS.receiptToken);
     // The line belongs to that topic alone.
     await hydrated(topic);
