@@ -2724,4 +2724,16 @@ alter table held_replies add constraint held_replies_status_check check (status 
     sql: `alter table notification_prefs drop constraint if exists notification_prefs_kind_check;
 alter table notification_prefs add constraint notification_prefs_kind_check check (kind in ('submissions','deletions','plays','downloads','opens','requests','shared','announcements','collection_alerts','team_notes'));`,
   },
+  {
+    // Fields for the app's sign-in renewal (lib/app-auth). Additive: every column may be empty and no row is rewritten.
+    // The wait for a table is limited first, so a busy one fails the build with nothing changed instead of holding up
+    // requests behind it. The limit lasts to the end of this run's transaction.
+    id: "0173_app_renewal",
+    sql: `set local lock_timeout = '5s';
+alter table app_refresh_spent add column if not exists retry_hash text,
+  add column if not exists next_hash text,
+  add column if not exists first_swapped_at bigint,
+  add column if not exists recoveries integer;
+alter table sessions add column if not exists first_used_at bigint;`,
+  },
 ];

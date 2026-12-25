@@ -98,7 +98,7 @@ test("the account's row is locked, with a limit on waiting, before a session is 
   }
 });
 
-test("the limit on waiting is set first, then the account is locked, then a session is removed", async () => {
+test("the isolation level is set first, then the limit on waiting, then the account is locked, then a session is removed", async () => {
   const { q, me, issueAppSession, refreshAppSession } = await setup("steps");
   const first = await issueAppSession(me, "Phone");
   const said: string[] = [];
@@ -117,9 +117,10 @@ test("the limit on waiting is set first, then the account is locked, then a sess
     q.tx = tx;
   }
   const at = (what: RegExp) => said.findIndex((sql) => what.test(sql));
-  assert.equal(at(/set_config\('lock_timeout'/), 0);
+  assert.equal(at(/^SET TRANSACTION ISOLATION LEVEL READ COMMITTED$/), 0);
+  assert.equal(at(/set_config\('lock_timeout'/), 1);
   const locked = at(/FROM users WHERE id = \? FOR NO KEY UPDATE$/);
-  assert.ok(locked > 0);
+  assert.ok(locked > 1);
   assert.ok(at(/^DELETE FROM sessions/) > locked);
 });
 

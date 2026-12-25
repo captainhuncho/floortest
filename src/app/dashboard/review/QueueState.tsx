@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { usePlayer, type PlayerTrack } from "@/components/Player";
+import { isTyping, usePlayer, type PlayerTrack } from "@/components/Player";
+import { useToast } from "@/components/Toast";
+import { overlayOpen, shortcutsOn } from "@/components/useShortcuts";
 import { fmtTime } from "@/lib/format";
 import { HeroFace, QueueToasts } from "./HeroCard";
 
@@ -84,6 +86,22 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
       now.current = null;
     };
   }, [shown, servedId, player]);
+  // A message can still offer "Undo (U)" while no track's own page is on screen: under the stand-in, or with nothing
+  // left ("Queue is clear", an empty tab). DecisionRail, which has the keys, isn't there then, so U works from here.
+  // K, X and the keys that move between tracks wait for a track's page, like the two buttons.
+  const toast = useToast();
+  const noPage = servedId === null || (!!shown && shown.id !== servedId);
+  useEffect(() => {
+    if (!noPage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || overlayOpen()) return;
+      if (e.key.toLowerCase() !== "u" || !shortcutsOn()) return;
+      toast.undoLatest();
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [noPage, toast]);
   if (served !== servedId) {
     setServed(servedId);
     if (!shown || shown.id === servedId) setShown(null);

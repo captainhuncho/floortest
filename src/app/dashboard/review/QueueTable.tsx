@@ -46,7 +46,8 @@ type Props = {
 
 const COLUMNS = "lg:grid lg:gap-2.5 lg:pl-3.5 lg:pr-1.5";
 const WIDE = `${COLUMNS} lg:grid-cols-[34px_minmax(0,1fr)_150px_48px_52px_60px_44px]`;
-const BESIDE_PANEL = `${COLUMNS} lg:grid-cols-[34px_minmax(0,1fr)_120px_40px_48px_54px_44px]`;
+/** Beside the panel. Under 1280px the title has no room next to all seven, so GENRE, BPM and IN wait: see `few`. */
+const BESIDE_PANEL = `${COLUMNS} lg:grid-cols-[34px_minmax(0,1fr)_48px_44px] xl:grid-cols-[34px_minmax(0,1fr)_120px_40px_48px_54px_44px]`;
 const HEAD: Record<SortKey, string> = { title: "TITLE", genre: "GENRE", bpm: "BPM", time: "TIME" };
 const BELOW_LAPTOP = "(width < 64rem)";
 const FAILED = "Nothing changed. Try again.";
@@ -168,6 +169,9 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     if (lastSave.current !== b.save || on !== b.on || playerId !== b.loaded || (player.playing && !b.playing)) return;
     // The panel, the keys, the card and the music move in one go. Paused since then stays paused.
     setOn(r.id);
+    // The keyboard too: left on the other row, Space would press that one.
+    const row = (id: number | null) => list.current?.querySelector(`[data-row="${id}"]`);
+    if (row(b.on)?.contains(document.activeElement)) row(r.id)?.querySelector("button")?.focus({ preventScroll: true });
     if (b.music && player.playing && playerId !== r.id) player.play(fromQueue(r), queue);
   });
   /** Goes back to a track once it is in the list again, unless the listener has moved on from `place` by then. */
@@ -287,6 +291,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
                 // Decided again since: that answer stands, with the list and the music as it left them.
                 if (newest.current.get(r.id) === undo) {
                   if (status !== "all") takeOut([r.id]);
+                  keepFocus(r, live.current.rows.find((x) => x.id === on) ?? next);
                   refused.current = { id: r.id, save: undo, on, loaded, playing, track, upNext };
                 }
                 unput(undo, [{ id: r.id, decision: d }]);
@@ -392,6 +397,8 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const menuRow = menu && shown.find((r) => r.id === menu.id);
   const sheetRow = sheet && (shown.find((r) => r.id === sheet.id) ?? rows.find((r) => r.id === sheet.id));
   const grid = panel ? BESIDE_PANEL : WIDE;
+  /** On the cells that a small laptop has no room for beside the panel; the genre goes under the title, as on a phone. */
+  const few = panel ? "max-xl:hidden" : "max-lg:hidden";
 
   return (
     <div data-player-keys data-queue-list>
@@ -456,7 +463,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
                 {SORTS.map((key) => {
                   const way = sort?.key === key ? (sort.down ? "descending" : "ascending") : undefined;
                   return (
-                    <span key={key} role="columnheader" aria-sort={way ?? "none"} className={key === "bpm" || key === "time" ? "text-right" : ""}>
+                    <span key={key} role="columnheader" aria-sort={way ?? "none"} className={`${key === "bpm" || key === "time" ? "text-right" : ""} ${panel && (key === "genre" || key === "bpm") ? "lg:max-xl:hidden" : ""}`}>
                       <button type="button" onClick={() => setSort(nextSort(sort, key))} aria-label={`Sort by ${key}`} className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap hover:text-bone focus-visible:-outline-offset-2">
                         {HEAD[key]}
                         {way && <span aria-hidden>{way === "ascending" ? "↑" : "↓"}</span>}
@@ -464,7 +471,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
                     </span>
                   );
                 })}
-                <span role="columnheader" className="text-right">
+                <span role="columnheader" className={`text-right ${panel ? "lg:max-xl:hidden" : ""}`}>
                   IN
                 </span>
                 <span role="columnheader" aria-label="More" />
@@ -520,23 +527,23 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
                           </span>
                           <span className="block truncate text-[13px] text-mute">
                             {r.artist}
-                            <span className="lg:hidden">{r.genre && ` · ${r.genre}`}</span>
+                            <span className={panel ? "xl:hidden" : "lg:hidden"}>{r.genre && ` · ${r.genre}`}</span>
                             {r.folder && ` · Folder ${r.folder.title}`}
                             {r.duplicateOf && <span className="text-danger"> · Possible duplicate</span>}
                           </span>
                         </span>
                       </button>
                     </span>
-                    <span role="cell" className="truncate text-mute max-lg:hidden">
+                    <span role="cell" className={`truncate text-mute ${few}`}>
                       {r.genre}
                     </span>
-                    <span role="cell" className="text-right font-mono text-mute tnum max-lg:hidden">
+                    <span role="cell" className={`text-right font-mono text-mute tnum ${few}`}>
                       {r.bpm ? Math.round(r.bpm) : "–"}
                     </span>
                     <span role="cell" className="text-right font-mono text-mute tnum max-lg:text-[13px]">
                       {r.duration ? fmtTime(r.duration) : "–"}
                     </span>
-                    <span role="cell" className="text-right max-lg:hidden">
+                    <span role="cell" className={`text-right ${few}`}>
                       <span suppressHydrationWarning className={`inline-block rounded-[10px] px-2 py-0.5 text-[12px] font-semibold tnum ${here || r.decision ? "text-mute" : "bg-(--desk-fill) text-(--desk-on-fill)"}`}>
                         {age(r.createdAt)}
                       </span>
