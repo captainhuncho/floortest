@@ -25,6 +25,11 @@ const REFRESH_MS = 60 * 24 * 3_600_000;
  */
 export const APP_SESSION_MAX_MS = 90 * 24 * 3_600_000;
 export const ACCESS_MS = 15 * 60_000;
+/** The app's `retryId`: 32 random bytes as base64url, made on the phone. */
+const RETRY_ID = /^[A-Za-z0-9_-]{43}$/;
+/** Limits for `renewAgain`. The rules are in the private security notes: read them before changing either. */
+export const RETRY_MS = 72 * 3_600_000;
+export const RETRY_MAX = 3;
 
 const sign = (body: string) => crypto.createHmac("sha256", env.secret).update(`app-access:${body}`).digest("base64url");
 
@@ -57,18 +62,28 @@ export async function issueAppSession(userId: number, rawLabel: string, signedIn
  * One transaction: if a step fails nothing has changed and the old token still works, while a refusal is an answer, so
  * what it removed stays removed. The account's row is locked before any session is touched (`lockAccount`), so the same
  * token sent twice, or a password change at the same moment, takes its turn.
+ *
+ * `retryId` comes straight from the request, unchecked. It lets the app safely send a renewal again (`renewAgain`).
  */
-export async function refreshAppSession(refresh: string) {
+export async function refreshAppSession(refresh: string, retryId?: unknown) {
   const hash = hashToken(String(refresh).slice(0, 200));
-  const { answer, ended } = await sessionTx(async (db) => {
-    if (!(await lockAccountOf(db, hash))) return { answer: null, ended: null };
+  const retry = typeof retryId === "string" && RETRY_ID.test(retryId) ? hashToken(retryId) : null;
+  const { answer, ended, again } = await sessionTx(async (db): Promise<Outcome> => {
+    if (!(await lockAccountOf(db, hash))) return { answer: null };
     const old = await takeAppSession(db, hash);
-    return old ? { answer: await swapFor(db, hash, old), ended: null } : { answer: null, ended: await endSpentChain(db, hash) };
+    if (old) return { answer: await swapFor(db, hash, old, retry) };
+    return (await renewAgain(db, hash, retry)) ?? { answer: null, ended: await endSpentChain(db, hash) };
   });
-  // After the commit: a log that can't be written must not undo the ending.
+  // After the commit: a log that can't be written must not undo what was done.
   if (ended) await audit(ended.userId, "app_token_reused", ended.detail);
+  if (again) await audit(again, "app_renewed_again");
   return answer;
 }
+
+type Tokens = Awaited<ReturnType<typeof issueAppSession>>;
+type Answer = Tokens | { needsVerify: true } | null;
+/** What to answer, and what to write in the account log: `ended` and `again` each name the account. */
+type Outcome = { answer: Answer; ended?: { userId: number; detail: string } | null; again?: number };
 
 type OldSession = { user_id: number; label: string; created_at: number; expires_at: number };
 
@@ -89,12 +104,21 @@ const takeAppSession = (db: Queryable, hash: string) =>
     hash, now(),
   );
 
-async function swapFor(db: Queryable, hash: string, old: OldSession) {
-  // Remembered until it would have expired, so it coming back again can be recognised.
+/** Gives a session just taken its replacement, if the account may still have one, and remembers the token it had. */
+async function swapFor(db: Queryable, hash: string, old: OldSession, retry: string | null): Promise<Answer> {
+  const answer = await replacementFor(db, old);
+  const next = retry && answer && "refreshToken" in answer ? hashToken(answer.refreshToken) : null;
+  // Remembered until it would have expired, so it coming back again can be recognised. The rules for the other
+  // fields are in the private security notes.
   await db.run(
-    "INSERT INTO app_refresh_spent (token_hash, user_id, signed_in_at, expires_at) VALUES (?,?,?,?) ON CONFLICT (token_hash) DO NOTHING",
-    hash, old.user_id, old.created_at, old.expires_at,
+    `INSERT INTO app_refresh_spent (token_hash, user_id, signed_in_at, expires_at, retry_hash, next_hash, first_swapped_at, recoveries)
+     VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (token_hash) DO NOTHING`,
+    hash, old.user_id, old.created_at, old.expires_at, next && retry, next, next && now(), next && 0,
   );
+  return answer;
+}
+
+async function replacementFor(db: Queryable, old: OldSession): Promise<Answer> {
   const signedInAt = Number(old.created_at);
   if (!(now() - signedInAt < APP_SESSION_MAX_MS)) return null;
   const live = await db.get<{ email_verified_at: number | null }>("SELECT email_verified_at FROM users WHERE id = ? AND suspended_at IS NULL", old.user_id);
@@ -102,6 +126,36 @@ async function swapFor(db: Queryable, hash: string, old: OldSession) {
   if (!live.email_verified_at) return { needsVerify: true as const };
   return issueAppSession(old.user_id, old.label, signedInAt, db);
 }
+
+type Repeatable = { user_id: number; signed_in_at: number; retry_hash: string | null; next_hash: string | null };
+
+/**
+ * Answers a renewal the app has sent again. Null when it can't be, and the caller goes on to `endSpentChain`. The rules
+ * are in the private security notes: read them before changing any condition or the order of the steps here.
+ */
+async function renewAgain(db: Queryable, hash: string, retry: string | null): Promise<Outcome | null> {
+  if (!retry) return null;
+  const spent = await db.get<Repeatable>(
+    `SELECT user_id, signed_in_at, retry_hash, next_hash FROM app_refresh_spent
+     WHERE token_hash = ? AND expires_at > ? AND first_swapped_at > ? AND recoveries < ?`,
+    hash, now(), now() - RETRY_MS, RETRY_MAX,
+  );
+  if (!spent?.retry_hash || !spent.next_hash || !sameHash(spent.retry_hash, retry)) return null;
+  // One statement on purpose: this removal is what decides.
+  const unused = await db.get<OldSession>(
+    `DELETE FROM sessions WHERE token_hash = ? AND user_id = ? AND created_at = ? AND kind = 'app' AND expires_at > ? AND first_used_at IS NULL
+     RETURNING user_id, label, created_at, expires_at`,
+    spent.next_hash, spent.user_id, spent.signed_in_at, now(),
+  );
+  if (!unused) return null;
+  const answer = await swapFor(db, spent.next_hash, unused, null);
+  if (!answer || !("refreshToken" in answer)) return { answer };
+  await db.run("UPDATE app_refresh_spent SET next_hash = ?, recoveries = recoveries + 1 WHERE token_hash = ?", hashToken(answer.refreshToken), hash);
+  return { answer, again: spent.user_id };
+}
+
+/** Compares two stored hashes in constant time. */
+const sameHash = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /**
  * A refresh token that was already swapped is back: someone has a copy (or the app retried after a lost answer). We
@@ -162,17 +216,30 @@ export function readAccessToken(token: string | null | undefined, at = now()) {
 }
 
 /** The account behind a request's Bearer token, if that app session is still live. The app always works the person's
- * own desk, so they are its owner and the one acting (as `currentUser()` gives for your own desk on the web). */
+ * own desk, so they are its owner and the one acting (as `currentUser()` gives for your own desk on the web). A session's
+ * first request marks it used before it is answered; if that can't be written the request fails, it is never let through. */
 export async function appUser(req: Request): Promise<User | null> {
   const t = readAccessToken(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""));
   if (!t) return null;
   const cols = USER_COLUMNS.split(", ").map((c) => `u.${c}`).join(", ");
-  const u = await q.get<Omit<User, "actor_id" | "actor_name" | "role">>(
-    `SELECT ${cols} FROM sessions s JOIN users u ON u.id = s.user_id
+  const found = await q.get<Omit<User, "actor_id" | "actor_name" | "role"> & { first_used_at: number | null }>(
+    `SELECT ${cols}, s.first_used_at FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.user_id = ? AND s.kind = 'app' AND s.expires_at > ? AND u.suspended_at IS NULL`,
     t.session, t.userId, now(),
   );
-  return u ? { ...u, actor_id: u.id, actor_name: u.name, role: "owner" } : null;
+  if (!found) return null;
+  const { first_used_at, ...u } = found;
+  if (first_used_at === null && !(await markUsed(t.session))) return null;
+  return { ...u, actor_id: u.id, actor_name: u.name, role: "owner" };
+}
+
+/**
+ * Marks a session used, once. One statement on its own connection, never inside a transaction, so it holds nothing while
+ * it waits. False when the session ended in the meantime; another request marking it a moment earlier is fine.
+ */
+async function markUsed(session: string) {
+  const { changes } = await q.run("UPDATE sessions SET first_used_at = ? WHERE token_hash = ? AND kind = 'app' AND first_used_at IS NULL", now(), session);
+  return changes > 0 || !!(await q.get("SELECT 1 FROM sessions WHERE token_hash = ? AND kind = 'app' AND first_used_at IS NOT NULL", session));
 }
 
 /**
