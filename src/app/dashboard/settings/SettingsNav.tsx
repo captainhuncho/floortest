@@ -11,7 +11,7 @@ export const SECTIONS = [
   { slug: "team", title: "Team", sub: "People on this account, roles and approvals", min: "member", icon: "contacts" },
   { slug: "notifications", title: "Notifications", sub: "How and when we email you", min: "owner", icon: "bell" },
   { slug: "plan", title: "Plan", sub: "Usage and plans", min: "owner", icon: "card" },
-  { slug: "security", title: "Security", sub: "Email, password, two-step sign-in", min: "owner", icon: "lock" },
+  { slug: "security", title: "Sign-in and security", sub: "Email, password, two-step sign-in", min: "owner", icon: "lock" },
   { slug: "account", title: "Account", sub: "Keyboard shortcuts, log out or delete your account", min: "member", icon: "gear" },
 ] as const;
 const RANK = { member: 1, admin: 2, owner: 3 } as const;
@@ -27,13 +27,13 @@ export function SettingsNav({ role, teams }: { role: keyof typeof RANK; teams: b
     <>
       {/* Phones: the way back to Settings (the page's own title says where you are). */}
       <div className="mb-2 flex h-11 items-center md:hidden">
-        <Link href="/dashboard/settings" aria-label="Back to Settings" className="-ml-2 flex min-h-11 items-center gap-1 rounded-[11px] px-2 text-[12.5px] text-mute hover:text-bone">
+        <Link href="/dashboard/settings" aria-label="Back to Settings" className="-ml-2 flex min-h-11 items-center gap-1 rounded-[11px] px-2 text-[14px] text-mute hover:text-bone">
           <Icon name="chev" className="size-4 rotate-180" />
           Settings
         </Link>
       </div>
       <nav aria-label="Settings" className={`${CARD} hidden p-2 md:sticky md:top-6 md:block`}>
-        <p className="px-2.5 pb-2 pt-1.5 text-[11.5px] font-semibold text-mute">Settings</p>
+        <p className="px-2.5 pb-2 pt-1.5 text-[13px] font-semibold text-mute">Settings</p>
         <ul className="flex flex-col gap-0.5">
           {sections.map((s) => {
             const on = current?.slug === s.slug;
@@ -42,7 +42,7 @@ export function SettingsNav({ role, teams }: { role: keyof typeof RANK; teams: b
                 <Link
                   href={`/dashboard/settings/${s.slug}`}
                   aria-current={on ? "page" : undefined}
-                  className={`flex min-h-11 items-center gap-2.5 rounded-[11px] px-2.5 text-[13px] transition-colors motion-reduce:transition-none ${on ? "bg-lime/12 font-semibold text-lime" : "text-mute hover:bg-well hover:text-bone"}`}
+                  className={`flex min-h-11 items-center gap-2.5 rounded-[11px] px-2.5 text-[15px] transition-colors motion-reduce:transition-none ${on ? "bg-well font-semibold text-lime" : "text-mute hover:bg-well hover:text-bone"}`}
                 >
                   <Icon name={s.icon} className="size-[17px]" />
                   {s.title}
@@ -52,7 +52,7 @@ export function SettingsNav({ role, teams }: { role: keyof typeof RANK; teams: b
           })}
         </ul>
         <div className="mt-2 border-t border-line px-1 pt-2">
-          <Link href="/dashboard/settings" className="flex min-h-10 items-center gap-2 rounded-[11px] px-1.5 text-[12px] text-mute hover:text-bone">
+          <Link href="/dashboard/settings" className="flex min-h-11 items-center gap-2 rounded-[11px] px-1.5 text-[14px] text-mute hover:text-bone">
             <Icon name="chev" className="size-4 rotate-180" />
             Back to Settings
           </Link>

@@ -5,6 +5,7 @@ import { canMarkPlayedOut } from "@/lib/played-out-prompt";
 import type { IconName } from "@/components/Kit";
 import { FilterMenu } from "../list/FilterMenu";
 import { FloorRow, LABEL, QUIET } from "../floor/Crates";
+import { teamDesk, theLink } from "../linkWords";
 import { AnalyticsChart } from "./Chart";
 
 export const metadata = { title: "Analytics — FloorTest" };
@@ -101,7 +102,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
                   {delta !== null && delta !== 0 && ` · ${Math.abs(delta)} fewer than ${AGAINST[range.period]}`}
                 </span>
               </p>
-              <p className="max-w-[46ch] text-[14px] leading-snug text-bone">Nothing {SPAN[range.period]} yet. Share your link and the first tracks show up here.</p>
+              <p className="max-w-[46ch] text-[14px] leading-snug text-bone">Nothing {SPAN[range.period]} yet. Share {theLink(teamDesk(user))} and the first tracks show up here.</p>
             </section>
             <section aria-labelledby="chart-h" className="flex flex-col gap-3">
               <h2 id="chart-h" className={LABEL}>
@@ -116,7 +117,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
             </section>
             <div className="flex flex-wrap items-center gap-2">
               <Link href="/dashboard/floor#your-link" className={QUIET}>
-                Share your link
+                Share {theLink(teamDesk(user))}
               </Link>
               <Link href="/dashboard/activity" className={QUIET}>
                 See everything in Activity
@@ -182,7 +183,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
                     <h2 id="senders-h" className={LABEL}>
                       Who sent what
                     </h2>
-                    {senders.total > 0 && <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-mute tnum">{n(senders.total, "sender")}</span>}
+                    {senders.total > 0 && <span className="text-[13px] text-mute tnum">{n(senders.total, "sender")}</span>}
                   </div>
                   {senders.rows.length > 0 ? (
                     <ul className="flex flex-col">

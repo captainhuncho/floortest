@@ -1,6 +1,9 @@
 import { ExportButton } from "./ExportButton";
 import { GHOST, GHOST_TALL, LIME, LIME_SM } from "./kitButtons";
 
+/** The address of just the original files. */
+export const filesOnly = (collectionId: number | null) => `/api/export?files=1${collectionId ? `&collection=${collectionId}&all=1` : ""}`;
+
 /**
  * The same download choices wherever tracks can be downloaded (Prepare for set, a collection page, collection cards):
  * the main download (a new named folder with a playlist, Rekordbox XML optional), named for what you get
@@ -25,7 +28,6 @@ export function DownloadActions({
 }) {
   // The kit's buttons. Phones fit three across in a grid, so the regular size trims its side padding there.
   const box = size === "md" ? "px-2! md:px-4!" : "";
-  const filesHref = `/api/export?files=1${collectionId ? `&collection=${collectionId}&all=1` : ""}`;
   const files = `${size === "md" ? GHOST_TALL : GHOST} w-full md:w-auto ${box}`;
   return (
     <div className={size === "md" ? "grid grid-cols-3 items-start gap-2 md:flex md:shrink-0 md:justify-end" : "flex flex-wrap items-center gap-2"}>
@@ -40,7 +42,7 @@ export function DownloadActions({
         buttonClassName={`${size === "md" ? (quiet ? GHOST_TALL : LIME) : quiet ? GHOST : LIME_SM} w-full ${box}`}
       />
       {count > 0 ? (
-        <a href={filesHref} className={files} title="The original audio files, no playlist or XML">
+        <a href={filesOnly(collectionId)} className={files} title="The original audio files, no playlist or XML">
           Files only
         </a>
       ) : (

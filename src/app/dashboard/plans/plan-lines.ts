@@ -45,7 +45,7 @@ export const bestSaving = (plans: Pick<Plan, "price" | "yearly">[]) => plans.red
 export const hasYearly = (plans: Pick<Plan, "price" | "yearly">[]) => plans.some((p) => p.price > 0 && p.yearly > 0);
 
 /**
- * The card that stands out: the featured plan, or the first if none is featured. On it the action is lime;
+ * The card that stands out: the featured plan, or the first if none is featured. On it the action is the main button;
  * everything else is quiet.
  */
 export const liftedId = (plans: Pick<Plan, "id" | "featured">[]) => (plans.find((p) => p.featured) ?? plans[0])?.id ?? null;

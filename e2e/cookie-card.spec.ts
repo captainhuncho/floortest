@@ -18,13 +18,14 @@ const LAPTOP = { width: 1440, height: 900 };
 const cardOf = (page: Page) => page.locator("[data-cookie-card]");
 const box = async (target: Locator) => (await target.boundingBox())!;
 
-/** The middle and the four corners (4px in) of `target` belong to it: nothing is drawn over them. */
+/** The middle and the four corners (6px in, past any rounding) of `target` belong to it: nothing is drawn over them. */
 const uncovered = (target: Locator) =>
   target.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const spots = [[r.x + r.width / 2, r.y + r.height / 2], [r.left + 4, r.top + 4], [r.right - 4, r.top + 4], [r.left + 4, r.bottom - 4], [r.right - 4, r.bottom - 4]];
+    const spots = [[r.x + r.width / 2, r.y + r.height / 2], [r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]];
     return spots.every(([x, y]) => {
-      const top = document.elementFromPoint(x, y);
+      // The round Next.js badge is drawn only in development, over the bottom left corner: nobody using the site has it.
+      const top = document.elementsFromPoint(x, y).find((found) => found.localName !== "nextjs-portal");
       return !!top && (el.contains(top) || top.contains(el));
     });
   });
@@ -125,6 +126,39 @@ test("signed in on a phone, the card is above the menu; on a laptop the end of t
   await page.setViewportSize(LAPTOP);
   const room = await page.locator("#main").evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
   expect(room).toBeGreaterThan(LAPTOP.height - (await box(cardOf(page))).y);
+});
+
+test("signed in on a phone, the card waits behind a ··· menu and the notifications, then comes back unanswered", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/collections");
+  const stillAsking = async () => {
+    await expect.poll(() => uncovered(cardOf(page)), "the card is back in front").toBe(true);
+    await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+    expect((await page.context().cookies()).filter((c) => c.name === "ft_consent"), "nothing was answered").toEqual([]);
+  };
+  await stillAsking();
+
+  const more = page.getByRole("button", { name: "More for Villagers callout" });
+  await hydrated(more);
+  await more.click();
+  const menu = page.getByRole("menu", { name: "Villagers callout" });
+  const lastRow = menu.getByRole("menuitem").last();
+  await expect(lastRow).toHaveText("Files only");
+  await expect.poll(() => uncovered(lastRow)).toBe(true);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await stillAsking();
+
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Notifications" });
+  const settings = sheet.getByRole("link", { name: "Notification settings" });
+  await settings.scrollIntoViewIfNeeded();
+  await expect.poll(() => uncovered(settings)).toBe(true);
+  await settings.click({ trial: true });
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toHaveCount(0);
+  await stillAsking();
 });
 
 for (const [width, height, cardWidth, right] of [[320, 568, 296, 12], [390, 844, 366, 12], [568, 320, 336, 12], [768, 1024, 336, 16], [1440, 900, 336, 20]])

@@ -52,7 +52,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         )
       }
     >
-      <MusicList canEdit={canEdit} folders={folders.map((f) => ({ id: f.id, name: f.name }))} here={id} numbered empty={canEdit ? "Add your own tracks here: WAV or MP3." : "No tracks in this project yet."} tracks={items} />
+      <MusicList canEdit={canEdit} cover={project.art} folders={folders.map((f) => ({ id: f.id, name: f.name, count: f.count, cover: f.art }))} here={id} numbered empty={canEdit ? "Add your own tracks here: WAV or MP3." : "No tracks in this project yet."} tracks={items} />
     </FolderPage>
   );
 }

@@ -55,7 +55,7 @@ export default async function Speed({ searchParams }: { searchParams: Promise<{ 
       return { k, K, total, pages, targets };
     }),
   );
-  const tone = (ms: number, K: (typeof KINDS)[Kind]) => (ms <= K.good ? "text-lime" : ms <= K.poor ? "text-[#ffb648]" : "text-danger");
+  const tone = (ms: number, K: (typeof KINDS)[Kind]) => (ms <= K.good ? "text-lime" : ms <= K.poor ? "text-[var(--admin-amber)]" : "text-danger");
   const verdict = (ms: number, K: (typeof KINDS)[Kind]) => (ms <= K.good ? "Good" : ms <= K.poor ? "Needs work" : "Poor");
 
   return (
@@ -74,7 +74,7 @@ export default async function Speed({ searchParams }: { searchParams: Promise<{ 
           ["tablet", "Tablets"],
           ["desktop", "Desktop"],
         ].map(([d, l]) => (
-          <a key={l} href={d ? `/admin/speed?device=${d}` : "/admin/speed"} aria-current={dev === d ? "page" : undefined} className={`chip ${dev === d ? "border-lime/60 text-lime" : "border-line text-mute"}`}>
+          <a key={l} href={d ? `/admin/speed?device=${d}` : "/admin/speed"} aria-current={dev === d ? "page" : undefined} className={`chip ${dev === d ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : "border-line text-mute"}`}>
             {l}
           </a>
         ))}

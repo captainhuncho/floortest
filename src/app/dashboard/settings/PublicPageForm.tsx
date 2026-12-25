@@ -75,7 +75,7 @@ export function PublicPageForm({ roleLine, links, verified = false }: { roleLine
               type="button"
               aria-label={`Remove ${PLATFORMS.find((p) => p.key === r.platform)?.label ?? "website"} profile`}
               onClick={() => setRows((all) => (all.length > 1 ? all.filter((x) => x.key !== r.key) : [{ ...all[0], url: "" }]))}
-              className="row-start-1 col-start-2 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[12px] border border-line text-mute hover:border-line-2 hover:text-bone sm:order-last"
+              className="row-start-1 col-start-2 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[12px] border border-line text-mute hover:border-field hover:text-bone sm:order-last"
             >
               <Icon name="x" className="size-4" />
             </button>

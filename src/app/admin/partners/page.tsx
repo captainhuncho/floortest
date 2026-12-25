@@ -44,7 +44,7 @@ export default async function Partners({ searchParams }: { searchParams: Promise
             key={String(label)}
             href={v ? `/admin/partners?show=${v}` : "/admin/partners"}
             aria-current={show === v ? "page" : undefined}
-            className={`chip px-3 py-1 ${show === v ? "border-lime/60 text-lime" : v === "stuck" && stuck ? "border-[#ffb648]/60 text-[#ffb648]" : "border-line text-mute hover:text-bone"}`}
+            className={`chip px-3 py-1 ${show === v ? "border-transparent bg-(--desk-pri) text-(--desk-on-pri)" : v === "stuck" && stuck ? "border-[var(--admin-amber)]/60 text-[var(--admin-amber)]" : "border-line text-mute hover:text-bone"}`}
           >
             {label}
           </Link>
@@ -53,7 +53,7 @@ export default async function Partners({ searchParams }: { searchParams: Promise
 
       <ul className="space-y-3">
         {rows.map((r) => (
-          <li key={r.email} className={`rounded-md border p-4 ${r.flag ? "border-[#ffb648]/50" : "border-line"}`}>
+          <li key={r.email} className={`rounded-md border p-4 ${r.flag ? "border-[var(--admin-amber)]/50" : "border-line"}`}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="min-w-0">
                 <span className="font-medium">{r.name ?? r.email}</span>{" "}
@@ -68,7 +68,7 @@ export default async function Partners({ searchParams }: { searchParams: Promise
               </p>
               <span className={`chip ${r.stage === "Reviewing" ? "border-lime/50 text-lime" : "border-line text-mute"}`}>{r.stage}</span>
             </div>
-            {r.flag && <p className="mt-2 text-sm font-medium text-[#ffb648]">{r.flag}</p>}
+            {r.flag && <p className="mt-2 text-sm font-medium text-[var(--admin-amber)]">{r.flag}</p>}
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4 lg:grid-cols-8">
               {[
                 ["Invited", ago(r.invitedAt, now)],

@@ -54,7 +54,7 @@ export async function CrmUsers({ sp, access }: { sp: Record<string, string | und
       <details className="ou-filters">
         <summary className="btn-ghost btn-sm flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
           Filters
-          {chips.length > 0 && <span className="rounded bg-lime px-1.5 text-[11px] font-bold text-ink tnum">{chips.length}</span>}
+          {chips.length > 0 && <span className="rounded bg-(--desk-fill) px-1.5 text-[11px] font-bold text-(--desk-on-fill) tnum">{chips.length}</span>}
         </summary>
         <form method="get" className="ou-filter-panel">
           {Object.entries(params).map(([k, v]) => ["q", "view", "layout"].includes(k) && v && <input key={k} type="hidden" name={k} value={v} />)}

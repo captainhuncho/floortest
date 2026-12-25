@@ -55,9 +55,14 @@ test("the sender sends a WAV to the receiver's link", async ({ page }) => {
   await page.getByRole("group", { name: /^AI use/ }).getByRole("button", { name: "None", exact: true }).click();
   await page.getByRole("button", { name: /^Send to / }).click();
   // Generous: on a cold dev build the first upload compiles the whole send path.
-  await expect(page.getByText(/Your receipt is on its way to/)).toBeVisible({ timeout: 180_000 });
-  // The Send page's lists (option 58 A) sit beside the form at this width.
-  await expect(page.getByRole("heading", { name: "Your latest sends" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open your receipt" })).toBeVisible({ timeout: 180_000 });
+  await page.getByRole("navigation", { name: "Music delivery" }).getByRole("button", { name: "Sent" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: title }).first()).toBeVisible();
+  await page.getByRole("navigation", { name: "Music delivery" }).getByRole("link", { name: "Send" }).click();
+  const recent = page.getByRole("region", { name: "Recent", exact: true });
+  await expect(recent.getByRole("button").first()).toContainText("/maxwell");
+  await recent.getByRole("button").first().click();
+  await expect(page.getByLabel("Choose WAV or MP3 files")).toHaveCount(1);
 });
 
 test("the receiver keeps it and downloads it from Prepare for set", async ({ page }) => {

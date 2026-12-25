@@ -12,7 +12,7 @@ import { googleConfig } from "@/lib/google-auth";
 import { inApp } from "@/lib/in-app";
 import { PageTitle, Section } from "../Section";
 
-export const metadata = { title: "Security — FloorTest" };
+export const metadata = { title: "Sign-in and security — FloorTest" };
 
 export default async function Security({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
   const user = await requireRole("owner");
@@ -43,21 +43,21 @@ export default async function Security({ searchParams }: { searchParams: Promise
   const pendingEmail = (await q.get<{ e: string | null }>("SELECT pending_email AS e FROM users WHERE id = ? AND pending_email_at > ?", user.id, now() - 48 * 3_600_000))?.e ?? null;
   return (
     <>
-      <PageTitle title="Security" sub="How you sign in, and keeping your account yours." />
-      <Section id="email-h" icon="mail" title="Email">
+      <PageTitle title="Sign-in and security" sub="How you sign in, and keeping your account yours." />
+      <Section id="email-h" title="Email">
         <EmailForm email={user.email} pending={pendingEmail} twoFactor={!!user.totp_enabled_at} />
       </Section>
-      <Section id="security-h" icon="lock" title="Password and devices" sub="Changing your password signs out every other device and emails you a notice.">
+      <Section id="security-h" title="Password and devices" sub="Changing your password signs out every other device and emails you a notice.">
         <SecurityForm devices={devices} context={[user.name, user.email, user.handle]} twoFactor={!!user.totp_enabled_at} />
       </Section>
-      <Section id="passkeys-h" icon="user" title="Passkeys">
+      <Section id="passkeys-h" title="Passkeys">
         <Passkeys keys={keys} twoFactor={!!user.totp_enabled_at} max={MAX_PASSKEYS} />
       </Section>
-      <Section id="twofactor-h" icon="shield" title="Two-step sign-in">
+      <Section id="twofactor-h" title="Two-step sign-in">
         <TwoFactor enabled={!!user.totp_enabled_at} alerts={!!user.signin_alerts} />
       </Section>
       {google && (
-        <Section id="google-h" icon="link" title="Google sign-in">
+        <Section id="google-h" title="Google sign-in">
           <GoogleSignIn
             connectedAt={linkedAt ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: user.tz || "UTC" }).format(Number(linkedAt)) : null}
             note={sp.google}

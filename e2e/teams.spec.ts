@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Browser, Page, Route } from "@playwright/test";
 import { currentStep, totpCode } from "../src/lib/totp";
-import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD } from "./fixtures";
+import { DESKTOP_SIZE, expect, hydrated, logIn, preparePage, QUEUE_SIZE, submitLogin, test, TEST_PASSWORD, wav } from "./fixtures";
+import { opsLogIn } from "./ops-login";
 
 /**
  * Account teams, end to end (switched on only in the test copy: SEED_TEAMS). Its own owner, Tia (teams@), has 3 seats
@@ -34,6 +35,31 @@ async function enterCode(page: Page) {
   await page.getByLabel("Code").fill(await freshCode());
   await page.getByRole("button", { name: "Verify" }).click();
   await page.waitForURL(/\/dashboard\//);
+}
+
+const TEAM_BAR = /On Tia Teams.s desk as a member/;
+/** The "Switch desk" window in Settings: says which desk is open now, then opens the other one. */
+async function switchDesk(page: Page, from: string, to: string) {
+  await page.goto("/dashboard/settings");
+  const row = page.getByRole("button", { name: /^Switch desk/ });
+  await hydrated(row);
+  await row.click();
+  const desks = page.getByRole("dialog", { name: "Switch desk" });
+  await expect(desks.locator('button[aria-current="true"]')).toContainText(from);
+  await desks.getByRole("button", { name: to }).click();
+  await page.waitForURL(/\/dashboard\/floor/);
+}
+/** The number beside Queue in the menu, as a screen reader hears it. Not there when nothing waits. */
+const queueNumber = (page: Page) => page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: /^Queue/ }).locator("span").filter({ hasText: /need review$/ }).first();
+/** How many the open desk's own Queue page says are waiting. */
+const waitingOnPage = async (page: Page) => (await page.getByRole("navigation", { name: "Status" }).getByRole("link", { name: /^Needs review/ }).innerText()).match(/\d+/)![0];
+/** A second person's own browser, set up like the test's page. */
+async function secondBrowser(browser: Browser, baseURL: string | undefined) {
+  const page = await (await browser.newContext({ baseURL })).newPage();
+  await preparePage(page, baseURL);
+  await page.goto("/api/health");
+  await page.bringToFront();
+  return page;
 }
 
 test("the owner sees the team, turns on reply approval and invites someone", async ({ page }) => {
@@ -93,26 +119,39 @@ test("the owner sees the team, turns on reply approval and invites someone", asy
   await page.getByRole("button", { name: "Invite" }).click();
   await expect(page.getByText("Invite sent to newperson@example.test.")).toBeVisible();
   await expect(page.getByText(/newperson@example.test · invited as member/)).toBeVisible();
+  // Every width: the email field keeps room to type, and no name, picker or button is cut off by the list's edge.
+  for (const width of [320, 375, 768, 828, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(async () => (await page.getByLabel("Email to invite").boundingBox())!.width, { message: `email field at ${width}` }).toBeGreaterThan(200);
+    const list = page.getByRole("region", { name: /^People \(/ }).getByRole("list");
+    const edge = await list.evaluate((el) => el.getBoundingClientRect().right);
+    for (const control of [list.getByLabel("Role for Lena Listener"), list.getByText("Runs callouts"), list.getByRole("button", { name: "Remove" }), list.getByRole("button", { name: "Cancel invite" })]) {
+      const box = (await control.boundingBox())!;
+      expect(box.x + box.width, `${control} at ${width}`).toBeLessThanOrEqual(edge);
+    }
+    const name = await list.getByText("Lena Listener", { exact: true }).evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    expect(name[0], `the name at ${width}`).toBeLessThanOrEqual(name[1]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}`).toBe(true);
+  }
 });
 
 test("a member switches to the team's desk, can't open owner settings, and their reply waits for approval", async ({ page }) => {
   await logIn(page, "listener@floortest.test");
-  await expect(page.getByText("Your own desk")).toBeVisible();
-  await page.getByText("Switch desk").click();
-  await page.getByRole("button", { name: /Tia Teams/ }).click();
+  await page.goto("/dashboard/settings");
+  await page.getByRole("button", { name: /^Switch desk/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Tia Teams/ }).click();
   await expect(page.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
-  // The Floor's week for a member: the plain line from the Floor's own stats (no played out / downloaded figure from the
-  // Analytics reads) and no link to Analytics, which is for the owner and A&R / Admins.
-  const week = page.getByRole("region", { name: "Your week" });
-  await expect(week).toBeVisible();
-  await expect(week.getByRole("link")).toHaveCount(0);
-  await expect(week).toHaveText(/^Your week · \d+ tracks? in · \d+ kept$/);
+  // The Floor's rows for a member: no Analytics, which is for the owner and A&R / Admins, and no switch for the link.
+  await page.goto("/dashboard/floor");
+  const more = page.getByRole("navigation", { name: "More" });
+  await expect(more.getByRole("link")).toHaveText([/^Contacts/, /^Activity/, /^How it works/]);
+  await expect(page.getByRole("switch", { name: "Open for tracks" })).toHaveCount(0);
   // Members can't send as the account, so Send isn't offered; nor are the owner's setup checklist or link controls.
-  await expect(page.getByRole("link", { name: /^Send music$/i })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Send$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Hide this" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Getting started" })).toHaveCount(0);
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review");
+  await page.goto("/dashboard/review?view=queue&full=1");
   // Members can't delete tracks. (Deleting their own Review Together comment, left by an earlier go, is theirs to do.)
   const trackDelete = page.getByRole("button", { name: "Delete", exact: true }).and(page.locator(':not([aria-label="Review together"] *)'));
   await expect(trackDelete).toHaveCount(0);
@@ -141,7 +180,7 @@ test("a member switches to the team's desk, can't open owner settings, and their
 
   // Review Together is part of the team desk: comment on a track for the team.
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review");
+  await page.goto("/dashboard/review?view=queue&full=1");
   // Review together sits in the folded Details under the compact card (owner, 19 Nov).
   await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   const together = page.getByRole("region", { name: "Review together" }).first();
@@ -149,6 +188,16 @@ test("a member switches to the team's desk, can't open owner settings, and their
   await together.getByRole("button", { name: "Comment" }).click();
   await expect(together.getByText("Strong groove, check the mixdown").first()).toBeVisible();
   await page.setViewportSize(DESKTOP_SIZE);
+  // The Queue's window shows a member the same comment, with Delete because it is their own.
+  await page.goto("/dashboard/review?view=list");
+  const rowMenu = page.locator("[data-row]").first().getByRole("button", { name: /^More for / });
+  await hydrated(rowMenu);
+  await rowMenu.click();
+  await page.getByRole("menuitem", { name: "Comment for the team" }).click();
+  const shared = page.getByRole("dialog", { name: "Comment for the team" }).getByRole("listitem").filter({ hasText: "Strong groove, check the mixdown" }).first();
+  await expect(shared).toContainText("Lena Listener");
+  await expect(shared.getByRole("button", { name: /^Delete/ })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // The team's contacts are here; a reply from a member is held. Each go sends its own words: the same reply to the same
   // person within 10 minutes is refused as already sent.
@@ -176,13 +225,9 @@ test("a member switches to the team's desk, can't open owner settings, and their
 
 test("the owner approves the held reply from the Team page", async ({ page }) => {
   await logInWithTwoStep(page);
-  // The Floor's "Needs you" row says what needs the owner (the reply waiting). Seats left the Floor with the desk card
-  // (Floor, final, 16 Nov); the Team page shows them.
+  // A row on the Floor says a reply waits for the owner, and opens Team until Replies waiting has its own page.
   await page.goto("/dashboard/floor");
-  const desk = page.getByRole("region", { name: "Your desk" });
-  await expect(desk.getByRole("link", { name: "1 reply waiting for your approval" })).toBeVisible();
-  await expect(desk.getByText("Needs you")).toBeVisible();
-  await desk.getByRole("link", { name: "1 reply waiting for your approval" }).click();
+  await page.getByRole("region", { name: "This week" }).getByRole("link", { name: /^1\s*reply waiting for your approval/ }).click();
   await page.waitForURL(/\/dashboard\/settings\/team/);
   await expect(page.getByRole("heading", { name: "Waiting for approval (1)" })).toBeVisible();
   await expect(page.getByText(/Lena Listener → /).first()).toBeVisible();
@@ -207,14 +252,81 @@ test("the owner approves the held reply from the Team page", async ({ page }) =>
   await expect(page.getByRole("heading", { name: "Waiting for approval (0)" })).toBeVisible();
   // The member's comment is on the owner's desk, signed by them.
   await page.setViewportSize(QUEUE_SIZE);
-  await page.goto("/dashboard/review");
+  await page.goto("/dashboard/review?view=queue&full=1");
   // Review together sits in the folded Details under the compact card (owner, 19 Nov).
   await page.locator("details[data-panel-details]").first().evaluate((d) => ((d as HTMLDetailsElement).open = true));
   await expect(page.getByRole("region", { name: "Review together" }).first().getByText("Lena Listener").first()).toBeVisible();
   await page.setViewportSize(DESKTOP_SIZE);
+  // The same comment opens in the Queue's own window, where the owner adds one and takes it away again. Needs review
+  // starts with the oldest track on both pages.
+  await page.goto("/dashboard/review?view=list");
+  const more = page.locator("[data-row]").first().getByRole("button", { name: /^More for / });
+  await hydrated(more);
+  await more.click();
+  await page.getByRole("menuitem", { name: "Comment for the team" }).click();
+  const comments = page.getByRole("dialog", { name: "Comment for the team" });
+  await expect(comments.getByText("Strong groove, check the mixdown").first()).toBeVisible();
+  const mine = `Agreed (${Date.now().toString(36)})`;
+  const box = comments.getByRole("textbox", { name: "Comment for the team" });
+  await box.fill(mine);
+  // A comment that never arrives keeps its words.
+  const dropped = (r: Route) => (r.request().method() === "POST" ? r.abort() : r.fallback());
+  await page.route("**/dashboard/review**", dropped);
+  await comments.getByRole("button", { name: "Comment", exact: true }).click();
+  // The message is inside the open window: behind it, it would be dimmed and out of a screen reader's reach.
+  await expect(comments.locator("[data-toast]").filter({ hasText: "That didn't go through, so nothing changed." })).toBeVisible();
+  await expect(box).toHaveValue(mine);
+  await page.unroute("**/dashboard/review**", dropped);
+  await comments.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(comments.getByRole("listitem").filter({ hasText: mine })).toBeVisible();
+  await expect(box).toHaveValue("");
+  await comments.getByRole("listitem").filter({ hasText: mine }).getByRole("button", { name: /^Delete/ }).click();
+  await expect(comments.getByText(mine)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
   // The account log names who did each thing: the held reply was the member's.
   await page.goto("/dashboard/activity");
   await expect(page.getByText("by Lena Listener").first()).toBeVisible();
+});
+
+test("full review: a member's answer the server refuses says so, and its track comes back", async ({ page, browser, baseURL }) => {
+  await logIn(page, "listener@floortest.test");
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  // The member's page stays as it was loaded: no refresh tells it about the owner's answer.
+  await page.route("**/api/pulse/**", (r) => r.abort());
+  await page.setViewportSize(QUEUE_SIZE);
+  await page.goto("/dashboard/review?view=queue&full=1");
+  const title = page.locator("[data-hero-card]").getByRole("heading", { level: 2 });
+  const pass = page.getByRole("group", { name: "Decision" }).getByRole("button", { name: /^Not for me/ });
+  await hydrated(pass);
+  const track = await title.innerText();
+
+  const tia = await secondBrowser(browser, baseURL);
+  const menu = async (list: string, item: string | RegExp) => {
+    await tia.goto(`/dashboard/review?view=list${list}`);
+    const more = tia.locator("[data-row]").filter({ hasText: track }).getByRole("button", { name: /^More for / });
+    await hydrated(more);
+    await more.click();
+    await tia.getByRole("menuitem", { name: item }).click();
+  };
+  try {
+    await logInWithTwoStep(tia);
+    await tia.setViewportSize(DESKTOP_SIZE);
+    await menu("", /^Keep/);
+    await expect(tia.locator("[data-toast]").filter({ hasText: `${track}: Kept` })).toBeVisible();
+
+    await page.bringToFront();
+    await pass.click();
+    await expect(page.locator("[data-toast]").filter({ hasText: `Couldn't save that for “${track}”. Nothing changed. Try again.` })).toBeVisible();
+    await expect(title).toHaveText(track);
+    await expect(page.locator("[data-toast]").filter({ hasText: "Not for me:" })).toHaveCount(0);
+
+    // Back as it was for the other tests.
+    await menu("&s=kept", "Back to Needs review");
+    await expect(tia.locator("[data-toast]").filter({ hasText: "is back in Needs review" })).toBeVisible();
+  } finally {
+    await tia.context().close();
+  }
 });
 
 test("a member the owner ticks for callouts can make one; folders stay the owner's", async ({ page, browser, baseURL }) => {
@@ -239,8 +351,9 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
     await lena.goto("/api/health");
     await lena.bringToFront();
     await logIn(lena, "listener@floortest.test");
-    await lena.getByText("Switch desk").click();
-    await lena.getByRole("button", { name: /Tia Teams/ }).click();
+    await lena.goto("/dashboard/settings");
+    await lena.getByRole("button", { name: /^Switch desk/ }).click();
+    await lena.getByRole("dialog").getByRole("button", { name: /Tia Teams/ }).click();
     await expect(lena.getByText(/On Tia Teams.s desk as a member/)).toBeVisible();
     await lena.goto("/dashboard/collections");
     // + Add offers a ticked member a callout and nothing else: no folder.
@@ -270,4 +383,233 @@ test("a member the owner ticks for callouts can make one; folders stay the owner
   const saved = page.waitForResponse((r) => r.request().method() === "POST");
   await untick.uncheck();
   await saved;
+});
+
+test("the log's line about the team reads on its own at phone widths, with nobody named beside it", async ({ page }) => {
+  await logIn(page, "listener@floortest.test");
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/dashboard/activity");
+    // Left by the test above. Only what happened and the time: no name, no "by", no dot left hanging.
+    const line = page.getByRole("listitem").filter({ hasText: "Let a member run callouts" }).first();
+    await expect(line).toBeVisible();
+    expect((await line.innerText()).replace(/\s+/g, " ").trim(), `at ${width}`).toMatch(/^Let a member run callouts \d{2}:\d{2}$/);
+    const box = (await line.boundingBox())!;
+    expect(box.x, `left edge at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `right edge at ${width}`).toBeLessThanOrEqual(width);
+    expect(await line.evaluate((el) => [el, ...el.querySelectorAll("p")].every((p) => p.scrollWidth <= p.clientWidth)), `nothing cut off at ${width}`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}`).toBe(true);
+  }
+});
+
+test("switching desks: the menu, the desk's name and Send belong to the open desk, and so does Back", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize(DESKTOP_SIZE);
+  const send = page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Send", exact: true });
+  const teamCallout = page.getByRole("navigation", { name: "Callouts" }).getByRole("link", { name: /^Team callout/ });
+  const onTeam = async () => {
+    await expect(page.getByText(TEAM_BAR)).toBeVisible();
+    await expect(teamCallout).toBeVisible();
+    await expect(send).toHaveCount(0);
+    await expect(queueNumber(page)).toHaveText(/^[1-9]\d* need review$/);
+  };
+  const onOwn = async () => {
+    await expect(send).toBeVisible();
+    await expect(page.getByText(TEAM_BAR)).toHaveCount(0);
+    await expect(page.getByText("Team callout")).toHaveCount(0);
+    // Nothing waits on Lena's own desk, so the menu has no number: the team's is never left behind.
+    await expect(queueNumber(page)).toHaveCount(0);
+  };
+
+  await logIn(page, "listener@floortest.test");
+  await onOwn();
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  await onTeam();
+  // Back from the team's desk: the page before was opened on their own.
+  await page.goBack();
+  await page.waitForURL(/\/dashboard\/settings/);
+  await onTeam();
+  await page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Collections" }).click();
+  await page.waitForURL(/\/dashboard\/collections/);
+  await expect(page.locator("main").getByText("Team callout").first()).toBeVisible();
+  await page.goto("/dashboard/review?view=list");
+  await expect(queueNumber(page)).toHaveText(`${await waitingOnPage(page)} need review`);
+  await page.goto("/dashboard/activity");
+  await expect(page.getByRole("button", { name: "Filter: Team actions" })).toBeVisible();
+  await page.goto("/dashboard/collections");
+
+  await switchDesk(page, "Tia Teams", "Lena Listener");
+  await onOwn();
+  // Back twice from their own desk: Settings, then Collections, which was the team's when it was open.
+  await page.goBack();
+  await page.waitForURL(/\/dashboard\/settings/);
+  await onOwn();
+  await page.goBack();
+  await page.waitForURL(/\/dashboard\/collections/);
+  await expect(page.getByRole("heading", { name: "Collections", level: 1 })).toBeVisible();
+  await onOwn();
+  await page.goto("/dashboard/activity");
+  await expect(page.getByRole("button", { name: "Filter: Your actions" })).toBeVisible();
+});
+
+test("someone who isn't on the team can't open its desk, by the switch or by its addresses", async ({ page, browser, baseURL }) => {
+  test.setTimeout(180_000);
+  // Lena opens the desk: her request, the desk's id and one of its addresses are what the outsider then tries.
+  await page.setViewportSize(DESKTOP_SIZE);
+  await logIn(page, "listener@floortest.test");
+  const asked = page.waitForRequest((r) => r.method() === "POST" && !!r.headers()["next-action"] && new URL(r.url()).pathname === "/dashboard/settings");
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  const switched = await asked;
+  const desk = (await page.context().cookies()).find((c) => c.name === "ft_desk")?.value;
+  expect(desk, "Lena is on the team's desk").toBeTruthy();
+  const callout = (await page.getByRole("navigation", { name: "Callouts" }).getByRole("link", { name: /^Team callout/ }).getAttribute("href"))!;
+  expect(callout).toMatch(/^\/dashboard\/collections\/\d+$/);
+
+  const sam = await secondBrowser(browser, baseURL);
+  try {
+    await sam.setViewportSize(DESKTOP_SIZE);
+    await logIn(sam, "stranger@floortest.test");
+    const nothingOfTheTeams = async () => {
+      await sam.goto("/dashboard/floor");
+      await expect(sam.getByRole("heading", { level: 1 })).toContainText("Sam");
+      await expect(sam.getByText(TEAM_BAR)).toHaveCount(0);
+      const html = await (await sam.request.get("/dashboard/review?view=list")).text();
+      for (const word of ["Tia Teams", "Team callout", "Harbour Lights", "Sundown Theory", "Red Earth"]) expect(html, word).not.toContain(word);
+    };
+    // The switch isn't offered, and Lena's own request to it leaves Sam where he is.
+    await sam.goto("/dashboard/settings");
+    await expect(sam.getByRole("button", { name: /^Sign out/ }).first()).toBeVisible();
+    await expect(sam.getByRole("button", { name: /^Switch desk/ })).toHaveCount(0);
+    const { "next-action": action, "content-type": type } = switched.headers();
+    const answer = await sam.request.post("/dashboard/settings", {
+      headers: { "Next-Action": action, "Content-Type": type, Accept: "text/x-component", Origin: new URL(switched.url()).origin },
+      data: switched.postDataBuffer()!,
+      maxRedirects: 0,
+    });
+    expect(answer.status(), "the switch ran and answered").toBeLessThan(400);
+    expect((await sam.context().cookies()).find((c) => c.name === "ft_desk")).toBeUndefined();
+    await nothingOfTheTeams();
+    // The team's callout answers as one that doesn't exist.
+    for (const path of [callout, "/dashboard/collections/999999"]) {
+      await sam.goto(path);
+      await expect(sam.getByText("Team callout"), path).toHaveCount(0);
+      await expect(sam.getByRole("heading", { name: "Nothing here" }), path).toBeVisible();
+    }
+    // The desk's id put in by hand opens Sam's own desk.
+    await sam.context().addCookies([{ name: "ft_desk", value: desk!, url: baseURL! }]);
+    await nothingOfTheTeams();
+  } finally {
+    await sam.context().close();
+  }
+});
+
+test("a member who types Send's address on the team's desk lands on the Team page", async ({ page, browser, baseURL }) => {
+  test.setTimeout(300_000);
+  // The owner sends a track first, so there is one to look for.
+  const title = `Team owner send ${Date.now().toString(36)}`;
+  const tia = await secondBrowser(browser, baseURL);
+  let receipt = "";
+  try {
+    await logInWithTwoStep(tia);
+    // Its own test address, so this send never uses one of the hourly slots the other specs' sends to maxwell share.
+    await tia.context().setExtraHTTPHeaders({ "x-vercel-forwarded-for": "203.0.113.24" });
+    await tia.goto("/dashboard/send?to=maxwell");
+    await tia.getByLabel("Choose WAV or MP3 files").setInputFiles({ name: "team.wav", mimeType: "audio/wav", buffer: wav(36) });
+    // Once the file is read (length shown), so typing isn't undone when its details fill in.
+    await expect(tia.getByText(/WAV · \d+:\d+/)).toBeVisible();
+    await tia.getByRole("textbox", { name: "Title", exact: true }).fill(title);
+    await tia.getByLabel("Artist").fill("Tia Teams");
+    await tia.getByRole("group", { name: /^Genre/ }).getByRole("button").first().click();
+    await tia.getByRole("group", { name: /^Mix/ }).getByRole("button", { name: "Mixed, not mastered" }).click();
+    await tia.getByRole("group", { name: /^Release/ }).getByRole("button", { name: "Unreleased" }).click();
+    await tia.getByRole("group", { name: /^AI use/ }).getByRole("button", { name: "None", exact: true }).click();
+    await tia.getByRole("button", { name: /^Send to / }).click();
+    await expect(tia.getByRole("link", { name: "Open your receipt" })).toBeVisible({ timeout: 180_000 });
+    await tia.goto("/dashboard/send?all=1");
+    receipt = (await tia.getByRole("link").filter({ hasText: title }).getAttribute("href"))!;
+    expect(!!receipt, "the send has a receipt").toBe(true);
+  } finally {
+    await tia.context().close();
+  }
+
+  await logIn(page, "listener@floortest.test");
+  // Sending is on: Lena's own desk opens the page.
+  await page.goto("/dashboard/send");
+  await expect(page).toHaveURL(/\/dashboard\/send$/);
+  await expect(page.locator("#send-to")).toBeVisible();
+  await switchDesk(page, "Lena Listener", "Tia Teams");
+  for (const path of ["/dashboard/send", "/dashboard/send?all=1"]) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(/\/dashboard\/settings\/team\?denied=1/);
+    await expect(page.getByRole("heading", { name: "Team", level: 1 }), path).toBeVisible();
+    // Neither where they land nor the first answer, before any redirect, carries the send.
+    for (const body of [await page.content(), await (await page.request.get(path, { maxRedirects: 0 })).text()]) {
+      // Yes or no only: a failure must not print the receipt's address.
+      expect(body.includes(title) || body.includes(receipt), path).toBe(false);
+    }
+  }
+});
+
+/** Signed in as staff, with the team's desk open to look at. */
+async function viewTeamDesk(page: Page) {
+  // Ops has its own address on the live site, so opening a desk is a move from one address to the other.
+  const ops = `http://ops.localhost:${process.env.E2E_PORT || 3210}`;
+  await opsLogIn(page, ops);
+  await page.goto(`${ops}/admin/accounts?q=teams@floortest.test`);
+  await page.getByRole("link", { name: /Tia Teams/ }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "View their desk (read-only)" }).click();
+  await page.waitForURL(/\/dashboard\/floor/);
+}
+
+test("staff viewing the team's desk see its Queue number, and an answer from there changes nothing", async ({ page }) => {
+  await page.setViewportSize(DESKTOP_SIZE);
+  await viewTeamDesk(page);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page.getByRole("link", { name: "Exit view" })).toBeVisible();
+  const waiting = await waitingOnPage(page);
+  await expect(queueNumber(page)).toHaveText(`${waiting} need review`);
+  const row = page.locator("[data-row]").first();
+  const track = (await row.getAttribute("data-row"))!;
+  const play = row.getByRole("button", { name: /^Play / });
+  await hydrated(play);
+  await play.click();
+  const keep = page.getByRole("complementary", { name: "Playing" }).getByRole("button", { name: /^Keep/ });
+  await expect(keep).toBeVisible();
+  const refused = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.startsWith("/dashboard/"));
+  await keep.click();
+  expect((await refused).status()).toBe(303);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page.locator(`[data-row="${track}"]`)).toBeVisible();
+  expect(await waitingOnPage(page)).toBe(waiting);
+  await expect(queueNumber(page)).toHaveText(`${waiting} need review`);
+
+  // The phone's tabs say the same. "Exit view" goes back to Ops and takes the desk's number with it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(queueNumber(page)).toHaveText(`, ${waiting} need review`);
+  // The tests have no Ops address of their own to send it to, so it lands on the main one, where staff aren't signed in.
+  const exit = page.waitForResponse((r) => new URL(r.url()).pathname === "/dashboard/exit-view");
+  await page.getByRole("link", { name: "Exit view" }).click();
+  const left = await exit;
+  expect(left.status()).toBe(307);
+  expect(new URL(left.headers().location, left.url()).pathname).toMatch(/^\/admin\/accounts\/\d+$/);
+  await page.waitForURL(/\/ops-login(\?|$)/);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page).toHaveURL(/\/login(\?|$)/);
+  await expect(page.getByText("Admin view")).toHaveCount(0);
+  await expect(queueNumber(page)).toHaveCount(0);
+});
+
+test("staff viewing the team's desk are not offered the comments or stems windows", async ({ page }) => {
+  await viewTeamDesk(page);
+  await page.goto("/dashboard/review?view=list");
+  await expect(page.getByRole("link", { name: "Exit view" })).toBeVisible();
+  const more = page.locator("[data-row]").first().getByRole("button", { name: /^More for / });
+  await hydrated(more);
+  await more.click();
+  // The menu itself opens, and a team desk's own item is there: only the two windows are left out.
+  await expect(page.getByRole("menuitem", { name: "Details" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /shortlist/i })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Comment for the team" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Stems" })).toHaveCount(0);
 });

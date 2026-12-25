@@ -89,6 +89,7 @@ export async function ReviewPanel({
         release.id, t.user_id,
       )
     : [];
+  const callout = collections.find((c) => c.id === t.collection_id);
   const player: PlayerTrack = {
     id: t.id,
     title: t.title,
@@ -99,7 +100,8 @@ export async function ReviewPanel({
     // So the floating player's heart shows for a track started from this card.
     decision: t.decision,
     // The track's own artwork or its release's (as this card shows), else the cover of the callout it came in on.
-    cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: t.collection_id, callout_art_key: collections.find((c) => c.id === t.collection_id)?.art_key ?? null }, artFrom),
+    cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: t.collection_id, callout_art_key: callout?.art_key ?? null }, artFrom),
+    callout: callout?.name ?? null,
   };
   const removal = deletesAt(t);
   // A track the desk added itself (sent from its own account) can move to Projects; a sender's never can (owner, 13 Nov).
@@ -107,7 +109,7 @@ export async function ReviewPanel({
   const fromProjects = await isProjectCopy(t.user_id, t.id);
   const ownUpload = !fromProjects && !!desk && desk.role !== "member" && sender.account_id === t.user_id && desk.id === t.user_id;
   const projects = ownUpload ? await listFolders(desk) : [];
-  const collectionName = collections.find((c) => c.id === t.collection_id)?.name ?? null;
+  const collectionName = callout?.name ?? null;
 
   const releaseBlock = release && (
     <details className="group/rel rounded-[11px] border border-line bg-well">
@@ -124,7 +126,7 @@ export async function ReviewPanel({
         <ol className="text-[13px]">
           {releaseTracks.map((r, i) => (
             <li key={r.id} className={r.id === t.id ? "font-semibold text-bone" : "text-mute"}>
-              <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className="flex min-h-9 items-center hover:text-bone">
+              <Link href={`/dashboard/review?view=queue&s=all&t=${r.id}`} className="flex min-h-11 items-center hover:text-bone">
                 <span className="mr-2 tnum">{r.track_no ?? i + 1}.</span>
                 {r.title}
                 {r.decision && <span className="ml-2 text-[11px]">{r.decision === "kept" ? "✓ kept" : "passed"}</span>}
@@ -177,7 +179,7 @@ export async function ReviewPanel({
       : t.decision && desk && desk.actor_id !== desk.id && t.decided_role === "owner"
         ? desk.name
         : null;
-  // Small chips (redesign, 30 Oct): flat for facts, green for good news, amber for what needs attention before deciding,
+  // Small chips (redesign, 30 Oct): flat for facts, lime for good news, amber for what needs attention before deciding,
   // red for a likely mistake.
   const tags = (
     <div className="contents">
@@ -251,7 +253,7 @@ export async function ReviewPanel({
             <Chip tone="warn">Unverified email</Chip>
           )}
           {!fromProjects && facts.length > 0 && (
-            <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-mute underline decoration-line-2 underline-offset-4 hover:text-bone">
+            <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-11 items-center px-1 text-[12px] text-mute underline decoration-line-2 underline-offset-4 hover:text-bone">
               {facts.join(" · ")}
             </Link>
           )}
@@ -304,7 +306,7 @@ export async function ReviewPanel({
               <h3 id={`sender-h-${t.id}`} className="truncate text-[13px] font-semibold text-bone">
                 {sender.name}
               </h3>
-              <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-9 shrink-0 items-center text-[12px] text-mute underline-offset-4 hover:text-bone hover:underline">
+              <Link href={`/dashboard/contacts/${sender.id}`} className="inline-flex min-h-11 shrink-0 items-center text-[12px] text-mute underline-offset-4 hover:text-bone hover:underline">
                 Full history →
               </Link>
             </div>
@@ -341,7 +343,7 @@ export async function ReviewPanel({
         )}
 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <form action={moveTrack.bind(null, t.id)} className="flex min-h-11 min-w-0 flex-1 sm:max-w-sm">
+          <form action={moveTrack.bind(null, t.id) as unknown as (form: FormData) => Promise<void>} className="flex min-h-11 min-w-0 flex-1 sm:max-w-sm">
             <label className="sr-only" htmlFor={`move-${t.id}`}>
               Collection
             </label>

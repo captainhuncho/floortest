@@ -32,7 +32,7 @@ export default async function Notifications() {
           </>
         }
       />
-      <Section id="email-prefs-h" icon="bell" title="What we email you">
+      <Section id="email-prefs-h" title="What we email you">
         <NotificationsForm
           prefs={{
             mode: p.notify_submissions,
@@ -48,7 +48,7 @@ export default async function Notifications() {
         />
       </Section>
 
-      <Section id="sent-h" icon="mail" title="Recent emails to you" sub="The last 20 we sent. Open one to read it as it went out.">
+      <Section id="sent-h" title="Recent emails to you" sub="The last 20 we sent. Open one to read it as it went out.">
         {!process.env.RESEND_API_KEY && (
           <Notice tone="info" className="mb-3" next="On the live site they go to your inbox as well.">
             Email delivery isn&apos;t set up here, so these are only logged on this page.

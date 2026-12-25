@@ -280,7 +280,7 @@ export async function notificationsFor(user: User, page: { before?: BellCursor |
     alerts.push({
       id: "paused",
       title: "Your link is paused",
-      detail: user.pause_until ? `Reopens ${shortDate(user.pause_until, user.tz)}` : "Switch them back on in the sidebar.",
+      detail: user.pause_until ? `Reopens ${shortDate(user.pause_until, user.tz)}` : "Turn it back on from the Floor.",
       href: "/dashboard/floor",
       at: user.paused_at!,
       unread: false,

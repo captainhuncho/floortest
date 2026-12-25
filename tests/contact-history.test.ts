@@ -96,3 +96,18 @@ test("the contacts pages read through the person scope", async () => {
   assert.equal((shared.match(/\bq\.(all|get|count|run)\b/g) ?? []).length, 3, "no query outside the person scope");
   assert.match(read("contacts/[id]/page.tsx"), /contactHistory\(user\.actor_id, /);
 });
+
+test("People keeps newest tracks first across search and pages, then undated contacts", async () => {
+  const { q } = await import("../src/lib/db");
+  const { contactRows } = await import("../src/lib/contacts-list");
+  const { id } = (await q.get<{ id: number }>("INSERT INTO users (email, password_hash, name, handle, plan, tz, created_at) VALUES ('order@desk.io', 'h', 'D', 'orderdesk', 'pro', 'UTC', 1000) RETURNING id"))!;
+  for (const [i, name] of ["Alex", "Alex", "Zara", "Ana"].entries()) {
+    const sender = await q.get<{ id: number }>("INSERT INTO senders (user_id, email, name, created_at) VALUES (?, ?, ?, 1000) RETURNING id", id, "p" + i + "@desk.io", name);
+    if (i < 3) await q.run("INSERT INTO tracks (user_id, sender_id, title, artist, token, file_key, original_name, mime, size, created_at) VALUES (?,?,'Mix','A',?,'audio/x.wav','x.wav','audio/wav',1,?)", id, sender!.id, "tok-order-" + i, 1000 + i);
+  }
+  const emails = async (offset: number, search = "") =>
+    (await contactRows({ id, actor_id: id, role: "owner" }, { limit: 2, offset, search })).map((row) => row.email);
+  assert.deepEqual(await emails(0), ["p2@desk.io", "p1@desk.io"]);
+  assert.deepEqual(await emails(2), ["p0@desk.io", "p3@desk.io"]);
+  assert.deepEqual(await emails(0, "Alex"), ["p1@desk.io", "p0@desk.io"]);
+});

@@ -8,8 +8,8 @@ import { APP_URL } from "@/lib/mail";
 
 const DELIVERY: Record<string, [string, string]> = {
   delivered: ["Delivered", "border-lime/50 text-lime"],
-  delayed: ["Delayed", "border-[#ffb648]/50 text-[#ffb648]"],
-  soft_bounce: ["Soft bounce", "border-[#ffb648]/50 text-[#ffb648]"],
+  delayed: ["Delayed", "border-[var(--admin-amber)]/50 text-[var(--admin-amber)]"],
+  soft_bounce: ["Soft bounce", "border-[var(--admin-amber)]/50 text-[var(--admin-amber)]"],
   bounced: ["Bounced", "border-danger/50 text-danger"],
   complained: ["Marked as spam", "border-danger/50 text-danger"],
 };
@@ -105,7 +105,7 @@ export default async function Emails({ searchParams }: { searchParams: Promise<{
           const failed = m.status.startsWith("failed");
           return (
             <li key={m.id} className="admin-rise relative flex gap-4" style={{ "--i": Math.min(i, 12) } as React.CSSProperties}>
-              <span className={`relative z-[1] grid h-14 w-14 shrink-0 place-items-center rounded-[16px] text-center leading-none ${failed ? "bg-danger/15 text-danger" : i === 0 ? "bg-lime text-ink" : "bg-ink-3 text-bone ring-1 ring-line"}`}>
+              <span className={`relative z-[1] grid h-14 w-14 shrink-0 place-items-center rounded-[16px] text-center leading-none ${failed ? "ring-1 ring-inset ring-current text-danger" : i === 0 ? "bg-(--desk-fill) text-(--desk-on-fill)" : "bg-ink-3 text-bone ring-1 ring-line"}`}>
                 <span>
                   <span className="block text-[20px] font-semibold tnum">{d.getUTCDate()}</span>
                   <span className="mt-0.5 block text-[10.5px] font-semibold uppercase tracking-[1px] opacity-75">{d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</span>
@@ -128,13 +128,13 @@ export default async function Emails({ searchParams }: { searchParams: Promise<{
                       </span>
                     </span>
                     {/* Why it bounced, from Resend; kept even when the email was delivered first (a forwarded copy failing). */}
-                    {m.delivery_detail && <span className="block truncate text-[12.5px] text-[#ffb648]">{m.delivery_detail}</span>}
+                    {m.delivery_detail && <span className="block truncate text-[12.5px] text-[var(--admin-amber)]">{m.delivery_detail}</span>}
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     {DELIVERY[m.delivery] && <span className={`chip ${DELIVERY[m.delivery][1]}`}>{DELIVERY[m.delivery][0]}</span>}
                     {/* The address is on the block list now, whatever this one email showed (a hard bounce or spam report). */}
                     {m.blocked && <span className="chip border-danger/50 text-danger">Blocked</span>}
-                    <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${m.status === "sent" ? "bg-lime/15 text-lime" : failed ? "bg-danger/15 text-danger" : "bg-ink-4 text-mute"}`}>{m.status}</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${m.status === "sent" ? "ring-1 ring-inset ring-current text-lime" : failed ? "ring-1 ring-inset ring-current text-danger" : "bg-ink-4 text-mute"}`}>{m.status}</span>
                     <span aria-hidden className="text-faint transition-transform duration-200 group-open:rotate-180">▾</span>
                   </span>
                 </summary>

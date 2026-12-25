@@ -1,14 +1,14 @@
 import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
-// The Queue, direction D (owner, 20 Nov): one hero card per track. The card plays and pauses, a swipe or drag decides,
+// The full review of one track (view=queue&full=1; the Queue itself is in queue-card.spec.ts and desktop-list.spec.ts).
+// Direction D (owner, 20 Nov): one hero card per track. The card plays and pauses, a swipe or drag decides,
 // the playlist plays, the mini and full players show progress.
 
 test("tablet width, mouse and keys: the hero card has no wave, the playlist plays and sorts, typing never decides", async ({ page }) => {
   test.setTimeout(120_000);
-  // The widest the Queue shows: from 1024px the Review Queue is the List (owner, 25 Nov).
   await page.setViewportSize(QUEUE_SIZE);
   await logIn(page, "demo@floortest.test");
-  await page.goto("/dashboard/review?view=queue");
+  await page.goto("/dashboard/review?view=queue&full=1");
   const card = page.locator("#review-card");
   const list = page.getByRole("table", { name: "Up next" });
   await expect(card.getByText(/^1 of \d+$/).locator("visible=true")).toBeVisible();
@@ -153,7 +153,7 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, "demo@floortest.test");
-  await page.goto("/dashboard/review?view=queue");
+  await page.goto("/dashboard/review?view=queue&full=1");
   const card = page.locator("#review-card");
   const hero = card.locator("[data-hero-card]");
   const play = card.locator("[data-card-play]");
@@ -177,16 +177,18 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   expect(keep.y + keep.height).toBeLessThanOrEqual((await page.locator("[data-tabbar]").boundingBox())!.y);
 
   // On a phone More is a sheet, every row 44px or more. It steps between tracks; closing it puts focus back on More.
-  const sheet = page.getByRole("dialog", { name: "More" });
+  const sheet = page.getByRole("menu", { name: "More" });
   const first = await heading.innerText();
   await more.click();
-  await expect(sheet.getByRole("button", { name: "Copy link" })).toBeVisible();
-  for (const b of await sheet.getByRole("button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await sheet.getByRole("button", { name: "Next track" }).click();
+  await expect(sheet.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+  // The box around the menu slides up; measured on its way, a 44px row can read a hair less.
+  await sheet.evaluate((el) => Promise.all(el.closest(".desk-menu")!.getAnimations().map((a) => a.finished)).then(() => undefined));
+  for (const b of await sheet.getByRole("menuitem").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await sheet.getByRole("menuitem", { name: "Next track" }).click();
   await expect(heading).not.toHaveText(first);
   await expect(card.getByText(/^2 of \d+$/).locator("visible=true")).toBeVisible();
   await more.click();
-  await sheet.getByRole("button", { name: "Previous track" }).click();
+  await sheet.getByRole("menuitem", { name: "Previous track" }).click();
   await expect(heading).toHaveText(first);
   await more.click();
   await page.keyboard.press("Escape");
@@ -194,11 +196,11 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   await expect(more).toBeFocused();
   // An item picked from the sheet keeps focus where it sent it: the sheet closing doesn't pull it back to More.
   await more.click();
-  await sheet.getByRole("button", { name: "Add a note" }).click();
+  await sheet.getByRole("menuitem", { name: "Add a note" }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByLabel("Private note, never sent to the sender")).toBeFocused();
   await more.click();
-  await sheet.getByRole("button", { name: "Reply" }).click();
+  await sheet.getByRole("menuitem", { name: "Reply" }).click();
   const reply = page.getByRole("dialog", { name: /^Reply to / });
   await expect(reply.getByRole("textbox", { name: /^Your reply to / })).toBeFocused();
   await expect(reply.getByRole("button", { name: "Send reply" })).toBeVisible();

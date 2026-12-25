@@ -36,8 +36,8 @@ export function Logo({ href = "/", className = "", ops = false, small = false, c
     <Link href={href} className={`tap inline-flex items-center gap-2 text-lg font-bold tracking-tight ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the crest is an SVG; Next's image optimizer doesn't process SVGs */}
       <img draggable={false} src={ops ? "/brand/crest-ops.svg" : "/brand/crest.svg"} alt="" aria-hidden className="size-7 shrink-0" />
-      {/* compact: phones (under 640px) show the crest and the Beta tag, so the desk's top bar fits at 320px; the name stays for screen readers. */}
-      {compact ? <span className="max-sm:sr-only">FloorTest</span> : "FloorTest"}
+      {/* compact: the smallest phones (under 360px) show the crest and the Beta tag, so the desk's top bar fits at 320px; the name stays for screen readers. */}
+      {compact ? <span className="max-[360px]:sr-only">FloorTest</span> : "FloorTest"}
       {!ops && <BetaTag />}
     </Link>
   );

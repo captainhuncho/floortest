@@ -45,7 +45,7 @@ export function History({
               {(e.type === "moved" || e.type === "submitted") && e.detail && <span className="text-mute"> {e.detail}</span>}
             </p>
             {(e.type === "note" || e.type === "reply") && (
-              <p className="mt-1 whitespace-pre-wrap rounded-md bg-ink px-3 py-2 text-mute">{e.detail}</p>
+              <p className="mt-1 whitespace-pre-wrap wrap-anywhere rounded-md bg-ink px-3 py-2 text-mute">{e.detail}</p>
             )}
             <p className="text-sm text-mute">
               {fmtDate(e.created_at)}

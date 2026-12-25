@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -10,18 +10,26 @@ import { createPortal } from "react-dom";
  * - `tone`: "done" (default) for something that worked, "error" for something that didn't. An error stays longer.
  * - `action`: one button, usually Undo. Undoable by default (U runs the latest one); `undoable: false` for one that isn't.
  * - Up to three stack, newest at the bottom; the same message again refreshes the one on screen instead of adding another.
+ * - `line`: Kept, Not for me and Undone. Where the page has a line for them (the phone Queue, `useToastLine`) they are
+ *   drawn in it, only the newest, and at the bottom while the line is out of view; every other message is at the bottom.
  * - A polite live region: screen readers hear each message once, without interrupting.
  * - Auto-dismiss pauses while the pointer, a finger or keyboard focus is on a message, and picks up where it left off.
  */
-type Action = { label: string; run: () => void | Promise<void>; undoable?: boolean };
+/** `run` may answer false: it didn't work and has said so itself. */
+type Action = { label: string; run: () => void | Promise<void | boolean>; undoable?: boolean };
 type Tone = "done" | "error";
-type Toast = { id: number; message: string; tone: Tone; action?: Action; leaving?: boolean };
-type ShowArgs = { message: string; tone?: Tone; action?: Action };
+type Line = { as: "kept" | "passed"; title: string } | { as: "undone" };
+/** `quiet`: read out by the page's own region, not where it is drawn, so moving it never reads it again. */
+type Toast = { id: number; message: string; tone: Tone; action?: Action; line?: Line; quiet?: boolean; leaving?: boolean };
+type ShowArgs = { message: string; tone?: Tone; action?: Action; line?: Line };
 type Ctx = { show: (t: ShowArgs) => void; undoLatest: () => boolean };
 
 const ToastContext = createContext<Ctx | null>(null);
 type Host = { id: string; el: HTMLElement; rank: number };
 const ToastHostContext = createContext<(id: string, el: HTMLElement | null, rank: number) => void>(() => {});
+/** The page's line for Kept, Not for me and Undone: where it is, whether it is in view, and where the keyboard goes next. */
+type LinePlace = { el: HTMLElement; inView: boolean; focus: () => HTMLElement | null };
+const ToastLineContext = createContext<(place: LinePlace | null) => void>(() => {});
 
 /** A host inside a modal: it wins over a host in the page behind it, which the modal covers and makes inert. */
 const MODAL_HOST = 1;
@@ -31,7 +39,7 @@ export const PAGE_HOST = 0;
 /**
  * For a modal that stays open while its own actions show messages (the full player): put `<div ref={useToastHost()} />`
  * inside its `<dialog>`. A modal makes the page behind it inert and covers it, so messages drawn in the page could be
- * neither seen nor pressed; while the host is mounted they are drawn inside the modal, in the same place on screen.
+ * neither seen nor pressed; while the host is mounted they are drawn inside the modal, placed by globals.css.
  *
  * A page can host its messages too (`useToastHost(PAGE_HOST)`, the Review Queue): they are drawn where its element
  * sits. With several hosts mounted the highest rank wins, then the one mounted last; when a host goes, the messages
@@ -42,6 +50,8 @@ export function useToastHost(rank: number = MODAL_HOST) {
   const id = useId();
   return useCallback((el: HTMLElement | null) => set(id, el, rank), [set, id, rank]);
 }
+/** Gives the page a line for Kept, Not for me and Undone. Null while the page has none at this size. */
+export const useToastLine = () => useContext(ToastLineContext);
 export const useToast = () => {
   const c = useContext(ToastContext);
   if (!c) throw new Error("useToast outside ToastProvider");
@@ -70,6 +80,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
   // Highest rank, then the one mounted last.
   const host = hosts.reduce<Host | null>((best, h) => (!best || h.rank >= best.rank ? h : best), null)?.el ?? null;
+  const [place, setPlace] = useState<LinePlace | null>(null);
+  // A modal's host comes first: it covers the page and its line.
+  const line = host ? null : place;
+  const lineNow = useRef<LinePlace | null>(null);
+  useLayoutEffect(() => void (lineNow.current = line), [line]);
   // The list lives in a ref too, so show() and the timers work from the current list without side effects in an updater.
   const list = useRef<Toast[]>([]);
   const commit = useCallback((next: Toast[]) => {
@@ -83,78 +98,95 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const hold = useRef<Hold>({ hover: false, focus: false, touch: false });
   const held = () => hold.current.hover || hold.current.focus || hold.current.touch;
 
-  const remove = useCallback((id: number) => {
-    const c = clocks.current.get(id);
-    if (c?.timer) clearTimeout(c.timer);
-    clocks.current.delete(id);
-    if (!list.current.some((t) => t.id === id && !t.leaving)) return;
-    commit(list.current.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
-    setTimeout(() => commit(list.current.filter((t) => t.id !== id)), EXIT_MS);
+  const { remove, setClocks } = useMemo(() => {
+    const remove = (id: number) => {
+      const c = clocks.current.get(id);
+      if (c?.timer) clearTimeout(c.timer);
+      clocks.current.delete(id);
+      if (!list.current.some((t) => t.id === id && !t.leaving)) return;
+      commit(list.current.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
+      setTimeout(() => commit(list.current.filter((t) => t.id !== id)), EXIT_MS);
+      setClocks();
+    };
+    /** Stops every clock while a message is held, and lets them run on from where they stopped. */
+    const setClocks = () => {
+      const waits = held();
+      for (const t of list.current.filter((t) => !t.leaving)) {
+        const c = clocks.current.get(t.id);
+        if (!c) continue;
+        if (waits && c.timer) {
+          clearTimeout(c.timer);
+          clocks.current.set(t.id, { timer: null, remaining: Math.max(0, c.deadline - Date.now()), deadline: 0 });
+        } else if (!waits && !c.timer) {
+          const ms = Math.max(1500, c.remaining);
+          clocks.current.set(t.id, { timer: setTimeout(() => remove(t.id), ms), remaining: ms, deadline: Date.now() + ms });
+        }
+      }
+    };
+    return { remove, setClocks };
   }, [commit]);
-
-  const runClock = useCallback(
-    (id: number, ms: number) => {
-      const old = clocks.current.get(id);
-      if (old?.timer) clearTimeout(old.timer);
-      clocks.current.set(id, { timer: setTimeout(() => remove(id), ms), remaining: ms, deadline: Date.now() + ms });
-    },
-    [remove],
-  );
 
   const pause = (why: keyof Hold) => {
     hold.current[why] = true;
-    for (const c of clocks.current.values()) {
-      if (!c.timer) continue;
-      clearTimeout(c.timer);
-      c.timer = null;
-      c.remaining = Math.max(0, c.deadline - Date.now());
-    }
+    setClocks();
   };
   const resume = (why: keyof Hold) => {
     hold.current[why] = false;
-    if (held()) return;
-    for (const [id, c] of clocks.current) if (!c.timer) runClock(id, Math.max(1500, c.remaining));
+    setClocks();
   };
 
-  // The messages moved into or out of a modal: the region was mounted again, so a hover, focus or touch that was
-  // holding the clocks will never report its end. Let them run.
-  useEffect(() => {
-    resume("hover");
-    resume("focus");
-    resume("touch");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the host changes
-  }, [host]);
+  const letGo = useCallback(() => {
+    hold.current = { hover: false, focus: false, touch: false };
+    setClocks();
+  }, [setClocks]);
+  // The messages moved into or out of a modal or the line: a hover, focus or touch that was holding the clocks will
+  // never report its end. Let them run.
+  const inLine = line?.inView ? line.el : null;
+  useEffect(letGo, [host, inLine, letGo]);
 
   const show = useCallback(
-    ({ message, tone = "done", action }: ShowArgs) => {
+    ({ message, tone = "done", action, line }: ShowArgs) => {
       if (action && action.undoable !== false) lastAction.current = action;
       const ttl = action || tone === "error" ? TTL_LONG : TTL;
+      const quiet = !!line && !!lineNow.current;
+      // The line has room for one: the newest takes the place of the one before, which doesn't come back.
+      if (quiet) for (const t of list.current) if (t.line && !t.leaving && t.message !== message) remove(t.id);
       const live = list.current.filter((t) => !t.leaving);
       const same = live.find((t) => t.message === message && t.tone === tone);
       const id = same?.id ?? ++seq.current;
       if (same) commit(list.current.map((t) => (t.id === id ? { ...t, action } : t)));
       else {
-        for (const t of live.slice(0, Math.max(0, live.length + 1 - MAX))) remove(t.id);
-        commit([...list.current, { id, message, tone, action }]);
+        // One in the line takes no room at the bottom.
+        const stack = lineNow.current?.inView ? live.filter((t) => !t.line) : live;
+        const more = quiet && lineNow.current?.inView ? 0 : 1;
+        for (const t of stack.slice(0, Math.max(0, stack.length + more - MAX))) remove(t.id);
+        commit([...list.current, { id, message, tone, action, line, quiet }]);
       }
-      // Already under the pointer or focus: stay paused, with the full time left once it's let go.
-      if (held()) {
-        const old = clocks.current.get(id);
-        if (old?.timer) clearTimeout(old.timer);
-        clocks.current.set(id, { timer: null, remaining: ttl, deadline: 0 });
-      } else runClock(id, ttl);
+      const old = clocks.current.get(id);
+      if (old?.timer) clearTimeout(old.timer);
+      // Under the pointer or focus it stays stopped, with the full time left once it's let go.
+      clocks.current.set(id, { timer: null, remaining: ttl, deadline: 0 });
+      setClocks();
     },
-    [runClock, remove, commit],
+    [setClocks, remove, commit],
   );
+
+  /** Not over an answer given since, which would take its Undo away. */
+  const undone = useCallback(() => {
+    if (lineNow.current && list.current.some((t) => t.line && t.action && !t.leaving)) return;
+    show({ message: "Undone", line: { as: "undone" } });
+  }, [show]);
 
   const undoLatest = useCallback(() => {
     const action = lastAction.current;
     if (!action) return false;
     lastAction.current = undefined;
-    void action.run();
-    show({ message: "Undone" });
+    // Its message goes, as when its button is pressed.
+    const used = list.current.find((t) => t.action === action);
+    if (used) remove(used.id);
+    void Promise.resolve(action.run()).then((done) => done !== false && undone());
     return true;
-  }, [show]);
+  }, [undone, remove]);
 
   useEffect(() => {
     const all = clocks.current;
@@ -163,50 +195,112 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const holding = {
+    onMouseEnter: () => pause("hover"),
+    onMouseLeave: () => resume("hover"),
+    onFocus: () => pause("focus"),
+    onBlur: (e: React.FocusEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume("focus");
+    },
+    onTouchStart: () => pause("touch"),
+    onTouchEnd: () => resume("touch"),
+    onTouchCancel: () => resume("touch"),
+  };
+  const act = (t: Toast) => {
+    // A second press while the message fades out must not run its action twice.
+    if (!list.current.some((x) => x.id === t.id && !x.leaving)) return;
+    if (t.action && t.action.undoable !== false) lastAction.current = undefined;
+    const run = Promise.resolve(t.action?.run());
+    // The line says so for its button too, not only for the U key.
+    if (t.line && line) void run.then((done) => done !== false && undone());
+    remove(t.id);
+  };
   const region = (
-    <div
-      aria-live="polite"
-      aria-label="Messages"
-      role="region"
-      data-toast-region
-      className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4"
-      onMouseEnter={() => pause("hover")}
-      onMouseLeave={() => resume("hover")}
-      onFocus={() => pause("focus")}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume("focus");
-      }}
-      onTouchStart={() => pause("touch")}
-      onTouchEnd={() => resume("touch")}
-      onTouchCancel={() => resume("touch")}
-    >
-      {toasts.map((t) => (
-        <ToastCard
-          key={t.id}
-          toast={t}
-          onAction={() => {
-            if (t.action && t.action.undoable !== false) lastAction.current = undefined;
-            void t.action?.run();
-            remove(t.id);
-          }}
-          onDismiss={() => remove(t.id)}
-        />
-      ))}
+    <div aria-live="polite" aria-label="Messages" role="region" data-toast-region className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4" {...holding}>
+      {toasts
+        .filter((t) => !(inLine && t.line))
+        .map((t) => (
+          <ToastCard key={t.id} toast={t} next={t.line && line ? line.focus : undefined} onGone={letGo} onAction={() => act(t)} onDismiss={() => remove(t.id)} />
+        ))}
     </div>
   );
+  const answers = toasts.filter((t) => t.line);
+  const newest = answers.filter((t) => !t.leaving).at(-1) ?? answers.at(-1);
 
   return (
     <ToastContext.Provider value={{ show, undoLatest }}>
-      <ToastHostContext.Provider value={setHost}>{children}</ToastHostContext.Provider>
+      <ToastLineContext.Provider value={setPlace}>
+        <ToastHostContext.Provider value={setHost}>{children}</ToastHostContext.Provider>
+      </ToastLineContext.Provider>
       {host ? createPortal(region, host) : region}
+      <div aria-live="polite" className="sr-only">
+        {newest?.quiet && <p key={newest.id}>{newest.message}</p>}
+      </div>
+      {inLine && newest?.line && line && createPortal(<ToastLine key={newest.id} toast={newest} line={newest.line} next={line.focus} onGone={letGo} onAction={() => act(newest)} holding={holding} />, inLine)}
     </ToastContext.Provider>
   );
 }
 
-function ToastCard({ toast, onAction, onDismiss }: { toast: Toast; onAction: () => void; onDismiss: () => void }) {
+type Going = { toast: Toast; next?: () => HTMLElement | null; onGone: () => void; onAction: () => void };
+
+/** With `next`: a message that goes while the keyboard is on it passes the focus on, so it is never lost to the top. */
+function useFocusOn({ toast, next, onGone }: Omit<Going, "onAction">) {
+  const box = useRef<HTMLDivElement>(null);
+  const pass = useRef(() => {});
+  useLayoutEffect(() => {
+    pass.current = () => {
+      if (!next || !box.current?.contains(document.activeElement)) return;
+      next()?.focus({ preventScroll: true });
+      onGone();
+    };
+  }, [next, onGone]);
+  useEffect(() => {
+    if (toast.leaving) pass.current();
+  }, [toast.leaving]);
+  useLayoutEffect(() => () => pass.current(), []);
+  return box;
+}
+
+const LINE_WORDS = { kept: "kept", passed: "not for me", undone: "Undone" };
+
+/**
+ * One message in the page's line: no box and no close button. Short of room, the name is cut first, then goes (it wraps
+ * under the clipped line), then "not for me" is cut; the mark and Undo always show in full (Design, 23 Dec).
+ */
+function ToastLine({ toast, line, next, onGone, onAction, holding }: Going & { line: Line; holding: React.HTMLAttributes<HTMLDivElement> }) {
+  const box = useFocusOn({ toast, next, onGone });
+  // A pointer or finger on it won't report leaving once it is gone.
+  useLayoutEffect(() => onGone, [onGone]);
+  const title = line.as === "undone" ? "" : line.title;
+  return (
+    <div ref={box} data-toast data-leaving={toast.leaving ? "" : undefined} className="pointer-events-auto flex min-h-11 w-fit max-w-full items-center text-[14px] leading-[1.5] text-bone" {...holding}>
+      <svg viewBox="0 0 24 24" aria-hidden className={`mr-1.5 size-[18px] shrink-0 ${line.as === "kept" ? "text-lime" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {line.as === "passed" ? <path d="M6 6l12 12M18 6 6 18" /> : <path d="M5 12.5l4.5 4.5L19 7.5" />}
+      </svg>
+      {title && (
+        <span className="max-h-[1.5em] min-w-0 shrink-[99999] overflow-hidden font-semibold">
+          <span className="inline-block w-0 align-top" />
+          <wbr />
+          <span className={`mr-[0.3em] inline-block truncate align-top ${title.length > 3 ? "min-w-[2.5em] max-w-[calc(100%-0.3em)]" : ""}`}>{title}</span>
+        </span>
+      )}
+      <span className={line.as === "passed" ? "min-w-0 truncate" : "shrink-0"}>{LINE_WORDS[line.as]}</span>
+      {toast.action && (
+        <button type="button" onClick={onAction} className="ml-2 min-h-11 min-w-11 shrink-0 px-1 font-semibold underline underline-offset-4">
+          {toast.action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ToastCard({ toast, next, onGone, onAction, onDismiss }: Going & { onDismiss: () => void }) {
+  const box = useFocusOn({ toast, next, onGone });
   const error = toast.tone === "error";
   return (
     <div
+      ref={box}
+      aria-live={toast.quiet ? "off" : undefined}
       data-toast
       data-tone={toast.tone}
       data-leaving={toast.leaving ? "" : undefined}

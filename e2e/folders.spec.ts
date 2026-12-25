@@ -32,7 +32,7 @@ test("a callout folder: create from + Add, file a callout, rename, delete, and t
   const name = (await callout.getByRole("link").first().textContent())!.trim();
   await callout.getByRole("button", { name: `More for ${name}` }).click();
   await page.getByRole("menuitem", { name: "Move to folder" }).click();
-  await page.getByRole("menuitemradio", { name: "E2E crate" }).click();
+  await page.getByRole("dialog", { name: "Move to folder" }).getByRole("button", { name: /E2E crate/ }).click();
   await expect(tile.getByText("1 callout")).toBeVisible();
   await expect(calloutLink(page, name)).toHaveCount(0);
 
@@ -113,7 +113,7 @@ test("deleting a folder that's already gone keeps the dialog open and says why",
   await expect(otherTile).toHaveCount(0);
   await other.close();
 
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
   await expect(confirm.getByRole("button", { name: "Delete folder" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(confirm.getByRole("alert")).toHaveText("That folder isn't there any more.");
@@ -137,7 +137,7 @@ test("Projects is a tab, its + Add offers Import, Project and Folder, and a new 
   const menu = page.getByRole("menu", { name: "Add to Projects" });
   await expect(menu.getByRole("menuitem")).toHaveText([/^Import/, /^Project/, /^Folder/]);
   // A tap outside closes it.
-  await page.getByRole("heading", { name: "Collections", level: 1 }).click();
+  await page.mouse.click(8, 400);
   await expect(menu).toHaveCount(0);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await menu.getByRole("menuitem", { name: /^Project/ }).click();

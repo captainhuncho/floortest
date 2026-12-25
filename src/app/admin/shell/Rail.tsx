@@ -54,7 +54,7 @@ export function Rail({
               <>
                 <Icon name={a.icon} className={`size-5 ${here ? "text-lime" : ""}`} />
                 {a.waiting > 0 && (
-                  <span aria-hidden className="absolute -right-1 -top-1 min-w-[18px] rounded-[9px] bg-lime px-1 text-center text-[10.5px] font-bold leading-[18px] text-[#10110f] tnum shadow-[0_0_0_2px_var(--color-ink-2)]">
+                  <span aria-hidden className="absolute -right-1 -top-1 min-w-[18px] rounded-[9px] bg-(--desk-fill) px-1 text-center text-[10.5px] font-bold leading-[18px] text-(--desk-on-fill) tnum shadow-[0_0_0_2px_var(--color-ink-2)]">
                     {a.waiting}
                   </span>
                 )}

@@ -12,6 +12,10 @@ export const toPlayer = (r: {
   decision?: "kept" | "passed" | null;
   /** The cover the server picked for the players, when the list has one. */
   cover?: string | null;
+  /** The callout, on its own page. */
+  from?: string;
+  /** The callout it came in on, as the list read it for this desk. */
+  callout?: { name: string } | null;
 }): PlayerTrack => ({
   id: r.id,
   title: r.title,
@@ -21,6 +25,8 @@ export const toPlayer = (r: {
   played: r.played,
   ...(r.decision !== undefined ? { decision: r.decision } : {}),
   ...(r.cover ? { cover: r.cover } : {}),
+  ...(r.from ? { from: r.from } : {}),
+  ...(r.callout ? { callout: r.callout.name } : {}),
 });
 
 /** A Projects track in the player: a negative id so it never matches a desk track, and its own audio route. */

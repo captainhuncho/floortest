@@ -20,7 +20,7 @@ export function sentBy(user: Pick<User, "id" | "email" | "email_verified_at">) {
     `SELECT t.id, t.token_sealed, t.title, t.artist, t.created_at, t.played_at, t.downloaded_at, t.replied_at, t.played_out_at, u.name AS receiver, u.handle
      FROM tracks t JOIN senders s ON s.id = t.sender_id JOIN users u ON u.id = t.user_id
      WHERE lower(s.email) = ? AND (s.account_id = ? OR s.account_id IS NULL) AND t.created_at >= ?::bigint AND t.project_track_id IS NULL
-     ORDER BY t.created_at DESC LIMIT 200`,
+     ORDER BY t.created_at DESC, t.id DESC LIMIT 200`,
     user.email.toLowerCase(),
     user.id,
     // Null until this account has proved it owns its email: nothing is on or after null, so nothing shows.

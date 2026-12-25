@@ -30,7 +30,7 @@ export function ShareKit({ link, handle }: { link: string; handle: string }) {
       </div>
       <a
         href={`/api/qr/${handle}?format=png&download=1`}
-        className="flex min-h-11 w-fit items-center gap-3 rounded-xl border border-line bg-well p-2 pr-3 text-[12px] font-semibold text-bone hover:border-line-2"
+        className="flex min-h-11 w-fit items-center gap-3 rounded-xl border border-line bg-well p-2 pr-3 text-[12px] font-semibold text-bone hover:border-field"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`/api/qr/${handle}`} alt="" width={56} height={56} className="size-14 rounded bg-white" />

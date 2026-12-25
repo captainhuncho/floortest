@@ -59,9 +59,9 @@ export function Segmented<K extends string>({ items, value, onChange, label, blo
   // A radiogroup always has one tab stop: the selected segment, or the first enabled one if nothing matches.
   const stop = items.some((it) => it.key === value) ? -1 : nextEnabled(items, 0, 1);
 
-  const track = `${block ? "flex w-full" : "inline-flex"} items-center gap-0.5 rounded-full border border-line bg-ink-2 p-0.5 ${className}`;
+  const track = `${block ? "flex w-full" : "inline-flex"} items-center gap-0.5 rounded-[14px] border border-line bg-ink-2 p-0.5 ${className}`;
   const seg = (on: boolean) =>
-    `${block ? "flex-1" : ""} inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-bold transition-colors duration-150 ease-out pointer-coarse:min-h-11 pointer-coarse:px-4 disabled:cursor-not-allowed disabled:opacity-40 ${
+    `${block ? "flex-1" : ""} inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] px-3.5 text-xs font-bold transition-colors duration-150 ease-out pointer-coarse:min-h-11 pointer-coarse:px-4 disabled:cursor-not-allowed disabled:opacity-40 ${
       on ? "bg-bone text-ink" : "text-mute hover:text-bone"
     }`;
 

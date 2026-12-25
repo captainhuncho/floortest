@@ -1,7 +1,7 @@
 /**
  * The desk's shared building blocks (owner, 30 Oct: every page matches the redesign mocks, the Floor first): one card
- * surface, an icon box beside section titles, small chips, spec-sheet rows and a page head with a small label over the
- * title. Small type, small boxes. Server-safe: no hooks, so client and server components can both use them.
+ * surface, plain section titles, small chips, spec-sheet rows and a page head with a quiet line under the title
+ * (22 Dec: flat cards and larger type, as the new design). Server-safe: no hooks, so client and server components can both use them.
  */
 
 const ICONS = {
@@ -57,15 +57,15 @@ export function Icon({ name, className = "size-[18px]" }: { name: IconName; clas
 }
 
 /** The one card surface every section sits on. */
-export const CARD = "rounded-[18px] border border-line bg-card shadow-[0_10px_28px_-18px_rgba(0,0,0,0.6)]";
+export const CARD = "rounded-[14px] border border-line bg-card";
 
-/** A small rounded label: amber needs attention, green is good news, lime is ours, red is a problem, flat is context. */
+/** A small rounded label: the word in its colour with a thin edge, no tint. Amber needs attention, lime is good news or ours, red is a problem, flat (grey) is context. */
 export function Chip({ tone = "flat", children }: { tone?: "warn" | "up" | "flat" | "acc" | "down"; children: React.ReactNode }) {
   const tones = {
-    warn: "bg-[color-mix(in_oklab,#ffb35a_14%,transparent)] text-[#d98a2b]",
-    up: "bg-[color-mix(in_oklab,#9be15d_14%,transparent)] text-[#6aa636]",
-    acc: "bg-lime/12 text-lime",
-    down: "bg-danger/12 text-danger",
+    warn: "ring-1 ring-inset ring-current text-(--desk-amber)",
+    up: "ring-1 ring-inset ring-current text-lime",
+    acc: "ring-1 ring-inset ring-current text-lime",
+    down: "ring-1 ring-inset ring-current text-danger",
     flat: "bg-ink-4 text-mute",
   };
   return <span className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold ${tones[tone]}`}>{children}</span>;
@@ -80,28 +80,25 @@ export function IconBox({ name, small }: { name: IconName; small?: boolean }) {
   );
 }
 
-/** A page's head: a small label (what's going on) over the title, with optional actions on the right. */
+/** A page's head: the title with a quiet line under it (what's going on), with optional actions on the right. */
 export function PageHead({ label, title, children, center = false }: { label?: React.ReactNode; title: React.ReactNode; children?: React.ReactNode; /** Centred over a centred switch (Collections), so the header reads as one block. */ center?: boolean }) {
   return (
     <header className={`flex flex-wrap items-end gap-3 ${center ? "justify-center text-center" : "justify-between"}`}>
       <div className="min-w-0">
-        {label && <p className="text-[11.5px] text-mute">{label}</p>}
-        <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-bone">{title}</h1>
+        <h1 className="text-[26px] font-bold leading-tight tracking-[-0.03em] text-bone lg:text-[34px]">{title}</h1>
+        {label && <p className="mt-1 text-[14px] leading-snug text-mute lg:text-[15px]">{label}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </header>
   );
 }
 
-/** A section title with its icon box, and an optional note or action on the right. */
-export function SectionHead({ id, icon, title, aside }: { id?: string; icon?: IconName; title: React.ReactNode; aside?: React.ReactNode }) {
+/** A section title, with an optional note or action on the right. */
+export function SectionHead({ id, title, aside }: { id?: string; title: React.ReactNode; aside?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2">
-        {icon && <IconBox name={icon} small />}
-        <h2 id={id} className="truncate text-[15px] font-semibold tracking-[-0.015em] text-bone">{title}</h2>
-      </div>
-      {aside && <div className="shrink-0 text-[11.5px] text-mute">{aside}</div>}
+      <h2 id={id} className="min-w-0 text-[18px] font-semibold tracking-[-0.015em] text-bone [overflow-wrap:anywhere]">{title}</h2>
+      {aside && <div className="shrink-0 text-[13px] text-mute">{aside}</div>}
     </div>
   );
 }
@@ -109,7 +106,7 @@ export function SectionHead({ id, icon, title, aside }: { id?: string; icon?: Ic
 /** One number with its label: the label says what it counts, the chip its scope or change. */
 export function StatTile({ icon, label, value, chip }: { icon: IconName; label: string; value: string; chip?: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-line bg-card p-2.5 shadow-[0_10px_28px_-18px_rgba(0,0,0,0.6)]">
+    <div className="flex min-w-0 items-center gap-2.5 rounded-[14px] border border-line bg-card p-4">
       <IconBox name={icon} />
       <dl className="min-w-0">
         <dt className="truncate text-[11.5px] text-mute">{label}</dt>
@@ -135,15 +132,15 @@ export function InfoRow({ icon, label, children }: { icon: IconName; label: stri
   );
 }
 
-/** Segmented tabs' track and each tab: the current one is lime on a soft lime fill. */
-export const SEG = "inline-flex gap-[3px] rounded-xl border border-line bg-well p-[3px]";
+/** Segmented tabs' track and each tab: the current one is raised grey with normal text, as the Callouts and Projects switch. */
+export const SEG = "inline-flex gap-[3px] rounded-xl border border-line bg-card p-[3px]";
 export const segTab = (on: boolean) =>
-  `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-[9px] px-2.5 text-[12px] ${on ? "bg-lime/12 font-semibold text-lime" : "text-mute hover:text-bone"}`;
+  `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-[9px] px-2.5 text-[12px] ${on ? "bg-well font-semibold text-bone" : "text-mute hover:text-bone"}`;
 
 /** A cover square with the track's initials, for lists without artwork. */
 export function Cover({ text, size = "size-[38px]" }: { text: string; size?: string }) {
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-[10px] bg-[linear-gradient(135deg,#3a4224,#1a1d14)] text-[12px] font-bold text-[#d5ff48] ${size}`}>
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-[10px] bg-well text-[12px] font-bold text-bone ${size}`}>
       {text}
     </span>
   );

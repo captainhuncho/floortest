@@ -68,7 +68,7 @@ export default async function Jobs() {
     const deliveries = result?.deliveries;
     return (
       <li key={r.id} className="flex items-start gap-3 border-t border-line py-3 first:border-t-0">
-        <span aria-hidden className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${r.ok ? "bg-lime text-ink" : "bg-danger/20 text-danger"}`}>
+        <span aria-hidden className={`grid size-9 shrink-0 place-items-center rounded-full text-[14px] font-bold ${r.ok ? "bg-(--desk-fill) text-(--desk-on-fill)" : "ring-1 ring-inset ring-current text-danger"}`}>
           {r.ok ? "✓" : "✕"}
         </span>
         <div className="min-w-0 flex-1">
@@ -119,11 +119,11 @@ export default async function Jobs() {
           const { state, late, used, window } = cardState(j, last, now);
           const scanOutcome = j === "scan" ? scanRunSummary(last?.result) : null;
           const heldAfterScan = j === "scan" && held.count > 0 && state === "OK";
-          const pill = heldAfterScan ? "bg-ink-4 text-bone" : !last ? "bg-ink-4 text-mute" : !last.ok || late ? "bg-danger/15 text-danger" : "bg-lime text-ink";
+          const pill = heldAfterScan ? "bg-ink-4 text-bone" : !last ? "bg-ink-4 text-mute" : !last.ok || late ? "ring-1 ring-inset ring-current text-danger" : "ring-1 ring-inset ring-current text-lime";
           return (
             <li key={j} className="admin-panel admin-rise p-5" style={{ "--i": i } as React.CSSProperties}>
               <div className="flex items-start gap-3">
-                <span aria-hidden className={`grid size-12 shrink-0 place-items-center rounded-[14px] ${i % 2 ? "bg-[var(--admin-violet)] text-[#120d33]" : "bg-lime text-ink"}`}>
+                <span aria-hidden className={`grid size-12 shrink-0 place-items-center rounded-[14px] ${i % 2 ? "bg-[var(--admin-violet)] text-(--admin-on-violet)" : "bg-(--desk-fill) text-(--desk-on-fill)"}`}>
                   <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <circle cx="12" cy="12" r="8" />
                     <path d="M12 8v4l3 2" />

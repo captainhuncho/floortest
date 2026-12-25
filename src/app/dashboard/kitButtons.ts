@@ -8,13 +8,13 @@ export const GHOST =
 /** The quiet button when it sits inside a well (a field or inner box): a card-coloured box so it still stands out. */
 export const GHOST_ON_WELL = GHOST.replace("bg-well", "bg-card");
 
-/** The quiet button at full 44px everywhere, for a form's own buttons beside a 44px lime one. */
+/** The quiet button at full 44px everywhere, for a form's own buttons beside a 44px main one. */
 export const GHOST_TALL = GHOST.replace("min-h-9", "min-h-11");
 
-/** The main action: lime, 44px, the kit's 13px corners. */
+/** The main action: 44px, the kit's 13px corners. */
 export const LIME = "btn-lime min-h-11 rounded-[13px] px-4! text-[13px]! font-semibold";
 
-/** A lime action inside a tight row (approve, switch): the quiet button's size, 44px on touch screens. */
+/** A main action inside a tight row (approve, switch): the quiet button's size, 44px on touch screens. */
 export const LIME_SM = "btn-lime min-h-9 rounded-[10px] px-3! text-[12px]! font-semibold pointer-coarse:min-h-11";
 
 /** A destructive action: red text on a faint red box. */

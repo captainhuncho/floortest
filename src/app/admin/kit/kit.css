@@ -18,18 +18,18 @@
 #theme-root.theme-day {
   --kit-glass-fill: color-mix(in srgb, #ffffff 86%, transparent);
   --kit-glass-solid: #ffffff;
-  --kit-glass-edge: rgb(22 23 20 / 0.12);
+  --kit-glass-edge: rgb(22 22 22 / 0.12);
   --kit-glass-lit: rgb(255 255 255 / 0.7);
-  --kit-shadow: 0 18px 48px rgb(16 17 15 / 0.16), 0 2px 8px rgb(16 17 15 / 0.08);
+  --kit-shadow: 0 18px 48px rgb(16 16 16 / 0.16), 0 2px 8px rgb(16 16 16 / 0.08);
   --kit-danger-t: #b42318;
 }
 @media (prefers-color-scheme: light) {
   #theme-root.theme-system {
     --kit-glass-fill: color-mix(in srgb, #ffffff 86%, transparent);
     --kit-glass-solid: #ffffff;
-    --kit-glass-edge: rgb(22 23 20 / 0.12);
+    --kit-glass-edge: rgb(22 22 22 / 0.12);
     --kit-glass-lit: rgb(255 255 255 / 0.7);
-    --kit-shadow: 0 18px 48px rgb(16 17 15 / 0.16), 0 2px 8px rgb(16 17 15 / 0.08);
+    --kit-shadow: 0 18px 48px rgb(16 16 16 / 0.16), 0 2px 8px rgb(16 16 16 / 0.08);
     --kit-danger-t: #b42318;
   }
 }

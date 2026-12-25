@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
-import { SEG, segTab } from "@/components/Kit";
 
 type Tab = { key: string; label: string; count: number; href: string };
 
@@ -37,8 +36,8 @@ export function StatusTabs({ tabs, active }: { tabs: Tab[]; active: string }) {
   return (
     <nav
       ref={nav}
-      // Segmented tabs (redesign, 30 Oct): full width on a phone, each tab a fair share; scrolls sideways before it squashes.
-      className={`${SEG} w-full max-w-full overflow-x-auto lg:w-auto lg:min-w-[440px] lg:max-w-[560px] lg:flex-1`}
+      // Words with a line under the chosen one (new design, 19 Dec); on a narrow phone they scroll sideways.
+      className="flex min-w-0 flex-1 gap-x-5 overflow-x-auto [scrollbar-width:none]"
       aria-label="Status" data-pending={pending ? "" : undefined} aria-busy={pending || undefined}>
       {tabs.map((t) => {
         const on = chosen === t.key;
@@ -63,9 +62,9 @@ export function StatusTabs({ tabs, active }: { tabs: Tab[]; active: string }) {
               topBefore.current = nav.current?.getBoundingClientRect().top ?? null;
               start(() => router.push(t.href, { scroll: false }));
             }}
-            className={`${segTab(on)} min-h-11! flex-1 gap-1 px-2 transition-colors sm:text-[12.5px]`}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 text-[15px] font-semibold transition-colors focus-visible:-outline-offset-2 ${on ? "border-bone text-bone" : "border-transparent text-mute hover:text-bone"}`}
           >
-            {t.label} <span className={`text-[11px] font-semibold tnum ${on ? "" : "opacity-80"}`}>{t.count}</span>
+            {t.label} <span className="font-mono text-[12px] font-normal text-faint tnum">{t.count}</span>
           </Link>
         );
       })}

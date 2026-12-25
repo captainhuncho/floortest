@@ -5,7 +5,7 @@ import { useToast } from "@/components/Toast";
 import { LIME } from "../kitButtons";
 import { linkShared } from "../link-shared";
 
-/** Getting started's lime button on the "Share your link" step: copies the link and ticks the step off. */
+/** Getting started's main button on the "Share your link" step: copies the link and ticks the step off. */
 export function StartCopy({ link }: { link: string }) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);

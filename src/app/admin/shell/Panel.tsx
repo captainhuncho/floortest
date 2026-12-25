@@ -92,7 +92,7 @@ function PageLink({ page, on }: { page: ShellPage; on: boolean }) {
       <span className="min-w-0 flex-1 truncate">{page.label}</span>
       {page.count > 0 &&
         (page.hot ? (
-          <span className="rounded-[7px] bg-lime px-1.5 text-[11px] font-bold leading-[18px] text-[#10110f] tnum">
+          <span className="rounded-[7px] bg-(--desk-fill) px-1.5 text-[11px] font-bold leading-[18px] text-(--desk-on-fill) tnum">
             {page.count}
             <span className="sr-only"> waiting</span>
           </span>

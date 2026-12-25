@@ -33,9 +33,9 @@ test("player track state: this desk's live tracks only, named fields, never an e
 
   const desk = { id: a, actor_id: a };
   const s = await playerTrackState(desk, kept);
-  assert.deepEqual(s, { setsOk: true, playedOutAt: null, kept: true, sender: "Ama" });
+  assert.deepEqual(s, { setsOk: true, playedOutAt: null, kept: true, sender: "Ama", fromProjects: false });
   assert.ok(!JSON.stringify(s).includes("@") && !JSON.stringify(s).includes("Kwarteng"), "first name only, no email");
-  assert.deepEqual(await playerTrackState(desk, evalOnly), { setsOk: false, playedOutAt: now, kept: true, sender: "Ama" });
+  assert.deepEqual(await playerTrackState(desk, evalOnly), { setsOk: false, playedOutAt: now, kept: true, sender: "Ama", fromProjects: false });
 
   assert.equal(await playerTrackState(desk, deleted), undefined, "deleted: nothing");
   assert.equal(await playerTrackState({ id: b, actor_id: b }, kept), undefined, "another desk: nothing");

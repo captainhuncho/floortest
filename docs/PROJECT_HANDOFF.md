@@ -1,5 +1,18 @@
 # FloorTest project handoff
 
+**Send test build, 21 December 2026.** Recipient-first web Send with a fixed domain and Recent, on the combined website branch. Sent uses the existing private history. Track and eligible folder uploads are unchanged. Project sharing remains a separate prototype.
+
+**Contacts search (21 Dec)** The owner chose no rings. The existing search border changes colour on focus. Check keyboard focus and blur on desktop and touch focus on a phone.
+
+**Website sidebar (21 Dec)** At 600px and above, Contacts, Activity, permitted Analytics and How it works move from the Floor card into the sidebar below the main links. Phones retain their card and tabs.
+
+**Website regression fixes, 21 December 2026.** The first combined run found three unit and nine browser failures. The focused rerun passed 25 unit tests and 18 browser tests including mobile Details and Undo, desktop batch actions, reopening More after a private note, and interrupted upload recovery. The follow-up fixes late resize dismissal and keeps the original playback slider in sync in WebKit. Six focused Chromium tests and the WebKit Sent flow passed. Direct automated navigation crashed the WebKit process, so the test follows the receipt link and opens Contacts in another tab. Same-tab mobile Safari remains unverified. Check the full suite and obtain independent review before preview.
+
+**Website #563, 21 December 2026.** Local integration of the website redesign and personal Sent playback with the iPhone trial changes on codex/web-people-profile-21dec. Review Contacts, personal recipients, Send drafts and Settings together. Safety review and preview verification remain open.
+
+**Review Queue, 20 December 2026.** Website part 2 (#563) recovered on main e0296031 with the changes after ac189302. The Queue now tracks each pending answer separately, checks Undo results, preserves unsent drafts and restores playback after a refused decision. The approved phone menu and wording are in the receiver guide. Local only. Safety and both readers need the new changes, followed by full checks, browser tests and Design pictures. The live reply fix (#664) remains separate.
+
+
 **Purpose:** one current baton for the owner, Codex, Claude, Ted and the Forza team.
 **Status:** SEO and Ops Metrics handoff refreshed on 4 December 2026 against `origin/main` `7a4eff39`; the Ops Metrics code was verified at `mobile-next` `73d67cc1`. The broader project reconciliation originated in merged
 [#879](https://github.com/captainhuncho/floortest/pull/879); verify older non-SEO items against current code and board before acting on them.
@@ -18,6 +31,12 @@ This page is the baton, not a specification and not a to-do list. When sources d
 
 The one implementation checklist is [06-plan.md](06-plan.md). Change it, the affected detailed doc and this page
 together. Archived handoffs (`docs/archive/`, `docs/handoffs/`) are history and evidence, never current instructions.
+
+**New website design, 19 December 2026:** the owner approved the drawings and said "Start part 1". Batch 1 of 10 (the desk's
+frame, the Floor, Search and the first Settings page) is built on the local branch `claude/web-batch-1-frame-floor-849c53`
+from `0341a085`; it is not pushed, on the test link or live. Next: checks, Design's look at the pictures, Safety's review
+of the exact head, then the owner's try. Other pages keep today's look until their batch
+([04-design.md](04-design.md#the-new-website-design-batch-1-19-dec)).
 
 ## Read before working
 
@@ -41,6 +60,8 @@ FloorTest is the receiving desk for new music. A receiver shares one permanent l
 account; the receiver listens and privately chooses **Keep** or **Not for me**; the sender gets an honest private
 receipt: Delivered, Listened, Downloaded, Replied, Played out. Receiver and sender are activities, not separate account
 types.
+
+**Website Sent and Contacts · 21 Dec** The owner confirmed the iPhone trial at 965926fa and requested website parity. Branch codex/web-sent-conversations-21dec targets main for inclusion with the website update. Check the personal Send flow in e2e/sent-original.spec.ts and the receiver history in tests/contact-history.test.ts. Browser originals last within Send in one tab. Public receipt access is unchanged. Local work awaiting Safety and preview.
 
 ## Current direction (owner)
 

@@ -72,6 +72,22 @@ export async function collectionsFor(userId: number) {
   );
 }
 
+/**
+ * The number on Queue in the menu: every track waiting on this desk, the Review Queue's own Needs review count, so a
+ * track sent to the link with no callout is in it. Read as the signed-in person, with the Queue's joins and desk filter
+ * (dashboard/list/SubmissionsList.tsx).
+ */
+export async function waitingCount(desk: Pick<User, "id" | "actor_id">) {
+  const row = await asPerson(desk.actor_id, () =>
+    q.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM tracks t JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
+       WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.decision IS NULL`,
+      desk.id,
+    ),
+  );
+  return Number(row!.n);
+}
+
 export async function userByHandle(handle: string) {
   return q.get<User>(`SELECT ${USER_COLUMNS} FROM users WHERE handle = ? AND suspended_at IS NULL`, handle.toLowerCase());
 }
@@ -156,19 +172,22 @@ export async function ownedTrack(desk: DeskActor, trackId: number) {
 
 /**
  * What the expanded player needs to offer Played out on one track: OK to play in sets, already played out, kept, and the
- * sender's first name for the toast (never the full name, email or id). Undefined for a track not live on this desk.
+ * sender's first name for the toast (never the full name, email or id). A copy added from Projects has no sender: an
+ * empty name, and `fromProjects` says why. Undefined for a track not live on this desk.
  */
 export async function playerTrackState(desk: DeskActor, trackId: number) {
   if (!Number.isSafeInteger(trackId) || trackId <= 0) return undefined;
   const r = await asPerson(desk.actor_id, () =>
-    q.get<{ sets_ok: number; played_out_at: number | null; decision: string | null; sender: string | null }>(
-      `SELECT t.sets_ok, t.played_out_at, t.decision, s.name AS sender FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
+    q.get<{ sets_ok: number; played_out_at: number | null; decision: string | null; sender: string | null; project_track_id: number | null }>(
+      `SELECT t.sets_ok, t.played_out_at, t.decision, t.project_track_id, s.name AS sender FROM tracks t LEFT JOIN senders s ON s.id = t.sender_id AND s.user_id = t.user_id
        WHERE t.id = ? AND t.user_id = ? AND t.deleted_at IS NULL`,
       trackId, desk.id,
     ),
   );
   if (!r) return undefined;
-  return { setsOk: Boolean(r.sets_ok), playedOutAt: r.played_out_at === null ? null : Number(r.played_out_at), kept: r.decision === "kept", sender: (r.sender ?? "").trim().split(/\s+/)[0] ?? "" };
+  const fromProjects = r.project_track_id !== null;
+  const sender = fromProjects ? "" : ((r.sender ?? "").trim().split(/\s+/)[0] ?? "");
+  return { setsOk: Boolean(r.sets_ok), playedOutAt: r.played_out_at === null ? null : Number(r.played_out_at), kept: r.decision === "kept", sender, fromProjects };
 }
 
 /** A sender on this desk, checked the same two ways. */

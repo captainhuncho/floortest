@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { registerHooks } from "node:module";
 import { testDataDir } from "./test-db";
 import { inRequest } from "./request-scope";
@@ -39,12 +40,31 @@ test("the link for a copy of your data opens the form on Privacy request, with n
   assert.equal(message, undefined);
 });
 
+test("Contact us on a receipt opens the form on A track I sent, with nothing written for the person", async () => {
+  const { topic, message } = await opened({ topic: "track" });
+  assert.equal(topic, "A track I sent");
+  assert.ok((CONTACT_TOPICS as readonly unknown[]).includes(topic), "a topic the form offers");
+  assert.equal(message, undefined);
+});
+
+test("the receipt's Contact us link is always the same plain address and doesn't say where it came from", async () => {
+  const { ReceiptLinks } = await import("../src/app/receipt/[token]/ReceiptParts");
+  const links = (ReceiptLinks as (...given: unknown[]) => { props: { children: { props: Record<string, unknown> }[] } })({ token: "a-private-token" }).props.children;
+  assert.deepEqual({ href: links[0].props.href, rel: links[0].props.rel }, { href: "/contact?topic=track", rel: "noreferrer" });
+  // Every receipt screen shows it: the receipt itself, and the closed and not-available screens through ShortScreen.
+  const read = (f: string) => fs.readFileSync(`src/app/receipt/[token]/${f}`, "utf8");
+  assert.match(read("page.tsx"), /<ReceiptLinks \/>/);
+  assert.match(read("ReceiptParts.tsx"), /<ReceiptLinks \/>/);
+  for (const f of ["ReceiptClosed.tsx", "not-found.tsx"]) assert.match(read(f), /<ShortScreen/, f);
+});
+
 test("any other topic in the address is ignored", async () => {
-  for (const topic of ["Suspension appeal", "DATA", "", "<b>data</b>", "constructor", ["data", "x"]]) assert.equal((await opened({ topic })).topic, undefined, String(topic));
+  for (const topic of ["Suspension appeal", "DATA", "", "<b>data</b>", "TRACK", "A track I sent", "constructor", ["data", "x"], ["track", "x"]]) assert.equal((await opened({ topic })).topic, undefined, String(topic));
 });
 
 test("the other links into the form keep their own topic", async () => {
   assert.equal((await opened({ appeal: "1", topic: "data" })).topic, "Suspension appeal");
   assert.equal((await opened({ locked: "1", topic: "data" })).topic, "Locked out of my account");
+  assert.equal((await opened({ takedown: "1", topic: "track" })).topic, "Copyright claim");
   assert.equal((await opened({})).topic, undefined);
 });

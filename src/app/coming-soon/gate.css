@@ -63,7 +63,7 @@
 
 /* the words */
 .cs-eye { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ag-soft); }
-.cs-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #d5ff48; }
+.cs-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-lime); }
 .cs-h { margin-top: 2px; font-size: 40px; font-weight: 700; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; color: var(--ag-ink); }
 .cs-h:focus { outline: none; }
 .cs-h.cs-h-sm { margin-top: 0; font-size: 28px; line-height: 1.1; }

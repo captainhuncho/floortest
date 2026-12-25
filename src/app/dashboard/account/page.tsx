@@ -121,7 +121,7 @@ export default async function Account() {
 
   const planCard = (
     <section aria-labelledby="plan-h" className={`${CARD} flex flex-col gap-2.5 p-3`}>
-      <SectionHead id="plan-h" icon="card" title={`${plan.name} plan`} aside={<Chip tone="acc">Free in the beta</Chip>} />
+      <SectionHead id="plan-h" title={`${plan.name} plan`} aside={<Chip tone="acc">Free in the beta</Chip>} />
       <div className="flex items-baseline justify-between gap-2 text-[11.5px] text-mute tnum">
         <span>
           <strong className="text-[14px] font-semibold text-bone">{cap.used}</strong> of {cap.limit} tracks
@@ -174,7 +174,7 @@ export default async function Account() {
               <>
                 <Group id="acct-h" title="Account and security">
                   <Row href="/dashboard/settings/profile" icon="user" title="Profile" sub="Photo, name, link and profiles" />
-                  <Row href="/dashboard/settings/security" icon="lock" title="Security" sub="Email, password and devices" />
+                  <Row href="/dashboard/settings/security" icon="lock" title="Sign-in and security" sub="Email, password and devices" />
                   <Row
                     href="/dashboard/settings/security"
                     icon="shield"

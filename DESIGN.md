@@ -2,31 +2,32 @@
 name: FloorTest
 description: The receiving desk for new music. A dark DJ booth, calm and technical, with one light that matters.
 colors:
-  booth-black: "#10110f"
-  booth-panel: "#171815"
-  booth-card: "#1e1f1b"
-  booth-raised: "#2a2e24"
-  booth-line: "#2c2e29"
-  booth-line-strong: "#3a3d37"
-  bone: "#f1f1eb"
-  mute: "#a3a69b"
-  dim: "#92958c"
-  faint: "#94978e"
+  booth-black: "#101010"
+  booth-panel: "#171717"
+  booth-card: "#1d1d1d"
+  booth-raised: "#292929"
+  booth-line: "#2c2c2c"
+  booth-line-strong: "#3a3a3a"
+  bone: "#efefef"
+  mute: "#a1a1a1"
+  dim: "#939393"
+  faint: "#939393"
   cue-lime: "#d5ff48"
-  cue-lime-hover: "#e2ff7a"
-  olive: "#536400"
+  field: "#737373"
+  button: "#efefef"
+  on-button: "#0d0d0d"
   danger: "#ff6b5a"
-  day-paper: "#fafaf6"
-  day-panel: "#f1f3e8"
+  day-paper: "#f9f9f9"
+  day-panel: "#efefef"
   day-card: "#ffffff"
-  day-raised: "#e6e9da"
-  day-line: "#e3e6d8"
-  day-ink: "#0d0e0b"
-  day-mute: "#4c4f45"
-  day-dim: "#66695e"
-  day-faint: "#66695e"
+  day-raised: "#e3e3e3"
+  day-line: "#e0e0e0"
+  day-ink: "#0d0d0d"
+  day-mute: "#4b4b4b"
+  day-dim: "#646464"
+  day-faint: "#646464"
   day-lime-text: "#4a6400"
-  day-danger: "#c4321f"
+  day-danger: "#b92e1b"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, system-ui, sans-serif"
@@ -75,12 +76,10 @@ spacing:
   gutter-desktop: "32px"
 components:
   button-primary:
-    backgroundColor: "{colors.cue-lime}"
-    textColor: "{colors.booth-black}"
+    backgroundColor: "{colors.button}"
+    textColor: "{colors.on-button}"
     rounded: "{rounded.control}"
     padding: "10px 16px"
-  button-primary-hover:
-    backgroundColor: "{colors.cue-lime-hover}"
   button-ghost:
     backgroundColor: "transparent"
     textColor: "{colors.bone}"
@@ -128,24 +127,26 @@ components:
 
 **Creative North Star: "The Booth at 2am"**
 
-FloorTest looks like the inside of a DJ booth late in a set: near-black, warm, quiet, with one light that matters. Everything is ink and bone; a single lime accent marks the thing to do next, the way a cue light does on a deck. Nothing glows for decoration. The interface is a working surface for people deciding quickly, often on a phone between gigs, so it is dense, technical and calm rather than expressive.
+FloorTest looks like the inside of a DJ booth late in a set: near-black, quiet, with one light that matters. Everything is ink and bone; a single lime accent marks what is live, current or waiting, the way a cue light does on a deck. Nothing glows for decoration. The interface is a working surface for people deciding quickly, often on a phone between gigs, so it is dense, technical and calm rather than expressive.
 
-Words are set in the device's own sans and figures in a monospaced face, which gives every screen the feel of gear: counts line up, durations and BPM read like readouts. Depth is quiet. Surfaces step up in tone, not in shadow, and only things that float (menus, dialogs, toasts) cast one. Day theme is the same booth with the lights on: warm off-white paper, olive where lime would be unreadable as text, lime fills kept for the main action.
+Words are set in the device's own sans and figures in a monospaced face, which gives every screen the feel of gear: counts line up, durations and BPM read like readouts. Depth is quiet. Surfaces step up in tone, not in shadow, and only things that float (menus, dialogs, toasts) cast one. Day theme is the same booth with the lights on: neutral off-white paper, a dark green where lime would be unreadable, and black main buttons.
 
 **Key Characteristics:**
-- One accent, Cue Lime, reserved for the main action, live states and counts that need attention.
+- One accent, Cue Lime, reserved for the current place, live states and counts that need attention.
 - The system sans for words, JetBrains Mono for readouts (counts, durations, BPM); Instrument Serif italic only as a home-page accent.
 - Tonal layering for depth; shadows only on floating things.
 - Four corner radii by role, nothing in between.
 - Dense, scannable rows; decision-time actions always visible.
 - Night is the default; the navigation stays dark in both themes.
 
+**New look, page by page (19 Dec).** The desk's frame, the Floor, Search and the first Settings page wear the new website design, with the widths in `docs/04-design.md` ("The new website design"). The new colours are on every page of the website (20 Dec). The rest of this file describes the layouts and shapes that have not moved yet.
+
 ## Colors
 
 Booth Black and Bone carry almost everything; Cue Lime is the one light.
 
 ### Primary
-- **Cue Lime** (`cue-lime`): the main action in an area (one lime button per area), live dots, count badges, focus rings, selection, and the progress of things that matter. In Day theme lime stays as a fill with Booth Black text; as text or lines it becomes `day-lime-text` so it stays readable.
+- **Cue Lime** (`cue-lime`): accent text and icons, thin edges, live dots, progress bars, a switch that is on, count badges and focus rings at night. By day it becomes `day-lime-text`, and a count turns black with white on it.
 
 ### Neutral
 - **Booth Black** (`booth-black`): the page. Day: `day-paper`.
@@ -155,12 +156,11 @@ Booth Black and Bone carry almost everything; Cue Lime is the one light.
 - **Booth Line** (`booth-line`) and **Booth Line Strong** (`booth-line-strong`): 1px borders and dividers. Day: `day-line`.
 - **Bone** (`bone`): main text, and "ink on this theme": a Bone fill flips dark by day. Day: `day-ink`.
 - **Mute** (`mute`): secondary text and section eyebrows. Day: `day-mute`.
-- **Faint** (`faint`): meta, help text and labels; `dim` is now an alias of it. Day: `day-faint`. **Field** (`field`, #6b6e64, day #8d9184): text field edges.
-- **Olive** (`olive`): Day-theme accents and chart bars.
+- **Faint** (`faint`): meta, help text and labels; `dim` is now an alias of it. Day: `day-faint`. **Field** (`field`, #737373, day #6a6a6a): edges of fields and of things you press.
 - **Danger** (`danger`): destructive actions and errors only. Day: `day-danger`.
 
 ### Named Rules
-**The One Light Rule.** Cue Lime appears where the next action or a live signal is, and nowhere else. If two lime buttons compete in one area, one of them is wrong.
+**The One Light Rule.** Cue Lime appears where a live signal, the current place or a waiting count is, and nowhere else. The main button is light at night and black by day, one per area; if two compete, one of them is wrong.
 
 **The Bone Not White Rule.** Never hard-code white in the app. Bone is the theme's ink and flips by day; only things drawn over artwork or a QR code stay white.
 
@@ -217,7 +217,7 @@ Four corner radii, chosen by role: controls 8px (buttons, inputs), cards 12px (r
 ### Buttons
 Tactile and plain: they say what you get ("Download kept", "Clear kept").
 - **Shape:** gently rounded (8px).
-- **Primary (Cue Lime):** lime fill, Booth Black text, 10px × 16px; one per area. Hover lightens to `cue-lime-hover`.
+- **Primary:** the main button colours (`--desk-pri`: light at night, black by day), 10px × 16px; one per area. Hover dims it to 90%.
 - **Ghost:** transparent with a 1px Booth Line border and Bone text; hover darkens the border to Mute and fills Booth Card. The secondary action.
 - **Danger:** transparent with a red outline and red text; confirmation dialogs use solid red for the final yes. Destructive actions always confirm.
 - **Small:** 12px bold, 6px × 12px, at least 36px tall on desktop and 44px on touch screens.
@@ -241,8 +241,10 @@ Tactile and plain: they say what you get ("Download kept", "Clear kept").
 - **Labels and help:** labels above in 11px caps; help text 11px Faint below; field borders use Field; required fields marked "Req". On touch screens inputs are 16px text so phones don't zoom.
 
 ### Navigation
-- **Desktop:** a dark rail that stays dark in both themes; items in 12px uppercase with 0.5px tracking, icons at 18px, the current item raised with an inset highlight, lime count badges.
-- **Phones:** a floating glass menu (22px radius) with the mini player (18px) floating 8px above it as one pair; the current tab sits on a darker 16px pill in the accent colour. It follows Night and Day.
+- **Laptop (1024px up):** a menu that is always open, 248px wide, on the panel colour, in Night and Day. Five places (Floor, Collections, Queue, Prepare, Send), a divider, then Contacts, Activity, Analytics (owner and A&R / Admins) and How it works, then the five newest callouts and projects with their covers. The current place is lime on a raised row; the Queue count is a quiet mono figure.
+- **Tablet (600 to 1023px):** the same menu, 272px, sliding in from the Menu button over a dimmed page.
+- **Phones:** a flat bar across the bottom with the same five places, and the small player above it. The current place is lime.
+- **Every width:** Search, Notifications and Settings are three round buttons at the top right.
 
 ### Dialogs and Sheets
 One shell: Booth Panel, 16px radius, Pop shadow, a scrim behind modal ones. Escape closes, focus is trapped and starts on the first control. Phones get a bottom sheet, desktop a centred box.
@@ -318,7 +320,7 @@ The heart of the desk: play button, title and artist, a waveform, the Listened t
 ## Do's and Don'ts
 
 ### Do:
-- **Do** use Cue Lime for the one main action per area and for live signals only.
+- **Do** use Cue Lime for live signals, the current place and waiting counts only; the one main action per area takes the main button colours.
 - **Do** take every colour from a token so Night and Day both work.
 - **Do** use the four radii by role (8 / 12 / 16 / 22px) and pills for chips.
 - **Do** keep text at 4.5:1 or better against its actual surface in both themes (WCAG 2.2 AA).

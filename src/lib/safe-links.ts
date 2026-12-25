@@ -41,3 +41,11 @@ export function localPath(raw: string): string | null {
     return null;
   }
 }
+
+/** A link that writes to one address. Encoded, so an address holding "?" or "&" can't add a subject or another person;
+ *  only the last "@", the one before the domain, is put back. */
+export const mailtoHref = (email: string) => {
+  const encoded = encodeURIComponent(email);
+  const at = encoded.lastIndexOf("%40");
+  return `mailto:${at < 0 ? encoded : `${encoded.slice(0, at)}@${encoded.slice(at + 3)}`}`;
+};

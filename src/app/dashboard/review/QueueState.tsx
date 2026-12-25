@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
-import { usePlayer, type PlayerTrack } from "@/components/Player";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isTyping, usePlayer, type PlayerTrack } from "@/components/Player";
+import { useToast } from "@/components/Toast";
+import { overlayOpen, shortcutsOn } from "@/components/useShortcuts";
 import { fmtTime } from "@/lib/format";
 import { HeroFace, QueueToasts } from "./HeroCard";
 
@@ -21,13 +23,19 @@ type Decision = "kept" | "passed";
 type Queue = {
   /** The track on screen ahead of the server, or null when the server's panel is current. */
   shown: Glimpse | null;
-  show: (t: Glimpse) => void;
+  /** Null goes back to the server's panel. */
+  show: (t: Glimpse | null) => void;
   /** Tracks just decided out of this tab, hidden from the list until the server has answered the decision. */
   gone: ReadonlySet<number>;
   leave: (id: number, decision: Decision) => void;
   /** The server answered the decision (saved, or failed): the list on screen is the truth again for this track. */
   settle: (id: number) => void;
+  /** What is open and loaded right now, for an Undo pressed long after its message appeared; null once the page is left. */
+  now: { current: Place | null };
+  /** Goes up with every decision and Undo: only the latest one may move the page and the music. */
+  acts: { current: number };
 };
+type Place = { open: number | null; shown: Glimpse | null; player: ReturnType<typeof usePlayer> };
 
 const QueueCtx = createContext<Queue | null>(null);
 
@@ -69,6 +77,31 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
   // own track on screen until that one arrives.) A decided track stays hidden until its decision is answered: the
   // next track's page is often one loaded before the decision, whose list still has it.
   const [served, setServed] = useState(servedId);
+  const player = usePlayer();
+  const now = useRef<Place | null>(null);
+  const acts = useRef(0);
+  useEffect(() => {
+    now.current = { open: shown?.id ?? servedId, shown, player };
+    return () => {
+      now.current = null;
+    };
+  }, [shown, servedId, player]);
+  // A message can still offer "Undo (U)" while no track's own page is on screen: under the stand-in, or with nothing
+  // left ("Queue is clear", an empty tab). DecisionRail, which has the keys, isn't there then, so U works from here.
+  // K, X and the keys that move between tracks wait for a track's page, like the two buttons.
+  const toast = useToast();
+  const noPage = servedId === null || (!!shown && shown.id !== servedId);
+  useEffect(() => {
+    if (!noPage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || overlayOpen()) return;
+      if (e.key.toLowerCase() !== "u" || !shortcutsOn()) return;
+      toast.undoLatest();
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [noPage, toast]);
   if (served !== servedId) {
     setServed(servedId);
     if (!shown || shown.id === servedId) setShown(null);
@@ -77,6 +110,8 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
     shown,
     show: setShown,
     gone,
+    now,
+    acts,
     leave: (id, d) => {
       if (leavesTab(status, d)) setGone((g) => new Set(g).add(id));
     },
@@ -131,7 +166,7 @@ export function ShownPanel({ servedId, children }: { servedId: number; children:
         <QueueToasts />
         <div className="grid grid-cols-2 gap-3" aria-hidden="true">
           <span className={`${btn} border-line-2 text-bone`}>Not for me</span>
-          <span className={`${btn} border-transparent bg-lime text-ink`}>Keep</span>
+          <span className={`${btn} border-transparent bg-(--desk-pri) text-(--desk-on-pri)`}>Keep</span>
         </div>
       </section>
     </div>

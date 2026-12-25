@@ -48,7 +48,7 @@ export default async function Emails() {
           </Notice>
         )}
         <section aria-labelledby="mails-h" className={`${CARD} flex flex-col gap-1 p-3`}>
-          <SectionHead id="mails-h" icon="mail" title="Sent" aside={mails.length ? <span className="tnum">{mails.length}</span> : undefined} />
+          <SectionHead id="mails-h" title="Sent" aside={mails.length ? <span className="tnum">{mails.length}</span> : undefined} />
           {mails.length === 0 ? (
             <EmptyState action={{ href: "/dashboard/review", label: "Open the Review Queue" }}>
               Nothing sent yet. When you keep, reply to or play out a track, the sender&apos;s email shows here.
@@ -62,19 +62,19 @@ export default async function Emails() {
                     <details className="group">
                       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-[11px] px-1 py-2.5 hover:bg-well [&::-webkit-details-marker]:hidden">
                         <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-semibold text-bone">{m.subject}</span>
-                          <span className="block truncate text-[11.5px] text-mute">
+                          <span className="block truncate text-[15px] font-semibold text-bone">{m.subject}</span>
+                          <span className="block truncate text-[13px] text-mute">
                             to {m.to_email}
                             <span className="sm:hidden"> · {fmtDate(m.created_at)}</span>
                           </span>
                         </span>
-                        <span className="flex shrink-0 items-center gap-2 text-[11.5px] text-mute">
+                        <span className="flex shrink-0 items-center gap-2 text-[13px] text-mute">
                           <Chip tone={st.tone}>{st.label}</Chip>
                           <span className="hidden tnum sm:inline">{fmtDate(m.created_at)}</span>
                           <Icon name="chev" className="size-3.5 transition-transform group-open:rotate-90" />
                         </span>
                       </summary>
-                      <pre className="mb-2 mt-1 whitespace-pre-wrap rounded-[11px] border border-line bg-well p-3 font-sans text-[12.5px] leading-[1.5] text-mute">{m.body}</pre>
+                      <pre className="mb-2 mt-1 whitespace-pre-wrap rounded-[11px] border border-line bg-well p-3 font-sans text-[14px] leading-[1.5] text-mute">{m.body}</pre>
                     </details>
                   </li>
                 );

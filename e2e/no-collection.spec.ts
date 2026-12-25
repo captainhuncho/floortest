@@ -17,7 +17,10 @@ test("a new desk has no collection, and its link is open", async ({ page }) => {
   await signUp(page, { kind: "DJ", first: "Nia", last: "Fresh", handle: desk.handle, email: desk.email, password: desk.password });
   // No warning banner: nothing is wrong with a desk that hasn't made a collection yet.
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
-  await expect(page.getByText("Sends tracks to your Review Queue")).toBeVisible();
+  const linkCard = page.getByRole("region", { name: "Your link" });
+  await expect(linkCard).toContainText(desk.handle);
+  await expect(linkCard.getByRole("switch", { name: "Open for tracks" })).toBeChecked();
+  await expect(linkCard).toContainText("Open. Anyone with your link can send you tracks.");
   await page.goto("/dashboard/collections");
   // The first callout is made from + Add (owner, 20 Nov, option 66: Callout or Folder on the Callouts tab).
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -60,7 +63,7 @@ test("a track sent to it lands in the Review Queue, unsorted", async ({ page }) 
   await expect(page.getByLabel("Artist")).toHaveValue("E2E Artist");
   await page.getByRole("button", { name: /^Send to / }).click();
   // The receipt shows only once the track is saved on the desk (a held upload says "is received" instead).
-  await expect(page.getByText(/Your receipt is on its way to/)).toBeVisible({ timeout: 80_000 });
+  await expect(page.getByRole("link", { name: "Open your receipt" })).toBeVisible({ timeout: 80_000 });
 
   await page.context().clearCookies();
   await page.goto("/login");

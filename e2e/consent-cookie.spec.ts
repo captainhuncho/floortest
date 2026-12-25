@@ -31,8 +31,10 @@ test("Accept is saved by the server for a year; Cookie settings clears it and th
   await page.reload();
   await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
 
+  const settings = page.getByRole("link", { name: "Cookie settings", exact: true });
+  await hydrated(settings);
   const cleared = page.waitForResponse((r) => r.url().endsWith("/api/consent") && r.request().method() === "DELETE");
-  await page.goto("/privacy#cookie-settings");
+  await settings.click();
   expect((await cleared).status()).toBe(204);
   await expect(page.getByRole("button", { name: "Accept" })).toBeVisible();
   await page.reload();

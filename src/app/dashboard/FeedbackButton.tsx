@@ -9,7 +9,7 @@ import { closeFeedbackAsk, sendFeedback } from "./actions/desk";
 
 const KINDS = ["Idea", "Bug", "Confusing", "Love it"];
 const SECONDARY =
-  "inline-flex min-h-11 items-center rounded-[11px] border border-line bg-well px-3 text-[13px] font-semibold text-bone transition-colors hover:border-line-2";
+  "inline-flex min-h-11 items-center rounded-[11px] border border-line bg-well px-3 text-[13px] font-semibold text-bone transition-colors hover:border-field";
 
 /**
  * The feedback form: a kind, a text box and Send. Goes to the admin Feedback page with the page it came from

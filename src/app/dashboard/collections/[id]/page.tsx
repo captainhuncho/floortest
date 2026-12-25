@@ -13,11 +13,12 @@ import { briefItems } from "@/lib/brief";
 import { calloutCovers, collectionArtUrl, playerCover } from "@/lib/covers";
 import { DownloadActions } from "../../DownloadActions";
 import { LinkRow } from "../../floor/FloorClient";
+import { teamDesk } from "../../linkWords";
 import { APP_URL } from "@/lib/mail";
 import Link from "next/link";
 import { Icon, InfoRow } from "@/components/Kit";
 import { ListRows, type ListRow } from "../../list/ListRows";
-import { LIST_COLUMNS, type ListTrack } from "../../rows";
+import { LIST_COLUMNS, senderShown, type ListTrack } from "../../rows";
 import { CalloutTools, DeleteCollection, EditCollectionInfo } from "../CollectionForms";
 import { fmtLength, FolderPage, WIDE } from "../FolderPage";
 import { CalloutState, trackCount } from "../FolderRow";
@@ -33,8 +34,8 @@ export const metadata = { title: "Collection — FloorTest" };
 
 /**
  * A callout's folder page (owner, 17 Nov: option 43; the same page as a project's): a big cover, its name, its facts in
- * one or two lines, shuffle and play, "Review N new", then every track in it, numbered, with its status. Its details
- * (brief, dates, download, edit), share links and delete come after the tracks.
+ * one or two lines, shuffle and play, "Review N waiting", its details folded (brief, dates, download, edit), then every track
+ * in it, numbered, with its status. Share links and delete come after the tracks.
  */
 export default async function CollectionFolder({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -72,11 +73,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     id: t.id,
     title: t.title,
     artist: t.artist,
-    sender: t.sender_name,
-    senderId: t.sender_id,
-    senderEmail: t.sender_email,
-    senderVerified: !!t.sender_verified,
-    canReply: t.project_track_id == null,
+    ...senderShown(t),
     meta: [t.genre || null, t.bpm ? `${Math.round(t.bpm)} BPM` : null].filter(Boolean) as string[],
     mixLabel: MIX_STATUS[t.mix_status as keyof typeof MIX_STATUS] ?? null,
     duplicateOf: t.duplicate_of,
@@ -86,9 +83,10 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
     decision: t.decision,
     played: !!t.played_at,
     downloaded: !!t.downloaded_at,
-    replied: !!t.replied_at,
     // Every track here came in on this callout, so its cover is already in hand.
     cover: playerCover({ id: t.id, art_key: t.art_key, collection_id: c.id, callout_art_key: c.art_key }),
+    from: c.name,
+    callout: { name: c.name },
     createdAt: t.created_at,
   }));
   const editable = {
@@ -138,7 +136,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
             ))}
           </dl>
         ) : (
-          <p className="text-[12px] text-mute">No brief yet. Use Edit collection to add BPM, genres, what you want and a note for senders.</p>
+          <p className="text-[12px] text-mute">No brief yet. Use Edit callout to add BPM, genres, what you want and a note for senders.</p>
         )}
       </div>
       <div className="border-t border-dashed border-line-2" />
@@ -150,8 +148,8 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
       </dl>
       {live && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-[11.5px] text-mute">Your link sends here</p>
-          <LinkRow link={`${APP_URL}/${user.handle}`} card={card} />
+          <p className="text-[11.5px] text-mute">{teamDesk(user) ? "The" : "Your"} link sends here</p>
+          <LinkRow link={`${APP_URL}/${user.handle}`} card={card} desk={teamDesk(user)} />
         </div>
       )}
       {/* The shared download pair, laid out side by side and full width in this card. */}
@@ -159,7 +157,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
         <DownloadActions collectionId={c.id} crateName={c.name} count={c.count} quiet />
       </div>
       <div className="flex flex-wrap gap-2 [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:flex-1">
-        {callouts && <EditCollectionInfo c={editable} receiving={receiving} closed={closed} />}
+        {callouts && <EditCollectionInfo c={editable} receiving={receiving} closed={closed} desk={teamDesk(user)} />}
         {/* No Add tracks on a callout (owner, 16 Nov: "keep it for Projects only"): senders send through the link, and
             your own tracks are added on a project's page. */}
       </div>
@@ -173,7 +171,7 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
   return (
     <FolderPage
       back={{ href: "/dashboard/collections", label: "Collections" }}
-      tools={<CalloutTools c={editable} receiving={receiving} closed={closed} canManage={admin} canEdit={callouts} link={live ? `${APP_URL}/${user.handle}` : undefined} card={card} notes={{ target: noteTarget, count: noteCount }} />}
+      tools={<CalloutTools c={editable} receiving={receiving} closed={closed} canManage={admin} canEdit={callouts} link={live ? `${APP_URL}/${user.handle}` : undefined} desk={teamDesk(user)} card={card} notes={{ target: noteTarget, count: noteCount }} />}
       covers={editable.covers}
       empty={c.count === 0 && editable.covers.length === 0}
       name={c.name}
@@ -187,12 +185,15 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
       ]}
       play={<PlayAll queue={cards.map(toPlayer)} name={c.name} />}
       action={
-        c.needs_review > 0 && (
-          <Link href={`/dashboard/review?view=queue&c=${c.id}`} className={WIDE}>
-            <Icon name="inbox" className="size-4" />
-            Review {c.needs_review} new
-          </Link>
-        )
+        <>
+          {c.needs_review > 0 && (
+            <Link href={`/dashboard/review?view=queue&c=${c.id}`} className={WIDE}>
+              <Icon name="inbox" className="size-4" />
+              Review {c.needs_review} waiting
+            </Link>
+          )}
+          {details}
+        </>
       }
     >
       <section aria-labelledby="tracks-h" className="flex flex-col gap-2">
@@ -201,13 +202,12 @@ export default async function CollectionFolder({ params }: { params: Promise<{ i
         </h2>
         {/* One list for every screen size, so keyboard shortcuts and the player are registered once. */}
         {cards.length ? (
-          <ListRows rows={cards} statusTag numbered collections={all.map((x) => ({ id: x.id, name: x.name }))} />
+          <ListRows rows={cards} collections={all.map((x) => ({ id: x.id, name: x.name }))} />
         ) : (
           <p className="text-[12.5px] text-mute">No tracks yet. Tracks sent while it&apos;s receiving land here.</p>
         )}
       </section>
       {links && <ShareLinks collectionId={c.id} links={links as ShareLinkView[]} sharedTracks={sharedTracks} at={now()} />}
-      {details}
       {admin && <DeleteCollection c={{ id: c.id, name: c.name }} canDelete={all.length > 1} />}
     </FolderPage>
   );

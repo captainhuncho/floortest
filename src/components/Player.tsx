@@ -9,6 +9,7 @@ import { LISTEN_BEAT_MS, listenThreshold } from "@/lib/plans";
 import { hideNowPlaying, onNowPlayingAction, showNowPlaying } from "@/lib/native-now-playing";
 import { SEEK_STEP } from "@/lib/media-session";
 import { VOLUME_STEP, clampVolume, playerKey, saveVolume, savedVolume } from "@/lib/player-keys";
+import { bringBack, leaveOut } from "@/lib/play-queue";
 import { useMediaSession } from "@/lib/use-media-session";
 import { isCharacterKey, overlayOpen, shortcutsOn } from "./useShortcuts";
 import { Waveform } from "./Waveform";
@@ -29,6 +30,12 @@ export type PlayerTrack = {
   decision?: "kept" | "passed" | null;
   /** The cover the players show: a link the server picked (lib/covers.ts playerCover). Absent or null: the placeholder. */
   cover?: string | null;
+  /** The callout whose page it was started from: the full player says "Playing from" it. Absent anywhere else. */
+  from?: string;
+  /** The callout it came in on, shown after the artist. Only from a desk list, whose reads stay on that desk. */
+  callout?: string | null;
+  /** Started from the Review Queue, which takes a track out of what follows once it is answered (lib/play-queue.ts). */
+  fromQueue?: string;
 };
 
 const audioUrl = (t: Pick<PlayerTrack, "id" | "src">) => t.src ?? `/api/tracks/${t.id}/audio`;
@@ -40,7 +47,8 @@ type Ctx = {
   buffering: boolean;
   /** Not the playing position: that changes about 4 times a second, so it has its own store (usePlayerTime). */
   duration: number;
-  play: (t: PlayerTrack, queue?: PlayerTrack[]) => void;
+  /** A delayed rollback may only replace its own automatic advance while it is still playing. */
+  play: (t: PlayerTrack, queue?: PlayerTrack[], onlyIfPlaying?: number) => void;
   toggle: () => void;
   seek: (fraction: number) => void;
   seekBy: (seconds: number) => void;
@@ -52,6 +60,10 @@ type Ctx = {
   upNext: PlayerTrack[];
   /** A list or the bar decided a track: the loaded track and its queue take the new answer, so every heart agrees. */
   markDecision: (id: number, decision: "kept" | "passed" | null) => void;
+  /** The Review Queue only: answered tracks leave what follows. Never touches the loaded track or the sound. */
+  leaveOut: (ids: number[]) => void;
+  /** The Review Queue only: a track that waits again is back in what follows, in its place among `order`. */
+  bringBack: (t: PlayerTrack, order: number[]) => void;
   /** Goes up by one each time a track won't play (no connection, or the file is gone), so the bar can say so. */
   failures: number;
   /** The player's own volume (0–1) and mute, remembered on this device. Hardware volume keys are the device's. */
@@ -200,7 +212,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     a.src = audioUrl(t);
     // A new source always has to load first; "playing" clears this once sound actually starts.
     setBuffering(true);
+    const started = listened.current;
     void a.play().catch((e) => {
+      // Another track took its place while it was starting: that one is playing.
+      if (listened.current !== started) return;
       setPlaying(false);
       setBuffering(false);
       refused(e);
@@ -320,9 +335,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [current, playing, duration, seekedAt]);
 
   const play = useCallback(
-    (t: PlayerTrack, q?: PlayerTrack[]) => {
+    (t: PlayerTrack, q?: PlayerTrack[], onlyIfPlaying?: number) => {
+      const a = audio.current;
+      if (!a || (onlyIfPlaying !== undefined && (listened.current.id !== onlyIfPlaying || a.paused))) return;
       if (q) queue.current = q;
-      const a = audio.current!;
       // The track loaded right now (a ref, so a play() from an older render, like a decision's rollback, sees it too).
       if (listened.current.id === t.id) {
         if (q) syncNeighbours(t.id);
@@ -339,6 +355,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     queue.current = queue.current.map((t) => (t.id === id && "decision" in t ? { ...t, decision } : t));
     setCurrent((c) => (c?.id === id && "decision" in c ? { ...c, decision } : c));
   }, []);
+
+  const follow = useCallback(
+    (list: PlayerTrack[]) => {
+      if (list === queue.current) return;
+      queue.current = list;
+      syncNeighbours(listened.current.id);
+    },
+    [syncNeighbours],
+  );
+  const dropNext = useCallback((ids: number[]) => follow(leaveOut(queue.current, ids, listened.current.id)), [follow]);
+  const returnNext = useCallback((t: PlayerTrack, order: number[]) => follow(bringBack(queue.current, t, order)), [follow]);
 
   const toggle = useCallback(() => {
     const a = audio.current;
@@ -402,8 +429,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // visible one (1 Nov; scratchpad dupe probe). Hydrating the server HTML also shows the page sooner. The time is not
   // in it (its own store, usePlayerTime), so playing changes this only on play, pause, buffering or a new track.
   const value = useMemo(
-    () => ({ current, playing, buffering, duration, play, toggle, seek, seekBy, skip: step, hasNext, hasPrev, upNext, markDecision, failures, volume, muted, setVolume: changeVolume, volumeTouched }),
-    [current, playing, buffering, duration, play, toggle, seek, seekBy, step, hasNext, hasPrev, upNext, markDecision, failures, volume, muted, changeVolume, volumeTouched],
+    () => ({ current, playing, buffering, duration, play, toggle, seek, seekBy, skip: step, hasNext, hasPrev, upNext, markDecision, leaveOut: dropNext, bringBack: returnNext, failures, volume, muted, setVolume: changeVolume, volumeTouched }),
+    [current, playing, buffering, duration, play, toggle, seek, seekBy, step, hasNext, hasPrev, upNext, markDecision, dropNext, returnNext, failures, volume, muted, changeVolume, volumeTouched],
   );
   return (
     <PlayerContext.Provider value={value}>

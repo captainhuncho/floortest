@@ -123,7 +123,7 @@ test("app sign-up saves one-line names, and a team invite shows an old name as o
   await on("open_signup");
   const { POST } = await import("../src/app/api/v1/auth/signup/route");
   const email = "everyapp@example.test";
-  const body = { firstName: "Ada\u0000\n", lastName: "Men\tsah", name: "Crew\n\nAB12CD34", email, handle: "everyapp", password: `${crypto.randomUUID()}-Aa1`, agree: true, deviceId: crypto.randomBytes(24).toString("base64url") };
+  const body = { firstName: "Ada\u0000\n", lastName: "Men\tsah", name: "Crew\n\nAB12CD34", email, handle: "everyapp", password: "Correct-Horse-Battery-77", agree: true, deviceId: crypto.randomBytes(24).toString("base64url") };
   const r = (await inRequest(new Map(), "203.0.113.131", () => POST(post("/api/v1/auth/signup", body)))).answer as Response;
   assert.equal(r.status, 202, await r.clone().text());
   assert.deepEqual(await q.get("SELECT first_name, last_name, name FROM users WHERE email = ?", email), { first_name: "Ada", last_name: "Men sah", name: "Crew AB12CD34" });

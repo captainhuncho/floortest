@@ -26,9 +26,12 @@ export type Comment = { id: number; user_id: number; name: string; body: string;
 /** Someone who has left the team: read as the person, their account is no longer visible, but what they said stays. */
 const FORMER = "Former teammate";
 
+/** A track's newest 200 comments, oldest first. */
 export const commentsFor = (trackId: number) =>
   q.all<Comment>(
-    `SELECT c.id, c.user_id, COALESCE(u.name, '${FORMER}') AS name, c.body, c.created_at FROM track_comments c LEFT JOIN users u ON u.id = c.user_id WHERE c.track_id = ? ORDER BY c.created_at, c.id LIMIT 200`,
+    `SELECT c.id, c.user_id, COALESCE(u.name, '${FORMER}') AS name, c.body, c.created_at
+     FROM (SELECT * FROM track_comments WHERE track_id = ? ORDER BY created_at DESC, id DESC LIMIT 200) c LEFT JOIN users u ON u.id = c.user_id
+     ORDER BY c.created_at, c.id`,
     trackId,
   );
 
@@ -52,6 +55,16 @@ export const shortlistOf = (trackId: number) =>
     trackId,
   );
 
+/** Which of these tracks are on the desk's shared shortlist, and who put each there. */
+export async function shortlistMarks(trackIds: number[]) {
+  if (!trackIds.length) return new Map<number, string>();
+  const picks = await q.all<{ track_id: number; name: string }>(
+    `SELECT s.track_id, COALESCE(u.name, '${FORMER}') AS name FROM track_shortlist s LEFT JOIN users u ON u.id = s.user_id WHERE s.track_id IN (${trackIds.map(() => "?").join(",")})`,
+    ...trackIds,
+  );
+  return new Map(picks.map((r) => [Number(r.track_id), r.name]));
+}
+
 /**
  * The team's marks on many tracks at once, for a track list: who shortlisted each (a display name, or FORMER) and how
  * many team comments it has (all of them; the comment list itself shows the first 200). One row per track in
@@ -59,15 +72,10 @@ export const shortlistOf = (trackId: number) =>
  * Run it as the person (asPerson), like shortlistOf and commentsFor.
  */
 export async function teamMarks(trackIds: number[]) {
-  const shortlistedBy = new Map<number, string>();
+  const shortlistedBy = await shortlistMarks(trackIds);
   const comments = new Map<number, number>();
   if (!trackIds.length) return { shortlistedBy, comments };
   const ids = trackIds.map(() => "?").join(",");
-  const picks = await q.all<{ track_id: number; name: string }>(
-    `SELECT s.track_id, COALESCE(u.name, '${FORMER}') AS name FROM track_shortlist s LEFT JOIN users u ON u.id = s.user_id WHERE s.track_id IN (${ids})`,
-    ...trackIds,
-  );
-  for (const r of picks) shortlistedBy.set(Number(r.track_id), r.name);
   const counts = await q.all<{ track_id: number; n: number }>(
     `SELECT track_id, COUNT(*)::int AS n FROM track_comments WHERE track_id IN (${ids}) GROUP BY track_id`,
     ...trackIds,

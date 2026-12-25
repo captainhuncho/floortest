@@ -33,8 +33,8 @@ export default async function Referrals() {
     <div className="page-gutter py-4 sm:py-7">
       <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 sm:gap-5">
       <header className="flex flex-col gap-2">
-        <PageHead label="Invite DJs and curators" title="Referrals" />
-        <p className="max-w-xl text-[13.5px] leading-6 text-mute">
+        <PageHead title="Referrals" />
+        <p className="max-w-xl text-[14px] leading-6 lg:text-[15px] text-mute">
           Invite DJs and curators. When someone you invite receives their first track, you both get {REFERRAL_BONUS} extra active
           tracks, on any plan, for good.
         </p>
@@ -51,16 +51,16 @@ export default async function Referrals() {
       </div>
 
       <section aria-labelledby="invited-h" className={`${CARD} flex flex-col gap-1 p-3 sm:p-4`}>
-        <SectionHead id="invited-h" icon="contacts" title="People you invited" />
+        <SectionHead id="invited-h" title="People you invited" />
         {invited.length === 0 ? (
-          <p className="pt-1 text-[13px] text-mute">No one yet.</p>
+          <p className="pt-1 text-[14px] text-mute">No one yet.</p>
         ) : (
           <ul className="flex flex-col">
             {invited.map((i, n) => (
-              <li key={n} className={`flex min-h-11 items-center justify-between gap-3 py-2.5 ${n ? "border-t border-line" : ""}`}>
+              <li key={n} className={`flex min-h-14 items-center justify-between gap-3 py-2.5 ${n ? "border-t border-line" : ""}`}>
                 <div className="min-w-0">
-                  <p className="truncate text-[13px] font-semibold text-bone">{i.name}</p>
-                  <p className="text-[11.5px] text-mute">Joined {fmtDay(i.created_at)}</p>
+                  <p className="truncate text-[15px] font-semibold text-bone">{i.name}</p>
+                  <p className="text-[13px] text-mute">Joined {fmtDay(i.created_at)}</p>
                 </div>
                 {i.referral_rewarded_at ? <Chip tone="acc">+{REFERRAL_BONUS} tracks each</Chip> : <Chip>Waiting for their first track</Chip>}
               </li>
@@ -69,7 +69,7 @@ export default async function Referrals() {
         )}
       </section>
 
-      <p className="px-1 text-[11.5px] text-faint">Bonus tracks stay if you change plans.</p>
+      <p className="text-[13px] text-mute">Bonus tracks stay if you change plans.</p>
       </div>
     </div>
   );

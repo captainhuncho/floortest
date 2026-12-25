@@ -84,7 +84,7 @@ export function EmptyState({
         <p className={`max-w-prose text-[13px] leading-[1.5] text-mute ${icon ? "pt-1.5" : ""}`}>{children}</p>
       </div>
       {action && (
-        <Link href={action.href} className={`inline-flex min-h-9 items-center rounded-[10px] border border-line bg-well px-3 text-[12px] font-semibold text-bone hover:border-line-2 pointer-coarse:min-h-11 ${icon ? "ml-[2.625rem]" : ""}`}>
+        <Link href={action.href} className={`inline-flex min-h-9 items-center rounded-[10px] border border-line bg-well px-3 text-[12px] font-semibold text-bone hover:border-field pointer-coarse:min-h-11 ${icon ? "ml-[2.625rem]" : ""}`}>
           {action.label}
         </Link>
       )}

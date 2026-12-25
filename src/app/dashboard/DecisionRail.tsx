@@ -69,9 +69,28 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
     };
   }, [nextHref, prevHref, router]);
 
+  /**
+   * Goes back to this track after a refused answer, the page and the music in one go. Not when the listener has decided
+   * again, opened or played another track since, or left the Queue; a pause stays a pause.
+   */
+  const comeBack = useCallback(
+    (act: number, was: { open: number | null; loaded: number | null; playing: boolean }, music: boolean) => {
+      const now = queue?.now.current;
+      if (!queue || !now || queue.acts.current !== act) return;
+      const loaded = now.player.current?.id ?? null;
+      // The answer's own page may already have this track open; that isn't the listener moving on.
+      if ((now.open !== was.open && now.open !== track.id) || loaded !== was.loaded || (now.player.playing && !was.playing)) return;
+      if (now.open !== track.id) queue.show(track);
+      if (music && now.player.playing && loaded !== track.id) now.player.play(track);
+      router.replace(selfHref, { scroll: false });
+    },
+    [queue, router, selfHref, track],
+  );
+
   const decide = useCallback(
     (d: "kept" | "passed") => {
       if (busy) return;
+      const act = queue ? ++queue.acts.current : 0;
       if (!decided) {
         setDecided(true);
         try {
@@ -92,14 +111,12 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
         router.replace(next.href, { scroll: false });
       }
       start(async () => {
-        let token: Awaited<ReturnType<typeof decideTrack>> = null;
-        try {
-          token = changes ? await decideTrack(track.id, d) : null;
-        } catch {
-          // Not saved (connection dropped): say so and put this track back on screen.
+        const token = changes ? await decideTrack(track.id, d).catch(() => null) : null;
+        if (changes && !token) {
+          // Not saved (the connection dropped, or an owner's or admin's call stands): say so and put this track back.
           queue?.settle(track.id);
           toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
-          router.replace(selfHref, { scroll: false });
+          comeBack(act, { open: next?.track.id ?? track.id, loaded: wasPlaying && next ? next.track.id : (player.current?.id ?? null), playing: player.playing }, wasPlaying);
           return;
         }
         // Saved: the page that came back with the answer has the true list, so stop hiding the track ourselves.
@@ -112,16 +129,37 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
             action: {
               label: "Undo",
               run: async () => {
+                // The track and the music are back on the tap (owner, 23 Dec); its page follows once the server has it.
+                const was = queue?.now.current;
+                if (queue) queue.acts.current++;
                 player.markDecision(track.id, token.prev.decision);
-                await undoDecision(token);
-                router.replace(selfHref, { scroll: false });
+                if (queue && was) {
+                  if (was.open !== track.id) queue.show(track);
+                  if (was.player.playing && was.player.current?.id !== track.id) was.player.play(track);
+                }
+                const undone = await undoDecision(token).catch(() => false);
+                // Null once the listener has left the Queue; another track open means they have moved on.
+                const now = queue?.now.current;
+                const here = !!now && now.open === track.id;
+                if (undone) {
+                  if (here) router.replace(selfHref, { scroll: false });
+                  return true;
+                }
+                player.markDecision(track.id, d);
+                toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
+                if (queue && was && here && was.open !== track.id) {
+                  queue.show(was.shown);
+                  const before = was.player.current;
+                  if (was.player.playing && before && before.id !== track.id && now.player.playing && now.player.current?.id === track.id) now.player.play(before);
+                }
+                return false;
               },
             },
           });
         }
       });
     },
-    [busy, player, track, toast, router, selfHref, next, queue, decided, setDecided],
+    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack, selfHref],
   );
   const swipe = useCardSwipe(decide);
   const isCurrent = player.current?.id === track.id;
@@ -192,7 +230,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
 
       <QueueToasts>{!decided ? <QueueHint /> : !next ? <p>Last track in this view.</p> : null}</QueueToasts>
 
-      {/* Not for me on the left, Keep (the page's one lime button) on the right, as the card swipes. */}
+      {/* Not for me on the left, Keep (the page's one main button) on the right, as the card swipes. */}
       <div className="grid grid-cols-2 gap-3" role="group" aria-label="Decision">
         <button
           type="button"
@@ -210,7 +248,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
           disabled={busy}
           aria-pressed={track.decision === "kept"}
           aria-keyshortcuts="K"
-          className={`${btn} border border-transparent bg-lime text-ink hover:bg-[#e2ff7a]`}
+          className={`${btn} border border-transparent bg-(--desk-pri) text-(--desk-on-pri) hover:opacity-90`}
         >
           {track.decision === "kept" ? "Kept ✓" : "Keep"} <kbd className={key}>K</kbd>
         </button>

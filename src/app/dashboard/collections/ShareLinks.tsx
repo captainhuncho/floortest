@@ -365,7 +365,7 @@ export function ShareLinks({ collectionId, links, sharedTracks, at }: { collecti
     <section aria-labelledby="links-h" className={`${CARD} p-3`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <SectionHead id="links-h" icon="share" title="Share links" />
+          <SectionHead id="links-h" title="Share links" />
           <p className="mt-1.5 max-w-xl text-[12px] text-mute">
             Let named people listen or download. They confirm their email first, and you see who opened what.{" "}
             {sharedTracks} track{sharedTracks === 1 ? "" : "s"} here can be shared: their senders agreed.

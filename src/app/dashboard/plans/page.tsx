@@ -44,14 +44,14 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
   return (
     <div id="plans-root" data-period={yearly ? "year" : "month"} className="page-gutter py-4 text-bone sm:py-7">
       <div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-5 sm:gap-7">
-      <Link href="/dashboard/settings" className="tap-text -my-2 w-fit text-[11.5px] font-medium text-faint hover:text-bone">
+      <Link href="/dashboard/settings" className="tap-text -my-2 w-fit text-[14px] font-medium text-mute hover:text-bone">
         ← Settings
       </Link>
       <PlansIntro billing={billing} title="Choose your plan" sub="Same desk. Pick the room you need.">
         {hasYearly(plans) && (
           <>
             <BillingSwitch initial={yearly ? "year" : "month"} target="plans-root" />
-            {save > 0 && <p className="text-[12px] text-faint">Yearly saves up to {save}%</p>}
+            {save > 0 && <p className="text-[13px] text-mute">Yearly saves up to {save}%</p>}
           </>
         )}
       </PlansIntro>
@@ -65,12 +65,12 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
 
       {welcomed && (
         <div role="status" className={`${CARD} mx-auto flex w-full max-w-3xl items-start gap-3 border-lime/40 p-3 sm:p-4`}>
-          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-lime text-ink">
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-(--desk-fill) text-(--desk-on-fill)">
             <Icon name="check" className="size-[18px]" />
           </span>
           <div>
             <p className="text-[15px] font-semibold tracking-[-0.015em]">You&apos;re on {current.name} now.</p>
-            <p className="mt-0.5 text-[12.5px] leading-5 text-mute">
+            <p className="mt-0.5 text-[14px] leading-5 text-mute">
               Room for {current.limit.toLocaleString("en")} active tracks{current.seats > 1 && live.teams ? `, and ${current.seats} people on the account` : ""}.{" "}
               {billing ? "Thanks for upgrading." : "Free for the rest of the beta."}
             </p>
@@ -79,11 +79,11 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
       )}
 
       <section aria-labelledby="usage-h" className={`${CARD} mx-auto flex w-full max-w-3xl flex-col gap-2.5 p-3 sm:p-4`}>
-        <SectionHead id="usage-h" icon="card" title={`${current.name} plan · ${cap.used} of ${cap.limit.toLocaleString("en")} tracks`} aside={<span className="tnum">{pct}% used</span>} />
+        <SectionHead id="usage-h" title={`${current.name} plan · ${cap.used} of ${cap.limit.toLocaleString("en")} tracks`} aside={<span className="tnum">{pct}% used</span>} />
         <div className="h-1.5 overflow-hidden rounded-full bg-line-2" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Tracks used">
           <div className="h-full rounded-full bg-lime" style={{ width: `${pct}%` }} />
         </div>
-        <p className="text-[11.5px] leading-[1.5] text-faint">
+        <p className="text-[13px] leading-[1.5] text-mute">
           Active tracks: everything on your desk. Undecided tracks leave after {RETAIN_UNREVIEWED_DAYS} days, Not for me after{" "}
           {RETAIN_PASSED_DAYS}, kept tracks when you delete them. Deleting frees the slot at once.
           {cap.bonus > 0 && ` Includes ${cap.bonus} extra slots from referrals.`}
@@ -94,8 +94,8 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
 
       <PlanCompare plans={plans} billing={billing} prices live={live} userPlan={user.plan} note={billing ? undefined : "Prices apply after the beta."} />
 
-      <section aria-labelledby="renewal-h" className={`${CARD} mx-auto flex w-full max-w-3xl flex-col gap-1.5 p-3 text-[11.5px] leading-[1.5] text-faint sm:p-4`}>
-        <h2 id="renewal-h" className="text-[12.5px] font-semibold text-bone">
+      <section aria-labelledby="renewal-h" className={`${CARD} mx-auto flex w-full max-w-3xl flex-col gap-1.5 p-3 text-[13px] leading-[1.5] text-mute sm:p-4`}>
+        <h2 id="renewal-h" className="text-[18px] font-semibold text-bone">
           Renewal and billing
         </h2>
         {billing ? (
