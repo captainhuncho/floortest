@@ -815,21 +815,22 @@ for (const by of ["U", "the Undo button"] as const) for (const saved of [true, f
     const three = await title.innerText();
     await on(three);
     await expect(loading).toBeVisible();
-    const press = page.waitForRequest(answer);
+    const answered = saved ? page.waitForResponse((r) => answer(r.request())) : null;
     if (by === "U") await page.keyboard.press("u");
     else await kept(one).getByRole("button", { name: /^Undo/ }).click();
     await on(one, "back on the press, while the page is still held");
     await expect(kept(one)).toHaveCount(0);
     release();
-    // Saved, the button says nothing more on a laptop; only the U key says Undone.
+    // Saved, this message's button says nothing more; only the U key says Undone.
     const says = !saved ? "Nothing changed. Try again." : by === "U" ? "Undone" : null;
-    if (saved) await (await press).response();
+    if (answered) expect((await answered).ok()).toBe(true);
     if (says) await expect(toasts(page, says)).toBeVisible();
     await on(saved ? one : three);
     await expect(loading).toHaveCount(0);
     if (saved) await expect(page).toHaveURL(new RegExp(`[?&]t=${first}(&|$)`));
-    for (const other of ["Undone", "Nothing changed. Try again."].filter((m) => m !== says)) await expect(toasts(page, other)).toHaveCount(0);
     expect(asked).toBe(1);
+    if (saved) await expect(kept(one)).toHaveCount(0);
+    for (const other of ["Undone", "Nothing changed. Try again."].filter((m) => m !== says)) await expect(toasts(page, other)).toHaveCount(0);
     await page.unroute(PRESSES);
     if (!saved) await putBack(page, first);
   });
