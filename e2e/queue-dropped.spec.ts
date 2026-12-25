@@ -382,6 +382,67 @@ test("two Undos refused one after the other: the panel and the music go back to 
   await putBack(page, first);
 });
 
+test("Undo on an older message leaves U to the newest one", async ({ page }) => {
+  const { row, first, second } = await openQueue(page);
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  const kept = toasts(page, ": Kept");
+  await page.keyboard.press("k");
+  await expect(kept).toHaveCount(1);
+  await expect(row(second)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("k");
+  await expect(kept).toHaveCount(2);
+  let press = page.waitForRequest(answer);
+  await kept.first().getByRole("button", { name: /^Undo/ }).click();
+  await expect(row(first)).toBeVisible();
+  await (await press).response();
+  await expect(kept).toHaveCount(1);
+  await expect(row(second)).toHaveCount(0);
+  press = page.waitForRequest(answer);
+  await page.keyboard.press("u");
+  await expect(row(second)).toBeVisible();
+  await expect(toasts(page, "Undone")).toBeVisible();
+  expect((await (await press).response())?.ok()).toBe(true);
+});
+
+for (const { key, saved } of [{ key: "k", saved: true }, { key: "x", saved: true }, { key: "k", saved: false }])
+  test(`U while ${key.toUpperCase()} is still being saved takes that answer back, not the one before (${saved ? "saved" : "refused"})`, async ({ page }) => {
+    const { rows, row, first, second } = await openQueue(page);
+    const third = (await rows.nth(2).getAttribute("data-row"))!;
+    await row(first).getByRole("button", { name: /^Play / }).click();
+    await page.keyboard.press("k");
+    await playing(page, second);
+    await expect(toasts(page, ": Kept")).toBeVisible();
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    let asked = 0;
+    await page.route(PRESSES, async (r) => {
+      if (!answer(r.request())) return r.continue();
+      if (++asked > 1) return r.continue();
+      await held;
+      return saved ? r.continue() : r.abort();
+    });
+    await page.keyboard.press(key);
+    await expect.poll(() => asked).toBe(1);
+    await playing(page, third);
+    await page.keyboard.press("u");
+    // Back on the press, while its own answer is still held. The one before stays kept.
+    await playing(page, second);
+    await expect(row(first)).toHaveCount(0);
+    expect(asked).toBe(1);
+    release();
+    await expect(toasts(page, saved ? "Undone" : "Nothing changed. Try again.")).toBeVisible();
+    await expect(toasts(page, saved ? "Nothing changed. Try again." : "Undone")).toHaveCount(0);
+    await playing(page, second);
+    await expect(row(first)).toHaveCount(0);
+    expect(asked).toBe(saved ? 2 : 1);
+    await page.unroute(PRESSES);
+    // The server agrees: the second waits again and the first is still kept.
+    await page.reload();
+    await expect(row(second)).toBeVisible();
+    await expect(row(first)).toHaveCount(0);
+    await putBack(page, first);
+  });
+
 test("laptop, a slow answer that is then refused: the music is with the panel before and after", async ({ page }) => {
   const { row, first, second } = await openQueue(page);
   let refuse = () => {};
@@ -831,6 +892,42 @@ for (const by of ["U", "the Undo button"] as const) for (const saved of [true, f
     if (!saved) await putBack(page, first);
   });
 }
+
+for (const newest of ["refused", "saved"] as const)
+  test(`the full review, two Undos close together, the older one refused and the newest ${newest}: a track with its own page is up`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const { first, second, one, two, title, on, kept, loading } = await keptInFull(page);
+    await page.keyboard.press("k");
+    await expect(title).not.toHaveText(two);
+    const three = await title.innerText();
+    await on(three);
+    await expect(kept(two)).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    let asked = 0;
+    await page.route(PRESSES, async (r) => {
+      if (!answer(r.request())) return r.continue();
+      const saves = ++asked === 1 && newest === "saved";
+      await held;
+      await (saves ? r.continue() : r.abort());
+    });
+    await kept(two).getByRole("button", { name: /^Undo/ }).click();
+    await on(two);
+    await kept(one).getByRole("button", { name: /^Undo/ }).click();
+    await on(one);
+    release();
+    await expect(toasts(page, "Nothing changed. Try again.")).toHaveCount(newest === "saved" ? 1 : 2);
+    // Back past both, or to the one that did come back; never a card left loading, with its buttons off.
+    await on(newest === "saved" ? two : three);
+    await expect(loading).toHaveCount(0);
+    await expect(page.locator("#review-card").getByRole("button", { name: /^Keep/ })).toBeEnabled();
+    if (newest === "saved") await expect(page).toHaveURL(new RegExp(`[?&]t=${second}(&|$)`));
+    expect(asked).toBe(2);
+    await page.unroute(PRESSES);
+    if (newest === "refused") await putBack(page, second);
+    await putBack(page, first);
+  });
 
 test("the full review, U while a second Keep is still being saved: the first track comes back and the second stays kept", async ({ page }) => {
   test.setTimeout(120_000);

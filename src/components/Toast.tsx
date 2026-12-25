@@ -22,7 +22,12 @@ type Line = { as: "kept" | "passed"; title: string } | { as: "undone" };
 /** `quiet`: read out by the page's own region, not where it is drawn, so moving it never reads it again. */
 type Toast = { id: number; message: string; tone: Tone; action?: Action; line?: Line; quiet?: boolean; leaving?: boolean };
 type ShowArgs = { message: string; tone?: Tone; action?: Action; line?: Line };
-type Ctx = { show: (t: ShowArgs) => void; undoLatest: () => boolean };
+type Ctx = {
+  show: (t: ShowArgs) => void;
+  /** An action whose message waits for a save: U already runs it. Give `show` the same action, or call what this returns if there will be no message. */
+  soon: (action: Action) => () => void;
+  undoLatest: () => boolean;
+};
 
 const ToastContext = createContext<Ctx | null>(null);
 type Host = { id: string; el: HTMLElement; rank: number };
@@ -95,6 +100,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const clocks = useRef(new Map<number, Clock>());
   // The latest undoable action outlives its toast, so U still works after it fades.
   const lastAction = useRef<Action | undefined>(undefined);
+  /** Undoable actions whose message isn't up yet, oldest first (`soon`). They are newer than any that has one. */
+  const coming = useRef<readonly Action[]>([]);
+  const soon = useCallback((action: Action) => {
+    coming.current = [...coming.current, action];
+    return () => void (coming.current = coming.current.filter((a) => a !== action));
+  }, []);
   const hold = useRef<Hold>({ hover: false, focus: false, touch: false });
   const held = () => hold.current.hover || hold.current.focus || hold.current.touch;
 
@@ -146,6 +157,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const show = useCallback(
     ({ message, tone = "done", action, line }: ShowArgs) => {
+      coming.current = coming.current.filter((a) => a !== action);
       if (action && action.undoable !== false) lastAction.current = action;
       const ttl = action || tone === "error" ? TTL_LONG : TTL;
       const quiet = !!line && !!lineNow.current;
@@ -178,8 +190,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, [show]);
 
   const undoLatest = useCallback(() => {
-    const action = lastAction.current;
+    const action = coming.current.at(-1) ?? lastAction.current;
     if (!action) return false;
+    coming.current = coming.current.filter((a) => a !== action);
     lastAction.current = undefined;
     // Its message goes, as when its button is pressed.
     const used = list.current.find((t) => t.action === action);
@@ -209,7 +222,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const act = (t: Toast) => {
     // A second press while the message fades out must not run its action twice.
     if (!list.current.some((x) => x.id === t.id && !x.leaving)) return;
-    if (t.action && t.action.undoable !== false) lastAction.current = undefined;
+    // An older message's own Undo leaves U to the newest one.
+    if (lastAction.current === t.action) lastAction.current = undefined;
     const run = Promise.resolve(t.action?.run());
     // The line says so for its button too, not only for the U key.
     if (t.line && line) void run.then((done) => done !== false && undone());
@@ -228,7 +242,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const newest = answers.filter((t) => !t.leaving).at(-1) ?? answers.at(-1);
 
   return (
-    <ToastContext.Provider value={{ show, undoLatest }}>
+    <ToastContext.Provider value={{ show, soon, undoLatest }}>
       <ToastLineContext.Provider value={setPlace}>
         <ToastHostContext.Provider value={setHost}>{children}</ToastHostContext.Provider>
       </ToastLineContext.Provider>

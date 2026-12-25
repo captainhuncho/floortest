@@ -69,6 +69,17 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
     };
   }, [nextHref, prevHref, router]);
 
+  /** Another track's page in this same view. */
+  const pageOf = useCallback(
+    (id: number) => {
+      const [path, query] = selfHref.split("?");
+      const p = new URLSearchParams(query);
+      p.set("t", String(id));
+      return `${path}?${p}`;
+    },
+    [selfHref],
+  );
+
   /**
    * Goes back to this track after a refused answer, the page and the music in one go. Not when the listener has decided
    * again, opened or played another track since, or left the Queue; a pause stays a pause.
@@ -147,9 +158,18 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
                 }
                 player.markDecision(track.id, d);
                 toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
+                if (queue && was && !here) queue.wayBack.current.set(track, was);
                 if (queue && was && here && was.open !== track.id) {
-                  queue.show(was.shown);
-                  const before = was.player.current;
+                  // The track it left may have come from an Undo of its own that was refused just before: past that too.
+                  let to = was;
+                  for (let on = to.shown, past; on && (past = queue.wayBack.current.get(on)); on = to.shown) {
+                    queue.wayBack.current.delete(on);
+                    to = past;
+                  }
+                  queue.show(to.shown);
+                  // Its page may never have been asked for: an Undo asks only while its track is still on screen.
+                  if (to.shown) router.replace(pageOf(to.shown.id), { scroll: false });
+                  const before = to.player.current;
                   if (was.player.playing && before && before.id !== track.id && now.player.playing && now.player.current?.id === track.id) now.player.play(before);
                 }
                 return false;
@@ -159,7 +179,7 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
         }
       });
     },
-    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack, selfHref],
+    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack, selfHref, pageOf],
   );
   const swipe = useCardSwipe(decide);
   const isCurrent = player.current?.id === track.id;
