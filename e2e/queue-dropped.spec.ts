@@ -775,8 +775,8 @@ const keptInFull = async (page: Page) => {
   const play = card.locator("[data-card-play]");
   const keep = card.getByRole("button", { name: /^Keep/ });
   const loading = card.locator('[aria-busy="true"]');
-  const on = async (name: string) => {
-    await expect(title).toHaveText(name);
+  const on = async (name: string, why?: string) => {
+    await expect(title, why).toHaveText(name);
     await expect(play).toHaveAccessibleName(`Pause ${name}`);
   };
   await hydrated(play);
@@ -817,8 +817,7 @@ for (const by of ["U", "the Undo button"] as const) for (const saved of [true, f
     await expect(loading).toBeVisible();
     if (by === "U") await page.keyboard.press("u");
     else await kept(one).getByRole("button", { name: /^Undo/ }).click();
-    // Back on the press, while the page is still held.
-    await on(one);
+    await on(one, "back on the press, while the page is still held");
     await expect(kept(one)).toHaveCount(0);
     release();
     await expect(toasts(page, saved ? "Undone" : "Nothing changed. Try again.")).toBeVisible();
@@ -848,7 +847,7 @@ test("the full review, U while a second Keep is still being saved: the first tra
   await expect(loading).toBeVisible();
   await expect(kept(two)).toHaveCount(0);
   await page.keyboard.press("u");
-  await on(one);
+  await on(one, "back on the press, while the second Keep is still held");
   await expect(kept(one)).toHaveCount(0);
   release();
   await expect(kept(two)).toBeVisible();
