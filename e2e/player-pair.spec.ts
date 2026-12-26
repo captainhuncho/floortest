@@ -72,7 +72,7 @@ test("laptop: the Queue has the full bar, other pages the small one, always clea
   await expect(bar.getByRole("button", { name: "Next track" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "Previous track" })).toBeVisible();
   await expect(bar.getByRole("slider", { name: /^Seek / })).toBeVisible();
-  // The volume is always in view: nothing waits for a pointer.
+  // The volume slides out, but the keyboard and screen readers always reach it.
   const slider = bar.getByRole("slider", { name: "Volume" });
   await expect(slider).toBeVisible();
   await slider.focus();

@@ -467,12 +467,75 @@ test("laptop: a click anywhere on the wide bar opens the full player, except on 
   await play.click();
   await expect(play).not.toHaveAttribute("aria-label", before!);
   await expect(full).toBeHidden();
+  // Just above the drawn wave is still the wave: 44px to press.
+  await page.mouse.click(wave.x, wave.y - 19);
+  await expect.poll(async () => Math.abs((await place(page)) - 0.5) < 0.1).toBe(true);
+  await expect(full).toBeHidden();
   // A press that starts on the bar and lets go somewhere else on it isn't a click.
   await page.mouse.move(time.x, time.y);
   await page.mouse.down();
   await page.mouse.move(time.x - 200, time.y, { steps: 5 });
   await page.mouse.up();
   await expect(full).toBeHidden();
+});
+
+test("laptop: the wide bar's volume slides out like the large card's, and never opens the player", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  const full = player(page);
+  const bar = page.locator("[data-full-bar]");
+  const volume = bar.locator("[data-volume-slide]");
+  const speaker = bar.getByRole("button", { name: /^(Mute|Unmute)$/ });
+  const slider = bar.getByRole("slider", { name: "Volume" });
+  const state = (is: "open" | "shut") => expect(volume).toHaveAttribute("data-volume-slide", is);
+  await state("shut");
+  await page.locator("[data-player-bar]").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const room = await volume.boundingBox();
+
+  // The pointer brings it out and nothing moves; a click on the speaker mutes, and no more.
+  await speaker.hover();
+  await state("open");
+  expect(await volume.boundingBox()).toEqual(room);
+  await speaker.click();
+  await expect(speaker).toHaveAttribute("aria-pressed", "true");
+  await speaker.click();
+  // Dragged and let go over the time: it stays out until then, and the full player stays shut.
+  await slider.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const r = (await slider.boundingBox())!;
+  const time = (await bar.locator("[data-bar-wave] + span").boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(time.x + time.width / 2, time.y + time.height / 2, { steps: 5 });
+  await page.waitForTimeout(500);
+  await state("open");
+  await page.mouse.up();
+  await state("shut");
+  await expect(slider).toHaveAttribute("aria-valuetext", "0%");
+  await expect(full).toBeHidden();
+
+  // The volume keys, pressed with nothing focused, leave it shut: the note over the bar shows the level.
+  await slider.evaluate((el) => (el as HTMLElement).blur());
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(slider).toHaveAttribute("aria-valuetext", "10%");
+  await state("shut");
+
+  // The keyboard: Tab from the speaker to the slider; Escape shuts only the slider.
+  await speaker.focus();
+  await state("open");
+  await page.keyboard.press("Tab");
+  await expect(slider).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "15%");
+  await page.keyboard.press("Escape");
+  await state("shut");
+  await expect(speaker).toBeFocused();
+
+  // Shut, its room is the bar's again.
+  await page.mouse.click(r.x + r.width - 10, r.y + r.height / 2);
+  await expect(full).toBeVisible();
 });
 
 test("the test link's Preview strip doesn't push the player bar off the screen", async ({ page }) => {
@@ -676,6 +739,18 @@ test.describe("touch laptop", () => {
     await expect(full).toBeVisible();
     await full.getByRole("button", { name: "Close player" }).tap();
     await expect(full).toBeHidden();
+
+    // The wide bar behind it: the same first tap; a tap on the time shuts the slider, the next one opens the player.
+    const bar = page.locator("[data-full-bar]");
+    const slide = bar.locator("[data-volume-slide]");
+    await bar.getByRole("button", { name: "Unmute" }).tap();
+    await expect(slide).toHaveAttribute("data-volume-slide", "open");
+    const time = bar.locator("[data-bar-wave] + span");
+    await time.tap();
+    await expect(slide).toHaveAttribute("data-volume-slide", "shut");
+    await expect(full).toBeHidden();
+    await time.tap();
+    await expect(full).toBeVisible();
   });
 });
 

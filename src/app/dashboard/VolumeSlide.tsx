@@ -16,10 +16,10 @@ function canSetVolume() {
 }
 
 /**
- * The volume in the laptop's large player (owner, 26 Dec): only the speaker at rest, and the slider slides out beside it
- * when the pointer is on the speaker, the keyboard reaches either, or a finger taps the speaker (that first tap doesn't
- * mute). Its room is always kept, so nothing moves. It never closes in the middle of a drag. Rendered in the browser
- * only, inside the full player.
+ * The volume in the laptop's large player and the Queue's wide bar (owner, 26 Dec): only the speaker at rest, and the
+ * slider slides out beside it when the pointer is on the speaker, the keyboard reaches either, or a finger taps the
+ * speaker (that first tap doesn't mute). Its room is always kept, so nothing moves. It never closes in the middle of a
+ * drag. Rendered in the browser only: neither shows before a track is loaded.
  */
 export function VolumeSlide() {
   const { volume, muted, setVolume } = usePlayer();
@@ -125,7 +125,7 @@ export function VolumeSlide() {
           return show();
         }
         if (!open) return;
-        // Only the slider goes; the next Escape closes the player.
+        // Only the slider goes; the next Escape closes the full player.
         e.preventDefault();
         e.stopPropagation();
         clearTimeout(timer.current);

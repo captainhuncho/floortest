@@ -12,6 +12,7 @@ import { useRenderProbe } from "@/lib/render-probe";
 import { clearDecision, decideTrack, undoDecision } from "./actions/review";
 import { DeskIcon } from "./DeskLook";
 import { playerExpanded, setPlayerExpanded } from "./playerExpandedStore";
+import { VolumeSlide } from "./VolumeSlide";
 
 const PLACEHOLDER = "/icons/mini-art.svg";
 
@@ -117,34 +118,6 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
   );
 }
 
-/**
- * The speaker (mute) and the volume beside it, always in view, so nothing depends on hovering. The same volume the keys
- * change (Shift+↑ / Shift+↓, M), remembered on this device. The Queue's bar on laptops only: phones and tablets use their
- * own buttons, and iOS ignores a page's volume. In the large player the slider slides out (VolumeSlide.tsx).
- */
-export function VolumeControl() {
-  const { volume, muted, setVolume } = usePlayer();
-  const level = muted ? 0 : volume;
-  return (
-    <span className="flex shrink-0 items-center">
-      <button type="button" onClick={() => setVolume(volume, !muted)} aria-pressed={muted} aria-label={muted ? "Unmute" : "Mute"} className={CONTROL}>
-        <DeskIcon name={level === 0 ? "muted" : "vol"} className="size-[22px]" />
-      </button>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.05}
-        value={level}
-        onChange={(e) => setVolume(Number(e.target.value), false)}
-        aria-label="Volume"
-        aria-valuetext={`${Math.round(level * 100)}%`}
-        className="h-11 w-24 cursor-pointer"
-      />
-    </span>
-  );
-}
-
 /** Play or pause, with the ring around it while audio loads. The full player's is a filled circle, the wide bar's a plain icon. */
 export function PlayPause({ className, icon, filled = false, autoFocus = false }: { className: string; icon: string; filled?: boolean; autoFocus?: boolean }) {
   const { current, playing, buffering, toggle } = usePlayer();
@@ -176,7 +149,7 @@ function OpenPlayer({ track, className = "", ref }: { track: PlayerTrack; classN
       onClick={() => setPlayerExpanded(true)}
       aria-haspopup="dialog"
       aria-label={`Open the player: ${track.title}${track.artist ? `, ${track.artist}` : ""}`}
-      className={`flex min-h-11 min-w-0 items-center gap-3 rounded-lg text-left ${className}`}
+      className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-lg text-left ${className}`}
     >
       <Cover src={track.cover} data-player-cover className="size-11 shrink-0 rounded-lg" />
       <span className="min-w-0 flex-1">
@@ -398,7 +371,7 @@ function FullBar({ track }: { track: PlayerTrack }) {
   return (
     <div
       data-full-bar
-      className="flex select-none items-center gap-3 px-2 py-[7px]"
+      className="flex cursor-pointer select-none items-center gap-3 px-2 py-[7px]"
       onPointerDown={(e) => {
         press.current = free(e) ? { x: e.clientX, y: e.clientY } : null;
       }}
@@ -423,11 +396,12 @@ function FullBar({ track }: { track: PlayerTrack }) {
       </span>
       <PlayerClock at={drag?.trackId === track.id ? drag.at * d : undefined} className="w-10 shrink-0 text-right font-mono text-[13px] text-mute tnum" />
       <div data-bar-wave className="min-w-0 flex-1">
-        <PlayerWaveform on trackId={track.id} onDrag={setDrag} length={d} peaks={track.peaks} onSeek={seek} height={30} label={`Seek ${track.title}`} />
+        {/* 44px to press round the 30px wave, so a click just off it still moves the track. */}
+        <PlayerWaveform on trackId={track.id} onDrag={setDrag} length={d} peaks={track.peaks} onSeek={seek} height={30} className="box-content py-[7px]" label={`Seek ${track.title}`} />
       </div>
       <span className="w-10 shrink-0 font-mono text-[13px] text-mute tnum">{fmtTime(d)}</span>
       {track.decision !== undefined && <KeepHeart track={track} />}
-      <VolumeControl />
+      <VolumeSlide />
     </div>
   );
 }
