@@ -34,6 +34,8 @@ type Queue = {
   now: { current: Place | null };
   /** Goes up with every decision and Undo: only the latest one may move the page and the music. */
   acts: { current: number };
+  /** Where a track shown by an Undo that was then refused came from: a later refusal passes through it to there. */
+  wayBack: { current: WeakMap<Glimpse, Place> };
 };
 type Place = { open: number | null; shown: Glimpse | null; player: ReturnType<typeof usePlayer> };
 
@@ -80,6 +82,7 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
   const player = usePlayer();
   const now = useRef<Place | null>(null);
   const acts = useRef(0);
+  const wayBack = useRef(new WeakMap<Glimpse, Place>());
   useEffect(() => {
     now.current = { open: shown?.id ?? servedId, shown, player };
     return () => {
@@ -112,6 +115,7 @@ export function QueueState({ servedId, status, children }: { servedId: number | 
     gone,
     now,
     acts,
+    wayBack,
     leave: (id, d) => {
       if (leavesTab(status, d)) setGone((g) => new Set(g).add(id));
     },

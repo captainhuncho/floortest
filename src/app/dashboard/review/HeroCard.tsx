@@ -92,20 +92,30 @@ export function HeroFace({ title, sub, meta, art, playing, onToggle, headingId, 
  * button that was just pressed. The space is always kept (two lines of message on a narrow phone), so the buttons don't move when a message comes or goes.
  *
  * Messages are only hosted here while this line is on screen, clear of the bars at the top and bottom. Scrolled away
- * (reading Details, picking from the list), they show at the bottom of the screen as on every other page.
+ * (reading Details, picking from the list), they show at the bottom of the screen as on every other page. So do two or
+ * three that make the line too tall for the screen, and they stay there until they have all gone.
  */
 export function QueueToasts({ children }: { children?: React.ReactNode }) {
   const host = useToastHost(PAGE_HOST);
+  const { toBottom } = useToast();
   const box = useRef<HTMLDivElement>(null);
   const [onScreen, setOnScreen] = useState(false);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     // The margins are the sticky top bar and, at the bottom, the tab bar with the mini player on it.
-    const watch = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting), { rootMargin: "-76px 0px -140px 0px", threshold: 0.9 });
+    let was = false;
+    const watch = new IntersectionObserver(
+      ([entry]) => {
+        if (was && !entry.isIntersecting) toBottom();
+        was = entry.isIntersecting;
+        setOnScreen(was);
+      },
+      { rootMargin: "-76px 0px -140px 0px", threshold: 0.9 },
+    );
     watch.observe(el);
     return () => watch.disconnect();
-  }, []);
+  }, [toBottom]);
   return (
     <div ref={box} data-queue-toasts className="grid min-h-18 items-center md:min-h-14 *:col-start-1 *:row-start-1">
       <div data-queue-hint className="text-center text-[13px] leading-snug text-mute">

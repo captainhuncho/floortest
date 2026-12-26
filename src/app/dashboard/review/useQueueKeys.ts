@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { isTyping } from "@/components/Player";
 import { isCharacterKey, overlayOpen, shortcutsOn } from "@/components/useShortcuts";
 
@@ -26,7 +26,8 @@ export type QueueKeys = {
  */
 export function useQueueKeys(keys: QueueKeys) {
   const latest = useRef(keys);
-  useEffect(() => {
+  // Before the next key can arrive, so it acts on the track now open.
+  useLayoutEffect(() => {
     latest.current = keys;
   });
   useEffect(() => {

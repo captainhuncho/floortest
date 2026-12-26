@@ -30,7 +30,7 @@ export const toPlayer = (r: {
 });
 
 /** A Projects track in the player: a negative id so it never matches a desk track, and its own audio route. */
-export const musicToPlayer = (t: { id: number; title: string; artist: string; peaks: number[] | null; duration: number | null }): PlayerTrack => ({
+export const musicToPlayer = (t: { id: number; title: string; artist: string; peaks: number[] | null; duration: number | null; /** Its project's cover, small (lib/covers.ts projectCover). */ cover?: string | null }): PlayerTrack => ({
   id: -t.id,
   src: `/api/music/${t.id}/audio`,
   title: t.title,
@@ -38,4 +38,5 @@ export const musicToPlayer = (t: { id: number; title: string; artist: string; pe
   peaks: t.peaks,
   duration: t.duration,
   played: true,
+  ...(t.cover ? { cover: t.cover } : {}),
 });

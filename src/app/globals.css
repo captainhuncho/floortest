@@ -185,6 +185,10 @@ dialog[open]::backdrop {
   }
   .ft-player::backdrop { background: rgb(0 0 0 / 0.4); backdrop-filter: blur(6px); }
 }
+/* The round buttons in it keep their shape when the keyboard reaches them (the site's rule gives 4px corners), and play,
+   which takes the focus as the player opens, has no ring when a mouse or a finger opened it (Dialog.tsx). */
+.ft-player .rounded-full:focus-visible { border-radius: 9999px; }
+.ft-player[data-by-pointer] [data-autofocus]:focus-visible { outline: none; }
 @media (min-width: 64rem) and (prefers-reduced-transparency: reduce) { .ft-player::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 0.8); } }
 /* Toasts (src/components/Toast.tsx): bottom centre, clear of whatever floats at the bottom. Phones: above the tab bar,
    and above the mini player or the batch bar when they're up. Desktop: above the player bar or the batch bar. */
@@ -256,6 +260,16 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
   transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
   @starting-style { opacity: 0; transform: translateY(14px); }
 }
+/* The small player's two stops show the keyboard without a ring: the bar's edge for the first, the button's own surface
+   for the second. */
+[data-small-bar] :focus-visible { outline: none; border-radius: 9999px; }
+:is([data-mini-player], [data-player-bar]):has([data-small-open]:focus-visible) { border-color: var(--color-bone); }
+[data-small-play]:focus-visible { background: var(--color-line-2); }
+@media (forced-colors: active) {
+  :is([data-mini-player], [data-player-bar]):has([data-small-open]:focus-visible), [data-small-play]:focus-visible { outline: 2px solid Highlight; }
+}
+/* No shrink on a press here: a scaled button would hold its own press area, and a click near the bar's edge would miss. */
+button[data-small-open]:not(:disabled):active { scale: none; }
 [data-heart] > svg { transition: transform 140ms var(--ease-out); }
 [data-heart]:active > svg { transform: scale(0.9); }
 /* The phone notifications sheet: its scrim fades with the panel instead of popping in under it. */
@@ -343,8 +357,9 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   .desk-menu { transform: none !important; transition: opacity 150ms linear !important; @starting-style { opacity: 0; } }
   [data-toast][data-leaving] { transform: none; }
   [data-feedback-panel] { transform: none; transition: opacity 150ms linear !important; }
-  /* The floating player and menu appear at rest: no rise, no slide. */
-  [data-bottom-pair], [data-mini-player], [data-player-bar], [data-desk-menu] { transform: none !important; transition: none !important; }
+  /* The menu appears at rest and the floating player fades in: no rise, no slide. */
+  [data-bottom-pair], [data-desk-menu] { transform: none !important; transition: none !important; }
+  [data-mini-player], [data-player-bar] { transform: none !important; transition: opacity 150ms linear !important; }
   [data-heart] > svg { transform: none !important; transition: none; }
   /* The buffering ring holds still at half strength; the Queue badge cross-fades instead of rolling. */
   [data-buffering] [data-buffer-ring] { opacity: 0.5; }
