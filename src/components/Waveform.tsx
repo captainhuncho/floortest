@@ -72,12 +72,13 @@ export function Waveform({ peaks, progress: played = 0, height = 36, onSeek, lab
     return () => window.removeEventListener("keydown", onKey, true);
   }, [dragging, letGo]);
 
+  // Chrome draws its own blue box round a focused svg, also after a mouse press: an outline is for the keyboard only.
   return (
     <svg
       ref={ref}
       viewBox={`0 0 ${n * 3} ${height}`}
       preserveAspectRatio="none"
-      className={`block w-full rounded-sm outline-offset-4 focus-visible:outline-2 focus-visible:outline-lime ${interactive ? "cursor-pointer touch-pan-y touch-pinch-zoom select-none" : ""} ${className}`}
+      className={`block w-full rounded-sm outline-offset-4 focus-visible:outline-2 focus-visible:outline-lime not-focus-visible:outline-none ${interactive ? "cursor-pointer touch-pan-y touch-pinch-zoom select-none" : ""} ${className}`}
       style={{ height }}
       onClick={(e) => {
         if (!dragged.current) return onSeek?.(spot(e.clientX));

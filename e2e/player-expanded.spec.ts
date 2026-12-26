@@ -389,6 +389,31 @@ test("laptop: dragging the wave moves the marker, and the sound once, on release
   expect(await seeks(page)).toBe(4);
 });
 
+test("laptop: no outline round the wave when it is pressed or dragged with a mouse; the keyboard still gets one", async ({ page }) => {
+  await openPlayer(page, { width: 1280, height: 800 });
+  await stillAt(page, 0);
+  const wave = player(page).getByRole("slider", { name: /^Seek / });
+  const outline = () => wave.evaluate((el) => getComputedStyle(el).outlineStyle);
+  const r = (await wave.boundingBox())!;
+  const y = r.y + r.height / 2;
+  await page.mouse.move(r.x + r.width * 0.2, y);
+  await page.mouse.down();
+  await expect(wave).toBeFocused();
+  expect(await outline(), "pressed").toBe("none");
+  await page.mouse.move(r.x + r.width * 0.6, y, { steps: 8 });
+  expect(await outline(), "dragged").toBe("none");
+  await page.mouse.up();
+  await expect(wave).toBeFocused();
+  expect(await outline(), "let go").toBe("none");
+  // Away and back with Tab.
+  await page.keyboard.press("Shift+Tab");
+  await expect(wave).not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(wave).toBeFocused();
+  await expect(wave).toHaveCSS("outline-style", "solid");
+  await expect(wave).toHaveCSS("outline-width", "2px");
+});
+
 test("phone: dragging the position moves the sound once, on release", async ({ page }) => {
   await openPlayer(page, { width: 390, height: 844 });
   await stillAt(page, 0);
