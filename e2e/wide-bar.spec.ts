@@ -308,6 +308,8 @@ test("the bar for selected tracks stands on the player bar, and a message above 
   expect(await fromBottom(selected), "where it stands at normal text size").toBe(96);
 
   // Text at twice the size, with a message up: each keeps its distance from the one under it, and the page's end from them all.
+  const audio = await audioAnswers(page);
+  audio.answer = "offline";
   await page.evaluate(() => {
     const { sound: a } = window as unknown as { sound: HTMLAudioElement };
     Object.defineProperty(a, "error", { value: { code: 2 }, configurable: true });
