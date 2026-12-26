@@ -237,3 +237,209 @@ test("started from a callout, the full player names the callout, whatever each t
   await expect(full.locator("[data-open-track]")).toContainText(` · ${name}`);
   await expect(full.getByText(`Playing from ${name}`)).toHaveCount(0);
 });
+
+type Sound = Window & { sound: HTMLAudioElement; seeks: number };
+/** Pauses the held sound at `at` seconds, so nothing but the test moves it, and counts every jump from then on. */
+const stillAt = (page: Page, at: number) =>
+  page.evaluate(async (to) => {
+    const w = window as unknown as Sound;
+    w.sound.pause();
+    await new Promise((done) => {
+      w.sound.addEventListener("seeked", done, { once: true });
+      w.sound.currentTime = to;
+    });
+    w.seeks = 0;
+    w.sound.addEventListener("seeking", () => w.seeks++);
+  }, at);
+const seeks = (page: Page) => page.evaluate(() => (window as unknown as Sound).seeks);
+const place = (page: Page) => page.evaluate(() => { const a = (window as unknown as Sound).sound; return a.currentTime / a.duration; });
+const loaded = (page: Page) => expect.poll(() => page.evaluate(() => (window as unknown as Sound).sound.duration > 0)).toBe(true);
+
+async function openPlayer(page: Page, size: { width: number; height: number }) {
+  await holdSound(page);
+  await page.setViewportSize(size);
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  await page.locator("[data-open-player]").locator("visible=true").click();
+  await expect(player(page)).toBeVisible();
+  await loaded(page);
+}
+
+for (const { name, size } of [{ name: "laptop", size: { width: 1280, height: 800 } }, { name: "phone", size: { width: 390, height: 844 } }]) {
+  test(`${name}: play has no outline when a mouse opened the player, and a round one for the keyboard`, async ({ page }) => {
+    await openPlayer(page, size);
+    const full = player(page);
+    const play = full.locator("[data-autofocus]");
+    const look = () => play.evaluate((el) => { const s = getComputedStyle(el); return { ring: s.outlineStyle !== "none", round: parseFloat(s.borderTopLeftRadius) >= el.clientWidth / 2 }; });
+    await expect(play).toBeFocused();
+    expect(await look()).toEqual({ ring: false, round: true });
+    // Away and back by keyboard: the ring shows, still a circle.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(play).toBeFocused();
+    expect(await look()).toEqual({ ring: true, round: true });
+    // Opened by keyboard: the ring is there from the start.
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    await page.keyboard.press("Enter");
+    await expect(play).toBeFocused();
+    expect(await look()).toEqual({ ring: true, round: true });
+  });
+}
+
+test("laptop: dragging the wave moves the marker, and the sound once, on release; Escape leaves it", async ({ page }) => {
+  await openPlayer(page, { width: 1280, height: 800 });
+  const full = player(page);
+  await stillAt(page, 0);
+  const wave = full.getByRole("slider", { name: /^Seek / });
+  const r = (await wave.boundingBox())!;
+  const x = (part: number) => r.x + r.width * part;
+  const y = r.y + r.height / 2;
+  const marker = async () => Number(await wave.getAttribute("aria-valuenow"));
+
+  await page.mouse.move(x(0.2), y);
+  await page.mouse.down();
+  await page.mouse.move(x(0.6), y, { steps: 8 });
+  expect(Math.abs((await marker()) - 60)).toBeLessThanOrEqual(1);
+  expect(await seeks(page)).toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => place(page)).toBeCloseTo(0.6, 1);
+  expect(await seeks(page)).toBe(1);
+
+  // Escape during a drag ends the drag only.
+  await page.mouse.move(x(0.6), y);
+  await page.mouse.down();
+  await page.mouse.move(x(0.3), y, { steps: 4 });
+  await page.keyboard.press("Escape");
+  await expect.poll(marker).toBeGreaterThan(55);
+  await page.mouse.up();
+  expect(await seeks(page)).toBe(1);
+  await expect(full).toBeVisible();
+
+  // Let go over the dimmed page: it still counts, and the player stays open.
+  await page.mouse.move(x(0.6), y);
+  await page.mouse.down();
+  await page.mouse.move(x(0.3), y, { steps: 4 });
+  await page.mouse.move(20, 20, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => place(page)).toBeLessThan(0.02);
+  expect(await seeks(page)).toBe(2);
+  await expect(full).toBeVisible();
+
+  // A click and the arrow keys work as before.
+  await wave.click({ position: { x: r.width / 2, y: r.height / 2 } });
+  await expect.poll(() => place(page)).toBeCloseTo(0.5, 1);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => place(page)).toBeGreaterThan(0.51);
+  expect(await seeks(page)).toBe(4);
+});
+
+test("phone: dragging the position moves the sound once, on release", async ({ page }) => {
+  await openPlayer(page, { width: 390, height: 844 });
+  await stillAt(page, 0);
+  const bar = player(page).getByRole("slider", { name: "Position" });
+  const r = (await bar.boundingBox())!;
+  const y = r.y + r.height / 2;
+  await page.mouse.move(r.x + r.width * 0.2, y);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.7, y, { steps: 8 });
+  expect(Number(await bar.inputValue())).toBeGreaterThan(0);
+  expect(await seeks(page)).toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => seeks(page)).toBe(1);
+  expect(await place(page)).toBeGreaterThan(0.5);
+  const at = Number(await bar.inputValue());
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => seeks(page)).toBe(2);
+  await expect(bar).toHaveValue(String(at - 1));
+});
+
+test("laptop: the volume slides out for the pointer, the keyboard and a finger, and goes away after", async ({ page }) => {
+  await openPlayer(page, { width: 1280, height: 800 });
+  const full = player(page);
+  const box = full.locator("[data-volume-slide]");
+  const speaker = full.getByRole("button", { name: /^(Mute|Unmute)$/ });
+  const slider = full.getByRole("slider", { name: "Volume" });
+  const state = (is: "open" | "shut") => expect(box).toHaveAttribute("data-volume-slide", is);
+  const away = { x: 300, y: 130 };
+  await state("shut");
+  const room = await box.boundingBox();
+
+  // The pointer: out, and gone soon after it leaves. A click mutes and leaves the slider out.
+  await speaker.hover();
+  await state("open");
+  expect(await box.boundingBox()).toEqual(room);
+  await speaker.click();
+  await expect(speaker).toHaveAttribute("aria-pressed", "true");
+  await state("open");
+  await speaker.click();
+  await page.mouse.move(away.x, away.y);
+  await state("shut");
+
+  // Dragged and let go over the dimmed page: open until then, and the player stays.
+  await speaker.hover();
+  const r = (await slider.boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(20, r.y, { steps: 5 });
+  await page.waitForTimeout(500);
+  await state("open");
+  await page.mouse.up();
+  await state("shut");
+  await expect(slider).toHaveAttribute("aria-valuetext", "0%");
+  await expect(full).toBeVisible();
+
+  // The keyboard: Tab reaches the speaker, then the slider. Escape shuts the slider, the next one the player.
+  await full.getByRole("button", { name: "Forward 10 seconds" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(speaker).toBeFocused();
+  await state("open");
+  await page.keyboard.press("Tab");
+  await expect(slider).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "5%");
+  await page.keyboard.press("Escape");
+  await state("shut");
+  await expect(speaker).toBeFocused();
+  await expect(full).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(full).toBeHidden();
+});
+
+test.describe("touch laptop", () => {
+  test.use({ hasTouch: true });
+  test("the first tap on the speaker only opens the volume, and a tap elsewhere only shuts it", async ({ page }) => {
+    await openPlayer(page, { width: 1280, height: 800 });
+    const full = player(page);
+    const box = full.locator("[data-volume-slide]");
+    const speaker = full.getByRole("button", { name: /^(Mute|Unmute)$/ });
+    await speaker.tap();
+    await expect(box).toHaveAttribute("data-volume-slide", "open");
+    await expect(speaker).toHaveAttribute("aria-pressed", "false");
+    await speaker.tap();
+    await expect(speaker).toHaveAttribute("aria-pressed", "true");
+    await full.getByRole("button", { name: "Close player" }).tap();
+    await expect(box).toHaveAttribute("data-volume-slide", "shut");
+    await expect(full).toBeVisible();
+    await full.getByRole("button", { name: "Close player" }).tap();
+    await expect(full).toBeHidden();
+  });
+});
+
+test("laptop: the count in Up next is right as soon as an answer is undone", async ({ page }) => {
+  await openPlayer(page, { width: 1280, height: 800 });
+  const full = player(page);
+  const count = full.getByText(/^\d+ more waiting$/);
+  const before = await count.innerText();
+  await full.getByRole("button", { name: "Next track" }).click();
+  await full.getByRole("button", { name: "Not for me", exact: true }).click();
+  const said = full.locator("[data-toast]").filter({ hasText: "Not for me: " });
+  await expect(said).toBeVisible();
+  await full.getByRole("button", { name: "Previous track" }).click();
+  await expect(full.getByText(before, { exact: true })).toHaveCount(0);
+  const saved = page.waitForResponse((res) => res.request().method() === "POST" && new URL(res.url()).pathname === "/dashboard/review");
+  await said.getByRole("button", { name: "Undo" }).click();
+  await expect(count).toHaveText(before);
+  expect((await saved).ok()).toBe(true);
+});
