@@ -30,6 +30,8 @@ type Ctx = {
   /** A newer answer on this track is saved: earlier messages about its answers go, with their Undo. `show` does it for one with a message. */
   answered: (track: number) => void;
   undoLatest: () => boolean;
+  /** The page's own host has no room for the messages in it: they go to the bottom, and stay there until all have gone. */
+  toBottom: () => void;
 };
 
 const ToastContext = createContext<Ctx | null>(null);
@@ -86,8 +88,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       return el ? [...rest, { id, el, rank }] : rest;
     });
   }, []);
+  // Once at the bottom they stay there: going back to a place they don't fit in would only move them out again.
+  const [atBottom, setAtBottom] = useState(false);
   // Highest rank, then the one mounted last.
-  const host = hosts.reduce<Host | null>((best, h) => (!best || h.rank >= best.rank ? h : best), null)?.el ?? null;
+  const host = hosts.filter((h) => !atBottom || h.rank !== PAGE_HOST).reduce<Host | null>((best, h) => (!best || h.rank >= best.rank ? h : best), null)?.el ?? null;
   const [place, setPlace] = useState<LinePlace | null>(null);
   // A modal's host comes first: it covers the page and its line.
   const line = host ? null : place;
@@ -98,7 +102,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const commit = useCallback((next: Toast[]) => {
     list.current = next;
     setToasts(next);
+    if (!next.length) setAtBottom(false);
   }, []);
+  const toBottom = useCallback(() => setAtBottom(list.current.length > 0), []);
   const seq = useRef(0);
   const clocks = useRef(new Map<number, Clock>());
   // The latest undoable action outlives its toast, so U still works after it fades.
@@ -258,7 +264,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const newest = answers.filter((t) => !t.leaving).at(-1) ?? answers.at(-1);
 
   return (
-    <ToastContext.Provider value={{ show, soon, answered, undoLatest }}>
+    <ToastContext.Provider value={{ show, soon, answered, undoLatest, toBottom }}>
       <ToastLineContext.Provider value={setPlace}>
         <ToastHostContext.Provider value={setHost}>{children}</ToastHostContext.Provider>
       </ToastLineContext.Provider>
