@@ -454,6 +454,10 @@ test("laptop: a click anywhere on the wide bar opens the full player, except on 
   // The wave, a drag that starts on it and lets go over the time, and play: each does its own job only.
   const wave = await middle(bar.locator("[data-bar-wave]"));
   const time = await middle(total);
+  // Paused, so nothing but the click moves the sound.
+  await stillAt(page, 0.2);
+  const play = bar.locator("[data-round-play]");
+  await expect(play).toHaveAttribute("aria-label", /^Play /);
   await page.mouse.click(wave.x, wave.y);
   await expect.poll(async () => Math.abs((await place(page)) - 0.5) < 0.1).toBe(true);
   await expect(full).toBeHidden();
@@ -462,11 +466,10 @@ test("laptop: a click anywhere on the wide bar opens the full player, except on 
   await page.mouse.move(time.x, time.y, { steps: 5 });
   await page.mouse.up();
   await expect(full).toBeHidden();
-  const play = bar.locator("[data-round-play]");
-  const before = await play.getAttribute("aria-label");
   await play.click();
-  await expect(play).not.toHaveAttribute("aria-label", before!);
+  await expect(play).toHaveAttribute("aria-label", /^Pause /);
   await expect(full).toBeHidden();
+  await stillAt(page, 0.2);
   // Just above the drawn wave is still the wave: 44px to press.
   await page.mouse.click(wave.x, wave.y - 19);
   await expect.poll(async () => Math.abs((await place(page)) - 0.5) < 0.1).toBe(true);
@@ -569,14 +572,31 @@ test("laptop: the wide bar's volume slides out like the large card's, and never 
   await expect(slider).toHaveAttribute("aria-valuetext", "0%");
   await expect(full).toBeHidden();
 
-  // The volume keys, pressed with nothing focused, leave it shut: the note over the bar shows the level.
-  await slider.evaluate((el) => (el as HTMLElement).blur());
+  // The Queue's keys work straight after the drag: J opens the next track, and Shift+↑ is the volume, which leaves the
+  // slider shut. The note over the bar shows the level.
+  const rows = page.locator("[data-row]");
+  await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("j");
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("Shift+ArrowUp");
   await expect(slider).toHaveAttribute("aria-valuetext", "10%");
   await state("shut");
 
-  // The keyboard: Tab from the speaker to the slider; Escape shuts only the slider.
-  await speaker.focus();
+  // After a click on the speaker they still do, and don't bring the slider back.
+  await speaker.click();
+  await page.mouse.move(time.x + time.width / 2, time.y + time.height / 2);
+  await state("shut");
+  await page.keyboard.press("j");
+  await expect(rows.nth(2)).toHaveAttribute("aria-current", "true");
+  await state("shut");
+  await speaker.click();
+  await page.mouse.move(time.x + time.width / 2, time.y + time.height / 2);
+  await state("shut");
+
+  // The keyboard: Tab to the speaker, then to the slider; Escape shuts only the slider.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(speaker).toBeFocused();
   await state("open");
   await page.keyboard.press("Tab");
   await expect(slider).toBeFocused();
