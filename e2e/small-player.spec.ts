@@ -133,6 +133,31 @@ test("the look: a capsule with a 40px cover, a line in the text colour inside th
   await page.mouse.move(bar.x + 120, bar.y - 60, { steps: 5 });
   await page.mouse.up();
   await expect(full(page)).toBeHidden();
+
+  // A real click opens it right up to the bar's left and top edges, outside the button's own box.
+  for (const [x, y] of [[6, bar.height / 2], [bar.width / 2, 3]]) {
+    await page.mouse.click(bar.x + x, bar.y + y, { delay: 50 });
+    await expect(full(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(full(page)).toBeHidden();
+  }
+});
+
+test("high contrast: both keyboard stops have an outline", async ({ page }) => {
+  test.setTimeout(180_000);
+  await holdSound(page);
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ forcedColors: "active" });
+  await logIn(page, "demo@floortest.test");
+  await playOne(page);
+  await expect(button(page)).toHaveAttribute("aria-label", /^Pause /);
+  await page.keyboard.press("Tab");
+  await opener(page).focus();
+  await expect(mini(page)).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Tab");
+  await expect(button(page)).toBeFocused();
+  await expect(button(page)).toHaveCSS("outline-style", "solid");
+  await expect(mini(page)).toHaveCSS("outline-style", "none");
 });
 
 test("loading can't be pressed, and the last track ends on Replay with its line full", async ({ page }) => {

@@ -265,7 +265,11 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
 [data-small-bar] :focus-visible { outline: none; border-radius: 9999px; }
 :is([data-mini-player], [data-player-bar]):has([data-small-open]:focus-visible) { border-color: var(--color-bone); }
 [data-small-play]:focus-visible { background: var(--color-line-2); }
-@media (forced-colors: active) { [data-small-play]:focus-visible { outline: 2px solid Highlight; } }
+@media (forced-colors: active) {
+  :is([data-mini-player], [data-player-bar]):has([data-small-open]:focus-visible), [data-small-play]:focus-visible { outline: 2px solid Highlight; }
+}
+/* No shrink on a press here: a scaled button would hold its own press area, and a click near the bar's edge would miss. */
+button[data-small-open]:not(:disabled):active { scale: none; }
 [data-heart] > svg { transition: transform 140ms var(--ease-out); }
 [data-heart]:active > svg { transform: scale(0.9); }
 /* The phone notifications sheet: its scrim fades with the panel instead of popping in under it. */
