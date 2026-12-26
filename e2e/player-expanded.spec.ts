@@ -317,24 +317,45 @@ async function openPlayer(page: Page, size: { width: number; height: number }) {
 }
 
 for (const { name, size } of [{ name: "laptop", size: { width: 1280, height: 800 } }, { name: "phone", size: { width: 390, height: 844 } }]) {
-  test(`${name}: play has no outline when a mouse opened the player, and a round one for the keyboard`, async ({ page }) => {
+  test(`${name}: play has no mark when a mouse opened the player; by keyboard its own edge changes, with nothing outside it`, async ({ page }) => {
     await openPlayer(page, size);
     const full = player(page);
     const play = full.locator("[data-autofocus]");
-    const look = () => play.evaluate((el) => { const s = getComputedStyle(el); return { ring: s.outlineStyle !== "none", round: parseFloat(s.borderTopLeftRadius) >= el.clientWidth / 2 }; });
+    const look = () =>
+      play.evaluate((node) => {
+        const el = node as HTMLElement;
+        const s = getComputedStyle(el);
+        const ring = el.querySelector<HTMLElement>("[data-buffer-ring]")!;
+        return {
+          outline: s.outlineStyle,
+          edge: s.boxShadow,
+          round: parseFloat(s.borderTopLeftRadius) >= el.offsetWidth / 2,
+          place: [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight],
+          ring: [ring.offsetLeft, ring.offsetWidth],
+        };
+      });
     await expect(play).toBeFocused();
-    expect(await look()).toEqual({ ring: false, round: true });
-    // Away and back by keyboard: the ring shows, still a circle.
+    const plain = await look();
+    expect(plain).toMatchObject({ outline: "none", edge: "none", round: true });
+    // Lime then black on the light circle by night, black then white on the black one by day.
+    const night = (await play.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(239, 239, 239)";
+    const [edge, line] = night ? ["rgb(213, 255, 72)", "rgb(13, 13, 13)"] : ["rgb(13, 13, 13)", "rgb(255, 255, 255)"];
+    const marked = { ...plain, edge: `${edge} 0px 0px 0px 2px inset, ${line} 0px 0px 0px 4px inset` };
+    // Away and back by keyboard: the edge shows; the same circle in the same place, and so is its loading ring.
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(play).toBeFocused();
-    expect(await look()).toEqual({ ring: true, round: true });
-    // Opened by keyboard: the ring is there from the start.
+    expect(await look()).toEqual(marked);
+    // Opened by keyboard: the edge is there from the start.
     await page.keyboard.press("Escape");
     await expect(full).toBeHidden();
     await page.keyboard.press("Enter");
     await expect(play).toBeFocused();
-    expect(await look()).toEqual({ ring: true, round: true });
+    await expect.poll(look).toEqual(marked);
+    // High contrast drops shadows: the system's own colour, on the edge.
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(play).toHaveCSS("outline-style", "solid");
+    await expect(play).toHaveCSS("outline-offset", "-2px");
   });
 }
 
