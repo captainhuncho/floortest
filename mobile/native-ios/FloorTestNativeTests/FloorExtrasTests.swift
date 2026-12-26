@@ -82,7 +82,6 @@ final class SendEntryTests: XCTestCase {
         XCTAssertEqual(SendEntry.fileProblem(name: "night.flac", size: 1_000), SendEntry.wrongType)
         XCTAssertEqual(SendEntry.fileProblem(name: "night.wav", size: SendEntry.maxBytes + 1), SendEntry.tooBig)
         XCTAssertNotNil(SendEntry.fileProblem(name: "night.wav", size: 0))
-        XCTAssertEqual(SendEntry.title(fromFileName: "Night_Drive_v2.wav"), "Night Drive v2")
     }
 
     func testSendLightsUpOnlyWhenEveryAnswerIsThere() {

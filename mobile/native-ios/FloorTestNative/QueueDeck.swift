@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Queue direction D (owner, 20 Nov) without the screen: when a swipe counts as a decision.
 enum QueueSwipe {
@@ -207,6 +208,21 @@ enum QueueLayout {
     static func artSide(cardWidth: Double, containerHeight: Double, accessibilitySize: Bool) -> Double {
         let side = max(0, min(cardWidth, artMax, artHeightShare * containerHeight))
         return accessibilitySize ? min(side, artAccessibilityMax) : side
+    }
+}
+
+/// The space for a cover: the full width it is offered, `height` tall. The picture lies over it and is cropped, so one
+/// of any shape never makes the card wider. Kept with the size rule so it can be tested.
+struct CoverSpace<Picture: View>: View {
+    let height: CGFloat
+    @ViewBuilder let picture: Picture
+
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .overlay { picture }
+            .clipped()
     }
 }
 

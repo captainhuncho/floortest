@@ -10,6 +10,9 @@ struct SendView: View {
     @State private var receiver: Receiver?
     @State private var form = SendForm()
     @State private var file: URL?
+    /// What the app last put in Title and Artist, and the read of the file's tags that may improve on it.
+    @State private var suggested = TrackNames()
+    @State private var reading: Task<Void, Never>?
     @State private var progress: Double?
     @State private var outcome: SendOutcome?
     /// What's shown after the upload: a problem, or that it isn't confirmed yet and the same upload is asked again
@@ -33,6 +36,7 @@ struct SendView: View {
     @Environment(\.playerOpen) private var playerOpen
     @ObservedObject private var appLock = AppLockController.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var ready: Receiver? { receiver.flatMap { $0.found && $0.accepting ? $0 : nil } }
     private var canSend: Bool {
@@ -320,22 +324,29 @@ struct SendView: View {
         UIAccessibility.post(notification: .announcement, argument: noticeWords(canCheck: open))
     }
 
+    /// At the accessibility sizes the file's name wraps in full and "Change" sits under it, so neither is cut.
     private var trackBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let stacked = typeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: 8) {
             Eyebrow("Track")
             Button { telling.picking = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(file == nil ? "Choose a track" : form.fileName).foregroundStyle(Color.bone).lineLimit(1)
-                        Text(file == nil ? "WAV or MP3, up to 250 MB"
-                             : ByteCountFormatter.string(fromByteCount: Int64(form.size), countStyle: .file))
-                            .font(.footnote).foregroundStyle(Color.mute)
+                Group {
+                    if stacked {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) { trackWords(lines: nil) }
+                            trackChange
+                        }
+                        .multilineTextAlignment(.leading)
+                    } else {
+                        HStack(spacing: 12) {
+                            trackWords(lines: 1)
+                            Spacer(minLength: 0)
+                            trackChange
+                        }
                     }
-                    Spacer(minLength: 0)
-                    if file != nil { Text("Change").font(.subheadline).foregroundStyle(Color.cueLimeText) }
                 }
                 .padding(.horizontal, 14)
+                .padding(.vertical, stacked ? 12 : 0)
                 .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                 .background(Color.boothCard)
                 .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothField, lineWidth: 1))
@@ -343,6 +354,20 @@ struct SendView: View {
             }
             .accessibilityHint("Opens Files to choose a WAV or MP3")
         }
+    }
+
+    @ViewBuilder private func trackWords(lines: Int?) -> some View {
+        Image(systemName: file == nil ? "waveform.badge.plus" : "waveform").foregroundStyle(Color.bone)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(file == nil ? "Choose a track" : form.fileName).foregroundStyle(Color.bone).lineLimit(lines)
+            Text(file == nil ? "WAV or MP3, up to 250 MB"
+                 : ByteCountFormatter.string(fromByteCount: Int64(form.size), countStyle: .file))
+                .font(.footnote).foregroundStyle(Color.mute)
+        }
+    }
+
+    @ViewBuilder private var trackChange: some View {
+        if file != nil { Text("Change").font(.subheadline).foregroundStyle(Color.cueLimeText) }
     }
 
     /// The chosen file is copied into the app's own temporary folder, so the upload can read it after Files lets go.
@@ -367,12 +392,22 @@ struct SendView: View {
         file = copy
         form.fileName = name
         form.size = size
-        if form.title.isEmpty { form.title = SendEntry.title(fromFileName: name) }
+        let fromName = TrackNames(fileName: name)
+        form.fill(fromName, over: suggested, newFile: true)
+        suggested = fromName
+        // The tags come a moment later and never hold up Send.
+        reading = Task {
+            let read = await TrackNames.read(from: copy, fileName: name)
+            guard !Task.isCancelled, file == copy else { return }
+            form.fill(read, over: suggested, newFile: false)
+            suggested = read
+        }
         state.problem = nil
     }
 
     /// The copy and the choice go together, so Send never lights up for a file that's gone.
     private func forgetFile() {
+        reading?.cancel()
         if let file { try? FileManager.default.removeItem(at: file) }
         file = nil
         form.fileName = ""
@@ -384,6 +419,7 @@ struct SendView: View {
     private func begin(_ r: Receiver) {
         guard canSend, file != nil else { return }
         acted()
+        reading?.cancel()
         state.problem = nil
         progress = 0
         guard let task = BackgroundWork.run("Send", { await sendIt(to: r) }) else {
@@ -622,7 +658,7 @@ struct SendView: View {
 
     private func doneLine(_ o: SendOutcome) -> String {
         switch o {
-        case .sent: return "\(SendEntry.whoHasIt(receiver?.name)) have it. Your receipt shows when it's played, downloaded or replied to."
+        case .sent: return SendEntry.sentLine(to: receiver?.name)
         case .held(let words): return words
         }
     }
@@ -670,40 +706,65 @@ private struct SendChoice: View {
 /// A person in "Sent to before": initials, name, /handle and the latest step of your last send to them.
 private struct BeforeRow: View {
     let send: SentTrack
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let step = Receipt.latest(send)
-        HStack(spacing: 12) {
+        let lines = typeSize.isAccessibilitySize ? nil : 1
+        StepRow(step: StepLabel(label: step.label, lit: step.lit, when: nil)) {
             Text(SendLists.initials(send.receiver))
                 .font(.caption.weight(.bold)).foregroundStyle(Color.mute)
+                // The circle keeps its size, so the initials stop growing where they still fit it.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 36, height: 36)
                 .background(Color.boothRaised, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(send.receiver).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
-                Text("/\(send.handle)").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.mute).lineLimit(1)
+                Text(send.receiver).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
+                Text("/\(send.handle)").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.mute).lineLimit(lines)
             }
-            Spacer(minLength: 8)
-            StepLabel(label: step.label, lit: step.lit, when: nil)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 60)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }
 
 /// One of your latest sends: title, to whom, and the latest step with how long ago.
 private struct LatestRow: View {
     let send: SentTrack
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let step = Receipt.latest(send)
-        HStack(spacing: 12) {
+        let lines = typeSize.isAccessibilitySize ? nil : 1
+        StepRow(step: StepLabel(label: step.label, lit: step.lit, when: step.lit ? SendLists.ago(step.at) : nil)) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(send.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(1)
-                Text("to \(send.receiver)").font(.caption).foregroundStyle(Color.mute).lineLimit(1)
+                Text(send.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bone).lineLimit(lines)
+                Text("to \(send.receiver)").font(.caption).foregroundStyle(Color.mute).lineLimit(lines)
             }
-            Spacer(minLength: 8)
-            StepLabel(label: step.label, lit: step.lit, when: step.lit ? SendLists.ago(step.at) : nil)
+        }
+    }
+}
+
+/// A row that ends on a step: the step on the right, or under the words at the accessibility text sizes, where the two
+/// side by side are wider than the phone.
+private struct StepRow<Words: View>: View {
+    let step: StepLabel
+    @ViewBuilder let words: Words
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) { words }
+                    step
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    words
+                    Spacer(minLength: 8)
+                    step
+                }
+            }
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 60)
@@ -717,14 +778,29 @@ private struct StepLabel: View {
     let label: String
     let lit: Bool
     let when: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        HStack(spacing: 6) {
-            StepDot(lit: lit)
-            Text(label).font(.caption.weight(lit ? .semibold : .regular)).foregroundStyle(lit ? Color.bone : Color.faint)
-            if let when { Text("· \(when)").font(.caption).foregroundStyle(Color.mute) }
+        // foregroundColor, not foregroundStyle: on iOS 16 only that keeps a Text a Text, which the joined line needs.
+        let name = Text(label).font(.caption.weight(lit ? .semibold : .regular)).foregroundColor(lit ? .bone : .faint)
+        if typeSize.isAccessibilitySize {
+            // One text, so the time wraps under the step instead of widening the page.
+            HStack(spacing: 6) {
+                StepDot(lit: lit)
+                if let when {
+                    Text("\(name) \(Text("· \(when)").font(.caption).foregroundColor(.mute))")
+                } else {
+                    name
+                }
+            }
+        } else {
+            HStack(spacing: 6) {
+                StepDot(lit: lit)
+                name
+                if let when { Text("· \(when)").font(.caption).foregroundStyle(Color.mute) }
+            }
+            .lineLimit(1)
+            .fixedSize()
         }
-        .lineLimit(1)
-        .fixedSize()
     }
 }
 

@@ -20,7 +20,7 @@ struct EnterCodeView: View {
                     TextField("", text: $flow.code)
                         .keyboardType(.numberPad)
                         .textContentType(.oneTimeCode)
-                        .font(.system(size: 16, design: .monospaced))
+                        .modifier(CodeFieldFont())
                         .focused($fieldFocused)
                         .accessibilityLabel("Code")
                         .onChange(of: flow.code) { new in

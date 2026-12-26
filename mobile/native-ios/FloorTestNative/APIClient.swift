@@ -797,6 +797,70 @@ actor APIClient {
         try await send("/api/v1/settings/emails/\(id)", method: "GET", body: Optional<String>.none, token: token, timeout: 15)
     }
 
+    // MARK: Contacts and Activity (board #506 / #560). Desk routes: the open desk's header goes with each.
+
+    /// The query string for a list call: only the given items, each encoded.
+    nonisolated static func listQuery(_ items: [(String, String?)]) -> String? {
+        var c = URLComponents()
+        c.queryItems = items.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+        // "+" means a space to many servers: encode it so a search for "a+b" stays "a+b".
+        guard let query = c.percentEncodedQuery, !query.isEmpty else { return nil }
+        return query.replacingOccurrences(of: "+", with: "%2B")
+    }
+
+    /// GET /api/v1/contacts: one page of people (100) for a filter, a search and an offset.
+    func contacts(filter: ContactsFilter, search: String, offset: Int, token: String) async throws -> ContactsList {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            return try await send("/api/v1/contacts", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
+                                  percentEncodedQuery: Self.listQuery([("show", filter.rawValue),
+                                                                       ("offset", offset > 0 ? String(offset) : nil)]))
+        }
+        // A search goes in the body, never the address.
+        return try await send("/api/v1/contacts", method: "POST", body: ContactsSearch(show: filter.rawValue, q: q, offset: offset),
+                              token: token, timeout: 15)
+    }
+
+    /// GET /api/v1/contacts/messages: the latest 200 for All, From them or Your replies.
+    func contactMessages(filter: MessagesFilter, token: String) async throws -> ContactMessages {
+        try await send("/api/v1/contacts/messages", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
+                       percentEncodedQuery: Self.listQuery([("from", filter.rawValue)]))
+    }
+
+    /// GET /api/v1/contacts/<id>: one contact, with tracks from `tracksOffset` (50 a page).
+    func contact(_ id: Int, tracksOffset: Int = 0, token: String) async throws -> ContactPage {
+        try await send("/api/v1/contacts/\(id)", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
+                       percentEncodedQuery: Self.listQuery([("tracksOffset", tracksOffset > 0 ? String(tracksOffset) : nil)]))
+    }
+
+    /// Block (POST) or unblock (DELETE) a contact. The owner and A&R / Admins only; the server checks. Never told to them.
+    func setBlocked(_ id: Int, _ blocked: Bool, token: String) async throws -> Bool {
+        struct Done: Decodable { let blocked: Bool }
+        let done: Done = try await send("/api/v1/contacts/\(id)/block", method: blocked ? "POST" : "DELETE",
+                                        body: Optional<String>.none, token: token, timeout: 15)
+        return done.blocked
+    }
+
+    /// Reply to a contact by email, with no track: sent, repeat, refused or awaiting_approval, with the server's words.
+    func replyToContact(_ id: Int, body text: String, token: String) async throws -> ReplyOutcome {
+        struct Reply: Encodable { let body: String }
+        return try await send("/api/v1/contacts/\(id)/reply", method: "POST", body: Reply(body: text), token: token)
+    }
+
+    /// The desk's private note on a contact, with no track: saved, or repeat for a double tap.
+    func addContactNote(_ id: Int, body text: String, token: String) async throws -> String {
+        struct Note: Encodable { let body: String }
+        struct Done: Decodable { let status: String }
+        let done: Done = try await send("/api/v1/contacts/\(id)/notes", method: "POST", body: Note(body: text), token: token)
+        return done.status
+    }
+
+    /// GET /api/v1/activity: one page (50) of a view, from `offset`.
+    func activity(_ view: ActivityChoice, offset: Int, token: String) async throws -> ActivityLog {
+        try await send("/api/v1/activity", method: "GET", body: Optional<String>.none, token: token, timeout: 15,
+                       percentEncodedQuery: Self.listQuery([("view", view.rawValue), ("offset", offset > 0 ? String(offset) : nil)]))
+    }
+
     // MARK: Profile picture (settings-spec.md, PR 10)
 
     /// Uploads the profile picture (POST /api/v1/settings/link-image, multipart `file`). The server checks the bytes,
@@ -1987,10 +2051,10 @@ enum SendEntry {
     static let seeSends = "See your sends"
     static let sendAnother = "Send another"
 
-    /// Who has it, for "… have it.": no name is known after the app was closed.
-    static func whoHasIt(_ name: String?) -> String {
+    /// The line under "Sent". A name takes "has" (owner, 19 Dec); no name is known after the app was closed.
+    static func sentLine(to name: String?) -> String {
         let name = (name ?? "").trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? "They" : name
+        return "\(name.isEmpty ? "They have" : "\(name) has") it. Your receipt shows when it's played, downloaded or replied to."
     }
 
     // A proposal waiting on the owner: these five lines live here only, so the answer changes one place.
@@ -2085,12 +2149,6 @@ enum SendEntry {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let slash = s.lastIndex(of: "/") { s = String(s[s.index(after: slash)...]) }
         return String(s.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }.prefix(30))
-    }
-
-    /// The title a file suggests: its name without the extension, underscores as spaces.
-    static func title(fromFileName name: String) -> String {
-        let base = (name as NSString).deletingPathExtension
-        return base.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
     }
 
     /// Why a chosen file can't go, or nil when it can.
@@ -2831,16 +2889,24 @@ final class DeskChoice: @unchecked Sendable {
     private let defaults: UserDefaults
     private var id: Int?
 
-    init(defaults: UserDefaults = .standard) {
+    private let cache: DeskCache
+
+    init(defaults: UserDefaults = .standard, cache: DeskCache = .shared) {
         self.defaults = defaults
+        self.cache = cache
         id = Self.saved(in: defaults)
     }
 
     /// The open team desk. None in memory is looked up again: the app can start before the saved one can be read.
     var current: Int? {
-        lock.lock(); defer { lock.unlock() }
-        if id == nil { id = Self.saved(in: defaults) }
-        return id
+        lock.lock()
+        let found = id == nil ? Self.saved(in: defaults) : nil
+        if let found { id = found }
+        let open = id
+        lock.unlock()
+        // Until now the person's own desk looked open: anything loading for it isn't kept. Outside the lock, as in `set`.
+        if found != nil { cache.wipe() }
+        return open
     }
 
     private static func saved(in defaults: UserDefaults) -> Int? {
@@ -2849,9 +2915,13 @@ final class DeskChoice: @unchecked Sendable {
     }
 
     func set(_ desk: Int?) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         id = desk
         if let desk { defaults.set(desk, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
+        lock.unlock()
+        // Every desk change and every sign-out comes through here: the copies kept on this phone go (Safety, board
+        // #560). Outside this lock: the cache never takes it while holding its own, and neither does this.
+        cache.wipe()
     }
 
     /// The header value for a request, or nil: never on the person's own desk, and never on person routes (sign-in,

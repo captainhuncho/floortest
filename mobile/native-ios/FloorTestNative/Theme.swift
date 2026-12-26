@@ -99,6 +99,8 @@ struct FloorButtonStyle: ButtonStyle {
     /// card), so it doesn't vanish into the card's own fill. By day it is the same grey as anywhere else.
     var onCard = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.multilineTextAlignment) private var inheritedAlignment
     @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
@@ -106,6 +108,8 @@ struct FloorButtonStyle: ButtonStyle {
         let dayGrey = !prominent && scheme == .light
         return configuration.label
             .font(.body.weight(.semibold))
+            // Labels that wrap are centred. Only at the accessibility sizes: elsewhere it shifts one-line labels a hair.
+            .multilineTextAlignment(typeSize.isAccessibilitySize ? .center : inheritedAlignment)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
             .foregroundStyle(prominent ? Color.onPrimary : Color.bone)
@@ -139,6 +143,63 @@ struct FieldBox<Field: View>: View {
                 .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Color.boothField, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
+    }
+}
+
+/// A password with its eye, inside a FieldBox. The dotted box and the readable one both stay on the page and the eye
+/// picks which is seen: taking the dotted box away closes the keyboard and makes iOS offer to save a password that is
+/// still being typed.
+struct PasswordInput<Focus: Hashable>: View {
+    @Binding var text: String
+    @Binding var isShown: Bool
+    let content: UITextContentType
+    let focus: FocusState<Focus?>.Binding
+    /// The focus values of the dotted box and of the readable one.
+    let hidden: Focus
+    let shown: Focus
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ZStack {
+                // Only the box that is seen is marked as the password, so iOS fills that one.
+                SecureField("", text: $text)
+                    .textContentType(isShown ? nil : content)
+                    .focused(focus, equals: hidden)
+                    .opacity(isShown ? 0 : 1)
+                    .accessibilityHidden(isShown)
+                // Empty until the eye is pressed, so the password is only ever readable when the person asks for it.
+                TextField("", text: Binding(get: { isShown ? text : "" }, set: { if isShown { text = $0 } }))
+                    .textContentType(isShown ? content : nil)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused(focus, equals: shown)
+                    .opacity(isShown ? 1 : 0)
+                    .accessibilityHidden(!isShown)
+            }
+            .accessibilityLabel("Password")
+            Button(action: toggle) {
+                Image(systemName: isShown ? "eye.slash" : "eye").frame(width: 44, height: 44)
+                    // The largest size at which the symbol still fits its 44 pt slot, inside the box.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+            .foregroundStyle(Color.mute)
+            .accessibilityLabel(isShown ? "Hide password" : "Show password")
+        }
+    }
+
+    /// Typing carries on in the other box; with the keyboard down it stays down.
+    private func toggle() {
+        let typing = focus.wrappedValue == hidden || focus.wrappedValue == shown
+        isShown.toggle()
+        if typing { focus.wrappedValue = isShown ? shown : hidden }
+    }
+}
+
+/// The digits in a code field: 16 pt mono, and at the accessibility sizes as large as the text around them, so the
+/// person can read the code they type.
+struct CodeFieldFont: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    func body(content: Content) -> some View {
+        content.font(typeSize.isAccessibilitySize ? .system(.body, design: .monospaced) : .system(size: 16, design: .monospaced))
     }
 }
 

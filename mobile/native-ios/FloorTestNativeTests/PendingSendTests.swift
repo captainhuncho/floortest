@@ -879,10 +879,11 @@ final class SendScreenStateTests: XCTestCase {
         XCTAssertNil(state.unconfirmed)
     }
 
-    func testWhoHasIt() {
-        XCTAssertEqual(SendEntry.whoHasIt("Kora"), "Kora")
-        XCTAssertEqual(SendEntry.whoHasIt(" "), "They")
-        XCTAssertEqual(SendEntry.whoHasIt(nil), "They")
+    func testTheSentLineSaysHasForANameAndHaveWithoutOne() {
+        let receipt = " it. Your receipt shows when it's played, downloaded or replied to."
+        XCTAssertEqual(SendEntry.sentLine(to: "DJ One"), "DJ One has" + receipt)
+        XCTAssertEqual(SendEntry.sentLine(to: " "), "They have" + receipt)
+        XCTAssertEqual(SendEntry.sentLine(to: nil), "They have" + receipt)
     }
 }
 
