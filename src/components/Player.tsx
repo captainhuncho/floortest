@@ -10,6 +10,7 @@ import { hideNowPlaying, onNowPlayingAction, showNowPlaying } from "@/lib/native
 import { SEEK_STEP } from "@/lib/media-session";
 import { VOLUME_STEP, clampVolume, playerKey, saveVolume, savedVolume } from "@/lib/player-keys";
 import { bringBack, leaveOut } from "@/lib/play-queue";
+import { whyNotPlaying, type PlayerFault } from "@/lib/player-fault";
 import { useMediaSession } from "@/lib/use-media-session";
 import { isCharacterKey, overlayOpen, shortcutsOn } from "./useShortcuts";
 import { Waveform } from "./Waveform";
@@ -40,11 +41,18 @@ export type PlayerTrack = {
 
 const audioUrl = (t: Pick<PlayerTrack, "id" | "src">) => t.src ?? `/api/tracks/${t.id}/audio`;
 
+/**
+ * What the loaded track is doing, for the small player. "loading": asked for, no sound heard yet; "stalled": waiting for
+ * more of it mid-track; "ended": over, with nothing next; "failed": couldn't be reached; "gone": refused by the app.
+ */
+export type PlayerStatus = "playing" | "paused" | "loading" | "stalled" | "ended" | "failed" | "gone";
+
 type Ctx = {
   current: PlayerTrack | null;
   playing: boolean;
   /** Asked to play but waiting for audio (a big WAV on a slow line): the play button shows a ring, not just Pause. */
   buffering: boolean;
+  status: PlayerStatus;
   /** Not the playing position: that changes about 4 times a second, so it has its own store (usePlayerTime). */
   duration: number;
   /** A delayed rollback may only replace its own automatic advance while it is still playing. */
@@ -144,16 +152,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [timeStore] = useState(createTimeStore);
   const [duration, setDuration] = useState(0);
   const [failures, setFailures] = useState(0);
+  const [fault, setFault] = useState<PlayerFault | null>(null);
+  const [ended, setEnded] = useState(false);
+  // Sound has been heard since this track was loaded.
+  const [heard, setHeard] = useState(false);
   // The element itself, for the media keys (created in the effect below; the ref is for everything else).
   const [element, setElement] = useState<HTMLAudioElement | null>(null);
   const [volume, setVolumeState] = useState(1);
   const [muted, setMuted] = useState(false);
   const [volumeTouched, setVolumeTouched] = useState(0);
-  // A play() refused for a real reason (not the browser's autoplay rule, not a newer track replacing this one).
-  const refused = useCallback((e: unknown) => {
-    const name = e instanceof DOMException ? e.name : "";
-    if (name !== "NotAllowedError" && name !== "AbortError") setFailures((n) => n + 1);
-  }, []);
+  // Where to carry on from while a fresh link loads: the element itself reads 0 until then. Null at all other times.
+  const spot = useRef<number | null>(null);
+  const lastReload = useRef(0);
+  // Goes up when the track, its link or its luck changes, so a slow answer about an earlier try is dropped.
+  const attempt = useRef(0);
   const queue = useRef<PlayerTrack[]>([]);
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
@@ -185,6 +197,59 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [router],
   );
 
+  // The track won't play. Ask the app why, then stop and say so.
+  const giveUp = useCallback(async () => {
+    const mine = ++attempt.current;
+    const why = await whyNotPlaying(listened.current.src);
+    if (mine !== attempt.current) return;
+    audio.current?.pause();
+    setPlaying(false);
+    setBuffering(false);
+    setFault(why);
+    setFailures((n) => n + 1);
+  }, []);
+
+  // A play() the browser turned down. Its autoplay rule: the track waits, paused. Interrupted by a pause or another
+  // track (AbortError): that one has already said so. Anything else is a failure, unless the element reports its own
+  // error or a fresh link is on its way: the "error" listener has those.
+  const refused = useCallback(
+    (e: unknown) => {
+      const name = e instanceof DOMException ? e.name : "";
+      if (name === "AbortError") return;
+      if (name === "NotAllowedError") {
+        setPlaying(false);
+        setBuffering(false);
+        return;
+      }
+      if (!audio.current?.error && spot.current === null) void giveUp();
+    },
+    [giveUp],
+  );
+
+  // Asks the app for a fresh link and carries on from the same spot.
+  const reload = useCallback(
+    (andPlay: boolean) => {
+      const a = audio.current!;
+      attempt.current++;
+      lastReload.current = Date.now();
+      spot.current ??= a.currentTime;
+      setFault(null);
+      a.src = listened.current.src;
+      if (!andPlay) return;
+      setBuffering(true);
+      void a.play().catch(refused);
+    },
+    [refused],
+  );
+
+  // Plays the loaded track on; one that failed gets a fresh link first.
+  const resume = useCallback(() => {
+    const a = audio.current;
+    if (!a) return;
+    if (a.error) reload(true);
+    else void a.play().catch(refused);
+  }, [reload, refused]);
+
   // Tracks uploaded without browser analysis get their waveform the first time the receiver plays them.
   const backfill = useCallback(
     async (t: PlayerTrack) => {
@@ -206,6 +271,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const a = audio.current!;
     // A track with its own src (Projects) is never reported as listened: there is nobody's track to mark.
     listened.current = { id: t.id, src: audioUrl(t), last: 0, sinceBeat: 0, reported: t.played || !!t.src, duration: t.duration };
+    attempt.current++;
+    spot.current = null;
+    setFault(null);
+    setEnded(false);
+    setHeard(false);
     setCurrent(t);
     syncNeighbours(t.id);
     timeStore.set(0);
@@ -216,10 +286,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const started = listened.current;
     void a.play().catch((e) => {
       // Another track took its place while it was starting: that one is playing.
-      if (listened.current !== started) return;
-      setPlaying(false);
-      setBuffering(false);
-      refused(e);
+      if (listened.current === started) refused(e);
     });
     if (!t.peaks && !t.src) void backfill(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -248,6 +315,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setVolumeState(saved.volume);
     setMuted(saved.muted);
     const onTime = () => {
+      if (spot.current !== null) return;
       timeStore.set(a.currentTime);
       const l = listened.current;
       const delta = a.currentTime - l.last;
@@ -264,7 +332,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const q = queue.current;
       const i = q.findIndex((t) => t.id === listened.current.id);
       if (i >= 0 && i < q.length - 1) start(q[i + 1]);
-      else setPlaying(false);
+      else {
+        setPlaying(false);
+        setEnded(true);
+      }
     };
     a.addEventListener("timeupdate", onTime);
     a.addEventListener("play", () => setPlaying(true));
@@ -272,25 +343,34 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // "play" fires as soon as playback is asked for, before any sound; "waiting" means it's stalled on data.
     a.addEventListener("waiting", () => setBuffering(true));
     for (const ev of ["playing", "canplay", "pause", "ended", "error"]) a.addEventListener(ev, () => setBuffering(false));
-    a.addEventListener("loadedmetadata", () => setDuration(a.duration));
+    // Playing again, or moved back from the end: no longer over.
+    for (const ev of ["play", "seeking"]) a.addEventListener(ev, () => setEnded(false));
+    a.addEventListener("playing", () => {
+      attempt.current++;
+      setHeard(true);
+      setFault(null);
+    });
+    a.addEventListener("loadedmetadata", () => {
+      setDuration(a.duration);
+      if (spot.current === null) return;
+      a.currentTime = spot.current;
+      listened.current.last = spot.current;
+      spot.current = null;
+    });
     // Sound has started (or resumed): the server starts the clock without crediting the pause before it.
     a.addEventListener("playing", () => reportListen("play"));
     a.addEventListener("ended", onEnded);
     // The storage link lasts 5 minutes (src/lib/file-access.ts). When it runs out mid-track (a long set, or paused a
     // while), the next chunk fails: ask the app for a fresh link and carry on from the same spot. At most once every
     // RELOAD_GAP_MS, so a track that's really gone (deleted, or access removed) stops instead of looping.
-    let lastReload = 0;
     a.addEventListener("error", () => {
-      const id = listened.current.id;
-      if (!id || !a.error) return;
+      if (!listened.current.id || !a.error) return;
+      const wanted = !a.paused;
+      if (Date.now() - lastReload.current >= RELOAD_GAP_MS) return reload(wanted);
       // Already tried a fresh link moments ago: the track really won't play. Say so instead of stopping silently.
-      if (Date.now() - lastReload < RELOAD_GAP_MS) return setFailures((n) => n + 1);
-      lastReload = Date.now();
-      const at = a.currentTime;
-      const resume = !a.paused;
-      a.src = listened.current.src || `/api/tracks/${id}/audio`;
-      a.addEventListener("loadedmetadata", () => (a.currentTime = at), { once: true });
-      if (resume) void a.play().catch(() => setPlaying(false));
+      spot.current ??= a.currentTime;
+      if (wanted) setBuffering(true);
+      void giveUp();
     });
     // The apps' lock screen / notification player sends the same buttons as the media keys, plus the scrubber.
     const stopNative = onNowPlayingAction((act, position) => {
@@ -315,7 +395,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audio: element,
     meta: current ? { title: current.title, artist: current.artist, cover: current.cover } : null,
     play: () => {
-      if (listened.current.id) void audio.current?.play().catch(refused);
+      if (listened.current.id) resume();
     },
     onNext: () => step(1),
     onPrev: () => step(-1),
@@ -343,13 +423,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // The track loaded right now (a ref, so a play() from an older render, like a decision's rollback, sees it too).
       if (listened.current.id === t.id) {
         if (q) syncNeighbours(t.id);
-        if (a.paused) void a.play().catch(refused);
+        if (a.paused) resume();
         else a.pause();
         return;
       }
       start(t);
     },
-    [start, refused, syncNeighbours],
+    [start, resume, syncNeighbours],
   );
 
   const follow = useCallback(
@@ -374,14 +454,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const toggle = useCallback(() => {
     const a = audio.current;
     if (!a || !current) return;
-    if (a.paused) void a.play().catch(refused);
+    if (a.paused) resume();
     else a.pause();
-  }, [current, refused]);
+  }, [current, resume]);
 
   const seek = useCallback((f: number) => {
     const a = audio.current;
     if (!a || !a.duration) return;
     a.currentTime = f * a.duration;
+    if (spot.current !== null) spot.current = a.currentTime;
     listened.current.last = a.currentTime;
     // At once, not with the next time update: a marker let go after a drag must not jump back first.
     timeStore.set(a.currentTime);
@@ -391,6 +472,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const a = audio.current;
     if (!a || !a.duration) return;
     a.currentTime = Math.min(a.duration, Math.max(0, a.currentTime + s));
+    if (spot.current !== null) spot.current = a.currentTime;
     listened.current.last = a.currentTime;
   }, []);
 
@@ -430,13 +512,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [current, toggle, seekBy, changeVolume, volume, muted]);
 
+  const status: PlayerStatus =
+    fault === "gone" ? "gone" : fault ? "failed" : ended ? "ended" : buffering && !heard ? "loading" : playing && buffering ? "stalled" : playing ? "playing" : "paused";
+
   // One stable value: a new object each render reached the dashboard's still-hydrating Suspense boundary (loading.tsx)
   // during the mount effect below, so React re-rendered the page and its hidden streamed copy briefly sat beside the
   // visible one (1 Nov; scratchpad dupe probe). Hydrating the server HTML also shows the page sooner. The time is not
   // in it (its own store, usePlayerTime), so playing changes this only on play, pause, buffering or a new track.
   const value = useMemo(
-    () => ({ current, playing, buffering, duration, play, toggle, seek, seekBy, skip: step, hasNext, hasPrev, upNext, markDecision, leaveOut: dropNext, bringBack: returnNext, failures, volume, muted, setVolume: changeVolume, volumeTouched }),
-    [current, playing, buffering, duration, play, toggle, seek, seekBy, step, hasNext, hasPrev, upNext, markDecision, dropNext, returnNext, failures, volume, muted, changeVolume, volumeTouched],
+    () => ({ current, playing, buffering, status, duration, play, toggle, seek, seekBy, skip: step, hasNext, hasPrev, upNext, markDecision, leaveOut: dropNext, bringBack: returnNext, failures, volume, muted, setVolume: changeVolume, volumeTouched }),
+    [current, playing, buffering, status, duration, play, toggle, seek, seekBy, step, hasNext, hasPrev, upNext, markDecision, dropNext, returnNext, failures, volume, muted, changeVolume, volumeTouched],
   );
   return (
     <PlayerContext.Provider value={value}>

@@ -22,6 +22,7 @@ const PATHS = {
   x: <path d="M6 6l12 12M18 6 6 18" />,
   plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  music: <><path d="M9 17V6l10-2v11" /><circle cx="6.5" cy="17" r="2.5" /><circle cx="16.5" cy="15" r="2.5" /></>,
   prev: <path d="M18 6v12l-9-6zM6 6v12" />,
   next: <path d="M6 6v12l9-6zM18 6v12" />,
   play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" />,

@@ -107,8 +107,7 @@ function Position({ length, trackId }: { length: number; trackId: number }) {
 
 /** What went wrong, if anything: the track won't play, or its audio is taking long to arrive. */
 function PlayState({ track }: { track: PlayerTrack }) {
-  const { playing, buffering, failures, toggle } = usePlayer();
-  const [seen, setSeen] = useState(failures);
+  const { status, buffering, toggle } = usePlayer();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!buffering) return;
@@ -120,15 +119,12 @@ function PlayState({ track }: { track: PlayerTrack }) {
   }, [buffering]);
   return (
     <div role="status" className="text-center text-[15px]">
-      {failures > seen && !playing ? (
+      {status === "failed" || status === "gone" ? (
         <p className="flex flex-wrap items-center justify-center gap-x-3">
           Couldn&apos;t play this track.
           <button
             type="button"
-            onClick={() => {
-              setSeen(failures);
-              toggle();
-            }}
+            onClick={toggle}
             aria-label={`Try again: ${track.title}`}
             className={DESK_LINK}
           >

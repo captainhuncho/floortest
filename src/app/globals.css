@@ -260,6 +260,12 @@ html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inse
   transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
   @starting-style { opacity: 0; transform: translateY(14px); }
 }
+/* The small player's two stops show the keyboard without a ring: the bar's edge for the first, the button's own surface
+   for the second. */
+[data-small-bar] :focus-visible { outline: none; border-radius: 9999px; }
+:is([data-mini-player], [data-player-bar]):has([data-small-open]:focus-visible) { border-color: var(--color-bone); }
+[data-small-play]:focus-visible { background: var(--color-line-2); }
+@media (forced-colors: active) { [data-small-play]:focus-visible { outline: 2px solid Highlight; } }
 [data-heart] > svg { transition: transform 140ms var(--ease-out); }
 [data-heart]:active > svg { transform: scale(0.9); }
 /* The phone notifications sheet: its scrim fades with the panel instead of popping in under it. */
@@ -347,8 +353,9 @@ button:not(:disabled):active, .btn:not(:disabled):active { scale: 0.97; transiti
   .desk-menu { transform: none !important; transition: opacity 150ms linear !important; @starting-style { opacity: 0; } }
   [data-toast][data-leaving] { transform: none; }
   [data-feedback-panel] { transform: none; transition: opacity 150ms linear !important; }
-  /* The floating player and menu appear at rest: no rise, no slide. */
-  [data-bottom-pair], [data-mini-player], [data-player-bar], [data-desk-menu] { transform: none !important; transition: none !important; }
+  /* The menu appears at rest and the floating player fades in: no rise, no slide. */
+  [data-bottom-pair], [data-desk-menu] { transform: none !important; transition: none !important; }
+  [data-mini-player], [data-player-bar] { transform: none !important; transition: opacity 150ms linear !important; }
   [data-heart] > svg { transform: none !important; transition: none; }
   /* The buffering ring holds still at half strength; the Queue badge cross-fades instead of rolling. */
   [data-buffering] [data-buffer-ring] { opacity: 0.5; }

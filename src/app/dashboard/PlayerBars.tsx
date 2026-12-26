@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { BufferRing, PlayerClock, PlayerWaveform, usePlayer, usePlayerTime, type PlayerTrack } from "@/components/Player";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { BufferRing, PlayerClock, PlayerWaveform, usePlayer, usePlayerTime, type PlayerStatus, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
 import { useNavPath } from "@/components/useNavPath";
 import { VolumeNote } from "@/components/VolumeNote";
@@ -165,7 +165,7 @@ export function PlayPause({ className, icon, autoFocus = false }: { className: s
   );
 }
 
-/** The cover and the title: one button that opens the full player. */
+/** The wide bar's cover and title: one button that opens the full player. */
 function OpenPlayer({ track, className = "" }: { track: PlayerTrack; className?: string }) {
   return (
     <button
@@ -185,27 +185,181 @@ function OpenPlayer({ track, className = "" }: { track: PlayerTrack; className?:
   );
 }
 
-/** How far the track has played: a 2px line along the bottom of the small bar. Its own piece, so only it follows the time. */
-function ProgressLine({ length }: { length: number }) {
+/** How far the track has played: a 2px line along the bottom, inside the round ends. Its own piece, so only it follows the time. */
+function ProgressLine({ length, full }: { length: number; full: boolean }) {
   const time = usePlayerTime();
   useRenderProbe("PlayerProgress");
   return (
-    <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[13px]">
-      <span data-player-progress className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-(--color-lime)" style={{ transform: `scaleX(${length ? Math.min(1, time / length) : 0})` }} />
+    <span aria-hidden className="pointer-events-none absolute inset-x-10 bottom-0 h-0.5 overflow-hidden bg-line">
+      <span data-player-progress className="block h-full origin-left bg-bone" style={{ transform: `scaleX(${full ? 1 : length ? Math.min(1, time / length) : 0})` }} />
     </span>
   );
 }
 
-const SHELL = "pointer-events-auto relative rounded-[14px] border border-line bg-ink-2 px-2 py-[7px] text-bone shadow-(--desk-shadow)";
+const SHELL = "pointer-events-auto relative border border-line bg-ink-2 text-bone shadow-(--desk-shadow)";
 
-/** The small bar: cover and title (they open the full player), play or pause, and the line. */
-function SmallBar({ track }: { track: PlayerTrack }) {
-  const { duration } = usePlayer();
+/** What a screen reader hears after "Open the player"; the two failures are also on the second line. */
+const STATE: Record<PlayerStatus, string> = {
+  playing: "Playing",
+  paused: "Paused",
+  loading: "Loading",
+  stalled: "Loading",
+  ended: "Ended",
+  failed: "Couldn't play",
+  gone: "Not available",
+};
+
+/** The small bar's one button: play, pause, play again or try again. A ring in its place until the first sound. */
+function SmallPlay({ track, status, onFocusChange }: { track: PlayerTrack; status: PlayerStatus; onFocusChange: (focused: boolean) => void }) {
+  const { toggle } = usePlayer();
+  const loading = status === "loading";
+  const waiting = loading || status === "stalled";
+  const label = loading ? "Loading" : status === "failed" ? "Try again" : `${status === "ended" ? "Replay" : status === "paused" ? "Play" : "Pause"} ${track.title}`;
+  const icon = status === "ended" ? "jumpBack" : status === "failed" ? "jumpOn" : status === "paused" ? "play" : "pause";
   return (
-    <div className="flex items-center gap-3">
-      <OpenPlayer track={track} className="flex-1" />
-      <PlayPause className={CONTROL} icon="size-6" />
-      <ProgressLine length={duration || track.duration || 0} />
+    <button
+      type="button"
+      data-small-play
+      // Not `disabled`: that would drop the focus of someone who has just pressed it.
+      aria-disabled={loading || undefined}
+      onClick={loading ? undefined : toggle}
+      onFocus={() => onFocusChange(true)}
+      onBlur={() => onFocusChange(false)}
+      aria-label={label}
+      aria-busy={waiting || undefined}
+      data-buffering={waiting ? "" : undefined}
+      className="relative grid size-11 shrink-0 place-items-center rounded-full text-bone transition-colors duration-100 hover:bg-ink-4"
+    >
+      {!loading && <DeskIcon name={icon} className="size-[22px]" />}
+      <BufferRing className={loading ? "inset-[11px]" : "inset-1"} />
+    </button>
+  );
+}
+
+/** The small bar's cover: the track's picture, or a music note when it has none or it won't load. */
+function SmallCover({ src }: { src?: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (src && src !== broken)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img key={src} src={src} alt="" decoding="async" onError={() => setBroken(src)} data-player-cover className="size-10 shrink-0 rounded-lg object-cover" />;
+  return (
+    <span data-player-cover className="grid size-10 shrink-0 place-items-center rounded-lg bg-ink-4 text-mute">
+      <DeskIcon name="music" />
+    </span>
+  );
+}
+
+/** A finger has to go up this far, and further up than sideways, to open the player. */
+const SWIPE_UP = 24;
+/** Past this a touch is a swipe, no longer a tap. */
+const TAP_SLOP = 10;
+/** The click a browser may send after a swipe comes well within this. */
+const LATE_CLICK_MS = 500;
+/** One notch of a mouse wheel that counts in lines (Firefox), in pixels. */
+const WHEEL_LINE = 16;
+
+/**
+ * The small bar, like the iPhone app's: cover, title and artist, play or pause, and the line. A tap anywhere but the
+ * play button opens the full player; so does a swipe up with a finger. Only a finger that lands on the bar can start
+ * one (`touch-none` is on the bar alone), so scrolling the page across it never does.
+ */
+function SmallBar({ track }: { track: PlayerTrack }) {
+  const { duration, status } = usePlayer();
+  const opener = useRef<HTMLButtonElement>(null);
+  const stateId = useId();
+  const touch = useRef<{ id: number; x: number; y: number; opens: boolean; moved: boolean } | null>(null);
+  const swipedAt = useRef(-Infinity);
+  const playFocused = useRef(false);
+  const gone = status === "gone";
+  const broken = gone || status === "failed";
+
+  const open = () => {
+    // Closing gives focus back to what had it. A swipe, and a click in Safari, leave it elsewhere.
+    opener.current?.focus({ preventScroll: true });
+    setPlayerExpanded(true);
+  };
+
+  // The play button goes away with the track; its focus moves to the bar.
+  useLayoutEffect(() => {
+    if (!gone || !playFocused.current) return;
+    playFocused.current = false;
+    opener.current?.focus({ preventScroll: true });
+  }, [gone]);
+
+  return (
+    <div
+      data-small-bar
+      className="relative flex touch-none select-none items-center gap-2 px-4 py-[7px]"
+      onPointerDown={(e) => {
+        // A second finger makes it a pinch: neither opens anything.
+        touch.current =
+          e.pointerType === "touch" && e.isPrimary
+            ? { id: e.pointerId, x: e.clientX, y: e.clientY, opens: !(e.target as Element).closest("[data-small-play]"), moved: false }
+            : null;
+      }}
+      onPointerMove={(e) => {
+        const t = touch.current;
+        if (t?.id === e.pointerId && Math.hypot(e.clientX - t.x, e.clientY - t.y) > TAP_SLOP) t.moved = true;
+      }}
+      onPointerUp={(e) => {
+        const t = touch.current;
+        if (t?.id !== e.pointerId) return;
+        touch.current = null;
+        const up = t.y - e.clientY;
+        const across = Math.abs(e.clientX - t.x);
+        if (t.moved || Math.hypot(across, up) > TAP_SLOP) swipedAt.current = e.timeStamp;
+        if (t.opens && up >= SWIPE_UP && up > across) open();
+      }}
+      onPointerCancel={() => {
+        touch.current = null;
+      }}
+      onClickCapture={(e) => {
+        if (e.timeStamp - swipedAt.current > LATE_CLICK_MS) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      // From 768px the page scrolls in its own column, which the bar lies over but isn't in. Under that this does nothing.
+      onWheel={(e) => {
+        if (!e.ctrlKey) document.getElementById("main")?.scrollBy({ top: e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * WHEEL_LINE : e.deltaY, behavior: "instant" });
+      }}
+    >
+      <button
+        ref={opener}
+        type="button"
+        data-open-player
+        data-small-open
+        onClick={open}
+        aria-haspopup="dialog"
+        aria-label={`Open the player: ${track.title}${track.artist ? `, ${track.artist}` : ""}`}
+        aria-describedby={stateId}
+        // Its press area is the whole bar; the play button lies over it.
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left after:absolute after:inset-0 after:rounded-full"
+      >
+        <SmallCover src={track.cover} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold leading-5">{track.title}</span>
+          {/* Always there, so the title stays put when a failure is written in it. */}
+          <span className={`block min-h-[18px] truncate text-[13px] leading-[18px] ${broken ? "text-danger" : "text-mute"}`}>{broken ? STATE[status] : track.artist}</span>
+        </span>
+      </button>
+      <span id={stateId} hidden>
+        {STATE[status]}
+      </span>
+      {gone ? (
+        <span aria-hidden className="size-11 shrink-0" />
+      ) : (
+        <SmallPlay
+          track={track}
+          status={status}
+          onFocusChange={(focused) => {
+            playFocused.current = focused;
+          }}
+        />
+      )}
+      <ProgressLine length={duration || track.duration || 0} full={status === "ended"} />
+      <span role="status" className="sr-only">
+        {broken ? STATE[status] : ""}
+      </span>
     </div>
   );
 }
@@ -215,8 +369,8 @@ export function MiniPlayer() {
   const { current, volume, muted, volumeTouched } = usePlayer();
   if (!current) return null;
   return (
-    <div className="relative px-2.5 pb-2 tab:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      <section data-mini-player aria-label="Now playing" className={SHELL}>
+    <div className="relative px-3 pb-2 tab:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <section data-mini-player aria-label="Now playing" className={`${SHELL} rounded-full`}>
         <VolumeNote volume={volume} muted={muted} touched={volumeTouched} className="pointer-events-none absolute -top-7 right-2 rounded-md bg-card px-1.5 py-0.5" />
         <SmallBar track={current} />
       </section>
@@ -254,26 +408,29 @@ function FullBar({ track }: { track: PlayerTrack }) {
 
 /** From 768px: the bar sits inside the page column, never across the menu. The small one, and the full one on a laptop's Queue. */
 export function PlayerBar() {
-  const { current, failures, volume, muted, volumeTouched } = usePlayer();
+  const { current, failures, status, volume, muted, volumeTouched } = usePlayer();
   const onQueue = useNavPath() === "/dashboard/review";
   useRenderProbe("PlayerBar");
   const toast = useToast();
   useEffect(() => {
-    // The full player says it itself, beside Try again.
-    if (failures && !playerExpanded()) toast.show({ message: "This track won't play right now. Check your connection, then press play again.", tone: "error" });
+    if (!failures) return;
+    // The full player says it itself, beside Try again. The small bar says "Not available" for a track that is gone,
+    // where checking the connection would be wrong; the wide bar has no line for it.
+    const wide = onQueue && window.matchMedia("(min-width: 64rem)").matches;
+    if (!playerExpanded() && (status !== "gone" || wide)) toast.show({ message: "This track won't play right now. Check your connection, then press play again.", tone: "error" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per failure, not when the toast API changes
   }, [failures]);
   if (!current) return null;
   return (
     <div className="desk-look pointer-events-none absolute inset-x-0 bottom-0 z-30 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] max-md:hidden">
       <div className={`relative mx-auto max-w-[720px] ${onQueue ? "lg:max-w-[1200px]" : ""}`}>
-        <section data-player-bar aria-label="Now playing" className={SHELL}>
+        <section data-player-bar aria-label="Now playing" className={`${SHELL} rounded-full ${onQueue ? "lg:rounded-[14px]" : ""}`}>
           <VolumeNote volume={volume} muted={muted} touched={volumeTouched} className="pointer-events-none absolute -top-7 right-2 rounded-md bg-card px-1.5 py-0.5" />
           <div className={onQueue ? "lg:hidden" : ""}>
             <SmallBar track={current} />
           </div>
           {onQueue && (
-            <div className="max-lg:hidden">
+            <div className="px-2 py-[7px] max-lg:hidden">
               <FullBar track={current} />
             </div>
           )}
