@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useToast } from "@/components/Toast";
+import { useHeightVar } from "@/components/useHeightVar";
 import { batchTracks, type BatchAction } from "../actions/batch";
 import { NONE_CHANGED } from "../review/SelectBar";
 
@@ -22,6 +23,7 @@ export function BatchBar({
   onDecide: (d: "kept" | "passed" | null) => void;
 }) {
   const toast = useToast();
+  const tall = useHeightVar("--batch-h");
   const [busy, start] = useTransition();
   const [confirming, setConfirming] = useState(false);
   const n = ids.length;
@@ -44,6 +46,7 @@ export function BatchBar({
   const danger = "inline-flex min-h-9 items-center justify-center rounded-[10px] border border-danger/40 bg-danger/10 px-3 text-[12px] font-semibold text-danger transition disabled:opacity-40 pointer-coarse:min-h-11";
   return (
     <div
+      ref={tall}
       role="region"
       aria-label="Selected tracks"
       data-batch-bar

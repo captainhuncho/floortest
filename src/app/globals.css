@@ -186,20 +186,34 @@ dialog[open]::backdrop {
   .ft-player::backdrop { background: rgb(0 0 0 / 0.4); backdrop-filter: blur(6px); }
 }
 /* The round buttons in it keep their shape when the keyboard reaches them (the site's rule gives 4px corners), and play,
-   which takes the focus as the player opens, has no ring when a mouse or a finger opened it (Dialog.tsx). */
+   which takes the focus as the player opens, has no mark when a mouse or a finger opened it (Dialog.tsx). */
 .ft-player .rounded-full:focus-visible { border-radius: 9999px; }
-.ft-player[data-by-pointer] [data-autofocus]:focus-visible { outline: none; }
+/* Every round play button on the desk, reached by keyboard (owner, 26 Dec): still round, nothing outside it. Its edge turns lime by
+   night, black by day; a filled one also has a line in the symbol's colour just inside, or the fill would hide the edge.
+   Drawn as shadows: a border would pull the loading ring in with it. High contrast drops shadows, so it gets an outline
+   (.theme-root: over the day theme's own outline colour). */
+[data-round-play]:focus-visible { outline: none; border-radius: 9999px; box-shadow: inset 0 0 0 2px var(--desk-fill); }
+[data-round-play="filled"]:focus-visible { box-shadow: inset 0 0 0 2px var(--desk-fill), inset 0 0 0 4px var(--desk-on-pri); }
+@media (forced-colors: active) { .theme-root [data-round-play]:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
+.ft-player[data-by-pointer] [data-round-play]:focus-visible { outline: none; box-shadow: none; }
 @media (min-width: 64rem) and (prefers-reduced-transparency: reduce) { .ft-player::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 0.8); } }
 /* Toasts (src/components/Toast.tsx): bottom centre, clear of whatever floats at the bottom. Phones: above the tab bar,
-   and above the mini player or the batch bar when they're up. Desktop: above the player bar or the batch bar. */
+   and above the mini player or the batch bar when they're up. From 768px: above the player bar or the batch bar, which
+   itself stands on the player bar, and the page's end scrolls clear of them all. They grow with large text, so the room
+   comes from their measured heights (useHeightVar); --cookie-lift is the player's top edge. */
 [data-toast-region] { bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 72px); }
 html:has([data-mini-player]) [data-toast-region] { bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 144px); }
 html:has([data-batch-bar]) [data-toast-region] { bottom: calc(env(safe-area-inset-bottom) + 172px); }
 @media (min-width: 48rem) {
   [data-toast-region], html:has([data-mini-player]) [data-toast-region] { bottom: 1.5rem; }
-  html:has([data-player-bar]) [data-toast-region] { bottom: 6rem; }
-  html:has([data-batch-bar]) [data-toast-region] { bottom: 6.5rem; }
-  html:has([data-batch-bar]):has([data-player-bar]) [data-toast-region] { bottom: 6.5rem; }
+  html { --batch-room: max(64px, var(--batch-h, 64px)); }
+  html:has([data-player-bar]) [data-toast-region] { bottom: calc(var(--cookie-lift) + 20px); }
+  html:has([data-batch-bar]) [data-toast-region] { bottom: calc(1.5rem + var(--batch-room) + 16px); }
+  html:has([data-player-bar]) [data-batch-bar] { bottom: calc(var(--cookie-lift) + 20px); }
+  html:has([data-batch-bar]):has([data-player-bar]) [data-toast-region] { bottom: calc(var(--cookie-lift) + 20px + var(--batch-room) + 16px); }
+  html:has([data-player-bar]) #main { padding-bottom: calc(var(--cookie-lift) + 36px); }
+  /* Room for a message even while there is none, so the page's end doesn't move when one goes. */
+  html:has([data-batch-bar]):has([data-player-bar]) #main { padding-bottom: calc(var(--cookie-lift) + 20px + var(--batch-room) + 16px + max(72px, var(--toasts-h, 0px)) + 16px); }
 }
 /* Inside the full player (Toast.tsx useToastHost), which covers the pieces the offsets above make room for: messages lie
    over the cover, starting under the row that holds Close, and take no room, so Keep and Not for me don't move under a
@@ -472,7 +486,7 @@ html[data-site="ops"] a[href="#cookie-settings"] { display: none; }
   --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-knob: #101010; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
 }
 /* Day mode: the same names, redefined light. "System" follows the device setting. */
-.theme-root { background: var(--color-ink); color: var(--color-bone); min-height: 100dvh; }
+.theme-root { background: var(--color-ink); color: var(--color-bone); min-height: calc(100dvh - var(--preview-strip, 0px)); }
 .theme-day, html:has(.theme-day) .cookie-card {
   --color-ink: #f9f9f9;
   --color-card: #ffffff;
@@ -587,7 +601,7 @@ html { --cookie-gap: 12px; --cookie-lift: env(safe-area-inset-bottom); --cookie-
   html:has([data-mini-player]) { --cookie-lift: calc(max(0.5rem, env(safe-area-inset-bottom)) + 60px); }
 }
 @media (width >= 48rem) {
-  html:has([data-player-bar]) { --cookie-lift: calc(max(1rem, env(safe-area-inset-bottom)) + 60px); }
+  html:has([data-player-bar]) { --cookie-lift: calc(max(1rem, env(safe-area-inset-bottom)) + max(60px, var(--player-h, 60px))); }
 }
 .cookie-card {
   position: fixed; z-index: 60; bottom: calc(var(--cookie-lift) + var(--cookie-gap));
@@ -610,6 +624,7 @@ html:has([data-cookie-card]) .h1e-bar { display: none; }
 /* Pinned buttons. The on-screen keyboard (--kb) still wins: the button stays above it, the card stays behind it. */
 html:has([data-cookie-card]) :is([data-batch-bar], [data-toast-region]) { bottom: calc(var(--cookie-top) + 12px); }
 html:has([data-cookie-card]):has([data-batch-bar]) [data-toast-region] { bottom: calc(var(--cookie-top) + 92px); }
+@media (width >= 48rem) { html:has([data-cookie-card]):has([data-batch-bar]) [data-toast-region] { bottom: calc(var(--cookie-top) + 12px + var(--batch-room) + 16px); } }
 @media (width < 48rem) {
   html:has([data-cookie-card]) [data-send-bar] { bottom: var(--cookie-top); }
   html:has([data-cookie-card]):has([data-bottom-pair]) [data-send-bar],

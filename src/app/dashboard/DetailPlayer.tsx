@@ -31,6 +31,7 @@ export function DetailPlayer({ track }: { track: PlayerTrack }) {
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         <span className="text-[11.5px] text-mute tnum">{fmtTime(time)}</span>
         <button
+          data-round-play="filled"
           onClick={() => play(track)}
           className="grid size-12 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri) transition-transform duration-100 hover:opacity-90 active:scale-95 motion-reduce:active:scale-100"
           aria-label={isCurrent && playing ? "Pause" : "Play"}

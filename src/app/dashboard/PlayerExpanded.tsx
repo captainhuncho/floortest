@@ -5,12 +5,14 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { Dialog, useModalDialog } from "@/components/Dialog";
 import { PlayerClock, type PlayerTrack, PlayerWaveform, usePlayer, usePlayerTime } from "@/components/Player";
 import { useToastHost } from "@/components/Toast";
+import { useMedia } from "@/components/useMedia";
 import type { WaveDrag } from "@/components/Waveform";
 import { fmtTime } from "@/lib/format";
 import { SEEK_STEP } from "@/lib/media-session";
 import { DESK_CARD, DESK_EYE, DESK_LINK, DESK_OUTLINE, DESK_ROW, DESK_ROW_HOVER, DeskIcon } from "./DeskLook";
 import { CONTROL, Cover, KeepHeart, PlayPause, trackHref } from "./PlayerBars";
 import { PlayerActions } from "./PlayerExpandedActions";
+import { bigCover } from "./review/queueRow";
 import { playerExpanded, setPlayerExpanded, subscribePlayerExpanded } from "./playerExpandedStore";
 import { VolumeSlide } from "./VolumeSlide";
 
@@ -25,12 +27,6 @@ const sourceLabel = (t: PlayerTrack) =>
 
 /** Laptops get the card; under this the player is the whole window. The same width as globals.css .ft-player. */
 const LAPTOP = "(min-width: 64rem)";
-const onLaptopChange = (changed: () => void) => {
-  const m = window.matchMedia(LAPTOP);
-  m.addEventListener("change", changed);
-  return () => m.removeEventListener("change", changed);
-};
-const useLaptop = () => useSyncExternalStore(onLaptopChange, () => window.matchMedia(LAPTOP).matches, () => false);
 
 const ROUND = "relative grid shrink-0 place-items-center rounded-full text-bone transition-colors hover:bg-ink-4 disabled:opacity-35 disabled:hover:bg-transparent";
 const SIDE = `${ROUND} size-14`;
@@ -297,7 +293,7 @@ export function PlayerExpanded() {
   const { current, duration, skip, hasNext, hasPrev } = usePlayer();
   const wanted = useSyncExternalStore(subscribePlayerExpanded, playerExpanded, () => false);
   const [list, setList] = useState(false);
-  const laptop = useLaptop();
+  const laptop = useMedia(LAPTOP);
   const open = wanted && !!current;
   const { modalProps } = useModalDialog(open, close);
   const toastHost = useToastHost();
@@ -324,7 +320,8 @@ export function PlayerExpanded() {
               {/* Keep, Not for me and their Undo messages show here while the player is open: the page behind is covered and
                   inert. The negative margin takes back this row's gap. */}
               {open && <div ref={toastHost} data-player-toasts className="-mb-3.5" />}
-              <Cover src={current.cover} data-player-cover className="mx-auto aspect-square w-[min(100%,46dvh)] rounded-xl" />
+              {/* The full picture, up to 440px wide here, over the bar's small one while it loads. Lazy: a closed player fetches nothing. */}
+              <Cover src={current.cover && bigCover(current.cover)} under={current.cover} lazy data-player-cover className="mx-auto aspect-square w-[min(100%,46dvh)] rounded-xl" />
               <div className="flex items-center gap-2">
                 {/* The title opens the track's page, whatever its state (Design, 18 Nov). */}
                 <Link href={trackHref(current)} onClick={close} data-open-track className="min-h-11 min-w-0 flex-1 rounded-md">

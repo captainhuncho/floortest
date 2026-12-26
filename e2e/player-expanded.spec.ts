@@ -175,9 +175,9 @@ test("phone: Not for me and Keep work from the full player, each with Undo", asy
   await expect.poll(small).toEqual([]);
   expect(await full.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
-  // The cover is the link the server picked (the small copy) or the placeholder, and it is a picture that loaded.
+  // The cover is the link the server picked (the full picture) or the placeholder, and it is a picture that loaded.
   const cover = full.locator("[data-player-cover]");
-  await expect(cover).toHaveAttribute("src", /(\/icons\/mini-art\.svg|^\/api\/(track|collection)-art\/\d+\?v=[^&]+&size=thumb)$/);
+  await expect(cover).toHaveAttribute("src", /(\/icons\/mini-art\.svg|^\/api\/(track|collection)-art\/\d+\?v=[^&]+)$/);
   await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
   await expect(full.locator("[data-open-track]")).toHaveAttribute("href", /\/dashboard\/review\?.*t=\d+/);
 
@@ -232,11 +232,15 @@ test("a track played from a project shows the project's cover in every player", 
   const art = await page.request.post(`/api/folder-art/project/${id}`, { multipart: { file: { name: "cover.png", mimeType: "image/png", buffer: await sharp({ create: { width: 600, height: 600, channels: 3, background: "#3a5f4b" } }).png().toBuffer() } } });
   expect(art.ok(), await art.text()).toBe(true);
 
-  const cover = new RegExp(`^/api/folder-art/project/${id}\\?v=[^&]+&size=thumb$`);
+  // The bar has the small copy, and so has the laptop's card, where it is 44px. On a phone the full player has the full
+  // picture, asked for only once it is opened.
+  const link = `/api/folder-art/project/${id}\\?v=[^&]+`;
+  const small = new RegExp(`^${link}&size=thumb$`);
+  const big = new RegExp(`^${link}$`);
   // The page's own play button, then the track's row, on a phone and on a laptop.
-  for (const { size, press } of [
-    { size: { width: 390, height: 844 }, press: "Play Covered project" },
-    { size: { width: 1280, height: 800 }, press: "Play Covered" },
+  for (const { size, press, full } of [
+    { size: { width: 390, height: 844 }, press: "Play Covered project", full: true },
+    { size: { width: 1280, height: 800 }, press: "Play Covered", full: false },
   ]) {
     await page.setViewportSize(size);
     await page.goto(`/dashboard/projects/${id}`);
@@ -244,12 +248,24 @@ test("a track played from a project shows the project's cover in every player", 
     await hydrated(play);
     await play.click();
     const opener = page.locator("[data-open-player]").locator("visible=true");
-    for (const shown of [opener.locator("[data-player-cover]"), player(page).locator("[data-player-cover]")]) {
-      if (!(await shown.isVisible())) await opener.click();
-      await expect(shown).toHaveAttribute("src", cover);
-      await expect.poll(() => shown.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
-    }
+    const width = (shown: ReturnType<Page["locator"]>) => shown.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0));
+    const inBar = opener.locator("[data-player-cover]");
+    const inFull = player(page).locator("[data-player-cover]");
+    await expect(inBar).toHaveAttribute("src", small);
+    await expect.poll(() => width(inBar)).toBe(192);
+    if (full) expect(await width(inFull), "a closed player fetches no full picture").toBe(0);
+    await opener.click();
+    await expect(inFull).toHaveAttribute("src", full ? big : small);
+    await expect.poll(() => width(inFull)).toBe(full ? 600 : 192);
   }
+
+  // Nothing in a project can be kept: the wide bar has no heart and keeps no room for one.
+  await page.keyboard.press("Escape");
+  await expect(player(page)).toBeHidden();
+  const bar = page.locator("[data-full-bar]");
+  await expect(bar.locator("[data-heart]")).toHaveCount(0);
+  const [time, volume] = [(await bar.locator(TOTAL).boundingBox())!, (await bar.locator("[data-volume-slide]").boundingBox())!];
+  expect(Math.round(volume.x - time.x - time.width)).toBe(12);
 });
 
 test("started from a callout, the full player names the callout, whatever each track's answer", async ({ page }) => {
@@ -316,27 +332,334 @@ async function openPlayer(page: Page, size: { width: number; height: number }) {
   await loaded(page);
 }
 
-for (const { name, size } of [{ name: "laptop", size: { width: 1280, height: 800 } }, { name: "phone", size: { width: 390, height: 844 } }]) {
-  test(`${name}: play has no outline when a mouse opened the player, and a round one for the keyboard`, async ({ page }) => {
+const SIZES = [{ name: "laptop", size: { width: 1280, height: 800 } }, { name: "phone", size: { width: 390, height: 844 } }];
+/** The edge, then the line inside it: lime and black on the light circle by night, black and white on the black one by day. */
+const THEMES = [
+  { theme: "night", edge: "rgb(213, 255, 72)", line: "rgb(13, 13, 13)" },
+  { theme: "day", edge: "rgb(13, 13, 13)", line: "rgb(255, 255, 255)" },
+];
+for (const { name, size, theme, edge, line } of SIZES.flatMap((s) => THEMES.map((t) => ({ ...s, ...t })))) {
+  test(`${name}, ${theme}: play has no mark when a mouse opened the player; by keyboard its own edge changes, with nothing outside it`, async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: "ft_theme", value: theme, url: baseURL! }]);
     await openPlayer(page, size);
+    await expect(page.locator("#theme-root")).toHaveClass(new RegExp(`(^| )theme-${theme}( |$)`));
     const full = player(page);
     const play = full.locator("[data-autofocus]");
-    const look = () => play.evaluate((el) => { const s = getComputedStyle(el); return { ring: s.outlineStyle !== "none", round: parseFloat(s.borderTopLeftRadius) >= el.clientWidth / 2 }; });
+    const look = () =>
+      play.evaluate((node) => {
+        const el = node as HTMLElement;
+        const s = getComputedStyle(el);
+        const ring = el.querySelector<HTMLElement>("[data-buffer-ring]")!;
+        return {
+          outline: s.outlineStyle,
+          edge: s.boxShadow,
+          round: parseFloat(s.borderTopLeftRadius) >= el.offsetWidth / 2,
+          place: [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight],
+          ring: [ring.offsetLeft, ring.offsetWidth],
+        };
+      });
     await expect(play).toBeFocused();
-    expect(await look()).toEqual({ ring: false, round: true });
-    // Away and back by keyboard: the ring shows, still a circle.
+    const plain = await look();
+    expect(plain).toMatchObject({ outline: "none", edge: "none", round: true });
+    const marked = { ...plain, edge: `${edge} 0px 0px 0px 2px inset, ${line} 0px 0px 0px 4px inset` };
+    // Away and back by keyboard: the edge shows; the same circle in the same place, and so is its loading ring.
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(play).toBeFocused();
-    expect(await look()).toEqual({ ring: true, round: true });
-    // Opened by keyboard: the ring is there from the start.
+    expect(await look()).toEqual(marked);
+    // Opened by keyboard: the edge is there from the start.
     await page.keyboard.press("Escape");
     await expect(full).toBeHidden();
     await page.keyboard.press("Enter");
     await expect(play).toBeFocused();
-    expect(await look()).toEqual({ ring: true, round: true });
+    await expect.poll(look).toEqual(marked);
+    // Closed with Escape, so its opener has the keyboard's focus, then opened with a click: no mark.
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    const opener = page.locator("[data-open-player]").locator("visible=true");
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await expect(play).toBeFocused();
+    await expect.poll(look).toEqual(plain);
+    // A key brings the mark, a click on play takes it away again.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(look).toEqual(marked);
+    await play.click();
+    await expect.poll(look).toEqual(plain);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(look).toEqual(marked);
+    // High contrast drops shadows: the system's own colour, on the edge.
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(play).toHaveCSS("outline-style", "solid");
+    await expect(play).toHaveCSS("outline-offset", "-2px");
   });
 }
+
+/** The wide bar, and the track's length on it, right after the wave. */
+const WIDE = "[data-player-bar] > div:last-child";
+const TOTAL = 'div:has(> [aria-label^="Seek "]) + span';
+
+test("the wide bar's play and a callout page's big play stay round when a key follows a click", async ({ page }) => {
+  test.setTimeout(180_000);
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  const look = (play: Locator) =>
+    play.evaluate((node) => {
+      const el = node as HTMLElement;
+      const s = getComputedStyle(el);
+      const root = getComputedStyle(document.getElementById("theme-root")!);
+      const colour = (name: string) => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = root.getPropertyValue(name);
+        const found = getComputedStyle(probe).color;
+        probe.remove();
+        return found;
+      };
+      return { outline: s.outlineStyle, round: parseFloat(s.borderTopLeftRadius) >= el.offsetWidth / 2, edge: s.boxShadow, fill: colour("--desk-fill"), symbol: colour("--desk-on-pri") };
+    });
+  const check = async (play: Locator, filled: boolean) => {
+    await play.click();
+    await expect(play).toBeFocused();
+    // The key after the click is what turned it into a square.
+    await page.keyboard.press("ArrowRight");
+    await expect(play).toBeFocused();
+    const { fill, symbol } = await look(play);
+    expect(fill).toMatch(/^rgb/);
+    await expect.poll(() => look(play)).toEqual({ outline: "none", round: true, edge: `${fill} 0px 0px 0px 2px inset${filled ? `, ${symbol} 0px 0px 0px 4px inset` : ""}`, fill, symbol });
+  };
+
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  await check(page.locator(WIDE).getByRole("button", { name: /^(Play|Pause) / }), false);
+
+  await page.goto("/dashboard/collections/2");
+  const big = page.locator('main button[aria-label^="Shuffle "] + button').locator("visible=true").first();
+  await hydrated(big);
+  await check(big, true);
+});
+
+test("laptop: a click anywhere on the wide bar opens the full player, except on its controls and the wave", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  await loaded(page);
+  const full = player(page);
+  const bar = page.locator(WIDE);
+  const opener = bar.locator("[data-open-player]");
+  const total = bar.locator(TOTAL);
+  const middle = async (part: Locator) => {
+    const r = (await part.boundingBox())!;
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  };
+  const shut = async () => {
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    await expect(opener).toBeFocused();
+  };
+
+  // The time, then the bare bar just inside its left edge.
+  await total.click();
+  await expect(full).toBeVisible();
+  await shut();
+  await bar.click({ position: { x: 3, y: 28 } });
+  await expect(full).toBeVisible();
+  await shut();
+
+  // The wave, a drag that starts on it and lets go over the time, and play: each does its own job only.
+  const wave = await middle(bar.getByRole("slider", { name: /^Seek / }));
+  const time = await middle(total);
+  // Paused, so nothing but the click moves the sound.
+  await stillAt(page, 0.2);
+  const play = bar.locator("[data-round-play]");
+  await expect(play).toHaveAttribute("aria-label", /^Play /);
+  await page.mouse.click(wave.x, wave.y);
+  await expect.poll(async () => Math.abs((await place(page)) - 0.5) < 0.1).toBe(true);
+  await expect(full).toBeHidden();
+  await page.mouse.move(wave.x, wave.y);
+  await page.mouse.down();
+  await page.mouse.move(time.x, time.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(full).toBeHidden();
+  await play.click();
+  await expect(play).toHaveAttribute("aria-label", /^Pause /);
+  await expect(full).toBeHidden();
+  await stillAt(page, 0.2);
+  // Just above the drawn wave is still the wave: 44px to press.
+  await page.mouse.click(wave.x, wave.y - 19);
+  await expect.poll(async () => Math.abs((await place(page)) - 0.5) < 0.1).toBe(true);
+  await expect(full).toBeHidden();
+  // A press that starts on the bar and lets go somewhere else on it isn't a click.
+  await page.mouse.move(time.x, time.y);
+  await page.mouse.down();
+  await page.mouse.move(time.x - 200, time.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(full).toBeHidden();
+
+  // Previous, which is off on the first track, then Next and Previous: they change the track and open nothing.
+  const previous = bar.getByRole("button", { name: "Previous track" });
+  await expect(previous).toBeDisabled();
+  const off = await middle(previous);
+  await page.mouse.click(off.x, off.y);
+  await expect(full).toBeHidden();
+  const first = (await opener.getAttribute("aria-label"))!;
+  await bar.getByRole("button", { name: "Next track" }).click();
+  await expect(opener).not.toHaveAttribute("aria-label", first);
+  await expect(full).toBeHidden();
+  await previous.click();
+  await expect(opener).toHaveAttribute("aria-label", first);
+  await expect(full).toBeHidden();
+  // Keep, and back again, so the list is as it was. Each answer is saved before the next press.
+  const heart = bar.locator("[data-heart]");
+  await heart.click();
+  await expect(page.locator("[data-toast]").filter({ hasText: "added to Prepare for set" })).toBeVisible();
+  await expect(heart).toHaveAttribute("aria-pressed", "true");
+  await expect(full).toBeHidden();
+  await heart.click();
+  await expect(page.locator("[data-toast]").filter({ hasText: "is back in Needs review" })).toBeVisible();
+  await expect(heart).toHaveAttribute("aria-pressed", "false");
+  await expect(full).toBeHidden();
+});
+
+test("laptop: the wide bar opens the full player from a real, named button, by Enter and by Space", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  const full = player(page);
+  const bar = page.locator("[data-full-bar]");
+  // The only one on the bar, and the bar itself is not a second one.
+  const opener = bar.getByRole("button", { name: /^Open the player: ./ });
+  await expect(opener).toHaveCount(1);
+  await expect(opener).toHaveAttribute("aria-haspopup", "dialog");
+  expect(await bar.evaluate((el) => [el.getAttribute("role"), el.getAttribute("tabindex")])).toEqual([null, null]);
+  // Its name says what is playing, as the bar shows it.
+  const title = (await opener.locator("span span").first().textContent())!;
+  await expect(opener).toHaveAccessibleName(new RegExp(`^Open the player: ${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  for (const key of ["Enter", "Space"]) {
+    // Reached with Tab: Previous is off on the first track, so it comes just before play.
+    await bar.getByRole("button", { name: /^(Play|Pause) / }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(opener).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(full).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    await expect(opener).toBeFocused();
+  }
+});
+
+test("laptop: the wide bar's volume slides out like the large card's, and never opens the player", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  const full = player(page);
+  const bar = page.locator(WIDE);
+  const volume = bar.locator("[data-volume-slide]");
+  const speaker = bar.getByRole("button", { name: /^(Mute|Unmute)$/ });
+  const slider = bar.getByRole("slider", { name: "Volume" });
+  const state = (is: "open" | "shut") => expect(volume).toHaveAttribute("data-volume-slide", is);
+  await state("shut");
+  await page.locator("[data-player-bar]").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const room = await volume.boundingBox();
+
+  // The pointer brings it out and nothing moves; a click on the speaker mutes, and no more.
+  await speaker.hover();
+  await state("open");
+  expect(await volume.boundingBox()).toEqual(room);
+  await speaker.click();
+  await expect(speaker).toHaveAttribute("aria-pressed", "true");
+  await speaker.click();
+  // Dragged and let go over the time: it stays out until then, and the full player stays shut.
+  await slider.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const r = (await slider.boundingBox())!;
+  const time = (await bar.locator(TOTAL).boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(time.x + time.width / 2, time.y + time.height / 2, { steps: 5 });
+  await page.waitForTimeout(500);
+  await state("open");
+  await page.mouse.up();
+  await state("shut");
+  await expect(slider).toHaveAttribute("aria-valuetext", "0%");
+  await expect(full).toBeHidden();
+
+  // The Queue's keys work straight after the drag: J opens the next track, and Shift+↑ is the volume, which leaves the
+  // slider shut. The note over the bar shows the level.
+  const rows = page.locator("[data-row]");
+  await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("j");
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(slider).toHaveAttribute("aria-valuetext", "10%");
+  await state("shut");
+
+  // After a click on the speaker they still do, and don't bring the slider back.
+  await speaker.click();
+  await page.mouse.move(time.x + time.width / 2, time.y + time.height / 2);
+  await state("shut");
+  await page.keyboard.press("j");
+  await expect(rows.nth(2)).toHaveAttribute("aria-current", "true");
+  await state("shut");
+  await speaker.click();
+  await page.mouse.move(time.x + time.width / 2, time.y + time.height / 2);
+  await state("shut");
+
+  // The keyboard: Tab to the speaker, then to the slider; Escape shuts only the slider.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(speaker).toBeFocused();
+  await state("open");
+  await page.keyboard.press("Tab");
+  await expect(slider).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "15%");
+  await page.keyboard.press("Escape");
+  await state("shut");
+  await expect(speaker).toBeFocused();
+
+  // Shut, its room is the bar's again.
+  await page.mouse.click(r.x + r.width - 10, r.y + r.height / 2);
+  await expect(full).toBeVisible();
+});
+
+test("the test link's Preview strip doesn't push the player bar off the screen", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  const frame = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector("[data-player-bar]")!.getBoundingClientRect();
+      const menu = document.querySelector("#desk-menu")!;
+      return { underBar: Math.round(innerHeight - bar.bottom), scrolls: document.documentElement.scrollHeight > innerHeight, menuFits: getComputedStyle(menu).position === "fixed" || menu.getBoundingClientRect().bottom <= innerHeight };
+    });
+  const fits = { underBar: 16, scrolls: false, menuFits: true };
+  // As on the live site, where there is no strip.
+  await expect.poll(frame).toEqual(fits);
+  // The strip only shows on a Vercel preview, so it is put in here as app/layout.tsx writes it.
+  const strip = await page.evaluate(() => {
+    document.body.classList.add("md:[--preview-strip:1.5rem]");
+    const p = document.createElement("p");
+    p.className = "bg-(--desk-banner) px-4 py-1 text-center text-xs font-medium text-(--desk-on-banner)";
+    p.textContent = "Preview · test data only, separate from the live site";
+    document.body.prepend(p);
+    return p.getBoundingClientRect().height;
+  });
+  expect(strip).toBe(24);
+  await expect.poll(frame).toEqual(fits);
+  // An iPad.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect.poll(frame).toEqual(fits);
+});
 
 test("laptop: dragging the wave moves the marker, and the sound once, on release; Escape leaves it", async ({ page }) => {
   await openPlayer(page, { width: 1280, height: 800 });
@@ -387,6 +710,31 @@ test("laptop: dragging the wave moves the marker, and the sound once, on release
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => place(page)).toBeGreaterThan(0.51);
   expect(await seeks(page)).toBe(4);
+});
+
+test("laptop: no outline round the wave when it is pressed or dragged with a mouse; the keyboard still gets one", async ({ page }) => {
+  await openPlayer(page, { width: 1280, height: 800 });
+  await stillAt(page, 0);
+  const wave = player(page).getByRole("slider", { name: /^Seek / });
+  const outline = () => wave.evaluate((el) => getComputedStyle(el).outlineStyle);
+  const r = (await wave.boundingBox())!;
+  const y = r.y + r.height / 2;
+  await page.mouse.move(r.x + r.width * 0.2, y);
+  await page.mouse.down();
+  await expect(wave).toBeFocused();
+  expect(await outline(), "pressed").toBe("none");
+  await page.mouse.move(r.x + r.width * 0.6, y, { steps: 8 });
+  expect(await outline(), "dragged").toBe("none");
+  await page.mouse.up();
+  await expect(wave).toBeFocused();
+  expect(await outline(), "let go").toBe("none");
+  // Away and back with Tab.
+  await page.keyboard.press("Shift+Tab");
+  await expect(wave).not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(wave).toBeFocused();
+  await expect(wave).toHaveCSS("outline-style", "solid");
+  await expect(wave).toHaveCSS("outline-width", "2px");
 });
 
 test("phone: dragging the position moves the sound once, on release", async ({ page }) => {
@@ -483,6 +831,25 @@ test.describe("touch laptop", () => {
     await expect(full).toBeVisible();
     await full.getByRole("button", { name: "Close player" }).tap();
     await expect(full).toBeHidden();
+
+    // The wide bar behind it: the same first tap; a tap on the time shuts the slider, the next one opens the player.
+    const bar = page.locator(WIDE);
+    const slide = bar.locator("[data-volume-slide]");
+    await bar.getByRole("button", { name: "Unmute" }).tap();
+    await expect(slide).toHaveAttribute("data-volume-slide", "open");
+    // The finger sets the level too, and opens nothing.
+    const level = bar.getByRole("slider", { name: "Volume" });
+    await level.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await level.tap({ position: { x: 48, y: 22 } });
+    await expect(level).toHaveAttribute("aria-valuetext", /^(45|50|55)%$/);
+    await expect(slide).toHaveAttribute("data-volume-slide", "open");
+    await expect(full).toBeHidden();
+    const time = bar.locator(TOTAL);
+    await time.tap();
+    await expect(slide).toHaveAttribute("data-volume-slide", "shut");
+    await expect(full).toBeHidden();
+    await time.tap();
+    await expect(full).toBeVisible();
   });
 });
 
@@ -529,4 +896,33 @@ test("laptop: a newer answer in the player takes the older one's message away, s
   await expect(said("added to Prepare for set")).toBeVisible();
   await press(false);
   await expect(said("is back in Needs review")).toBeVisible();
+});
+
+test("phone: a track with artwork shows the full picture in the full player, asked for only once it is opened", async ({ page }) => {
+  test.setTimeout(180_000);
+  await holdSound(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await logIn(page, "demo@floortest.test");
+  // Seeded tracks have no artwork of their own, so this one shows its callout's.
+  const link = "/api/collection-art/2";
+  const picture = await sharp({ create: { width: 600, height: 600, channels: 3, background: "#5f3a4b" } }).png().toBuffer();
+  const added = await page.request.post(link, { multipart: { file: { name: "cover.png", mimeType: "image/png", buffer: picture } } });
+  expect(added.ok(), await added.text()).toBe(true);
+  try {
+    await page.goto("/dashboard/collections/2");
+    await playFirst(page);
+    const opener = page.locator("[data-mini-player] [data-open-player]");
+    const width = (shown: Locator) => shown.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0));
+    const inBar = opener.locator("[data-player-cover]");
+    const inFull = player(page).locator("[data-player-cover]");
+    await expect(inBar).toHaveAttribute("src", new RegExp(`^${link}\\?v=[^&]+&size=thumb$`));
+    await expect.poll(() => width(inBar)).toBe(192);
+    expect(await width(inFull), "a closed player fetches no full picture").toBe(0);
+    await opener.click();
+    await expect(inFull).toHaveAttribute("src", new RegExp(`^${link}\\?v=[^&]+$`));
+    await expect.poll(() => width(inFull)).toBe(600);
+  } finally {
+    // The other tests expect the callout without a picture.
+    expect((await page.request.delete(link)).ok()).toBe(true);
+  }
 });

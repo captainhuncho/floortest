@@ -24,7 +24,7 @@ export function PlayAll({ queue, name }: { queue: PlayerTrack[]; /** The folder'
           <path d="M3.5 17h3.2a4 4 0 0 0 3.3-1.7l.6-.9M13.4 9.6l.6-.9A4 4 0 0 1 17.3 7h3.2M17.5 4l3 3-3 3" />
         </svg>
       </button>
-      <button type="button" onClick={() => (mine ? toggle() : play(queue[0], queue))} aria-label={mine && playing ? `Pause ${name}` : `Play ${name}`} className="grid size-14 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri) transition-transform active:scale-95 motion-reduce:transition-none">
+      <button type="button" data-round-play="filled" onClick={() => (mine ? toggle() : play(queue[0], queue))} aria-label={mine && playing ? `Pause ${name}` : `Play ${name}`} className="grid size-14 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri) transition-transform active:scale-95 motion-reduce:transition-none">
         <PlayIcon playing={mine && playing} className="size-5" />
       </button>
     </div>
