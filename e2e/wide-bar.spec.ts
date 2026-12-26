@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { audioAnswers, expect, holdSound, hydrated, logIn, test } from "./fixtures";
+import { audioAnswers, expect, holdSound, hydrated, logIn, noBadge, test } from "./fixtures";
 
 /**
  * The wide player bar (dashboard/PlayerBars.tsx FullBar) on every page of the desk, from 768px in a window at least
@@ -93,6 +93,7 @@ for (const { name, size } of [
 ])
   test(`${name}, away from the Queue: a click opens the player, but never from a button or a drag; the volume slides out; one named opener`, async ({ page }) => {
     test.setTimeout(180_000);
+    await noBadge(page);
     await holdSound(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await logIn(page, "demo@floortest.test");

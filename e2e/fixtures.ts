@@ -80,6 +80,17 @@ export const holdSound = (page: Page) =>
     } as unknown as typeof Audio;
   });
 
+/**
+ * Leaves out the round Next.js badge, which is drawn only in development, over the bottom left corner: on a tablet that
+ * is the left end of the player, and it takes the press. Nobody using the site has it. Call it before the first page.
+ */
+export const noBadge = (page: Page) =>
+  page.addInitScript(() => {
+    const style = new CSSStyleSheet();
+    style.replaceSync("nextjs-portal { display: none !important; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
+  });
+
 /** What the app answers when a track's sound is asked for. The browser keeps no copy, so every try really asks. */
 export async function audioAnswers(page: Page) {
   const now = { answer: "sound" as "sound" | "offline" | "gone" | "never" };

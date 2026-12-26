@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { audioAnswers, expect, holdSound, hydrated, logIn, test } from "./fixtures";
+import { audioAnswers, expect, holdSound, hydrated, logIn, noBadge, test } from "./fixtures";
 
 /**
  * The small player (dashboard/PlayerBars.tsx SmallBar), which behaves like the iPhone app's: a tap or a swipe up opens
@@ -30,6 +30,7 @@ for (const { name, size } of [
 
     test("a swipe up opens the full player and does nothing else; down, sideways, from the play button or a page scroll across it doesn't open it", async ({ page }) => {
       test.setTimeout(180_000);
+      await noBadge(page);
       await holdSound(page);
       await logIn(page, "demo@floortest.test");
       await playOne(page);
