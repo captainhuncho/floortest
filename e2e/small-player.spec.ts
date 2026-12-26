@@ -118,13 +118,15 @@ test("the look: a capsule with a 40px cover, a line in the text colour inside th
       round: parseFloat(getComputedStyle(el).borderTopLeftRadius) >= r.height / 2,
       cover: [Math.round(cover.width), Math.round(cover.height), Math.round(cover.left - r.left)],
       line: Math.round(track.height),
-      inside: track.left - r.left >= r.height / 2 && r.right - track.right >= r.height / 2,
+      // From the bar's left, right and bottom edges.
+      place: [track.left - r.left, r.right - track.right, r.bottom - track.bottom].map(Math.round),
+      ends: parseFloat(getComputedStyle(line.parentElement!).borderTopLeftRadius) >= track.height / 2,
       colour: getComputedStyle(line).backgroundColor === getComputedStyle(el).color,
       play: [Math.round(play.getBoundingClientRect().width), Math.round(play.getBoundingClientRect().height)],
       circle: getComputedStyle(play).backgroundColor,
     };
   });
-  expect(look).toEqual({ tall: true, round: true, cover: [40, 40, 17], line: 2, inside: true, colour: true, play: [44, 44], circle: "rgba(0, 0, 0, 0)" });
+  expect(look).toEqual({ tall: true, round: true, cover: [40, 40, 17], line: 2, place: [20, 20, 3], ends: true, colour: true, play: [44, 44], circle: "rgba(0, 0, 0, 0)" });
 
   // With a mouse there is no swipe: a drag up opens nothing.
   const bar = (await mini(page).boundingBox())!;
