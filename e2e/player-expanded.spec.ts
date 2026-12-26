@@ -477,6 +477,59 @@ test("laptop: a click anywhere on the wide bar opens the full player, except on 
   await page.mouse.move(time.x - 200, time.y, { steps: 5 });
   await page.mouse.up();
   await expect(full).toBeHidden();
+
+  // Previous, which is off on the first track, then Next and Previous: they change the track and open nothing.
+  const previous = bar.getByRole("button", { name: "Previous track" });
+  await expect(previous).toBeDisabled();
+  const off = await middle(previous);
+  await page.mouse.click(off.x, off.y);
+  await expect(full).toBeHidden();
+  const first = (await opener.getAttribute("aria-label"))!;
+  await bar.getByRole("button", { name: "Next track" }).click();
+  await expect(opener).not.toHaveAttribute("aria-label", first);
+  await expect(full).toBeHidden();
+  await previous.click();
+  await expect(opener).toHaveAttribute("aria-label", first);
+  await expect(full).toBeHidden();
+  // Keep, and back again, so the list is as it was. Each answer is saved before the next press.
+  const heart = bar.locator("[data-heart]");
+  await heart.click();
+  await expect(page.locator("[data-toast]").filter({ hasText: "added to Prepare for set" })).toBeVisible();
+  await expect(heart).toHaveAttribute("aria-pressed", "true");
+  await expect(full).toBeHidden();
+  await heart.click();
+  await expect(page.locator("[data-toast]").filter({ hasText: "is back in Needs review" })).toBeVisible();
+  await expect(heart).toHaveAttribute("aria-pressed", "false");
+  await expect(full).toBeHidden();
+});
+
+test("laptop: the wide bar opens the full player from a real, named button, by Enter and by Space", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  const full = player(page);
+  const bar = page.locator("[data-full-bar]");
+  // The only one on the bar, and the bar itself is not a second one.
+  const opener = bar.getByRole("button", { name: /^Open the player: ./ });
+  await expect(opener).toHaveCount(1);
+  await expect(opener).toHaveAttribute("aria-haspopup", "dialog");
+  expect(await bar.evaluate((el) => [el.getAttribute("role"), el.getAttribute("tabindex")])).toEqual([null, null]);
+  // Its name says what is playing, as the bar shows it.
+  const title = (await opener.locator("span span").first().textContent())!;
+  await expect(opener).toHaveAccessibleName(new RegExp(`^Open the player: ${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  for (const key of ["Enter", "Space"]) {
+    // Reached with Tab: Previous is off on the first track, so it comes just before play.
+    await bar.getByRole("button", { name: /^(Play|Pause) / }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(opener).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(full).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    await expect(opener).toBeFocused();
+  }
 });
 
 test("laptop: the wide bar's volume slides out like the large card's, and never opens the player", async ({ page }) => {
@@ -745,6 +798,13 @@ test.describe("touch laptop", () => {
     const slide = bar.locator("[data-volume-slide]");
     await bar.getByRole("button", { name: "Unmute" }).tap();
     await expect(slide).toHaveAttribute("data-volume-slide", "open");
+    // The finger sets the level too, and opens nothing.
+    const level = bar.getByRole("slider", { name: "Volume" });
+    await level.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await level.tap({ position: { x: 48, y: 22 } });
+    await expect(level).toHaveAttribute("aria-valuetext", /^(45|50|55)%$/);
+    await expect(slide).toHaveAttribute("data-volume-slide", "open");
+    await expect(full).toBeHidden();
     const time = bar.locator("[data-bar-wave] + span");
     await time.tap();
     await expect(slide).toHaveAttribute("data-volume-slide", "shut");
