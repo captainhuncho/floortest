@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import { expect, holdSound, hydrated, logIn, test } from "./fixtures";
 
 /**
@@ -999,8 +999,9 @@ test("the full review: Undo moves the page and the music together, also when the
 });
 
 /** The full review with one track playing, then kept: the next one is open, its page is here and the message is up. */
-const keptInFull = async (page: Page) => {
+const keptInFull = async (page: Page, size?: { width: number; height: number }) => {
   const { first } = await openQueue(page);
+  if (size) await page.setViewportSize(size);
   await page.goto(`/dashboard/review?view=queue&full=1&t=${first}`);
   const card = page.locator("#review-card");
   const title = card.getByRole("heading", { level: 2 }).first();
@@ -1140,6 +1141,173 @@ for (const saved of [true, false])
     await putBack(page, first);
     await expect(page.locator(`[data-row="${second}"]`)).toHaveCount(0);
   });
+
+/** Where the messages were drawn frame by frame: how often they changed place, and how tall their line was. */
+const settled = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<{ moves: number; inLine: boolean; heights: number[] }>((done) => {
+        const at = () => !!document.querySelector("[data-queue-toasts] [data-toast-region]");
+        const seen: number[] = [];
+        let [was, moves] = [at(), 0];
+        const end = performance.now() + 800;
+        const look = () => {
+          const now = at();
+          if (now !== was) moves++;
+          was = now;
+          const tall = Math.round(document.querySelector("[data-queue-toasts]")?.getBoundingClientRect().height ?? 0);
+          if (seen.at(-1) !== tall) seen.push(tall);
+          if (performance.now() < end) requestAnimationFrame(look);
+          else done({ moves, inLine: now, heights: seen });
+        };
+        look();
+      }),
+  );
+/** On screen and on top as they lie, before any press scrolls the page: nothing covers a message's Undo. */
+const uncovered = (undo: Locator) =>
+  undo.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [r.top + 2, r.top + r.height / 2, r.bottom - 2].every((y) => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+  });
+const still = async (page: Page, ...undos: Locator[]) => {
+  // Time for the one move to the bottom when the line has no room for them.
+  await page.waitForTimeout(300);
+  const seen = await settled(page);
+  expect(seen.moves, `they changed place, heights ${seen.heights.slice(0, 8)}`).toBe(0);
+  for (const undo of undos) expect(await uncovered(undo), "an Undo is covered").toBe(true);
+};
+
+/** The last three tracks waiting are kept one after another in the full review: three messages, the most that show. Any before them are kept first, without one. */
+const keepThree = async (page: Page, size: { width: number; height: number }) => {
+  const { rows } = await openQueue(page);
+  const early = (await rows.evaluateAll((all) => all.map((r) => r.getAttribute("data-row")!))).slice(0, -3);
+  const card = page.locator("#review-card");
+  const title = card.getByRole("heading", { level: 2 }).first();
+  const keep = card.getByRole("button", { name: /^Keep/ });
+  const loading = card.locator('[aria-busy="true"]');
+  const kept = toasts(page, "added to Prepare for set");
+  for (const track of early) {
+    await page.goto(`/dashboard/review?view=queue&full=1&t=${track}`);
+    await hydrated(keep);
+    await page.keyboard.press("k");
+    await expect(kept).toBeVisible();
+  }
+  await page.setViewportSize(size);
+  await page.goto("/dashboard/review?view=queue&full=1");
+  const names: string[] = [];
+  for (const n of [1, 2, 3]) {
+    await expect(loading).toHaveCount(0);
+    await hydrated(keep);
+    names.push(await title.innerText());
+    await page.keyboard.press("k");
+    await expect(kept).toHaveCount(n);
+    if (n < 3) await expect(title).not.toHaveText(names[n - 1]);
+  }
+  const of = (name: string) => toasts(page, `“${name}” added to Prepare for set`);
+  const undo = (name: string) => of(name).getByRole("button", { name: /^Undo/ });
+  const takeBackAll = async (...some: string[]) => {
+    for (const name of some) {
+      const saved = page.waitForResponse((r) => answer(r.request()));
+      await undo(name).click({ timeout: 5_000 });
+      await saved;
+      await expect(title).toHaveText(name);
+      await expect(of(name)).toHaveCount(0);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const track of early) await putBack(page, track);
+  };
+  return { names, title, loading, of, undo, takeBackAll };
+};
+
+for (const size of [{ width: 1440, height: 900 }, { width: 768, height: 660 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+  const at = `${size.width} by ${size.height}`;
+  const undo = (message: Locator) => message.getByRole("button", { name: /^Undo/ });
+
+  test(`the full review at ${at}: two messages stay where they are, and each Undo can be pressed`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const { one, two, title, on, kept, loading } = await keptInFull(page, size);
+    await page.keyboard.press("k");
+    await expect(title).not.toHaveText(two);
+    await expect(kept(two)).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    await still(page, undo(kept(one)), undo(kept(two)));
+    const sent = () => page.waitForResponse((r) => answer(r.request()));
+    let saved = sent();
+    await undo(kept(two)).click({ timeout: 5_000 });
+    await on(two);
+    await saved;
+    await expect(kept(two)).toHaveCount(0);
+    await still(page, undo(kept(one)));
+    saved = sent();
+    await undo(kept(one)).click({ timeout: 5_000 });
+    await on(one);
+    await saved;
+    await expect(kept(one)).toHaveCount(0);
+  });
+
+  test(`the full review at ${at}: the messages stay where they are while a track's page is loading, and each Undo can be pressed`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const { names: [one, two, three], title, loading, of, undo, takeBackAll } = await keepThree(page, size);
+    await still(page, undo(one), undo(two), undo(three));
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route(PRESSES, async (r) => {
+      await held;
+      await r.continue();
+    });
+    await undo(two).click({ timeout: 5_000 });
+    await expect(title).toHaveText(two);
+    await expect(of(two)).toHaveCount(0);
+    await expect(loading).toBeVisible();
+    await still(page, undo(one), undo(three));
+    await expect(loading).toBeVisible();
+    release();
+    await expect(loading).toHaveCount(0);
+    await page.unroute(PRESSES);
+    await still(page, undo(one), undo(three));
+    await takeBackAll(three, one);
+  });
+
+  test(`the full review at ${at}: three messages stay where they are when the Queue is clear, and each Undo can be pressed`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const { names, undo, takeBackAll } = await keepThree(page, size);
+    const tab = (name: RegExp) => page.getByRole("navigation", { name: "Status" }).getByRole("link", { name });
+    await tab(/^Kept/).click();
+    await expect(page).toHaveURL(/[?&]s=kept/);
+    await tab(/^Needs review/).click();
+    await expect(page.getByRole("heading", { name: "Queue is clear" })).toBeVisible();
+    await still(page, ...names.map(undo));
+    await takeBackAll(...names.toReversed());
+  });
+}
+
+test("the full review: scrolled away from their line, messages show at the bottom, and the next one is back in the line once they have gone", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { first, one, two, title, kept, loading } = await keptInFull(page, { width: 844, height: 390 });
+  const inLine = page.locator("[data-queue-toasts] [data-toast]");
+  const line = page.locator("[data-queue-toasts]");
+  await line.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(kept(one)).toBeVisible();
+  await expect(inLine).toHaveCount(1);
+  await page.locator(".review-list").evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await expect(line).not.toBeInViewport();
+  await expect(inLine).toHaveCount(0);
+  await expect(kept(one)).toBeInViewport({ ratio: 1 });
+  await kept(one).getByRole("button", { name: "Dismiss" }).click();
+  await expect(kept(one)).toHaveCount(0);
+  await line.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.keyboard.press("k");
+  await expect(title).not.toHaveText(two);
+  await expect(loading).toHaveCount(0);
+  await line.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(inLine).toHaveCount(1);
+  await expect(kept(two)).toBeVisible();
+  const saved = page.waitForResponse((r) => answer(r.request()));
+  await kept(two).getByRole("button", { name: /^Undo/ }).click();
+  await saved;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await putBack(page, first);
+});
 
 test("the full review, U when the Queue is clear: the last track comes back", async ({ page }) => {
   test.setTimeout(120_000);
