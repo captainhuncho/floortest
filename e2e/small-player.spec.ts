@@ -197,11 +197,13 @@ test("connection lost: Couldn't play, one message, and Try again carries on from
   const before = await place();
   audio.answer = "offline";
   // The next piece of the file fails to arrive: the element's own error, as when a link runs out mid-track.
-  await page.evaluate(() => {
+  const stoppedAt = await page.evaluate(() => {
     const { sound } = window as unknown as { sound: HTMLAudioElement };
+    const at = sound.currentTime;
     Object.defineProperty(sound, "error", { value: { code: 2 }, configurable: true });
     sound.dispatchEvent(new Event("error"));
     delete (sound as unknown as { error?: unknown }).error;
+    return at;
   });
   await expect(button(page)).toHaveAttribute("aria-label", "Try again");
   await expect(opener(page)).toContainText("Couldn't play");
@@ -221,7 +223,9 @@ test("connection lost: Couldn't play, one message, and Try again carries on from
   });
   await button(page).click();
   await expect(button(page)).toHaveAttribute("aria-label", /^Pause /);
-  expect(await page.evaluate(() => (window as unknown as { startedAt: Promise<number> }).startedAt)).toBeGreaterThanOrEqual(2);
+  const startedAt = await page.evaluate(() => (window as unknown as { startedAt: Promise<number> }).startedAt);
+  expect(startedAt).toBeGreaterThanOrEqual(2);
+  expect(Math.abs(startedAt - stoppedAt), "from the second it stopped at").toBeLessThan(1);
   await expect(opener(page)).not.toContainText("Couldn't play");
 });
 
