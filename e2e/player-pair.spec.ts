@@ -29,7 +29,7 @@ test("phone: five tabs sit alone, the small player joins them, and typing hides 
   await hydrated(play);
   await play.click();
   await expect(mini).toBeVisible();
-  // 8px over the tabs, 10px from each side, first in reading order. Read once it has finished rising.
+  // 8px over the tabs, 12px from each side, first in reading order. Read once it has finished rising.
   await expect
     .poll(() =>
       pair.evaluate((el) => {
@@ -38,7 +38,7 @@ test("phone: five tabs sit alone, the small player joins them, and typing hides 
         return { gap: Math.round(rb.top - ra.bottom), left: Math.round(ra.left), playerFirst: !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) };
       }),
     )
-    .toEqual({ gap: 8, left: 10, playerFirst: true });
+    .toEqual({ gap: 8, left: 12, playerFirst: true });
   for (const control of [mini.locator("[data-open-player]"), mini.getByRole("button", { name: /^(Play|Pause) / })]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // A text field in use: the pair steps aside, and comes back after.
