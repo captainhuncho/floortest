@@ -258,6 +258,14 @@ test("a track played from a project shows the project's cover in every player", 
     await expect(inFull).toHaveAttribute("src", full ? big : small);
     await expect.poll(() => width(inFull)).toBe(full ? 600 : 192);
   }
+
+  // Nothing in a project can be kept: the wide bar has no heart and keeps no room for one.
+  await page.keyboard.press("Escape");
+  await expect(player(page)).toBeHidden();
+  const bar = page.locator("[data-full-bar]");
+  await expect(bar.locator("[data-heart]")).toHaveCount(0);
+  const [time, volume] = [(await bar.locator(TOTAL).boundingBox())!, (await bar.locator("[data-volume-slide]").boundingBox())!];
+  expect(Math.round(volume.x - time.x - time.width)).toBe(12);
 });
 
 test("started from a callout, the full player names the callout, whatever each track's answer", async ({ page }) => {
@@ -389,7 +397,7 @@ for (const { name, size, theme, edge, line } of SIZES.flatMap((s) => THEMES.map(
   });
 }
 
-/** The Queue's wide bar, and the track's length on it, right after the wave. */
+/** The wide bar, and the track's length on it, right after the wave. */
 const WIDE = "[data-player-bar] > div:last-child";
 const TOTAL = 'div:has(> [aria-label^="Seek "]) + span';
 
@@ -648,7 +656,7 @@ test("the test link's Preview strip doesn't push the player bar off the screen",
   });
   expect(strip).toBe(24);
   await expect.poll(frame).toEqual(fits);
-  // An iPad, where the small bar and its line sit in the same frame.
+  // An iPad.
   await page.setViewportSize({ width: 820, height: 1180 });
   await expect.poll(frame).toEqual(fits);
 });

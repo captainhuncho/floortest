@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { Dialog, useModalDialog } from "@/components/Dialog";
 import { PlayerClock, type PlayerTrack, PlayerWaveform, usePlayer, usePlayerTime } from "@/components/Player";
 import { useToastHost } from "@/components/Toast";
+import { useMedia } from "@/components/useMedia";
 import type { WaveDrag } from "@/components/Waveform";
 import { fmtTime } from "@/lib/format";
 import { SEEK_STEP } from "@/lib/media-session";
@@ -26,12 +27,6 @@ const sourceLabel = (t: PlayerTrack) =>
 
 /** Laptops get the card; under this the player is the whole window. The same width as globals.css .ft-player. */
 const LAPTOP = "(min-width: 64rem)";
-const onLaptopChange = (changed: () => void) => {
-  const m = window.matchMedia(LAPTOP);
-  m.addEventListener("change", changed);
-  return () => m.removeEventListener("change", changed);
-};
-const useLaptop = () => useSyncExternalStore(onLaptopChange, () => window.matchMedia(LAPTOP).matches, () => false);
 
 const ROUND = "relative grid shrink-0 place-items-center rounded-full text-bone transition-colors hover:bg-ink-4 disabled:opacity-35 disabled:hover:bg-transparent";
 const SIDE = `${ROUND} size-14`;
@@ -231,7 +226,7 @@ function LaptopPlayer({ track, titleId, toastHost }: { track: PlayerTrack; title
               <button type="button" onClick={() => skip(-1)} disabled={!hasPrev} aria-label="Previous track" className={`${ROUND} size-12`}>
                 <DeskIcon name="prev" className="size-6" />
               </button>
-              <PlayPause filled autoFocus className="grid size-14 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-6" />
+              <PlayPause autoFocus className="grid size-14 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-6" />
               <button type="button" onClick={() => skip(1)} disabled={!hasNext} aria-label="Next track" className={`${ROUND} size-12`}>
                 <DeskIcon name="next" className="size-6" />
               </button>
@@ -298,7 +293,7 @@ export function PlayerExpanded() {
   const { current, duration, skip, hasNext, hasPrev } = usePlayer();
   const wanted = useSyncExternalStore(subscribePlayerExpanded, playerExpanded, () => false);
   const [list, setList] = useState(false);
-  const laptop = useLaptop();
+  const laptop = useMedia(LAPTOP);
   const open = wanted && !!current;
   const { modalProps } = useModalDialog(open, close);
   const toastHost = useToastHost();
@@ -346,7 +341,7 @@ export function PlayerExpanded() {
                     <DeskIcon name="prev" className="size-7" />
                   </button>
                 )}
-                <PlayPause filled autoFocus className="grid size-[72px] shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-[30px]" />
+                <PlayPause autoFocus className="grid size-[72px] shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-[30px]" />
                 {waiting ? (
                   <JumpButton />
                 ) : (

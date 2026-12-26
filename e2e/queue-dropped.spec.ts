@@ -342,7 +342,7 @@ test("a track put on while another is still starting: the player never says it s
     const seen: string[] = [];
     (window as unknown as { stops: string[] }).stops = seen;
     const look = () => {
-      const stopped = document.querySelector('[data-player-bar] button[aria-label^="Play "]');
+      const stopped = document.querySelector('[data-player-bar] :is(button[aria-label^="Play "], button[aria-label^="Replay "], button[aria-label="Try again"])');
       if (stopped) seen.push(stopped.getAttribute("aria-label")!);
     };
     new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-label"] });

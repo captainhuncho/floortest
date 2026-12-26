@@ -13,14 +13,14 @@ const SPEAKER_KEYS = ["Enter", " "];
 const SLIDER_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
 
 /** iPhone and iPad browsers don't let a page set their volume: the level reads back as it was. */
-function canSetVolume() {
+export function canSetVolume() {
   const probe = document.createElement("audio");
   probe.volume = 0.5;
   return probe.volume === 0.5;
 }
 
 /**
- * The volume in the laptop's large player and the Queue's wide bar (owner, 26 Dec): only the speaker at rest, and the
+ * The volume in the laptop's large player and the wide bar (owner, 26 Dec): only the speaker at rest, and the
  * slider slides out beside it when the pointer is on the speaker, the keyboard reaches either, or a finger taps the
  * speaker (that first tap doesn't mute). Its room is always kept, so nothing moves. It never closes in the middle of a
  * drag. Rendered in the browser only: neither shows before a track is loaded.

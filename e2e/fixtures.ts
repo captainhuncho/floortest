@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page, type Route } from "@playwright/test";
 
 /**
  * Waits until React owns `target` and has run a frame of effects. A page can show a button as server HTML a moment
@@ -79,6 +79,19 @@ export const holdSound = (page: Page) =>
       return a;
     } as unknown as typeof Audio;
   });
+
+/** What the app answers when a track's sound is asked for. The browser keeps no copy, so every try really asks. */
+export async function audioAnswers(page: Page) {
+  const now = { answer: "sound" as "sound" | "offline" | "gone" | "never" };
+  await page.route(/\/api\/tracks\/\d+\/audio/, async (route: Route) => {
+    if (now.answer === "never") return;
+    if (now.answer === "offline") return route.abort("internetdisconnected");
+    if (now.answer === "gone") return route.fulfill({ status: 404, body: "Not found" });
+    const res = await route.fetch();
+    await route.fulfill({ response: res, headers: { ...res.headers(), "cache-control": "no-store" } });
+  });
+  return now;
+}
 
 /** A short, valid WAV with a kick-drum pulse, so in-browser analysis has something real to read. */
 export function wav(seconds = 6) {

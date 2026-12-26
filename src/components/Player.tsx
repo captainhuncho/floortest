@@ -42,7 +42,7 @@ export type PlayerTrack = {
 const audioUrl = (t: Pick<PlayerTrack, "id" | "src">) => t.src ?? `/api/tracks/${t.id}/audio`;
 
 /**
- * What the loaded track is doing, for the small player. "loading": asked for, no sound heard yet; "stalled": waiting for
+ * What the loaded track is doing, for the bars. "loading": asked for, no sound heard yet; "stalled": waiting for
  * more of it mid-track; "ended": over, with nothing next; "failed": couldn't be reached; "gone": refused by the app.
  */
 export type PlayerStatus = "playing" | "paused" | "loading" | "stalled" | "ended" | "failed" | "gone";
@@ -66,6 +66,8 @@ type Ctx = {
   hasPrev: boolean;
   /** The tracks after the loaded one in the list it was started from, for the expanded player's Up next. */
   upNext: PlayerTrack[];
+  /** Some track in that list can be kept, so the wide bar keeps the heart's space for all of them. */
+  listDecides: boolean;
   /** A list or the bar decided a track: the loaded track and its queue take the new answer, so every heart agrees. */
   markDecision: (id: number, decision: "kept" | "passed" | null) => void;
   /** The Review Queue only: answered tracks leave what follows. Never touches the loaded track or the sound. */
@@ -170,12 +172,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
   const [upNext, setUpNext] = useState<PlayerTrack[]>([]);
+  const [listDecides, setListDecides] = useState(false);
   // Which neighbours the loaded track has in its queue, for the bar's Previous and Next.
   const syncNeighbours = useCallback((id: number) => {
     const i = queue.current.findIndex((t) => t.id === id);
     setHasPrev(i > 0);
     setHasNext(i >= 0 && i < queue.current.length - 1);
     setUpNext(i >= 0 ? queue.current.slice(i + 1) : []);
+    setListDecides(i >= 0 && queue.current.some((t) => t.decision !== undefined));
   }, []);
   // "Listened" is counted by the server: the player says when a track starts or resumes ("play") and checks in about
   // every 10 s of sound actually heard ("beat"; seeks excluded). The server credits real time only (src/lib/review.ts).
@@ -520,8 +524,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // visible one (1 Nov; scratchpad dupe probe). Hydrating the server HTML also shows the page sooner. The time is not
   // in it (its own store, usePlayerTime), so playing changes this only on play, pause, buffering or a new track.
   const value = useMemo(
-    () => ({ current, playing, buffering, status, duration, play, toggle, seek, seekBy, skip: step, hasNext, hasPrev, upNext, markDecision, leaveOut: dropNext, bringBack: returnNext, failures, volume, muted, setVolume: changeVolume, volumeTouched }),
-    [current, playing, buffering, status, duration, play, toggle, seek, seekBy, step, hasNext, hasPrev, upNext, markDecision, dropNext, returnNext, failures, volume, muted, changeVolume, volumeTouched],
+    () => ({ current, playing, buffering, status, duration, play, toggle, seek, seekBy, skip: step, hasNext, hasPrev, upNext, listDecides, markDecision, leaveOut: dropNext, bringBack: returnNext, failures, volume, muted, setVolume: changeVolume, volumeTouched }),
+    [current, playing, buffering, status, duration, play, toggle, seek, seekBy, step, hasNext, hasPrev, upNext, listDecides, markDecision, dropNext, returnNext, failures, volume, muted, changeVolume, volumeTouched],
   );
   return (
     <PlayerContext.Provider value={value}>

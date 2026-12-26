@@ -1,12 +1,11 @@
-import type { Page, Route } from "@playwright/test";
-import { expect, holdSound, hydrated, logIn, test } from "./fixtures";
+import type { Page } from "@playwright/test";
+import { audioAnswers, expect, holdSound, hydrated, logIn, test } from "./fixtures";
 
 /**
  * The small player (dashboard/PlayerBars.tsx SmallBar), which behaves like the iPhone app's: a tap or a swipe up opens
  * the full player, and it says when a track is loading, over, out of reach or gone.
  */
 const PHONE = { width: 390, height: 844 };
-const AUDIO = /\/api\/tracks\/\d+\/audio/;
 const full = (page: Page) => page.locator("dialog[data-player-expanded]");
 const mini = (page: Page) => page.locator("[data-mini-player]");
 const opener = (page: Page) => mini(page).locator("[data-small-open]");
@@ -21,23 +20,10 @@ async function playOne(page: Page, which: "first" | "last" = "first") {
   await expect(page.locator("[data-small-bar]").locator("visible=true")).toBeVisible();
 }
 
-/** What the app answers when a track's sound is asked for. The browser keeps no copy, so every try really asks. */
-async function audioAnswers(page: Page) {
-  const now = { answer: "sound" as "sound" | "offline" | "gone" | "never" };
-  await page.route(AUDIO, async (route: Route) => {
-    if (now.answer === "never") return;
-    if (now.answer === "offline") return route.abort("internetdisconnected");
-    if (now.answer === "gone") return route.fulfill({ status: 404, body: "Not found" });
-    const res = await route.fetch();
-    await route.fulfill({ response: res, headers: { ...res.headers(), "cache-control": "no-store" } });
-  });
-  return now;
-}
-
 for (const { name, size } of [
   { name: "phone", size: PHONE },
   { name: "phone on its side", size: { width: 844, height: 390 } },
-  { name: "tablet", size: { width: 834, height: 1112 } },
+  { name: "small tablet", size: { width: 744, height: 1133 } },
 ])
   test.describe(`with a finger, ${name}`, () => {
     test.use({ hasTouch: true, viewport: size });
@@ -277,26 +263,30 @@ test("keyboard: two stops shown without a ring, Space opens without scrolling, a
   await expect(opener(page)).toBeFocused();
 });
 
-test("from 768px the same small bar, and the wheel over it scrolls the page; the Queue's wide bar keeps its own shape", async ({ page }) => {
+test("from 768px a window under 500px high keeps the small bar, a higher one has the wide bar; the wheel over either scrolls the page", async ({ page }) => {
   test.setTimeout(180_000);
   await holdSound(page);
-  await page.setViewportSize({ width: 834, height: 500 });
+  await page.setViewportSize({ width: 834, height: 499 });
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=list");
   const play = page.locator('a[aria-label^="Play "], button[aria-label^="Play "]').locator("visible=true").first();
   await hydrated(play);
   await play.click();
   const bar = page.locator("[data-player-bar]");
-  await expect(bar.locator("[data-small-bar]")).toBeVisible();
   const column = page.locator("#main");
-  expect(await column.evaluate((el) => el.scrollHeight > el.clientHeight), "there is something to scroll").toBe(true);
-  await column.evaluate((el) => el.scrollTo(0, 0));
-  await bar.hover({ position: { x: 150, y: 30 } });
-  await page.mouse.wheel(0, 120);
-  await expect.poll(() => column.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  const wheelScrolls = async () => {
+    expect(await column.evaluate((el) => el.scrollHeight > el.clientHeight), "there is something to scroll").toBe(true);
+    await column.evaluate((el) => el.scrollTo(0, 0));
+    await bar.hover({ position: { x: 150, y: 30 } });
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => column.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  };
+  await expect(bar.locator("[data-small-bar]")).toBeVisible();
+  await wheelScrolls();
 
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(bar.locator("[data-small-bar]")).toBeHidden();
-  await expect(bar.getByRole("button", { name: "Next track" })).toBeVisible();
+  await page.setViewportSize({ width: 834, height: 500 });
+  await expect(bar.locator("[data-full-bar]")).toBeVisible();
+  await expect(bar.locator("[data-small-bar]")).toHaveCount(0);
   await expect(bar).toHaveCSS("border-top-left-radius", "14px");
+  await wheelScrolls();
 });
