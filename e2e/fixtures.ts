@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page, type Route } from "@playwright/test";
 
 /**
  * Waits until React owns `target` and has run a frame of effects. A page can show a button as server HTML a moment
@@ -55,6 +55,54 @@ export const test = base.extend({
   },
 });
 export { expect } from "@playwright/test";
+
+/**
+ * The next Keep, Not for me or Undo the Queue sends. Take it before the press and wait for its `response()` after, so a
+ * test never leaves the page with the save still on its way. Not the empty request a track's page sends as it opens.
+ */
+export const answerSent = (page: Page) =>
+  page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/dashboard/review" && r.postData() !== "[]");
+
+/**
+ * Keeps the player on the track a test put on: other specs send tracks of 2 seconds, and the music would move on before
+ * a slow machine has looked. The track starts again at its end; for a real end, turn `loop` off on `window.sound` (the
+ * one after it is held again). Call it before the page is opened.
+ */
+export const holdSound = (page: Page) =>
+  page.addInitScript(() => {
+    const Sound = window.Audio;
+    window.Audio = function (src?: string) {
+      const a = new Sound(src);
+      a.loop = true;
+      a.addEventListener("ended", () => (a.loop = true));
+      (window as unknown as { sound: HTMLAudioElement }).sound = a;
+      return a;
+    } as unknown as typeof Audio;
+  });
+
+/**
+ * Leaves out the round Next.js badge, which is drawn only in development, over the bottom left corner: on a tablet that
+ * is the left end of the player, and it takes the press. Nobody using the site has it. Call it before the first page.
+ */
+export const noBadge = (page: Page) =>
+  page.addInitScript(() => {
+    const style = new CSSStyleSheet();
+    style.replaceSync("nextjs-portal { display: none !important; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
+  });
+
+/** What the app answers when a track's sound is asked for. The browser keeps no copy, so every try really asks. */
+export async function audioAnswers(page: Page) {
+  const now = { answer: "sound" as "sound" | "offline" | "gone" | "never" };
+  await page.route(/\/api\/tracks\/\d+\/audio/, async (route: Route) => {
+    if (now.answer === "never") return;
+    if (now.answer === "offline") return route.abort("internetdisconnected");
+    if (now.answer === "gone") return route.fulfill({ status: 404, body: "Not found" });
+    const res = await route.fetch();
+    await route.fulfill({ response: res, headers: { ...res.headers(), "cache-control": "no-store" } });
+  });
+  return now;
+}
 
 /** A short, valid WAV with a kick-drum pulse, so in-browser analysis has something real to read. */
 export function wav(seconds = 6) {

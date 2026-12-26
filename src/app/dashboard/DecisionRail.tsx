@@ -8,6 +8,7 @@ import { PrefetchKind } from "next/dist/client/components/router-reducer/router-
 import { useCallback, useEffect, useTransition } from "react";
 import { isTyping, usePlayer, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
+import { inTurn } from "@/lib/in-turn";
 import { decideTrack, undoDecision } from "./actions/review";
 import { stored, useDeviceState } from "@/components/useBrowserValue";
 import { useQueue, useStep, type Step } from "./review/QueueState";
@@ -69,6 +70,17 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
     };
   }, [nextHref, prevHref, router]);
 
+  /** Another track's page in this same view. */
+  const pageOf = useCallback(
+    (id: number) => {
+      const [path, query] = selfHref.split("?");
+      const p = new URLSearchParams(query);
+      p.set("t", String(id));
+      return `${path}?${p}`;
+    },
+    [selfHref],
+  );
+
   /**
    * Goes back to this track after a refused answer, the page and the music in one go. Not when the listener has decided
    * again, opened or played another track since, or left the Queue; a pause stays a pause.
@@ -110,56 +122,77 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
         // carries the refreshed page for where we now are, so a decision is one trip to London instead of two.
         router.replace(next.href, { scroll: false });
       }
+      if (!changes) return;
       start(async () => {
-        const token = changes ? await decideTrack(track.id, d).catch(() => null) : null;
-        if (changes && !token) {
+        const answer = inTurn(track.id, () => decideTrack(track.id, d)).catch(() => null);
+        let prior = track.decision;
+        let taken = false;
+        const action = {
+          label: "Undo",
+          run: async () => {
+            taken = true;
+            // U can come before the answer itself is saved. If that is then refused, there is nothing left to undo.
+            const undoing = inTurn(track.id, async () => {
+              const token = await answer;
+              return token && undoDecision(token);
+            }).catch(() => false);
+            // The track and the music are back on the tap (owner, 23 Dec); its page follows once the server has it.
+            const was = queue?.now.current;
+            if (queue) queue.acts.current++;
+            queue?.settle(track.id);
+            player.markDecision(track.id, prior);
+            if (queue && was) {
+              if (was.open !== track.id) queue.show(track);
+              if (was.player.playing && was.player.current?.id !== track.id) was.player.play(track);
+            }
+            const undone = await undoing;
+            // Null once the listener has left the Queue; another track open means they have moved on.
+            const now = queue?.now.current;
+            const here = !!now && now.open === track.id;
+            if (undone || undone === null) {
+              if (undone) toast.answered(track.id);
+              if (here) router.replace(selfHref, { scroll: false });
+              return !!undone;
+            }
+            player.markDecision(track.id, d);
+            toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error", track: track.id });
+            if (queue && was && !here) queue.wayBack.current.set(track, was);
+            if (queue && was && here && was.open !== track.id) {
+              // The track it left may have come from an Undo of its own that was refused just before: past that too.
+              let to = was;
+              for (let on = to.shown, past; on && (past = queue.wayBack.current.get(on)); on = to.shown) {
+                queue.wayBack.current.delete(on);
+                to = past;
+              }
+              queue.show(to.shown);
+              // Its page may never have been asked for: an Undo asks only while its track is still on screen.
+              if (to.shown) router.replace(pageOf(to.shown.id), { scroll: false });
+              const before = to.player.current;
+              if (was.player.playing && before && before.id !== track.id && now.player.playing && now.player.current?.id === track.id) now.player.play(before);
+            }
+            return false;
+          },
+        };
+        const drop = toast.soon(action);
+        const token = await answer;
+        // Saved: the page that came back with the answer has the true list, so stop hiding the track ourselves.
+        queue?.settle(track.id);
+        if (!token) {
           // Not saved (the connection dropped, or an owner's or admin's call stands): say so and put this track back.
-          queue?.settle(track.id);
-          toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
+          drop();
+          toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error", track: track.id });
           comeBack(act, { open: next?.track.id ?? track.id, loaded: wasPlaying && next ? next.track.id : (player.current?.id ?? null), playing: player.playing }, wasPlaying);
           return;
         }
-        // Saved: the page that came back with the answer has the true list, so stop hiding the track ourselves.
-        queue?.settle(track.id);
-        if (token) {
-          // The player's own heart shows the same answer.
-          player.markDecision(track.id, d);
-          toast.show({
-            message: `${d === "kept" ? `“${track.title}” added to Prepare for set` : `Not for me: “${track.title}”`}`,
-            action: {
-              label: "Undo",
-              run: async () => {
-                // The track and the music are back on the tap (owner, 23 Dec); its page follows once the server has it.
-                const was = queue?.now.current;
-                if (queue) queue.acts.current++;
-                player.markDecision(track.id, token.prev.decision);
-                if (queue && was) {
-                  if (was.open !== track.id) queue.show(track);
-                  if (was.player.playing && was.player.current?.id !== track.id) was.player.play(track);
-                }
-                const undone = await undoDecision(token).catch(() => false);
-                // Null once the listener has left the Queue; another track open means they have moved on.
-                const now = queue?.now.current;
-                const here = !!now && now.open === track.id;
-                if (undone) {
-                  if (here) router.replace(selfHref, { scroll: false });
-                  return true;
-                }
-                player.markDecision(track.id, d);
-                toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
-                if (queue && was && here && was.open !== track.id) {
-                  queue.show(was.shown);
-                  const before = was.player.current;
-                  if (was.player.playing && before && before.id !== track.id && now.player.playing && now.player.current?.id === track.id) now.player.play(before);
-                }
-                return false;
-              },
-            },
-          });
-        }
+        prior = token.prev.decision;
+        // Taken back while it was being saved: its message would only offer the same Undo again.
+        if (taken) return;
+        // The player's own heart shows the same answer.
+        player.markDecision(track.id, d);
+        toast.show({ message: d === "kept" ? `“${track.title}” added to Prepare for set` : `Not for me: “${track.title}”`, action, track: track.id });
       });
     },
-    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack, selfHref],
+    [busy, player, track, toast, router, next, queue, decided, setDecided, comeBack, selfHref, pageOf],
   );
   const swipe = useCardSwipe(decide);
   const isCurrent = player.current?.id === track.id;

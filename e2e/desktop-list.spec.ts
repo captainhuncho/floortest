@@ -93,6 +93,8 @@ test("laptop: a row plays, the heads sort, the menu works from the keyboard, K a
   await expect(panel).toBeVisible();
   await page.keyboard.press("u");
   await expect(page.locator(`[data-row="${id}"]`)).toBeVisible();
+  // Undone is said only once the server has it: leaving sooner could drop the save and take the track from the next test.
+  await expect(page.locator("[data-toast]").filter({ hasText: "Undone" })).toBeVisible();
 });
 
 test("small laptop: a title has room beside the panel, and the columns come back when it closes", async ({ page }) => {
@@ -163,6 +165,8 @@ test("laptop: after K and U on the keyboard, Space is for the track that came ba
   await page.keyboard.press("Space");
   await expect(panel).toContainText("Paused");
   await expect(panel.getByRole("heading", { level: 2 })).toHaveText(title);
+  // Undone is said only once the server has it: leaving sooner could drop the save and take the track from the next test.
+  await expect(page.locator("[data-toast]").filter({ hasText: "Undone" })).toBeVisible();
 });
 
 test("laptop: Energy and cues, Report and Move open as one window each, and a download says the sender is told when it finishes", async ({ page }) => {

@@ -18,7 +18,7 @@ import { PlaceList, type Place } from "../PlaceList";
 import type { FolderChoice } from "../collections/add-items";
 import { NotesSheet } from "../NotesSheet";
 
-export type MusicItem = { id: number; title: string; artist: string; duration: number | null; peaks: number[] | null; added: string };
+export type MusicItem = { id: number; title: string; artist: string; duration: number | null; peaks: number[] | null; added: string; /** What the players show: its project's cover. */ cover?: string | null };
 
 /**
  * The desk's own tracks in one place (a project, or those in none): play any of them; anyone on the desk adds one to

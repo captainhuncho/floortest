@@ -7,7 +7,8 @@ import { asPerson, q } from "./db";
  * as the first one, full size. Picked here in two queries for the whole desk, never one request per callout.
  *
  * Track artwork is linked through /api/track-art/<id>, which asks fileAccess("art") on every request, so a person who
- * can't see a track can't fetch its artwork either. Projects (library_tracks) carry no artwork yet, so they get none.
+ * can't see a track can't fetch its artwork either. Project tracks (library_tracks) carry no artwork of their own:
+ * in the players they show their project's cover (projectCover).
  */
 export const MAX_COVERS = 4;
 
@@ -43,6 +44,9 @@ export function playerCover(t: CoverSource, release?: OwnArt | null): string | n
   if (t.collection_id && t.callout_art_key) return small(collectionArtUrl(Number(t.collection_id), t.callout_art_key));
   return null;
 }
+
+/** What a project's tracks show in the players: the project's own cover (its link, src/lib/folder-art.ts), the small copy. */
+export const projectCover = (art: string | null): string | null => (art ? small(art) : null);
 
 /** Every callout's covers on this desk, by callout id. Callouts with no artwork at all are left out. */
 export function coversByCallout(own: OwnArt[], tracks: TrackArt[]): Map<number, string[]> {

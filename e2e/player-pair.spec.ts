@@ -3,7 +3,7 @@ import { opsLogIn } from "./ops-login";
 
 /**
  * The player and the menu (new design, 19 Dec). Phones: the small player sits over the tabs (BottomPair.tsx). Laptops:
- * one bar inside the page column, never across the menu, and the full one on the Queue (PlayerBars.tsx).
+ * the wide bar inside the page column, never across the menu, on every page (PlayerBars.tsx; more in wide-bar.spec.ts).
  */
 test("phone: five tabs sit alone, the small player joins them, and typing hides both", async ({ page }) => {
   test.setTimeout(180_000);
@@ -29,7 +29,7 @@ test("phone: five tabs sit alone, the small player joins them, and typing hides 
   await hydrated(play);
   await play.click();
   await expect(mini).toBeVisible();
-  // 8px over the tabs, 10px from each side, first in reading order. Read once it has finished rising.
+  // 8px over the tabs, 12px from each side, first in reading order. Read once it has finished rising.
   await expect
     .poll(() =>
       pair.evaluate((el) => {
@@ -38,7 +38,7 @@ test("phone: five tabs sit alone, the small player joins them, and typing hides 
         return { gap: Math.round(rb.top - ra.bottom), left: Math.round(ra.left), playerFirst: !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) };
       }),
     )
-    .toEqual({ gap: 8, left: 10, playerFirst: true });
+    .toEqual({ gap: 8, left: 12, playerFirst: true });
   for (const control of [mini.locator("[data-open-player]"), mini.getByRole("button", { name: /^(Play|Pause) / })]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // A text field in use: the pair steps aside, and comes back after.
@@ -50,7 +50,7 @@ test("phone: five tabs sit alone, the small player joins them, and typing hides 
   await expect(pair).toBeVisible();
 });
 
-test("laptop: the Queue has the full bar, other pages the small one, always clear of the menu", async ({ page }) => {
+test("laptop: the wide bar on the Queue and on another page, always clear of the menu", async ({ page }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await logIn(page, "demo@floortest.test");
@@ -72,7 +72,7 @@ test("laptop: the Queue has the full bar, other pages the small one, always clea
   await expect(bar.getByRole("button", { name: "Next track" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "Previous track" })).toBeVisible();
   await expect(bar.getByRole("slider", { name: /^Seek / })).toBeVisible();
-  // The volume is always in view: nothing waits for a pointer.
+  // The volume slides out, but the keyboard and screen readers always reach it.
   const slider = bar.getByRole("slider", { name: "Volume" });
   await expect(slider).toBeVisible();
   await slider.focus();
@@ -82,8 +82,8 @@ test("laptop: the Queue has the full bar, other pages the small one, always clea
   await page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Floor" }).click();
   await page.waitForURL(/\/dashboard\/floor/);
   await expect(bar.getByRole("button", { name: /^(Play|Pause) / })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Next track" })).toHaveCount(0);
-  await expect.poll(() => bar.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(720);
+  await expect(bar.getByRole("button", { name: "Next track" })).toBeVisible();
+  await expect.poll(place).toEqual({ clearOfMenu: true, centred: true, fromBottom: 16 });
 });
 
 /** The tabs follow the menu's rule for Send: a team member on the team's desk isn't offered it. */

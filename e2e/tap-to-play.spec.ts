@@ -1,10 +1,11 @@
-import { expect, hydrated, logIn, test } from "./fixtures";
+import { expect, holdSound, hydrated, logIn, test } from "./fixtures";
 
 /**
  * A folder's page has no play button on the rows (owner, 19 Nov). Tapping a track plays it; tapping the track already
  * playing pauses it and tapping again resumes, like the review queue (owner, 20 Nov). Enter does the same as a tap.
  */
 test("on a callout's page, tapping the current track pauses and resumes it", async ({ page }) => {
+  await holdSound(page);
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/collections/2");
   const tracks = page.getByRole("list", { name: "Review Queue" });

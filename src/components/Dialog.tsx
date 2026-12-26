@@ -107,6 +107,14 @@ function trapTab(root: HTMLElement, e: Pick<KeyboardEvent, "key" | "shiftKey" | 
   }
 }
 
+// Whether the last press on the page was a mouse or a finger, not a key. The browser can't say: a button that already has
+// the keyboard's focus keeps it, mark and all, when it is then clicked.
+let lastByPointer = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => void (lastByPointer = true), { capture: true, passive: true });
+  window.addEventListener("keydown", () => void (lastByPointer = false), { capture: true, passive: true });
+}
+
 /**
  * The behaviour every modal shares, for Dialog and for the ops ⌘K palette (src/app/admin/kit/Palette.tsx): opened with
  * showModal (page behind inert), named modal for screen readers, Tab kept inside, Escape and a tap on the dimmed page
@@ -117,6 +125,7 @@ export function useModalDialog(open: boolean, onClose: () => void, busy = false)
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const returnFocusRef = useRef(true);
+  const pressedOutside = useRef(false);
   const busyRef = useRef(busy);
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -130,6 +139,8 @@ export function useModalDialog(open: boolean, onClose: () => void, busy = false)
     if (open && !d.open) {
       opener.current = document.activeElement as HTMLElement | null;
       returnFocusRef.current = true;
+      // Opened by mouse or touch, until a key is pressed: the full player marks no button meanwhile (globals.css).
+      d.toggleAttribute("data-by-pointer", lastByPointer);
       d.showModal();
       // The browser starts on the first control (the close button); a control marked data-autofocus goes first.
       d.querySelector<HTMLElement>("[data-autofocus]")?.focus();
@@ -154,11 +165,17 @@ export function useModalDialog(open: boolean, onClose: () => void, busy = false)
       opener.current = null;
       if (returnFocusRef.current && o?.isConnected) o.focus();
     },
-    // A click on the dialog element itself (not its panel) is a click on the dimmed page around it.
+    onPointerDown: (e: React.PointerEvent) => {
+      pressedOutside.current = e.target === ref.current;
+      ref.current?.setAttribute("data-by-pointer", "");
+    },
+    // A click on the dialog element itself (not its panel) is a click on the dimmed page around it. It has to start there
+    // too: a slider dragged past the edge and let go outside is not one.
     onClick: (e: React.MouseEvent) => {
-      if (e.target === ref.current && !busyRef.current) closeRef.current();
+      if (e.target === ref.current && pressedOutside.current && !busyRef.current) closeRef.current();
     },
     onKeyDown: (e: React.KeyboardEvent) => {
+      ref.current?.removeAttribute("data-by-pointer");
       if (ref.current) trapTab(ref.current, e);
     },
   };

@@ -52,10 +52,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <SkipLink />
     <PlayerProvider>
       <ToastProvider>
-        <div className="md:grid md:h-dvh lg:grid-cols-[auto_1fr]">
+        {/* The screen, less the Preview strip on the test link (app/layout.tsx); on the live site that is 0. */}
+        <div className="md:grid md:h-[calc(100dvh-var(--preview-strip,0px))] lg:grid-cols-[auto_1fr]">
           <Sidebar canViewAnalytics={atLeast(user.role, "admin")} needsReview={needsReview} canSend={canSend} groups={groups} cap={cap} paused={isPaused(user)} desk={teamDesk(user)} />
           {/* The page column. From 768px the player floats inside it, so it never runs under the menu. */}
-          <div className="relative min-w-0 md:h-dvh">
+          <div className="relative min-w-0 md:h-[calc(100dvh-var(--preview-strip,0px))]">
           <main id="main" className="min-w-0 pb-48 md:h-full md:overflow-y-auto md:pb-28">
             <TopBar notices={notices} canSend={canSend} linkOff={cap.full ? "full" : isPaused(user) ? "paused" : null} desk={teamDesk(user)} />
             {/* Ops → Notices: a live notice, times in the signed-in person's own zone. Plain text. */}

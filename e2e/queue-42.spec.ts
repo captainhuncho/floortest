@@ -1,4 +1,4 @@
-import { expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
+import { answerSent, expect, hydrated, logIn, QUEUE_SIZE, test } from "./fixtures";
 
 // The full review of one track (view=queue&full=1; the Queue itself is in queue-card.spec.ts and desktop-list.spec.ts).
 // Direction D (owner, 20 Nov): one hero card per track. The card plays and pauses, a swipe or drag decides,
@@ -232,8 +232,10 @@ test("phone: the hero card plays, More steps between tracks, a drag decides and 
   await expect(heading).not.toHaveText(first);
   const message = card.locator("[data-queue-toasts] [data-toast]");
   await expect(message).toContainText("added to Prepare for set");
+  const press = answerSent(page);
   await message.getByRole("button", { name: /^Undo/ }).click();
   await expect(heading).toHaveText(first);
+  await (await press).response();
   await expect(keepButton).toHaveAttribute("aria-pressed", "false");
 
   // A tap on the card plays the track in the mini player; the card says so. A second tap pauses.

@@ -111,7 +111,7 @@ function Preview({ file, href, title, scope }: { file: File; href: string; title
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
         onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
       />
-      <button type="button" onClick={toggle} aria-label={`${verb} original of ${title}`}
+      <button type="button" data-round-play="filled" onClick={toggle} aria-label={`${verb} original of ${title}`}
         className="grid size-11 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)">
         {state === "checking" ? "…" : <PlayIcon playing={playing} className="size-4" />}
       </button>

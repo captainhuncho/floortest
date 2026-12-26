@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getFolder, listFolders, listLibrary } from "@/lib/library";
 import { fmtDay } from "@/lib/format";
+import { projectCover } from "@/lib/covers";
 import { OwnerUpload } from "../../collections/OwnerUpload";
 import { fmtLength, FolderPage } from "../../collections/FolderPage";
 import { trackCount } from "../../collections/FolderRow";
@@ -14,8 +15,8 @@ import { noteCounts } from "@/lib/team-notes";
 export const metadata = { title: "Project — FloorTest" };
 
 /**
- * A project's folder page (owner, 17 Nov: option 43; the same page as a callout's): the plain music tile for a cover
- * (option 57 I; project tracks carry no artwork yet), a dashed one while it's empty, its name, its tracks and length in one line, shuffle and play, "Add tracks", then its
+ * A project's folder page (owner, 17 Nov: option 43; the same page as a callout's): the cover the owner chose, or
+ * the plain music tile (option 57 I), a dashed one while it's empty, its name, its tracks and length in one line, shuffle and play, "Add tracks", then its
  * tracks, numbered.
  */
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +27,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const target = { kind: "project" as const, id };
   const [tracks, folders, counts] = await Promise.all([listLibrary(user, id), listFolders(user), noteCounts(user, "project", [id])]);
   const canEdit = user.role !== "member";
-  const items = tracks.map((t) => ({ id: t.id, title: t.title, artist: t.artist, duration: t.duration, peaks: t.peaks, added: fmtDay(t.created_at, user.tz) }));
+  const items = tracks.map((t) => ({ id: t.id, title: t.title, artist: t.artist, duration: t.duration, peaks: t.peaks, added: fmtDay(t.created_at, user.tz), cover: projectCover(project.art) }));
   return (
     <FolderPage
       back={{ href: "/dashboard/projects", label: "Projects" }}

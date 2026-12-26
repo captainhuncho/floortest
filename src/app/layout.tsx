@@ -35,7 +35,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     // suppressHydrationWarning: the Android app writes its safe-area sizes onto <html> before React starts.
     <html lang="en" className={`${serif.variable} ${mono.variable}`} data-site={ops ? OPS_SITE : undefined} suppressHydrationWarning>
-      <body className="site min-h-dvh">
+      {/* --preview-strip: the strip's height, for the frames that fill the screen. Set only where the strip is, so never on the live site. */}
+      <body className={`site min-h-dvh${isPreview ? " md:[--preview-strip:1.5rem]" : ""}`}>
         <NativeApp />
         {isPreview && (
           <p className="bg-(--desk-banner) px-4 py-1 text-center text-xs font-medium text-(--desk-on-banner)">Preview · test data only, separate from the live site</p>

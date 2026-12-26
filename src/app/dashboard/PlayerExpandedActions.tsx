@@ -3,6 +3,7 @@
 import { useRef, useTransition } from "react";
 import { usePlayer, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
+import { inTurn } from "@/lib/in-turn";
 import { decideTrack, undoDecision } from "./actions/review";
 import { DESK_OUTLINE, DESK_PRIMARY } from "./DeskLook";
 
@@ -25,22 +26,24 @@ export function PlayerActions({ track }: { track: PlayerTrack }) {
     const before = track.decision ?? null;
     const failed = (back = before) => {
       markDecision(track.id, back);
-      toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error" });
+      toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error", track: track.id });
     };
     markDecision(track.id, to);
     start(async () => {
       try {
-        const token = await decideTrack(track.id, to);
+        const token = await inTurn(track.id, () => decideTrack(track.id, to));
         // No token: the desk owner's or an admin's call stands, or this desk is read-only here.
         if (!token) return failed();
         toast.show({
+          track: track.id,
           message: to === "kept" ? `“${track.title}” added to Prepare for set` : `Not for me: “${track.title}”`,
           action: {
             label: "Undo",
             run: async () => {
               markDecision(track.id, token.prev.decision);
-              const undone = await undoDecision(token).catch(() => false);
-              if (!undone) failed(to);
+              const undone = await inTurn(track.id, () => undoDecision(token)).catch(() => false);
+              if (undone) toast.answered(track.id);
+              else failed(to);
               return undone;
             },
           },
