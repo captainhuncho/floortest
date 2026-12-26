@@ -188,11 +188,14 @@ dialog[open]::backdrop {
 /* The round buttons in it keep their shape when the keyboard reaches them (the site's rule gives 4px corners), and play,
    which takes the focus as the player opens, has no mark when a mouse or a finger opened it (Dialog.tsx). */
 .ft-player .rounded-full:focus-visible { border-radius: 9999px; }
-/* Play, reached by keyboard (owner, 26 Dec): nothing outside it. Its edge turns lime by night, black by day, with a line in
-   the symbol's colour just inside. Drawn as shadows: a border would pull the loading ring in with it. */
-.ft-player [data-autofocus]:focus-visible { outline: none; }
-.ft-player:not([data-by-pointer]) [data-autofocus]:focus-visible { box-shadow: inset 0 0 0 2px var(--desk-fill), inset 0 0 0 4px var(--desk-on-pri); }
-@media (forced-colors: active) { .ft-player:not([data-by-pointer]) [data-autofocus]:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* Every round play button, reached by keyboard (owner, 26 Dec): still round, nothing outside it. Its edge turns lime by
+   night, black by day; a filled one also has a line in the symbol's colour just inside, or the fill would hide the edge.
+   Drawn as shadows: a border would pull the loading ring in with it. High contrast drops shadows, so it gets an outline
+   (.theme-root: over the day theme's own outline colour). */
+[data-round-play]:focus-visible { outline: none; border-radius: 9999px; box-shadow: inset 0 0 0 2px var(--desk-fill); }
+[data-round-play="filled"]:focus-visible { box-shadow: inset 0 0 0 2px var(--desk-fill), inset 0 0 0 4px var(--desk-on-pri); }
+@media (forced-colors: active) { .theme-root [data-round-play]:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
+.ft-player[data-by-pointer] [data-round-play]:focus-visible { outline: none; box-shadow: none; }
 @media (min-width: 64rem) and (prefers-reduced-transparency: reduce) { .ft-player::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 0.8); } }
 /* Toasts (src/components/Toast.tsx): bottom centre, clear of whatever floats at the bottom. Phones: above the tab bar,
    and above the mini player or the batch bar when they're up. Desktop: above the player bar or the batch bar. */

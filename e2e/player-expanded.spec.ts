@@ -376,6 +376,47 @@ for (const { name, size } of [{ name: "laptop", size: { width: 1280, height: 800
   });
 }
 
+test("the wide bar's play and a callout page's big play stay round when a key follows a click", async ({ page }) => {
+  test.setTimeout(180_000);
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  const look = (play: Locator) =>
+    play.evaluate((node) => {
+      const el = node as HTMLElement;
+      const s = getComputedStyle(el);
+      const root = getComputedStyle(document.getElementById("theme-root")!);
+      const colour = (name: string) => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = root.getPropertyValue(name);
+        const found = getComputedStyle(probe).color;
+        probe.remove();
+        return found;
+      };
+      return { outline: s.outlineStyle, round: parseFloat(s.borderTopLeftRadius) >= el.offsetWidth / 2, edge: s.boxShadow, fill: colour("--desk-fill"), symbol: colour("--desk-on-pri") };
+    });
+  const check = async (play: Locator, filled: boolean) => {
+    await play.click();
+    await expect(play).toBeFocused();
+    // The key after the click is what turned it into a square.
+    await page.keyboard.press("ArrowRight");
+    await expect(play).toBeFocused();
+    await expect.poll(async () => (await look(play)).edge).not.toBe("none");
+    const { fill, symbol, ...seen } = await look(play);
+    expect(fill).toMatch(/^rgb/);
+    expect(seen).toEqual({ outline: "none", round: true, edge: `${fill} 0px 0px 0px 2px inset${filled ? `, ${symbol} 0px 0px 0px 4px inset` : ""}` });
+  };
+
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  await check(page.locator("[data-player-bar] [data-round-play]").locator("visible=true"), false);
+
+  await page.goto("/dashboard/collections/2");
+  const big = page.locator("main [data-round-play]").locator("visible=true").first();
+  await hydrated(big);
+  await check(big, true);
+});
+
 test("laptop: dragging the wave moves the marker, and the sound once, on release; Escape leaves it", async ({ page }) => {
   await openPlayer(page, { width: 1280, height: 800 });
   const full = player(page);

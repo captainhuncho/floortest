@@ -145,13 +145,14 @@ export function VolumeControl() {
   );
 }
 
-/** Play or pause, with the ring around it while audio loads. */
-export function PlayPause({ className, icon, autoFocus = false }: { className: string; icon: string; autoFocus?: boolean }) {
+/** Play or pause, with the ring around it while audio loads. The full player's is a filled circle, the wide bar's a plain icon. */
+export function PlayPause({ className, icon, filled = false, autoFocus = false }: { className: string; icon: string; filled?: boolean; autoFocus?: boolean }) {
   const { current, playing, buffering, toggle } = usePlayer();
   if (!current) return null;
   return (
     <button
       type="button"
+      data-round-play={filled ? "filled" : ""}
       data-autofocus={autoFocus ? "" : undefined}
       onClick={toggle}
       aria-label={playing ? `Pause ${current.title}` : `Play ${current.title}`}

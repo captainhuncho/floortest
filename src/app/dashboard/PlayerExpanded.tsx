@@ -230,7 +230,7 @@ function LaptopPlayer({ track, titleId, toastHost }: { track: PlayerTrack; title
               <button type="button" onClick={() => skip(-1)} disabled={!hasPrev} aria-label="Previous track" className={`${ROUND} size-12`}>
                 <DeskIcon name="prev" className="size-6" />
               </button>
-              <PlayPause autoFocus className="grid size-14 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-6" />
+              <PlayPause filled autoFocus className="grid size-14 shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-6" />
               <button type="button" onClick={() => skip(1)} disabled={!hasNext} aria-label="Next track" className={`${ROUND} size-12`}>
                 <DeskIcon name="next" className="size-6" />
               </button>
@@ -344,7 +344,7 @@ export function PlayerExpanded() {
                     <DeskIcon name="prev" className="size-7" />
                   </button>
                 )}
-                <PlayPause autoFocus className="grid size-[72px] shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-[30px]" />
+                <PlayPause filled autoFocus className="grid size-[72px] shrink-0 place-items-center rounded-full bg-(--desk-pri) text-(--desk-on-pri)" icon="size-[30px]" />
                 {waiting ? (
                   <JumpButton />
                 ) : (
