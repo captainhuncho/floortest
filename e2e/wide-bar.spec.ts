@@ -190,6 +190,15 @@ test.describe("iPad", () => {
     await speaker.tap();
     await expect(speaker).toHaveAttribute("aria-pressed", "false");
     await expect(full(page)).toBeHidden();
+
+    // Text at twice the size: the times and the controls keep clear of each other, and nothing leaves the bar.
+    await bar(page).evaluate((el) => {
+      const text = [...el.querySelectorAll("span")].map((s) => ({ s, size: parseFloat(getComputedStyle(s).fontSize), line: parseFloat(getComputedStyle(s).lineHeight) }));
+      for (const { s, size, line } of text) Object.assign(s.style, { fontSize: `${size * 2}px`, lineHeight: `${line * 2}px` });
+    });
+    expect(await times(page).evaluateAll((all) => all.filter((t) => t.scrollWidth > t.clientWidth).length), "times that spill over").toBe(0);
+    expect(await bar(page).evaluate((el) => el.scrollWidth - el.clientWidth), "past the bar's edge").toBeLessThanOrEqual(0);
+
     await times(page).last().tap();
     await expect(full(page)).toBeVisible();
   });

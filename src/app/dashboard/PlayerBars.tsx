@@ -371,7 +371,7 @@ export function MiniPlayer() {
 const BAR_CONTROLS = "button, input, [data-bar-wave]";
 
 /** The times beside the wave. Where the volume slider needs the room, a bar under 900px leaves them to the full player. */
-const BAR_TIME = "w-10 shrink-0 font-mono text-[13px] text-mute tnum";
+const BAR_TIME = "min-w-10 shrink-0 font-mono text-[13px] text-mute tnum";
 
 /**
  * The wide bar, on laptops and iPads: every control, the wave and the times. A click anywhere else on it opens the full
