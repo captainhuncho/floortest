@@ -352,6 +352,23 @@ for (const { name, size } of [{ name: "laptop", size: { width: 1280, height: 800
     await page.keyboard.press("Enter");
     await expect(play).toBeFocused();
     await expect.poll(look).toEqual(marked);
+    // Closed with Escape, so its opener has the keyboard's focus, then opened with a click: no mark.
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    const opener = page.locator("[data-open-player]").locator("visible=true");
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await expect(play).toBeFocused();
+    await expect.poll(look).toEqual(plain);
+    // A key brings the mark, a click on play takes it away again.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(look).toEqual(marked);
+    await play.click();
+    await expect.poll(look).toEqual(plain);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(look).toEqual(marked);
     // High contrast drops shadows: the system's own colour, on the edge.
     await page.emulateMedia({ forcedColors: "active" });
     await expect(play).toHaveCSS("outline-style", "solid");
