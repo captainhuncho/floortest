@@ -18,7 +18,7 @@ async function playOne(page: Page, which: "first" | "last" = "first") {
   const all = page.locator('a[aria-label^="Play "], button[aria-label^="Play "]').locator("visible=true");
   await hydrated(all.first());
   await all[which]().click();
-  await expect(mini(page)).toBeVisible();
+  await expect(page.locator("[data-small-bar]").locator("visible=true")).toBeVisible();
 }
 
 /** What the app answers when a track's sound is asked for. The browser keeps no copy, so every try really asks. */
@@ -34,56 +34,72 @@ async function audioAnswers(page: Page) {
   return now;
 }
 
-test.describe("with a finger", () => {
-  test.use({ hasTouch: true, viewport: PHONE });
+for (const { name, size } of [
+  { name: "phone", size: PHONE },
+  { name: "phone on its side", size: { width: 844, height: 390 } },
+  { name: "tablet", size: { width: 834, height: 1112 } },
+])
+  test.describe(`with a finger, ${name}`, () => {
+    test.use({ hasTouch: true, viewport: size });
 
-  test("a swipe up opens the full player; down, sideways, from the play button or a page scroll across it doesn't", async ({ page }) => {
-    test.setTimeout(180_000);
-    await holdSound(page);
-    await logIn(page, "demo@floortest.test");
-    await playOne(page);
-    await expect(button(page)).toHaveAttribute("aria-label", /^Pause /);
-    const finger = await page.context().newCDPSession(page);
-    const swipe = async (from: { x: number; y: number }, dx: number, dy: number) => {
-      const at = (n: number) => [{ x: from.x + (dx * n) / 6, y: from.y + (dy * n) / 6 }];
-      await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
-      for (let n = 1; n <= 6; n++) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(n) });
-      await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    };
-    // Read once the bar has finished rising.
-    const settled = async () => {
+    test("a swipe up opens the full player and does nothing else; down, sideways, from the play button or a page scroll across it doesn't open it", async ({ page }) => {
+      test.setTimeout(180_000);
+      await holdSound(page);
+      await logIn(page, "demo@floortest.test");
+      await playOne(page);
+      const small = page.locator("[data-small-bar]").locator("visible=true");
+      const play = small.locator("[data-small-play]");
+      const playing = () => expect(play).toHaveAttribute("aria-label", /^Pause /);
+      await playing();
+      await page.evaluate(() => {
+        const w = window as unknown as { refreshes: number };
+        w.refreshes = 0;
+        window.addEventListener("ft:refresh", () => w.refreshes++);
+      });
+      const refreshes = () => page.evaluate(() => (window as unknown as { refreshes: number }).refreshes);
+      const finger = await page.context().newCDPSession(page);
+      const swipe = async (from: { x: number; y: number }, dx: number, dy: number) => {
+        const at = (n: number) => [{ x: from.x + (dx * n) / 6, y: from.y + (dy * n) / 6 }];
+        await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+        for (let n = 1; n <= 6; n++) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(n) });
+        await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        // Long enough for a click the browser sends after it.
+        await page.waitForTimeout(400);
+      };
+      // Read once the bar has finished rising.
       let last = -1;
-      await expect.poll(async () => { const y = (await mini(page).boundingBox())!.y; const same = y === last; last = y; return same; }).toBe(true);
-      return (await mini(page).boundingBox())!;
-    };
-    const bar = await settled();
-    const title = { x: bar.x + 120, y: bar.y + bar.height / 2 };
-    const play = { x: bar.x + bar.width - 38, y: title.y };
-    const scrolled = () => page.evaluate(() => window.scrollY);
-    const before = await scrolled();
+      await expect.poll(async () => { const y = (await small.boundingBox())!.y; const same = y === last; last = y; return same; }).toBe(true);
+      const bar = (await small.boundingBox())!;
+      const title = { x: bar.x + 120, y: bar.y + bar.height / 2 };
+      const button = { x: bar.x + bar.width - 38, y: title.y };
+      // The page scrolls in the window, and from 768px in its own column.
+      const scrolled = () => page.evaluate(() => window.scrollY + (document.getElementById("main")?.scrollTop ?? 0));
+      const before = await scrolled();
 
-    for (const [from, dx, dy] of [[title, 0, 60], [title, 90, 0], [title, 60, -40], [title, 0, -18], [play, 0, -90]] as const) {
-      await swipe(from, dx, dy);
-      await page.waitForTimeout(400);
+      for (const [from, dx, dy] of [[title, 0, 60], [title, 90, 0], [title, 60, -40], [title, 0, -18], [button, 0, -90]] as const) {
+        await swipe(from, dx, dy);
+        await expect(full(page)).toBeHidden();
+        await playing();
+      }
+      expect(await scrolled(), "the page stays still under a finger on the bar").toBe(before);
+
+      await swipe(title, 8, -60);
+      await expect(full(page)).toBeVisible();
+      await playing();
+      await full(page).getByRole("button", { name: "Close player" }).click();
       await expect(full(page)).toBeHidden();
-      await expect(button(page)).toHaveAttribute("aria-label", /^Pause /);
-    }
-    expect(await scrolled(), "the page stays still under a finger on the bar").toBe(before);
-    // A page scroll that starts above the bar and passes over it.
-    await swipe({ x: title.x, y: bar.y - 200 }, 0, 230);
-    await page.waitForTimeout(400);
-    await expect(full(page)).toBeHidden();
+      await expect(small.locator("[data-small-open]")).toBeFocused();
+      expect(await scrolled(), "nor does the swipe that opens it move the page").toBe(before);
+      expect(await refreshes(), "and none of them refreshes it").toBe(0);
 
-    await swipe(title, 8, -60);
-    await expect(full(page)).toBeVisible();
-    await full(page).getByRole("button", { name: "Close player" }).click();
-    await expect(full(page)).toBeHidden();
-    await expect(opener(page)).toBeFocused();
-    // A plain tap still opens it, anywhere but on the play button.
-    await page.touchscreen.tap(bar.x + 8, title.y);
-    await expect(full(page)).toBeVisible();
+      // A page scroll that starts above the bar and passes over it.
+      await swipe({ x: title.x, y: bar.y - 200 }, 0, 230);
+      await expect(full(page)).toBeHidden();
+      // A plain tap still opens it, anywhere but on the play button.
+      await page.touchscreen.tap(bar.x + 8, title.y);
+      await expect(full(page)).toBeVisible();
+    });
   });
-});
 
 test("the look: a capsule with a 40px cover, a line in the text colour inside the round ends, and no circle round play", async ({ page }) => {
   test.setTimeout(180_000);
