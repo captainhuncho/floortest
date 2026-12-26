@@ -897,3 +897,32 @@ test("laptop: a newer answer in the player takes the older one's message away, s
   await press(false);
   await expect(said("is back in Needs review")).toBeVisible();
 });
+
+test("phone: a track with artwork shows the full picture in the full player, asked for only once it is opened", async ({ page }) => {
+  test.setTimeout(180_000);
+  await holdSound(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await logIn(page, "demo@floortest.test");
+  // Seeded tracks have no artwork of their own, so this one shows its callout's.
+  const link = "/api/collection-art/2";
+  const picture = await sharp({ create: { width: 600, height: 600, channels: 3, background: "#5f3a4b" } }).png().toBuffer();
+  const added = await page.request.post(link, { multipart: { file: { name: "cover.png", mimeType: "image/png", buffer: picture } } });
+  expect(added.ok(), await added.text()).toBe(true);
+  try {
+    await page.goto("/dashboard/collections/2");
+    await playFirst(page);
+    const opener = page.locator("[data-mini-player] [data-open-player]");
+    const width = (shown: Locator) => shown.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0));
+    const inBar = opener.locator("[data-player-cover]");
+    const inFull = player(page).locator("[data-player-cover]");
+    await expect(inBar).toHaveAttribute("src", new RegExp(`^${link}\\?v=[^&]+&size=thumb$`));
+    await expect.poll(() => width(inBar)).toBe(192);
+    expect(await width(inFull), "a closed player fetches no full picture").toBe(0);
+    await opener.click();
+    await expect(inFull).toHaveAttribute("src", new RegExp(`^${link}\\?v=[^&]+$`));
+    await expect.poll(() => width(inFull)).toBe(600);
+  } finally {
+    // The other tests expect the callout without a picture.
+    expect((await page.request.delete(link)).ok()).toBe(true);
+  }
+});
