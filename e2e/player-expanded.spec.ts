@@ -435,6 +435,9 @@ test("laptop: the volume slides out for the pointer, the keyboard and a finger, 
 
   // Dragged and let go over the dimmed page: open until then, and the player stays.
   await speaker.hover();
+  await state("open");
+  // Pressed once the slider has slid out: the part still under the clip can't be pressed.
+  await slider.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const r = (await slider.boundingBox())!;
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await page.mouse.down();
