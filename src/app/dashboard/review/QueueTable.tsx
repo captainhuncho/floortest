@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { usePlayer, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
 import { BATCH_MAX } from "@/lib/batch";
@@ -132,7 +132,9 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const refused = useRef<(Left & { id: number; save: number }) | null>(null);
   /** A track on its way back into the list, after an Undo or a refused answer. `rows` is the list it wasn't in yet. */
   const back = useRef<(Place & { id: number; save: number; rows: QueueRow[]; music: boolean }) | null>(null);
-  useEffect(() => {
+  // A layout effect: after an Undo the track, the panel and the music move before the next key press. In a plain effect a K
+  // pressed straight after U still answered the track the Undo had just left.
+  useLayoutEffect(() => {
     live.current = { on, loaded: playerId, playing: player.playing, track: player.current, upNext: player.upNext, rows };
     for (const [key, gone] of out.current) {
       if (gone.tab !== status) continue;

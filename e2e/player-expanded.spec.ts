@@ -294,7 +294,14 @@ const stillAt = (page: Page, at: number) =>
     w.seeks = 0;
     w.sound.addEventListener("seeking", () => w.seeks++);
   }, at);
-const seeks = (page: Page) => page.evaluate(() => (window as unknown as Sound).seeks);
+/** How often the sound has moved. A move shows in `currentTime` before its "seeking" event is counted, so one under way ends first. */
+const seeks = (page: Page) =>
+  page.evaluate(async () => {
+    const w = window as unknown as Sound;
+    if (w.sound.seeking) await new Promise((done) => w.sound.addEventListener("seeked", done, { once: true }));
+    await new Promise((done) => setTimeout(done));
+    return w.seeks;
+  });
 const place = (page: Page) => page.evaluate(() => { const a = (window as unknown as Sound).sound; return a.currentTime / a.duration; });
 const loaded = (page: Page) => expect.poll(() => page.evaluate(() => (window as unknown as Sound).sound.duration > 0)).toBe(true);
 
@@ -411,6 +418,8 @@ test("laptop: the volume slides out for the pointer, the keyboard and a finger, 
   const state = (is: "open" | "shut") => expect(box).toHaveAttribute("data-volume-slide", is);
   const away = { x: 300, y: 130 };
   await state("shut");
+  // Measured once the player has scaled in.
+  await full.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const room = await box.boundingBox();
 
   // The pointer: out, and gone soon after it leaves. A click mutes and leaves the slider out.

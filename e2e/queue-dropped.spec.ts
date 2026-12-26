@@ -451,11 +451,13 @@ test("K then U three times, faster than the saves: the track ends up waiting, an
   await expect(toasts(page, ": Kept")).toBeVisible();
   let asked = 0;
   let answered = 0;
+  const kept: string[] = [];
   let pressed = () => {};
   const held = new Promise<void>((done) => (pressed = done));
   await page.route(PRESSES, async (r) => {
     if (!answer(r.request())) return r.continue();
     asked++;
+    if (r.request().postData()!.endsWith(',"kept"]')) kept.push(r.request().postData()!);
     // Nothing is answered until all six presses are done; then each save takes its time.
     await held;
     await new Promise((done) => setTimeout(done, 400));
@@ -476,10 +478,37 @@ test("K then U three times, faster than the saves: the track ends up waiting, an
   await playing(page, second);
   await expect(row(first)).toHaveCount(0);
   expect(asked).toBe(6);
+  // Every K was for the track the Undo before it brought back.
+  expect(kept).toEqual(Array(3).fill(`[${second},"kept"]`));
   await page.unroute(PRESSES);
   // The server agrees.
   await page.reload();
   await expect(row(second)).toBeVisible();
+  await expect(row(first)).toHaveCount(0);
+  await putBack(page, first);
+});
+
+test("K straight after U, before the page has had a moment to catch up: it answers the track the Undo brought back", async ({ page }) => {
+  const { row, first, second } = await openQueue(page);
+  await row(first).getByRole("button", { name: /^Play / }).click();
+  await playing(page, first);
+  const kept: string[] = [];
+  let answered = 0;
+  page.on("response", (r) => {
+    if (!answer(r.request())) return;
+    answered++;
+    if (r.request().postData()!.endsWith(',"kept"]')) kept.push(r.request().postData()!);
+  });
+  // Three keys in one task: only what React does at once for a key press happens between them.
+  await page.evaluate(async () => {
+    for (const key of ["k", "u", "k"]) {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      await null;
+    }
+  });
+  await expect.poll(() => answered, { timeout: 20_000 }).toBe(3);
+  expect(kept).toEqual(Array(2).fill(`[${first},"kept"]`));
+  await playing(page, second);
   await expect(row(first)).toHaveCount(0);
   await putBack(page, first);
 });
