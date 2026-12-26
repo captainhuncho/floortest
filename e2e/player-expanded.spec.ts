@@ -381,6 +381,10 @@ for (const { name, size, theme, edge, line } of SIZES.flatMap((s) => THEMES.map(
   });
 }
 
+/** The Queue's wide bar, and the track's length on it, right after the wave. */
+const WIDE = "[data-player-bar] > div:last-child";
+const TOTAL = 'div:has(> [aria-label^="Seek "]) + span';
+
 test("the wide bar's play and a callout page's big play stay round when a key follows a click", async ({ page }) => {
   test.setTimeout(180_000);
   await holdSound(page);
@@ -406,18 +410,17 @@ test("the wide bar's play and a callout page's big play stay round when a key fo
     // The key after the click is what turned it into a square.
     await page.keyboard.press("ArrowRight");
     await expect(play).toBeFocused();
-    await expect.poll(async () => (await look(play)).edge).not.toBe("none");
-    const { fill, symbol, ...seen } = await look(play);
+    const { fill, symbol } = await look(play);
     expect(fill).toMatch(/^rgb/);
-    expect(seen).toEqual({ outline: "none", round: true, edge: `${fill} 0px 0px 0px 2px inset${filled ? `, ${symbol} 0px 0px 0px 4px inset` : ""}` });
+    await expect.poll(() => look(play)).toEqual({ outline: "none", round: true, edge: `${fill} 0px 0px 0px 2px inset${filled ? `, ${symbol} 0px 0px 0px 4px inset` : ""}`, fill, symbol });
   };
 
   await page.goto("/dashboard/review");
   await playFirst(page);
-  await check(page.locator("[data-player-bar] [data-round-play]").locator("visible=true"), false);
+  await check(page.locator(WIDE).getByRole("button", { name: /^(Play|Pause) / }), false);
 
   await page.goto("/dashboard/collections/2");
-  const big = page.locator("main [data-round-play]").locator("visible=true").first();
+  const big = page.locator('main button[aria-label^="Shuffle "] + button').locator("visible=true").first();
   await hydrated(big);
   await check(big, true);
 });
@@ -430,9 +433,9 @@ test("laptop: a click anywhere on the wide bar opens the full player, except on 
   await playFirst(page);
   await loaded(page);
   const full = player(page);
-  const bar = page.locator("[data-full-bar]");
+  const bar = page.locator(WIDE);
   const opener = bar.locator("[data-open-player]");
-  const total = bar.locator("[data-bar-wave] + span");
+  const total = bar.locator(TOTAL);
   const middle = async (part: Locator) => {
     const r = (await part.boundingBox())!;
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -452,7 +455,7 @@ test("laptop: a click anywhere on the wide bar opens the full player, except on 
   await shut();
 
   // The wave, a drag that starts on it and lets go over the time, and play: each does its own job only.
-  const wave = await middle(bar.locator("[data-bar-wave]"));
+  const wave = await middle(bar.getByRole("slider", { name: /^Seek / }));
   const time = await middle(total);
   // Paused, so nothing but the click moves the sound.
   await stillAt(page, 0.2);
@@ -542,7 +545,7 @@ test("laptop: the wide bar's volume slides out like the large card's, and never 
   await page.goto("/dashboard/review");
   await playFirst(page);
   const full = player(page);
-  const bar = page.locator("[data-full-bar]");
+  const bar = page.locator(WIDE);
   const volume = bar.locator("[data-volume-slide]");
   const speaker = bar.getByRole("button", { name: /^(Mute|Unmute)$/ });
   const slider = bar.getByRole("slider", { name: "Volume" });
@@ -561,7 +564,7 @@ test("laptop: the wide bar's volume slides out like the large card's, and never 
   // Dragged and let go over the time: it stays out until then, and the full player stays shut.
   await slider.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const r = (await slider.boundingBox())!;
-  const time = (await bar.locator("[data-bar-wave] + span").boundingBox())!;
+  const time = (await bar.locator(TOTAL).boundingBox())!;
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await page.mouse.down();
   await page.mouse.move(time.x + time.width / 2, time.y + time.height / 2, { steps: 5 });
@@ -814,7 +817,7 @@ test.describe("touch laptop", () => {
     await expect(full).toBeHidden();
 
     // The wide bar behind it: the same first tap; a tap on the time shuts the slider, the next one opens the player.
-    const bar = page.locator("[data-full-bar]");
+    const bar = page.locator(WIDE);
     const slide = bar.locator("[data-volume-slide]");
     await bar.getByRole("button", { name: "Unmute" }).tap();
     await expect(slide).toHaveAttribute("data-volume-slide", "open");
@@ -825,7 +828,7 @@ test.describe("touch laptop", () => {
     await expect(level).toHaveAttribute("aria-valuetext", /^(45|50|55)%$/);
     await expect(slide).toHaveAttribute("data-volume-slide", "open");
     await expect(full).toBeHidden();
-    const time = bar.locator("[data-bar-wave] + span");
+    const time = bar.locator(TOTAL);
     await time.tap();
     await expect(slide).toHaveAttribute("data-volume-slide", "shut");
     await expect(full).toBeHidden();
