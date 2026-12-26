@@ -122,10 +122,11 @@ export function PlayerWaveform({ on, length, ...rest }: { on: boolean; length: n
   return <Waveform {...rest} progress={on && length ? time / length : 0} duration={length} />;
 }
 
-/** The playing position as m:ss, for the bar. */
-export function PlayerClock({ className }: { className?: string }) {
+/** The playing position as m:ss; `at` (seconds) while the wave beside it is dragged. */
+export function PlayerClock({ className, at }: { className?: string; at?: number }) {
   useRenderProbe("PlayerClock");
-  return <span className={className}>{fmtTime(usePlayerTime())}</span>;
+  const time = usePlayerTime();
+  return <span className={className}>{fmtTime(at ?? time)}</span>;
 }
 
 export const isTyping = (el: EventTarget | null) =>

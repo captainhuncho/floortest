@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { BufferRing, PlayerClock, PlayerWaveform, usePlayer, usePlayerTime, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
 import { useNavPath } from "@/components/useNavPath";
 import { VolumeNote } from "@/components/VolumeNote";
+import type { WaveDrag } from "@/components/Waveform";
 import { fmtTime } from "@/lib/format";
 import { useRenderProbe } from "@/lib/render-probe";
 import { clearDecision, decideTrack, undoDecision } from "./actions/review";
@@ -221,6 +222,7 @@ export function MiniPlayer() {
 /** The Queue on a laptop has the full bar: every control, the wave and the times. */
 function FullBar({ track }: { track: PlayerTrack }) {
   const { duration, seek, skip, hasNext, hasPrev } = usePlayer();
+  const [drag, setDrag] = useState<WaveDrag | null>(null);
   const d = duration || track.duration || 0;
   return (
     <div className="flex items-center gap-3">
@@ -234,9 +236,9 @@ function FullBar({ track }: { track: PlayerTrack }) {
           <DeskIcon name="next" className="size-[22px]" />
         </button>
       </span>
-      <PlayerClock className="w-10 shrink-0 text-right font-mono text-[13px] text-mute tnum" />
+      <PlayerClock at={drag?.trackId === track.id ? drag.at * d : undefined} className="w-10 shrink-0 text-right font-mono text-[13px] text-mute tnum" />
       <div className="min-w-0 flex-1">
-        <PlayerWaveform on trackId={track.id} length={d} peaks={track.peaks} onSeek={seek} height={30} label={`Seek ${track.title}`} />
+        <PlayerWaveform on trackId={track.id} onDrag={setDrag} length={d} peaks={track.peaks} onSeek={seek} height={30} label={`Seek ${track.title}`} />
       </div>
       <span className="w-10 shrink-0 font-mono text-[13px] text-mute tnum">{fmtTime(d)}</span>
       {track.decision !== undefined && <KeepHeart track={track} />}

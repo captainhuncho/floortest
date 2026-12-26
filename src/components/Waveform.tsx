@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtTime } from "@/lib/format";
 
 type Props = {
@@ -15,7 +15,10 @@ type Props = {
   duration?: number;
   /** The track it shows, where one waveform follows the player from track to track: a drag never moves the next one. */
   trackId?: number;
+  /** Where the marker is while it is dragged, then null: a time shown beside the wave follows it. */
+  onDrag?: (drag: WaveDrag | null) => void;
 };
+export type WaveDrag = { at: number; trackId?: number };
 
 /** Sideways travel before a press becomes a drag; less is a click. */
 const DRAG_PX = 3;
@@ -24,12 +27,12 @@ const DRAG_PX = 3;
  * Where it can seek: click a spot, use the arrow keys, or press and drag the marker. The sound keeps playing during a drag
  * and moves once, when the pointer lets go. Escape, or the page taking over a finger's scroll, leaves it where it was.
  */
-export function Waveform({ peaks, progress: played = 0, height = 36, onSeek, label, className = "", dim, duration, trackId }: Props) {
+export function Waveform({ peaks, progress: played = 0, height = 36, onSeek, label, className = "", dim, duration, trackId, onDrag }: Props) {
   const ref = useRef<SVGSVGElement>(null);
   const press = useRef<{ pointer: number; x: number; trackId?: number; moved: boolean } | null>(null);
   /** The click that ends a drag is not a click. */
   const dragged = useRef(false);
-  const [drag, setDrag] = useState<{ at: number; trackId?: number } | null>(null);
+  const [drag, setDrag] = useState<WaveDrag | null>(null);
   const held = !!drag && drag.trackId === trackId;
   const progress = held ? drag.at : played;
   const data = peaks && peaks.length ? peaks : Array.from({ length: 90 }, () => 0.08);
@@ -44,10 +47,17 @@ export function Waveform({ peaks, progress: played = 0, height = 36, onSeek, lab
     const r = ref.current!.getBoundingClientRect();
     return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
   };
-  const letGo = () => {
+  const move = useCallback(
+    (to: WaveDrag | null) => {
+      setDrag(to);
+      onDrag?.(to);
+    },
+    [onDrag],
+  );
+  const letGo = useCallback(() => {
     press.current = null;
-    setDrag(null);
-  };
+    move(null);
+  }, [move]);
   // Escape ends the drag and nothing else: the player around it stays open.
   const dragging = drag !== null;
   useEffect(() => {
@@ -56,12 +66,11 @@ export function Waveform({ peaks, progress: played = 0, height = 36, onSeek, lab
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      press.current = null;
-      setDrag(null);
+      letGo();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [dragging]);
+  }, [dragging, letGo]);
 
   return (
     <svg
@@ -88,7 +97,7 @@ export function Waveform({ peaks, progress: played = 0, height = 36, onSeek, lab
         if (!p || p.pointer !== e.pointerId || (!p.moved && Math.abs(e.clientX - p.x) < DRAG_PX)) return;
         p.moved = true;
         dragged.current = true;
-        setDrag({ at: spot(e.clientX), trackId: p.trackId });
+        move({ at: spot(e.clientX), trackId: p.trackId });
       }}
       onPointerUp={(e) => {
         const p = press.current;

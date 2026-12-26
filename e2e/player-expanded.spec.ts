@@ -302,6 +302,10 @@ test("laptop: dragging the wave moves the marker, and the sound once, on release
   await page.mouse.down();
   await page.mouse.move(x(0.6), y, { steps: 8 });
   expect(Math.abs((await marker()) - 60)).toBeLessThanOrEqual(1);
+  // The time over the wave follows the marker; the sound hasn't moved.
+  const shown = (await wave.getAttribute("aria-valuetext"))!.split(" of ")[0];
+  expect(shown).not.toBe("0:00");
+  await expect(full.locator("[data-player-main] p").first().locator("span").first()).toHaveText(shown);
   expect(await seeks(page)).toBe(0);
   await page.mouse.up();
   await expect.poll(() => place(page)).toBeCloseTo(0.6, 1);

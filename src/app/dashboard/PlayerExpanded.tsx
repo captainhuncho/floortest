@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { Dialog, useModalDialog } from "@/components/Dialog";
 import { PlayerClock, type PlayerTrack, PlayerWaveform, usePlayer, usePlayerTime } from "@/components/Player";
 import { useToastHost } from "@/components/Toast";
+import type { WaveDrag } from "@/components/Waveform";
 import { fmtTime } from "@/lib/format";
 import { SEEK_STEP } from "@/lib/media-session";
 import { DESK_CARD, DESK_EYE, DESK_LINK, DESK_OUTLINE, DESK_ROW, DESK_ROW_HOVER, DeskIcon } from "./DeskLook";
@@ -179,13 +180,28 @@ function UpNext({ open, onClose }: { open: boolean; onClose: () => void }) {
 /** Waiting and kept tracks are counted in Up next ("3 more waiting"); anything else has no count. */
 const bucket = (t: PlayerTrack) => (t.decision === "kept" ? "kept" : t.decision === null ? "waiting" : null);
 
+/** The laptop card's wave with the time over it. Dragged, the time follows the marker, as in the iPhone app. */
+function WaveWithTime({ track, length }: { track: PlayerTrack; length: number }) {
+  const { seek } = usePlayer();
+  const [drag, setDrag] = useState<WaveDrag | null>(null);
+  return (
+    <>
+      <p className="flex items-baseline justify-center gap-2.5 tnum">
+        <PlayerClock className="text-[28px] font-bold leading-none" at={drag?.trackId === track.id ? drag.at * length : undefined} />
+        <span className="text-[18px] leading-none text-mute">{fmtTime(length)}</span>
+      </p>
+      <PlayerWaveform on trackId={track.id} onDrag={setDrag} length={length} peaks={track.peaks} onSeek={seek} height={150} label={`Seek ${track.title}`} className="shrink-0 [@media(max-height:600px)]:h-20!" />
+    </>
+  );
+}
+
 /**
  * Laptops (owner, 16 to 18 Nov; back on 25 Dec in the new colours): the wave with the time over it, the title, previous,
  * play and next close together, the track's actions, ten seconds back and forward with the volume, and Up next beside
  * them. The left side scrolls if a window is too short for it.
  */
 function LaptopPlayer({ track, titleId, toastHost }: { track: PlayerTrack; titleId: string; toastHost: React.Ref<HTMLDivElement> | null }) {
-  const { duration, seek, skip, hasNext, hasPrev, upNext, play } = usePlayer();
+  const { duration, skip, hasNext, hasPrev, upNext, play } = usePlayer();
   const d = duration || track.duration || 0;
   const kind = bucket(track);
   const more = kind ? upNext.filter((t) => bucket(t) === kind).length : 0;
@@ -202,11 +218,7 @@ function LaptopPlayer({ track, titleId, toastHost }: { track: PlayerTrack; title
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_240px] gap-5 px-5 pb-[22px] pt-2.5">
         <div data-player-main className="overflow-y-auto overscroll-contain px-1.5">
           <div className="flex min-h-full flex-col justify-center gap-3.5">
-            <p className="flex items-baseline justify-center gap-2.5 tnum">
-              <PlayerClock className="text-[28px] font-bold leading-none" />
-              <span className="text-[18px] leading-none text-mute">{fmtTime(d)}</span>
-            </p>
-            <PlayerWaveform on trackId={track.id} length={d} peaks={track.peaks} onSeek={seek} height={150} label={`Seek ${track.title}`} className="shrink-0 [@media(max-height:600px)]:h-20!" />
+            <WaveWithTime track={track} length={d} />
             <div className="flex items-center gap-2.5">
               <Cover src={track.cover} data-player-cover className="size-11 shrink-0 rounded-[10px]" />
               {/* The title opens the track's page, whatever its state (Design, 18 Nov). */}
