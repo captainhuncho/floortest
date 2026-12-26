@@ -160,12 +160,12 @@ function OpenPlayer({ track, className = "", ref }: { track: PlayerTrack; classN
   );
 }
 
-/** How far the track has played: a 2px line with round ends, as in the app: 20px in from each side and 3px up, counting the bar's 1px edge. Its own piece, so only it follows the time. */
+/** How far the track has played: a 2px line along the bottom, inside the round ends. Its own piece, so only it follows the time. */
 function ProgressLine({ length, full }: { length: number; full: boolean }) {
   const time = usePlayerTime();
   useRenderProbe("PlayerProgress");
   return (
-    <span aria-hidden className="pointer-events-none absolute inset-x-[19px] bottom-0.5 h-0.5 overflow-hidden rounded-full bg-line">
+    <span aria-hidden className="pointer-events-none absolute inset-x-10 bottom-0 h-0.5 overflow-hidden bg-line">
       <span data-player-progress className="block h-full origin-left bg-bone" style={{ transform: `scaleX(${full ? 1 : length ? Math.min(1, time / length) : 0})` }} />
     </span>
   );
