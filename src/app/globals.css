@@ -188,7 +188,7 @@ dialog[open]::backdrop {
 /* The round buttons in it keep their shape when the keyboard reaches them (the site's rule gives 4px corners), and play,
    which takes the focus as the player opens, has no mark when a mouse or a finger opened it (Dialog.tsx). */
 .ft-player .rounded-full:focus-visible { border-radius: 9999px; }
-/* Every round play button, reached by keyboard (owner, 26 Dec): still round, nothing outside it. Its edge turns lime by
+/* Every round play button on the desk, reached by keyboard (owner, 26 Dec): still round, nothing outside it. Its edge turns lime by
    night, black by day; a filled one also has a line in the symbol's colour just inside, or the fill would hide the edge.
    Drawn as shadows: a border would pull the loading ring in with it. High contrast drops shadows, so it gets an outline
    (.theme-root: over the day theme's own outline colour). */
@@ -479,7 +479,7 @@ html[data-site="ops"] a[href="#cookie-settings"] { display: none; }
   --desk-banner: #c8c8c4; --desk-on-banner: #0d0d0d; --desk-banner-chip: #c8c8c4; --desk-knob: #101010; --desk-shadow: 0 8px 24px rgb(0 0 0 / 0.33);
 }
 /* Day mode: the same names, redefined light. "System" follows the device setting. */
-.theme-root { background: var(--color-ink); color: var(--color-bone); min-height: 100dvh; }
+.theme-root { background: var(--color-ink); color: var(--color-bone); min-height: calc(100dvh - var(--preview-strip, 0px)); }
 .theme-day, html:has(.theme-day) .cookie-card {
   --color-ink: #f9f9f9;
   --color-card: #ffffff;

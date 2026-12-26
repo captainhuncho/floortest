@@ -88,7 +88,7 @@ export function Sidebar({ needsReview, canSend, canViewAnalytics, groups, cap, p
         role={open ? "dialog" : undefined}
         aria-modal={open || undefined}
         aria-label={open ? "Menu" : undefined}
-        className="desk-look fixed inset-y-0 left-0 z-[56] flex w-[272px] flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-line bg-ink-2 px-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(0.625rem,env(safe-area-inset-left))] pt-[max(1.125rem,env(safe-area-inset-top))] max-tab:hidden lg:relative lg:z-auto lg:h-dvh lg:w-[248px]"
+        className="desk-look fixed inset-y-0 left-0 z-[56] flex w-[272px] flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-line bg-ink-2 px-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(0.625rem,env(safe-area-inset-left))] pt-[max(1.125rem,env(safe-area-inset-top))] max-tab:hidden lg:relative lg:z-auto lg:h-[calc(100dvh-var(--preview-strip,0px))] lg:w-[248px]"
       >
         <Logo href="/" className="min-h-11 shrink-0 px-2" />
         <nav aria-label="Main" className="flex flex-col gap-0.5">

@@ -316,9 +316,17 @@ async function openPlayer(page: Page, size: { width: number; height: number }) {
   await loaded(page);
 }
 
-for (const { name, size } of [{ name: "laptop", size: { width: 1280, height: 800 } }, { name: "phone", size: { width: 390, height: 844 } }]) {
-  test(`${name}: play has no mark when a mouse opened the player; by keyboard its own edge changes, with nothing outside it`, async ({ page }) => {
+const SIZES = [{ name: "laptop", size: { width: 1280, height: 800 } }, { name: "phone", size: { width: 390, height: 844 } }];
+/** The edge, then the line inside it: lime and black on the light circle by night, black and white on the black one by day. */
+const THEMES = [
+  { theme: "night", edge: "rgb(213, 255, 72)", line: "rgb(13, 13, 13)" },
+  { theme: "day", edge: "rgb(13, 13, 13)", line: "rgb(255, 255, 255)" },
+];
+for (const { name, size, theme, edge, line } of SIZES.flatMap((s) => THEMES.map((t) => ({ ...s, ...t })))) {
+  test(`${name}, ${theme}: play has no mark when a mouse opened the player; by keyboard its own edge changes, with nothing outside it`, async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: "ft_theme", value: theme, url: baseURL! }]);
     await openPlayer(page, size);
+    await expect(page.locator("#theme-root")).toHaveClass(new RegExp(`(^| )theme-${theme}( |$)`));
     const full = player(page);
     const play = full.locator("[data-autofocus]");
     const look = () =>
@@ -337,9 +345,6 @@ for (const { name, size } of [{ name: "laptop", size: { width: 1280, height: 800
     await expect(play).toBeFocused();
     const plain = await look();
     expect(plain).toMatchObject({ outline: "none", edge: "none", round: true });
-    // Lime then black on the light circle by night, black then white on the black one by day.
-    const night = (await play.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(239, 239, 239)";
-    const [edge, line] = night ? ["rgb(213, 255, 72)", "rgb(13, 13, 13)"] : ["rgb(13, 13, 13)", "rgb(255, 255, 255)"];
     const marked = { ...plain, edge: `${edge} 0px 0px 0px 2px inset, ${line} 0px 0px 0px 4px inset` };
     // Away and back by keyboard: the edge shows; the same circle in the same place, and so is its loading ring.
     await page.keyboard.press("Tab");
@@ -415,6 +420,90 @@ test("the wide bar's play and a callout page's big play stay round when a key fo
   const big = page.locator("main [data-round-play]").locator("visible=true").first();
   await hydrated(big);
   await check(big, true);
+});
+
+test("laptop: a click anywhere on the wide bar opens the full player, except on its controls and the wave", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  await loaded(page);
+  const full = player(page);
+  const bar = page.locator("[data-full-bar]");
+  const opener = bar.locator("[data-open-player]");
+  const total = bar.locator("[data-bar-wave] + span");
+  const middle = async (part: Locator) => {
+    const r = (await part.boundingBox())!;
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  };
+  const shut = async () => {
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    await expect(opener).toBeFocused();
+  };
+
+  // The time, then the bare bar just inside its left edge.
+  await total.click();
+  await expect(full).toBeVisible();
+  await shut();
+  await bar.click({ position: { x: 3, y: 28 } });
+  await expect(full).toBeVisible();
+  await shut();
+
+  // The wave, a drag that starts on it and lets go over the time, and play: each does its own job only.
+  const wave = await middle(bar.locator("[data-bar-wave]"));
+  const time = await middle(total);
+  await page.mouse.click(wave.x, wave.y);
+  await expect.poll(async () => Math.abs((await place(page)) - 0.5) < 0.1).toBe(true);
+  await expect(full).toBeHidden();
+  await page.mouse.move(wave.x, wave.y);
+  await page.mouse.down();
+  await page.mouse.move(time.x, time.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(full).toBeHidden();
+  const play = bar.locator("[data-round-play]");
+  const before = await play.getAttribute("aria-label");
+  await play.click();
+  await expect(play).not.toHaveAttribute("aria-label", before!);
+  await expect(full).toBeHidden();
+  // A press that starts on the bar and lets go somewhere else on it isn't a click.
+  await page.mouse.move(time.x, time.y);
+  await page.mouse.down();
+  await page.mouse.move(time.x - 200, time.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(full).toBeHidden();
+});
+
+test("the test link's Preview strip doesn't push the player bar off the screen", async ({ page }) => {
+  await holdSound(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await logIn(page, "demo@floortest.test");
+  await page.goto("/dashboard/review");
+  await playFirst(page);
+  const frame = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector("[data-player-bar]")!.getBoundingClientRect();
+      const menu = document.querySelector("#desk-menu")!;
+      return { underBar: Math.round(innerHeight - bar.bottom), scrolls: document.documentElement.scrollHeight > innerHeight, menuFits: getComputedStyle(menu).position === "fixed" || menu.getBoundingClientRect().bottom <= innerHeight };
+    });
+  const fits = { underBar: 16, scrolls: false, menuFits: true };
+  // As on the live site, where there is no strip.
+  await expect.poll(frame).toEqual(fits);
+  // The strip only shows on a Vercel preview, so it is put in here as app/layout.tsx writes it.
+  const strip = await page.evaluate(() => {
+    document.body.classList.add("md:[--preview-strip:1.5rem]");
+    const p = document.createElement("p");
+    p.className = "bg-(--desk-banner) px-4 py-1 text-center text-xs font-medium text-(--desk-on-banner)";
+    p.textContent = "Preview · test data only, separate from the live site";
+    document.body.prepend(p);
+    return p.getBoundingClientRect().height;
+  });
+  expect(strip).toBe(24);
+  await expect.poll(frame).toEqual(fits);
+  // An iPad, where the small bar and its line sit in the same frame.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect.poll(frame).toEqual(fits);
 });
 
 test("laptop: dragging the wave moves the marker, and the sound once, on release; Escape leaves it", async ({ page }) => {

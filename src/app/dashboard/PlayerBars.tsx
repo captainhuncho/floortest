@@ -167,9 +167,10 @@ export function PlayPause({ className, icon, filled = false, autoFocus = false }
 }
 
 /** The wide bar's cover and title: one button that opens the full player. */
-function OpenPlayer({ track, className = "" }: { track: PlayerTrack; className?: string }) {
+function OpenPlayer({ track, className = "", ref }: { track: PlayerTrack; className?: string; ref?: React.Ref<HTMLButtonElement> }) {
   return (
     <button
+      ref={ref}
       type="button"
       data-open-player
       onClick={() => setPlayerExpanded(true)}
@@ -379,14 +380,38 @@ export function MiniPlayer() {
   );
 }
 
-/** The Queue on a laptop has the full bar: every control, the wave and the times. */
+/** What a press on the wide bar is meant for, when it isn't the bar itself. */
+const BAR_CONTROLS = "button, input, [data-bar-wave]";
+
+/**
+ * The Queue on a laptop has the full bar: every control, the wave and the times. A click anywhere else on it opens the
+ * full player, as on the small bar (owner, 26 Dec). The press has to start and end there: a drag of the wave or the
+ * volume that lets go over the bar opens nothing.
+ */
 function FullBar({ track }: { track: PlayerTrack }) {
   const { duration, seek, skip, hasNext, hasPrev } = usePlayer();
   const [drag, setDrag] = useState<WaveDrag | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const press = useRef<{ x: number; y: number } | null>(null);
   const d = duration || track.duration || 0;
+  const free = (e: React.MouseEvent) => !(e.target as Element).closest(BAR_CONTROLS);
   return (
-    <div className="flex items-center gap-3">
-      <OpenPlayer track={track} className="w-[200px] shrink-0" />
+    <div
+      data-full-bar
+      className="flex select-none items-center gap-3 px-2 py-[7px]"
+      onPointerDown={(e) => {
+        press.current = free(e) ? { x: e.clientX, y: e.clientY } : null;
+      }}
+      onClick={(e) => {
+        const from = press.current;
+        press.current = null;
+        if (!from || !free(e) || Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_SLOP) return;
+        // Closing gives focus back to what had it.
+        opener.current?.focus({ preventScroll: true });
+        setPlayerExpanded(true);
+      }}
+    >
+      <OpenPlayer ref={opener} track={track} className="w-[200px] shrink-0" />
       <span className="flex shrink-0 items-center">
         <button type="button" onClick={() => skip(-1)} disabled={!hasPrev} aria-label="Previous track" className={CONTROL}>
           <DeskIcon name="prev" className="size-[22px]" />
@@ -397,7 +422,7 @@ function FullBar({ track }: { track: PlayerTrack }) {
         </button>
       </span>
       <PlayerClock at={drag?.trackId === track.id ? drag.at * d : undefined} className="w-10 shrink-0 text-right font-mono text-[13px] text-mute tnum" />
-      <div className="min-w-0 flex-1">
+      <div data-bar-wave className="min-w-0 flex-1">
         <PlayerWaveform on trackId={track.id} onDrag={setDrag} length={d} peaks={track.peaks} onSeek={seek} height={30} label={`Seek ${track.title}`} />
       </div>
       <span className="w-10 shrink-0 font-mono text-[13px] text-mute tnum">{fmtTime(d)}</span>
@@ -431,7 +456,7 @@ export function PlayerBar() {
             <SmallBar track={current} />
           </div>
           {onQueue && (
-            <div className="px-2 py-[7px] max-lg:hidden">
+            <div className="max-lg:hidden">
               <FullBar track={current} />
             </div>
           )}
