@@ -447,3 +447,31 @@ test("laptop: the count in Up next is right as soon as an answer is undone", asy
   await expect(count).toHaveText(before);
   expect((await saved).ok()).toBe(true);
 });
+
+test("laptop: a newer answer in the player takes the older one's message away, so only its own Undo is left", async ({ page }) => {
+  await openPlayer(page, { width: 1280, height: 800 });
+  const full = player(page);
+  const heart = full.locator("[data-heart]");
+  const said = (text: string) => full.locator("[data-toast]").filter({ hasText: text });
+  // A press while the last answer is still settling does nothing, so press until the heart says so.
+  const press = (kept: boolean) =>
+    expect(async () => {
+      await heart.click();
+      await expect(heart).toHaveAttribute("aria-pressed", String(kept), { timeout: 500 });
+    }).toPass();
+
+  await full.getByRole("button", { name: "Not for me", exact: true }).click();
+  await expect(said("Not for me: ")).toBeVisible();
+  await press(true);
+  await expect(said("added to Prepare for set")).toBeVisible();
+  await expect(said("Not for me: ")).toHaveCount(0);
+  await said("added to Prepare for set").getByRole("button", { name: "Undo" }).click();
+  await expect(full.getByText("Playing from Not for me")).toBeVisible();
+  await expect(full.locator("[data-toast]")).toHaveCount(0);
+
+  // Back to waiting, as the next test expects it.
+  await press(true);
+  await expect(said("added to Prepare for set")).toBeVisible();
+  await press(false);
+  await expect(said("is back in Needs review")).toBeVisible();
+});
