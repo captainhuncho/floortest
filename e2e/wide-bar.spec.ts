@@ -32,8 +32,8 @@ const middle = async (part: ReturnType<Page["locator"]>) => {
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
 
-/** The bar rises, and the volume and the player move: read once they have settled. */
-const settled = (page: Page) => page.locator("[data-player-bar]").evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => null))));
+/** The bar rises in over 220ms: read once it has. */
+const settled = (page: Page) => page.locator("[data-player-bar]").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 
 test("the same bar on every page and at every size from 768px, inside the page column, while the music goes on", async ({ page }) => {
   test.setTimeout(240_000);
