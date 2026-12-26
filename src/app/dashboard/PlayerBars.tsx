@@ -113,8 +113,8 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
 
 /**
  * The speaker (mute) and the volume beside it, always in view, so nothing depends on hovering. The same volume the keys
- * change (Shift+↑ / Shift+↓, M), remembered on this device. Laptops only: phones and tablets use their own buttons, and
- * iOS ignores a page's volume.
+ * change (Shift+↑ / Shift+↓, M), remembered on this device. The Queue's bar on laptops only: phones and tablets use their
+ * own buttons, and iOS ignores a page's volume. In the large player the slider slides out (VolumeSlide.tsx).
  */
 export function VolumeControl() {
   const { volume, muted, setVolume } = usePlayer();
@@ -236,7 +236,7 @@ function FullBar({ track }: { track: PlayerTrack }) {
       </span>
       <PlayerClock className="w-10 shrink-0 text-right font-mono text-[13px] text-mute tnum" />
       <div className="min-w-0 flex-1">
-        <PlayerWaveform on length={d} peaks={track.peaks} onSeek={seek} height={30} label={`Seek ${track.title}`} />
+        <PlayerWaveform on trackId={track.id} length={d} peaks={track.peaks} onSeek={seek} height={30} label={`Seek ${track.title}`} />
       </div>
       <span className="w-10 shrink-0 font-mono text-[13px] text-mute tnum">{fmtTime(d)}</span>
       {track.decision !== undefined && <KeepHeart track={track} />}

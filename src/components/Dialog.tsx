@@ -117,6 +117,7 @@ export function useModalDialog(open: boolean, onClose: () => void, busy = false)
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const returnFocusRef = useRef(true);
+  const pressedOutside = useRef(false);
   const busyRef = useRef(busy);
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -130,6 +131,8 @@ export function useModalDialog(open: boolean, onClose: () => void, busy = false)
     if (open && !d.open) {
       opener.current = document.activeElement as HTMLElement | null;
       returnFocusRef.current = true;
+      // Opened by mouse or touch, until a key is pressed: the full player shows no focus ring meanwhile (globals.css).
+      d.toggleAttribute("data-by-pointer", !opener.current?.matches(":focus-visible"));
       d.showModal();
       // The browser starts on the first control (the close button); a control marked data-autofocus goes first.
       d.querySelector<HTMLElement>("[data-autofocus]")?.focus();
@@ -154,11 +157,16 @@ export function useModalDialog(open: boolean, onClose: () => void, busy = false)
       opener.current = null;
       if (returnFocusRef.current && o?.isConnected) o.focus();
     },
-    // A click on the dialog element itself (not its panel) is a click on the dimmed page around it.
+    onPointerDown: (e: React.PointerEvent) => {
+      pressedOutside.current = e.target === ref.current;
+    },
+    // A click on the dialog element itself (not its panel) is a click on the dimmed page around it. It has to start there
+    // too: a slider dragged past the edge and let go outside is not one.
     onClick: (e: React.MouseEvent) => {
-      if (e.target === ref.current && !busyRef.current) closeRef.current();
+      if (e.target === ref.current && pressedOutside.current && !busyRef.current) closeRef.current();
     },
     onKeyDown: (e: React.KeyboardEvent) => {
+      ref.current?.removeAttribute("data-by-pointer");
       if (ref.current) trapTab(ref.current, e);
     },
   };

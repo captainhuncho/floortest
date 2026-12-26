@@ -15,6 +15,7 @@ export function DetailPlayer({ track }: { track: PlayerTrack }) {
     <div className="flex flex-col gap-2">
       {/* A tap anywhere on the waveform plays from there, playing or not (phones used to have this on their own transport). */}
       <Waveform
+        trackId={track.id}
         peaks={track.peaks}
         height={88}
         progress={isCurrent && d ? time / d : 0}

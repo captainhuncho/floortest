@@ -351,11 +351,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [start, refused, syncNeighbours],
   );
 
-  const markDecision = useCallback((id: number, decision: "kept" | "passed" | null) => {
-    queue.current = queue.current.map((t) => (t.id === id && "decision" in t ? { ...t, decision } : t));
-    setCurrent((c) => (c?.id === id && "decision" in c ? { ...c, decision } : c));
-  }, []);
-
   const follow = useCallback(
     (list: PlayerTrack[]) => {
       if (list === queue.current) return;
@@ -363,6 +358,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       syncNeighbours(listened.current.id);
     },
     [syncNeighbours],
+  );
+  const markDecision = useCallback(
+    (id: number, decision: "kept" | "passed" | null) => {
+      // Up next counts by the answers, so it follows too.
+      if (queue.current.some((t) => t.id === id && "decision" in t && t.decision !== decision)) follow(queue.current.map((t) => (t.id === id ? { ...t, decision } : t)));
+      setCurrent((c) => (c?.id === id && "decision" in c ? { ...c, decision } : c));
+    },
+    [follow],
   );
   const dropNext = useCallback((ids: number[]) => follow(leaveOut(queue.current, ids, listened.current.id)), [follow]);
   const returnNext = useCallback((t: PlayerTrack, order: number[]) => follow(bringBack(queue.current, t, order)), [follow]);
@@ -379,7 +382,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (!a || !a.duration) return;
     a.currentTime = f * a.duration;
     listened.current.last = a.currentTime;
-  }, []);
+    // At once, not with the next time update: a marker let go after a drag must not jump back first.
+    timeStore.set(a.currentTime);
+  }, [timeStore]);
 
   const seekBy = useCallback((s: number) => {
     const a = audio.current;

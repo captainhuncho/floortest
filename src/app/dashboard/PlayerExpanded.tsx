@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog, useModalDialog } from "@/components/Dialog";
 import { PlayerClock, type PlayerTrack, PlayerWaveform, usePlayer, usePlayerTime } from "@/components/Player";
 import { useToastHost } from "@/components/Toast";
 import { fmtTime } from "@/lib/format";
 import { SEEK_STEP } from "@/lib/media-session";
 import { DESK_CARD, DESK_EYE, DESK_LINK, DESK_OUTLINE, DESK_ROW, DESK_ROW_HOVER, DeskIcon } from "./DeskLook";
-import { CONTROL, Cover, KeepHeart, PlayPause, trackHref, VolumeControl } from "./PlayerBars";
+import { CONTROL, Cover, KeepHeart, PlayPause, trackHref } from "./PlayerBars";
 import { PlayerActions } from "./PlayerExpandedActions";
 import { playerExpanded, setPlayerExpanded, subscribePlayerExpanded } from "./playerExpandedStore";
+import { VolumeSlide } from "./VolumeSlide";
 
 const close = () => setPlayerExpanded(false);
 
@@ -46,20 +47,51 @@ function JumpButton({ back = false, className = SIDE }: { back?: boolean; classN
   );
 }
 
-/** The position: a slider with the time played under its left end and the time left under its right. */
-function Position({ length }: { length: number }) {
+/**
+ * The position: a slider with the time played under its left end and the time left under its right. Dragged, the thumb and
+ * the times follow the finger and the sound moves once, on release (the browser's own "change", which each arrow key
+ * sends too). A drag that outlives its track never moves the next one.
+ */
+function Position({ length, trackId }: { length: number; trackId: number }) {
   const { seek } = usePlayer();
-  const time = Math.min(usePlayerTime(), length || 0);
+  const input = useRef<HTMLInputElement>(null);
+  const holding = useRef<number | null>(null);
+  const [drag, setDrag] = useState<{ at: number; trackId: number } | null>(null);
+  const played = Math.min(usePlayerTime(), length || 0);
+  const time = drag?.trackId === trackId ? drag.at : played;
+  const letGo = () => {
+    holding.current = null;
+    setDrag(null);
+  };
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    const onRelease = () => {
+      if (length && (holding.current ?? trackId) === trackId) seek(Number(el.value) / length);
+      holding.current = null;
+      setDrag(null);
+    };
+    el.addEventListener("change", onRelease);
+    return () => el.removeEventListener("change", onRelease);
+  }, [length, trackId, seek]);
   return (
     <div>
       <input
+        ref={input}
         type="range"
         min={0}
         max={Math.max(1, Math.round(length))}
         step={1}
         value={Math.round(time)}
         disabled={!length}
-        onChange={(e) => length && seek(Number(e.target.value) / length)}
+        onChange={(e) => {
+          holding.current ??= trackId;
+          if (holding.current === trackId) setDrag({ at: Number(e.target.value), trackId });
+        }}
+        // Dragged back to where it began, the browser sends no "change": let go all the same, just after it would have come.
+        onPointerUp={() => setTimeout(letGo)}
+        onPointerCancel={letGo}
+        onBlur={letGo}
         aria-label="Position"
         aria-valuetext={`${fmtTime(time)} of ${fmtTime(length)}`}
         className="h-11 w-full cursor-pointer"
@@ -174,7 +206,7 @@ function LaptopPlayer({ track, titleId, toastHost }: { track: PlayerTrack; title
               <PlayerClock className="text-[28px] font-bold leading-none" />
               <span className="text-[18px] leading-none text-mute">{fmtTime(d)}</span>
             </p>
-            <PlayerWaveform on length={d} peaks={track.peaks} onSeek={seek} height={150} label={`Seek ${track.title}`} className="shrink-0 [@media(max-height:600px)]:h-20!" />
+            <PlayerWaveform on trackId={track.id} length={d} peaks={track.peaks} onSeek={seek} height={150} label={`Seek ${track.title}`} className="shrink-0 [@media(max-height:600px)]:h-20!" />
             <div className="flex items-center gap-2.5">
               <Cover src={track.cover} data-player-cover className="size-11 shrink-0 rounded-[10px]" />
               {/* The title opens the track's page, whatever its state (Design, 18 Nov). */}
@@ -208,7 +240,8 @@ function LaptopPlayer({ track, titleId, toastHost }: { track: PlayerTrack; title
             <div role="group" aria-label="More playback" className="flex items-center gap-1">
               <JumpButton back className={`${ROUND} size-11`} />
               <JumpButton className={`${ROUND} size-11`} />
-              <VolumeControl />
+              {/* A fresh one each time the player opens: a slider left out when it closed isn't still out. */}
+              <VolumeSlide key={toastHost ? "open" : "shut"} />
             </div>
           </div>
         </div>
@@ -294,7 +327,7 @@ export function PlayerExpanded() {
                 </Link>
                 {!waiting && current.decision !== undefined && <KeepHeart track={current} />}
               </div>
-              <Position length={duration || current.duration || 0} />
+              <Position length={duration || current.duration || 0} trackId={current.id} />
               <div role="group" aria-label="Playback" className="flex items-center justify-center gap-6">
                 {waiting ? (
                   <JumpButton back />
