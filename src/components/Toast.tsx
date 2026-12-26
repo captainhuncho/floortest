@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useHeightVar } from "./useHeightVar";
 
 /**
  * Short messages after something happened: "Saved", "Link copied", or that it didn't work and what to do. One calm card
@@ -79,6 +80,7 @@ type Hold = { hover: boolean; focus: boolean; touch: boolean };
 type Clock = { timer: ReturnType<typeof setTimeout> | null; remaining: number; deadline: number };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const tall = useHeightVar("--toasts-h");
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [hosts, setHosts] = useState<Host[]>([]);
   const setHost = useCallback((id: string, el: HTMLElement | null, rank: number) => {
@@ -252,7 +254,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     remove(t.id);
   };
   const region = (
-    <div aria-live="polite" aria-label="Messages" role="region" data-toast-region className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4" {...holding}>
+    <div ref={tall} aria-live="polite" aria-label="Messages" role="region" data-toast-region className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4" {...holding}>
       {toasts
         .filter((t) => !(inLine && t.line))
         .map((t) => (

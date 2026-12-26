@@ -304,4 +304,29 @@ test("the bar for selected tracks stands on the player bar, and a message above 
   expect(s.y + s.height).toBeLessThan(p.y);
   const region = await page.locator("[data-toast-region]").first().evaluate((el) => innerHeight - parseFloat(getComputedStyle(el).bottom));
   expect(region).toBeLessThanOrEqual(s.y);
+  const fromBottom = (part: ReturnType<Page["locator"]>) => part.evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom));
+  expect(await fromBottom(selected), "where it stands at normal text size").toBe(96);
+
+  // Text at twice the size, with a message up: each keeps its distance from the one under it, and the page's end from them all.
+  await page.evaluate(() => {
+    const { sound: a } = window as unknown as { sound: HTMLAudioElement };
+    Object.defineProperty(a, "error", { value: { code: 2 }, configurable: true });
+    a.dispatchEvent(new Event("error"));
+    delete (a as unknown as { error?: unknown }).error;
+  });
+  const message = page.locator("[data-toast]").filter({ hasText: "This track won't play right now" });
+  await expect(message).toBeVisible();
+  await page.evaluate(() => {
+    const text = [...document.querySelectorAll<HTMLElement>(":is([data-player-bar], [data-batch-bar], [data-toast]) *")].filter((el) => el.style).map((el) => ({ el, size: parseFloat(getComputedStyle(el).fontSize), line: parseFloat(getComputedStyle(el).lineHeight) }));
+    for (const { el, size, line } of text) Object.assign(el.style, { fontSize: `${size * 2}px`, lineHeight: line ? `${line * 2}px` : "" });
+  });
+  const gaps = () =>
+    page.evaluate(() => {
+      const at = (what: string) => document.querySelector(what)!.getBoundingClientRect();
+      const [player, selected, message] = [at("[data-player-bar]"), at("[data-batch-bar]"), at("[data-toast]")];
+      const end = innerHeight - parseFloat(getComputedStyle(document.querySelector("#main")!).paddingBottom);
+      const [over, above] = [player.top - selected.bottom, selected.top - message.bottom];
+      return { grew: player.height > 64, overPlayer: over >= 19 && over <= 21, overSelected: above >= 15 && above <= 23, endClear: end <= message.top };
+    });
+  await expect.poll(gaps).toEqual({ grew: true, overPlayer: true, overSelected: true, endClear: true });
 });

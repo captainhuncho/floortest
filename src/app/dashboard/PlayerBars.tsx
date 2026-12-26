@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { BufferRing, PlayerClock, PlayerWaveform, usePlayer, usePlayerTime, type PlayerStatus, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
+import { useHeightVar } from "@/components/useHeightVar";
 import { useMedia } from "@/components/useMedia";
 import { VolumeNote } from "@/components/VolumeNote";
 import type { WaveDrag } from "@/components/Waveform";
@@ -454,6 +455,7 @@ const WIDE_BAR = "(min-width: 48rem) and (min-height: 500px)";
 export function PlayerBar() {
   const { current, failures, status, volume, muted, volumeTouched } = usePlayer();
   const wide = useMedia(WIDE_BAR);
+  const tall = useHeightVar("--player-h");
   useRenderProbe("PlayerBar");
   const toast = useToast();
   useEffect(() => {
@@ -467,7 +469,7 @@ export function PlayerBar() {
   return (
     <div className="desk-look pointer-events-none absolute inset-x-0 bottom-0 z-30 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] max-md:hidden">
       <div className={`@container relative mx-auto ${wide ? "max-w-[1200px]" : "max-w-[720px]"}`}>
-        <section data-player-bar aria-label="Now playing" className={`${SHELL} ${wide ? "rounded-[14px]" : "rounded-full"}`}>
+        <section ref={tall} data-player-bar aria-label="Now playing" className={`${SHELL} ${wide ? "rounded-[14px]" : "rounded-full"}`}>
           <VolumeNote volume={volume} muted={muted} touched={volumeTouched} className="pointer-events-none absolute -top-7 right-2 rounded-md bg-card px-1.5 py-0.5" />
           {wide ? <FullBar track={current} /> : <SmallBar track={current} />}
         </section>
