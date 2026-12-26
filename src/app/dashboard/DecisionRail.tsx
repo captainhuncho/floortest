@@ -8,6 +8,7 @@ import { PrefetchKind } from "next/dist/client/components/router-reducer/router-
 import { useCallback, useEffect, useTransition } from "react";
 import { isTyping, usePlayer, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
+import { inTurn } from "@/lib/in-turn";
 import { decideTrack, undoDecision } from "./actions/review";
 import { stored, useDeviceState } from "@/components/useBrowserValue";
 import { useQueue, useStep, type Step } from "./review/QueueState";
@@ -123,13 +124,18 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
       }
       if (!changes) return;
       start(async () => {
-        const answer = decideTrack(track.id, d).catch(() => null);
+        const answer = inTurn(track.id, () => decideTrack(track.id, d)).catch(() => null);
         let prior = track.decision;
         let taken = false;
         const action = {
           label: "Undo",
           run: async () => {
             taken = true;
+            // U can come before the answer itself is saved. If that is then refused, there is nothing left to undo.
+            const undoing = inTurn(track.id, async () => {
+              const token = await answer;
+              return token && undoDecision(token);
+            }).catch(() => false);
             // The track and the music are back on the tap (owner, 23 Dec); its page follows once the server has it.
             const was = queue?.now.current;
             if (queue) queue.acts.current++;
@@ -139,16 +145,14 @@ export function DecisionRail({ track, selfHref, next, prev, position, sub, meta,
               if (was.open !== track.id) queue.show(track);
               if (was.player.playing && was.player.current?.id !== track.id) was.player.play(track);
             }
-            // U can come before the answer itself is saved. If that is then refused, there is nothing left to undo.
-            const token = await answer;
-            const undone = !!token && (await undoDecision(token).catch(() => false));
+            const undone = await undoing;
             // Null once the listener has left the Queue; another track open means they have moved on.
             const now = queue?.now.current;
             const here = !!now && now.open === track.id;
-            if (undone || !token) {
+            if (undone || undone === null) {
               if (undone) toast.answered(track.id);
               if (here) router.replace(selfHref, { scroll: false });
-              return undone;
+              return !!undone;
             }
             player.markDecision(track.id, d);
             toast.show({ message: `Couldn't save that for “${track.title}”. Nothing changed. Try again.`, tone: "error", track: track.id });

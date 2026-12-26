@@ -7,6 +7,7 @@ import { useToast } from "@/components/Toast";
 import { BATCH_MAX } from "@/lib/batch";
 import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
+import { inTurn } from "@/lib/in-turn";
 import { toPlayer } from "@/lib/player-track";
 import { useRenderProbe } from "@/lib/render-probe";
 import { clearDecision, decideFolder, decideTrack, undoDecision } from "../actions/review";
@@ -75,8 +76,6 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
   const lastSave = useRef(0);
   /** Each track's newest save: an older one that fails leaves the player's heart alone. */
   const newest = useRef(new Map<number, number>());
-  /** Each track's last answer or Undo on its way: the next answer on that track is sent after it, never past it. */
-  const sending = useRef(new Map<number, Promise<unknown>>());
   const [picked, setPicked] = useState<ReadonlySet<number> | null>(null);
   const [menu, setMenu] = useState<{ id: number; anchor: HTMLElement } | null>(null);
   const [sheet, setSheet] = useState<{ id: number; kind: SheetKind | null } | null>(null);
@@ -266,25 +265,26 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     keepFocus(r, next);
     if (next) goTo(next, playing, leaves ? queue.filter((t) => t.id !== r.id) : queue);
     start(async () => {
-      const before = sending.current.get(r.id);
-      const answer = (before ? before.then(() => decideTrack(r.id, d)) : decideTrack(r.id, d)).catch(() => null);
-      sending.current.set(r.id, answer);
+      const answer = inTurn(r.id, () => decideTrack(r.id, d)).catch(() => null);
       let was = r.decision;
       let taken = false;
       const takeBack = async () => {
         taken = true;
+        // U can come before the answer itself is saved. If that is then refused, there is nothing left to undo.
+        const undoing = inTurn(r.id, async () => {
+          const token = await answer;
+          return token && undoDecision(token);
+        }).catch(() => false);
         // The track is back on the tap and plays if music was on, whichever track that was (owner, 23 Dec). The
         // save runs behind it, and may have to wait for another answer's: the app sends one at a time.
         const { on, loaded, playing, track, upNext } = live.current;
         const undo = put([r.id], was, returned);
         comeBack(r.id, undo, { on, loaded, playing }, playing);
-        // U can come before the answer itself is saved. If that is then refused, there is nothing left to undo.
-        const token = await answer;
-        if (!token) {
+        const undone = await undoing;
+        if (undone === null) {
           unput(undo, [r]);
           return false;
         }
-        const undone = await undoDecision(token).catch(() => false);
         if (undone) {
           saved(undo);
           toast.answered(r.id);
@@ -300,14 +300,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
         }
         return undone;
       };
-      const action = {
-        label: "Undo",
-        run: () => {
-          const undone = takeBack();
-          sending.current.set(r.id, undone);
-          return undone;
-        },
-      };
+      const action = { label: "Undo", run: takeBack };
       const drop = toast.soon(action);
       const token = await answer;
       // An owner's or admin's call stands against a member's.
@@ -348,7 +341,7 @@ export function QueueTable({ rows, status, tabs, can, callouts, linked, showAll,
     } else if (a === "back") {
       const save = put([r.id], null);
       letGo(r);
-      change(r, () => clearDecision(r.id), `${r.title} is back in Needs review`, save);
+      change(r, () => inTurn(r.id, () => clearDecision(r.id)), `${r.title} is back in Needs review`, save);
     } else if (a === "folderKeep" || a === "folderPass") {
       const d = a === "folderKeep" ? "kept" : "passed";
       const folder = r.folder;

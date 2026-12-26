@@ -3,6 +3,7 @@
 import { useRef, useTransition } from "react";
 import { usePlayer, type PlayerTrack } from "@/components/Player";
 import { useToast } from "@/components/Toast";
+import { inTurn } from "@/lib/in-turn";
 import { decideTrack, undoDecision } from "./actions/review";
 import { DESK_OUTLINE, DESK_PRIMARY } from "./DeskLook";
 
@@ -30,7 +31,7 @@ export function PlayerActions({ track }: { track: PlayerTrack }) {
     markDecision(track.id, to);
     start(async () => {
       try {
-        const token = await decideTrack(track.id, to);
+        const token = await inTurn(track.id, () => decideTrack(track.id, to));
         // No token: the desk owner's or an admin's call stands, or this desk is read-only here.
         if (!token) return failed();
         toast.show({
@@ -40,7 +41,7 @@ export function PlayerActions({ track }: { track: PlayerTrack }) {
             label: "Undo",
             run: async () => {
               markDecision(track.id, token.prev.decision);
-              const undone = await undoDecision(token).catch(() => false);
+              const undone = await inTurn(track.id, () => undoDecision(token)).catch(() => false);
               if (undone) toast.answered(track.id);
               else failed(to);
               return undone;

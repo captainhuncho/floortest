@@ -7,6 +7,7 @@ import { useNavPath } from "@/components/useNavPath";
 import { VolumeNote } from "@/components/VolumeNote";
 import type { WaveDrag } from "@/components/Waveform";
 import { fmtTime } from "@/lib/format";
+import { inTurn } from "@/lib/in-turn";
 import { useRenderProbe } from "@/lib/render-probe";
 import { clearDecision, decideTrack, undoDecision } from "./actions/review";
 import { DeskIcon } from "./DeskLook";
@@ -66,7 +67,7 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
     start(async () => {
       try {
         if (kept) {
-          if (!(await clearDecision(track.id))) return failed();
+          if (!(await inTurn(track.id, () => clearDecision(track.id)))) return failed();
           toast.show({
             track: track.id,
             message: `“${track.title}” is back in Needs review`,
@@ -74,7 +75,7 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
               label: "Undo",
               run: async () => {
                 markDecision(track.id, "kept");
-                const undone = !!(await decideTrack(track.id, "kept").catch(() => null));
+                const undone = !!(await inTurn(track.id, () => decideTrack(track.id, "kept")).catch(() => null));
                 if (undone) toast.answered(track.id);
                 else failed(null);
                 return undone;
@@ -83,7 +84,7 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
           });
           return;
         }
-        const token = await decideTrack(track.id, "kept");
+        const token = await inTurn(track.id, () => decideTrack(track.id, "kept"));
         // No token: the desk owner's or an admin's call stands, or this desk is read-only here.
         if (!token) return failed();
         toast.show({
@@ -93,7 +94,7 @@ export function KeepHeart({ track }: { track: PlayerTrack }) {
             label: "Undo",
             run: async () => {
               markDecision(track.id, token.prev.decision);
-              const undone = await undoDecision(token).catch(() => false);
+              const undone = await inTurn(track.id, () => undoDecision(token)).catch(() => false);
               if (undone) toast.answered(track.id);
               else failed("kept");
               return undone;

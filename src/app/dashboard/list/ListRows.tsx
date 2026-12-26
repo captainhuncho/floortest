@@ -8,6 +8,7 @@ import { isTyping, usePlayer } from "@/components/Player";
 import { useToast } from "@/components/Toast";
 import type { Decision } from "@/lib/db";
 import { fmtTime } from "@/lib/format";
+import { inTurn } from "@/lib/in-turn";
 import { toPlayer } from "@/lib/player-track";
 import { clearDecision, decideTrack, replyToSender, undoDecision } from "../actions/review";
 import { REPLY_UNSURE } from "../ClientBits";
@@ -141,12 +142,12 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
       };
       start(async () => {
         if (next === null) {
-          if (!(await clearDecision(r.id).catch(() => false))) return notSaved();
+          if (!(await inTurn(r.id, () => clearDecision(r.id)).catch(() => false))) return notSaved();
           setAnswers((all) => savedAnswers(all, save));
           toast.show({ message: `“${r.title}” is back in Needs review` });
           return;
         }
-        const token = await decideTrack(r.id, next).catch(() => null);
+        const token = await inTurn(r.id, () => decideTrack(r.id, next)).catch(() => null);
         if (!token) return notSaved();
         setAnswers((all) => savedAnswers(all, save));
         toast.show({
@@ -155,7 +156,7 @@ export function ListRows({ rows, collections = [] }: { rows: ListRow[]; collecti
             label: "Undo",
             run: async () => {
               const undo = put(token.prev.decision);
-              const undone = await undoDecision(token).catch(() => false);
+              const undone = await inTurn(r.id, () => undoDecision(token)).catch(() => false);
               if (undone) setAnswers((all) => savedAnswers(all, undo));
               else notSaved(undo, next);
               return undone;

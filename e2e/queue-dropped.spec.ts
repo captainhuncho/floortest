@@ -451,9 +451,13 @@ test("K then U three times, faster than the saves: the track ends up waiting, an
   await expect(toasts(page, ": Kept")).toBeVisible();
   let asked = 0;
   let answered = 0;
+  let pressed = () => {};
+  const held = new Promise<void>((done) => (pressed = done));
   await page.route(PRESSES, async (r) => {
     if (!answer(r.request())) return r.continue();
     asked++;
+    // Nothing is answered until all six presses are done; then each save takes its time.
+    await held;
     await new Promise((done) => setTimeout(done, 400));
     await r.continue();
   });
@@ -464,6 +468,7 @@ test("K then U three times, faster than the saves: the track ends up waiting, an
   }
   // All six presses came before the first answer.
   expect(answered).toBe(0);
+  pressed();
   await playing(page, second);
   await expect.poll(() => answered, { timeout: 20_000 }).toBe(6);
   await expect(toasts(page, "Undone")).toBeVisible();
@@ -478,6 +483,56 @@ test("K then U three times, faster than the saves: the track ends up waiting, an
   await expect(row(first)).toHaveCount(0);
   await putBack(page, first);
 });
+
+for (const last of ["Back to Needs review", "the player's heart"] as const)
+  test(`All tab, Keep, then Not for me, then ${last} while the first is still being saved: the last one stands`, async ({ page }) => {
+    const { row, first } = await openQueue(page);
+    await page.goto("/dashboard/review?view=list&s=all");
+    const play = row(first).getByRole("button", { name: /^Play / });
+    await hydrated(play);
+    await play.click();
+    // Paused, so the player stays on this track whatever its menu answers.
+    await row(first).getByRole("button", { name: /^Pause / }).click();
+    await expect(play).toBeVisible();
+    const choose = async (name: string) => {
+      await row(first).getByRole("button", { name: /^More for / }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    const heart = page.locator("[data-player-bar] [data-heart]");
+    let asked = 0;
+    let saved = 0;
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route(PRESSES, async (r) => {
+      if (!answer(r.request())) return r.continue();
+      asked++;
+      await held;
+      await r.continue();
+    });
+    page.on("response", (r) => void (answer(r.request()) && saved++));
+    await choose("Keep");
+    await choose("Not for me");
+    if (last === "the player's heart") await heart.click();
+    else await choose(last);
+    const kept = String(last === "the player's heart");
+    await expect(heart).toHaveAttribute("aria-pressed", kept);
+    expect(saved).toBe(0);
+    release();
+    await expect.poll(() => saved, { timeout: 20_000 }).toBe(3);
+    expect(asked).toBe(3);
+    await expect(toasts(page, last === "the player's heart" ? "added to Prepare for set" : "is back in Needs review")).toBeVisible();
+    await expect(toasts(page, "Nothing changed. Try again.")).toHaveCount(0);
+    await expect(heart).toHaveAttribute("aria-pressed", kept);
+    // On screen, the answer is the one the menu leaves out.
+    await row(first).getByRole("button", { name: /^More for / }).click();
+    await expect(page.getByRole("menuitem", { name: "Not for me", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Keep", exact: true })).toHaveCount(kept === "true" ? 0 : 1);
+    await page.unroute(PRESSES);
+    // The server agrees.
+    await page.goto(`/dashboard/review?view=list&s=${kept === "true" ? "kept" : "review"}`);
+    await expect(row(first)).toBeVisible();
+    if (kept === "true") await putBack(page, first);
+  });
 
 test("All tab: once a track has a newer answer, its earlier messages go; another track's stay", async ({ page }) => {
   const { first, second } = await openQueue(page);
