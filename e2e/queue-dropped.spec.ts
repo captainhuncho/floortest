@@ -1,5 +1,5 @@
 import type { Page, Request } from "@playwright/test";
-import { expect, hydrated, logIn, test } from "./fixtures";
+import { expect, holdSound, hydrated, logIn, test } from "./fixtures";
 
 /**
  * When the server says no or the connection drops, the Review Queue and a callout's list put things back, say so and
@@ -13,6 +13,7 @@ const toasts = (page: Page, text: string) => page.locator("[data-toast]").filter
 const keptMessage = (page: Page) => page.locator("[data-toast]").filter({ hasText: /: Kept|kept(Undo)?$/ });
 
 const openQueue = async (page: Page) => {
+  await holdSound(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await logIn(page, "demo@floortest.test");
   await page.goto("/dashboard/review?view=list");
@@ -251,6 +252,8 @@ test("laptop, Undo doesn't wait for another track's answer that is still being s
   await playing(page, first);
   await page.unroute(PRESSES);
   await takeBack(page, "U");
+  // The first Undo was the button's, which says nothing: this is the second one, saved.
+  await expect(toasts(page, "Undone")).toBeVisible();
   await playing(page, second);
 });
 
@@ -531,24 +534,14 @@ test("two answers and two Undos with music on: each track comes back playing, an
   await playing(page, second);
 });
 
-/** Lets a test bring the playing track to its end. */
-const holdSound = (page: Page) =>
-  page.addInitScript(() => {
-    const Sound = window.Audio;
-    window.Audio = function (src?: string) {
-      const a = new Sound(src);
-      (window as unknown as { sound: HTMLAudioElement }).sound = a;
-      return a;
-    } as unknown as typeof Audio;
-  });
+/** Brings the playing track to its end, which `holdSound` otherwise keeps from coming. */
 const endTrack = async (page: Page) => {
   const sound = () => (window as unknown as { sound: HTMLAudioElement }).sound;
   await page.waitForFunction(`(${sound})().readyState >= 1 && !(${sound})().paused`);
-  await page.evaluate(`(${sound})().currentTime = (${sound})().duration - 0.1`);
+  await page.evaluate(`((a) => { a.loop = false; a.currentTime = a.duration - 0.1; })((${sound})())`);
 };
 
 test("a track kept from its own menu is left out when the playing one ends, and Undo puts it back", async ({ page }) => {
-  await holdSound(page);
   const { rows, row, first, second } = await openQueue(page);
   const third = (await rows.nth(2).getAttribute("data-row"))!;
   await row(first).getByRole("button", { name: /^Play / }).click();
@@ -619,7 +612,10 @@ test("a track kept in Needs review stays out of the music after a look at Kept o
     // Put back from the other tab while the list from Needs review plays, it follows the first again.
     await tab(other).click();
     await row(second).getByRole("button", { name: /^More for / }).click();
+    // Its own answer: the message from the round before can still be up.
+    const back = sent(page);
     await page.getByRole("menuitem", { name: "Back to Needs review" }).click();
+    await (await back).response();
     await expect(toasts(page, "is back in Needs review").last()).toBeVisible();
     await needsReview(true);
     await next.click();

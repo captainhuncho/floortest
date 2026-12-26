@@ -1,5 +1,5 @@
 import type { Locator } from "@playwright/test";
-import { expect, hydrated, logIn, signUp, test } from "./fixtures";
+import { answerSent, expect, hydrated, logIn, signUp, test } from "./fixtures";
 
 /** The Queue on a phone (new design, 19 Dec; review/QueueCard.tsx): tap to play, swipe or press a round button to decide. */
 for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
@@ -224,8 +224,10 @@ test("an answer takes the line over the card: nothing moves, nothing is cut that
   await page.setViewportSize({ width: 664, height: 900 });
   await expect(message).toBeVisible();
   await expect(said).toHaveCount(0);
+  const press = answerSent(page);
   await message.getByRole("button", { name: /^Undo/ }).click();
   await expect(title).toHaveText(first);
+  await (await press).response();
 });
 
 test("the last track answered: the message is in the line, over the words that nothing is left", async ({ page }) => {
@@ -245,8 +247,10 @@ test("the last track answered: the message is in the line, over the words that n
   }
   await expect(page.getByText("Queue is clear.").filter({ visible: true })).toBeVisible();
   await expect(said).toContainText(kept.at(-1)!);
+  const press = answerSent(page);
   await said.getByRole("button", { name: "Undo" }).click();
   await expect(title).toHaveText(kept.at(-1)!);
+  await (await press).response();
 
   // Back as it was for the other tests.
   for (const track of kept.slice(0, -1)) {
