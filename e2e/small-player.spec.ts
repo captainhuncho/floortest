@@ -213,9 +213,15 @@ test("connection lost: Couldn't play, one message, and Try again carries on from
   await expect(mini(page).locator("[data-player-progress]")).not.toHaveAttribute("style", /scaleX\(0\)/);
 
   audio.answer = "sound";
+  // Where the sound is at the moment it starts again. Read any sooner it is 0, as the new file has not arrived; read
+  // later, a track that began again from the start could have played past this second.
+  await page.evaluate(() => {
+    const w = window as unknown as { sound: HTMLAudioElement; startedAt: Promise<number> };
+    w.startedAt = new Promise((done) => w.sound.addEventListener("playing", () => done(w.sound.currentTime), { once: true }));
+  });
   await button(page).click();
   await expect(button(page)).toHaveAttribute("aria-label", /^Pause /);
-  expect(await soundAt(page)).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => (window as unknown as { startedAt: Promise<number> }).startedAt)).toBeGreaterThanOrEqual(2);
   await expect(opener(page)).not.toContainText("Couldn't play");
 });
 
