@@ -11,6 +11,7 @@ import { SEEK_STEP } from "@/lib/media-session";
 import { DESK_CARD, DESK_EYE, DESK_LINK, DESK_OUTLINE, DESK_ROW, DESK_ROW_HOVER, DeskIcon } from "./DeskLook";
 import { CONTROL, Cover, KeepHeart, PlayPause, trackHref } from "./PlayerBars";
 import { PlayerActions } from "./PlayerExpandedActions";
+import { bigCover } from "./review/queueRow";
 import { playerExpanded, setPlayerExpanded, subscribePlayerExpanded } from "./playerExpandedStore";
 import { VolumeSlide } from "./VolumeSlide";
 
@@ -324,7 +325,8 @@ export function PlayerExpanded() {
               {/* Keep, Not for me and their Undo messages show here while the player is open: the page behind is covered and
                   inert. The negative margin takes back this row's gap. */}
               {open && <div ref={toastHost} data-player-toasts className="-mb-3.5" />}
-              <Cover src={current.cover} data-player-cover className="mx-auto aspect-square w-[min(100%,46dvh)] rounded-xl" />
+              {/* The full picture, up to 440px wide here, over the bar's small one while it loads. Lazy: a closed player fetches nothing. */}
+              <Cover src={current.cover && bigCover(current.cover)} under={current.cover} lazy data-player-cover className="mx-auto aspect-square w-[min(100%,46dvh)] rounded-xl" />
               <div className="flex items-center gap-2">
                 {/* The title opens the track's page, whatever its state (Design, 18 Nov). */}
                 <Link href={trackHref(current)} onClick={close} data-open-track className="min-h-11 min-w-0 flex-1 rounded-md">

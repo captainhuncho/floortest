@@ -19,8 +19,9 @@ const PLACEHOLDER = "/icons/mini-art.svg";
 /**
  * A track's cover in the players: the link the server picked for it (lib/covers.ts playerCover), or the placeholder,
  * which also comes back when the picture won't load (artwork removed since the list was read). The placeholder is square: the corners are the caller's.
+ * `under` is a copy already loaded, shown until `src` arrives.
  */
-export function Cover({ src, className, lazy = false, ...rest }: { src?: string | null; className: string; lazy?: boolean; "data-player-cover"?: boolean }) {
+export function Cover({ src, className, lazy = false, under, ...rest }: { src?: string | null; className: string; lazy?: boolean; under?: string | null; "data-player-cover"?: boolean }) {
   const shown = src ?? PLACEHOLDER;
   return (
     // eslint-disable-next-line @next/next/no-img-element
@@ -33,7 +34,8 @@ export function Cover({ src, className, lazy = false, ...rest }: { src?: string 
       onError={(e) => {
         if (!e.currentTarget.src.endsWith(PLACEHOLDER)) e.currentTarget.src = PLACEHOLDER;
       }}
-      className={`${className} object-cover`}
+      className={`${className} bg-cover object-cover`}
+      style={under ? { backgroundImage: `url("${under}")` } : undefined}
       {...rest}
     />
   );

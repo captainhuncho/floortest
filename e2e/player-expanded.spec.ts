@@ -175,9 +175,9 @@ test("phone: Not for me and Keep work from the full player, each with Undo", asy
   await expect.poll(small).toEqual([]);
   expect(await full.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
-  // The cover is the link the server picked (the small copy) or the placeholder, and it is a picture that loaded.
+  // The cover is the link the server picked (the full picture) or the placeholder, and it is a picture that loaded.
   const cover = full.locator("[data-player-cover]");
-  await expect(cover).toHaveAttribute("src", /(\/icons\/mini-art\.svg|^\/api\/(track|collection)-art\/\d+\?v=[^&]+&size=thumb)$/);
+  await expect(cover).toHaveAttribute("src", /(\/icons\/mini-art\.svg|^\/api\/(track|collection)-art\/\d+\?v=[^&]+)$/);
   await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
   await expect(full.locator("[data-open-track]")).toHaveAttribute("href", /\/dashboard\/review\?.*t=\d+/);
 
@@ -232,11 +232,15 @@ test("a track played from a project shows the project's cover in every player", 
   const art = await page.request.post(`/api/folder-art/project/${id}`, { multipart: { file: { name: "cover.png", mimeType: "image/png", buffer: await sharp({ create: { width: 600, height: 600, channels: 3, background: "#3a5f4b" } }).png().toBuffer() } } });
   expect(art.ok(), await art.text()).toBe(true);
 
-  const cover = new RegExp(`^/api/folder-art/project/${id}\\?v=[^&]+&size=thumb$`);
+  // The bar has the small copy, and so has the laptop's card, where it is 44px. On a phone the full player has the full
+  // picture, asked for only once it is opened.
+  const link = `/api/folder-art/project/${id}\\?v=[^&]+`;
+  const small = new RegExp(`^${link}&size=thumb$`);
+  const big = new RegExp(`^${link}$`);
   // The page's own play button, then the track's row, on a phone and on a laptop.
-  for (const { size, press } of [
-    { size: { width: 390, height: 844 }, press: "Play Covered project" },
-    { size: { width: 1280, height: 800 }, press: "Play Covered" },
+  for (const { size, press, full } of [
+    { size: { width: 390, height: 844 }, press: "Play Covered project", full: true },
+    { size: { width: 1280, height: 800 }, press: "Play Covered", full: false },
   ]) {
     await page.setViewportSize(size);
     await page.goto(`/dashboard/projects/${id}`);
@@ -244,11 +248,15 @@ test("a track played from a project shows the project's cover in every player", 
     await hydrated(play);
     await play.click();
     const opener = page.locator("[data-open-player]").locator("visible=true");
-    for (const shown of [opener.locator("[data-player-cover]"), player(page).locator("[data-player-cover]")]) {
-      if (!(await shown.isVisible())) await opener.click();
-      await expect(shown).toHaveAttribute("src", cover);
-      await expect.poll(() => shown.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
-    }
+    const width = (shown: ReturnType<Page["locator"]>) => shown.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0));
+    const inBar = opener.locator("[data-player-cover]");
+    const inFull = player(page).locator("[data-player-cover]");
+    await expect(inBar).toHaveAttribute("src", small);
+    await expect.poll(() => width(inBar)).toBe(192);
+    if (full) expect(await width(inFull), "a closed player fetches no full picture").toBe(0);
+    await opener.click();
+    await expect(inFull).toHaveAttribute("src", full ? big : small);
+    await expect.poll(() => width(inFull)).toBe(full ? 600 : 192);
   }
 });
 
